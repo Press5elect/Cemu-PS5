@@ -1,5 +1,29 @@
 cmake_minimum_required(VERSION 3.21.1)
 
+# PS5: the PlayStation 5 title (ps5/cmake/ps5-toolchain.cmake sets CEMU_PS5; the ps5-* presets pass it).
+# Its libraries come from ps5/tools/build-deps.sh, not vcpkg, and the PC-only subsystems are off.
+option(CEMU_PS5 "Build the PlayStation 5 title (src/platform/ps5)" OFF)
+if (CEMU_PS5)
+	set(ENABLE_VCPKG OFF CACHE BOOL "" FORCE)
+	set(ALLOW_PORTABLE OFF CACHE BOOL "" FORCE)
+	foreach(_cemu_ps5_off ENABLE_WXWIDGETS ENABLE_SDL ENABLE_CUBEB ENABLE_OPENGL ENABLE_DISCORD_RPC ENABLE_HIDAPI
+			ENABLE_LIBUSB ENABLE_BLUEZ ENABLE_WAYLAND ENABLE_FERAL_GAMEMODE ENABLE_METAL)
+		set(${_cemu_ps5_off} OFF CACHE BOOL "" FORCE)
+	endforeach()
+endif()
+
+# PS5: the console's recompiler ABI path on a PC (the pc-ps5abi preset): ATTR_MS_ABI empty, the generated code's
+# host calls through thunks (src/platform/ps5/cpu/AbiThunks.cpp, in CemuCafe), its entry through a SysV prologue.
+option(CEMU_PS5_ABI_ON_HOST "Build the PC core with the PS5's recompiler ABI path" OFF)
+if (CEMU_PS5_ABI_ON_HOST)
+	add_compile_definitions(CEMU_PS5_ABI_ON_HOST)
+endif()
+# PS5: the headless guest-test driver (ps5/tests/guest/host) for PC core builds without wxWidgets (pc-core, pc-ps5abi)
+option(CEMU_GUEST_TEST_HOST "Build the headless guest-test driver (ps5/tests/guest/host)" OFF)
+if (CEMU_GUEST_TEST_HOST)
+	add_compile_definitions(CEMU_GUEST_TEST_HOST)
+endif()
+
 option(ENABLE_VCPKG "Enable the vcpkg package manager" ON)
 option(MACOS_BUNDLE "The executable when built on macOS will be created as an application bundle" OFF)
 option(ALLOW_PORTABLE "Allow Cemu to be run in portable mode" ON)
@@ -73,8 +97,12 @@ add_definitions(-DEMULATOR_VERSION_PATCH=${EMULATOR_VERSION_PATCH})
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 
 # enable link time optimization for release builds
+# PS5: no LTO for now. The title is linked by hand with LLD, and the archives must hold
+# real objects so the TLS model (emulated TLS only) can be checked before the link.
+if (NOT CEMU_PS5)
 set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
 set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO ON)
+endif()
 
 if (MSVC)
 	set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT CemuBin)
@@ -102,7 +130,7 @@ if (APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "13.4")
 endif()
 
-if (UNIX AND NOT APPLE)
+if (UNIX AND NOT APPLE AND NOT CEMU_PS5) # PS5: no window system, no Bluetooth stack
 	option(ENABLE_WAYLAND "Build with Wayland support" ON)
 	option(ENABLE_FERAL_GAMEMODE "Enables Feral Interactive GameMode Support" ON)
 	option(ENABLE_BLUEZ "Build with Bluez support" ON)
@@ -149,6 +177,10 @@ option(ENABLE_CUBEB "Enabled cubeb backend" ON)
 
 option(ENABLE_WXWIDGETS "Build with wxWidgets UI (Currently required)" ON)
 
+if (CEMU_PS5)
+	# PS5: the cross-built static libraries as the targets the lists below expect (ps5/cmake/ps5-dependencies.cmake)
+	include("${CMAKE_CURRENT_LIST_DIR}/ps5/cmake/ps5-dependencies.cmake")
+else()
 find_package(Threads REQUIRED)
 find_package(CURL REQUIRED)
 find_package(pugixml REQUIRED)
@@ -162,6 +194,7 @@ find_package(OpenSSL COMPONENTS Crypto SSL REQUIRED)
 find_package(glm REQUIRED)
 find_package(fmt 12.1 REQUIRED)
 find_package(PNG REQUIRED)
+endif()
 
 if(ENABLE_SDL)
 	find_package(SDL3 REQUIRED CONFIG REQUIRED COMPONENTS SDL3)
@@ -173,7 +206,7 @@ if (NOT TARGET glslang::SPIRV AND TARGET SPIRV)
 	add_library(glslang::SPIRV ALIAS SPIRV)
 endif()
 
-if (UNIX AND NOT APPLE)
+if (UNIX AND NOT APPLE AND NOT CEMU_PS5) # PS5: no X11, Wayland or GTK
 	find_package(X11 REQUIRED)
 	if (ENABLE_WAYLAND)
 		find_package(Wayland REQUIRED Client)
@@ -228,7 +261,7 @@ if (HAS_WIIMOTE)
 	add_compile_definitions(HAS_WIIMOTE=1)
 endif ()
 
-if(UNIX AND NOT APPLE)
+if(UNIX AND NOT APPLE AND NOT CEMU_PS5)
 	if(ENABLE_FERAL_GAMEMODE)
 		add_compile_definitions(ENABLE_FERAL_GAMEMODE)
 		add_subdirectory(dependencies/gamemode EXCLUDE_FROM_ALL)
@@ -267,9 +300,14 @@ if(CEMU_ARCHITECTURE MATCHES "(aarch64)|(AARCH64)|(arm64)|(ARM64)")
 	add_subdirectory("dependencies/xbyak_aarch64" EXCLUDE_FROM_ALL)
 endif()
 
+if (CEMU_PS5 OR CEMU_GUEST_TEST_HOST)
+	# PS5: ZArchive with ps5/patches/ZArchive (OpenFromCallback, for a .wua on a network share)
+	include("${CMAKE_CURRENT_LIST_DIR}/ps5/cmake/ps5-zarchive.cmake")
+else()
 find_package(ZArchive QUIET)
 if (NOT ZArchive_FOUND)
 	add_subdirectory("dependencies/ZArchive" EXCLUDE_FROM_ALL)
+endif()
 endif()
 
 add_subdirectory(src)

@@ -1,0 +1,764 @@
+From 1ca383a33ccd13d63a30545aff14af8e0809dd57 Mon Sep 17 00:00:00 2001
+From: Press5elect <noreply@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 10:55:47 +0000
+Subject: [PATCH] Merge Mesa main 00db82fb0ac5 (2026-12-21) into the PS5 tree
+
+Upstream's ten commits on top of a9441627c9a2 (the previous merge).
+For the driver the PS5 builds: RADV takes the VGPR allocation and
+encoding granularity from ac_compiler_info (the same values as
+before for GFX10.3, which the PS5 winsys reports), skips sampling
+performance counters on shader engines with no active compute unit,
+a 64-bit sparse buffer load is packed whatever the sparse flag,
+ac_nir_lower_ps_early loses an unused helper, and nir_serialize
+takes object indices up to UINT_MAX (a new blob encoding for indices
+past 2^20; the driver's build id changes with the tree, so its disk
+cache starts empty either way). The rest is a compute-only gfx944
+drm-shim device, the umr wave-dump parser and LLVM 24's own wait at
+the end of a shader part (not built: no LLVM in the PS5 driver).
+No conflicts.
+
+Generated-by: LLM
+---
+ bin/drm-shim.py                               |   1 +
+ src/amd/common/ac_debug.c                     |   5 +-
+ src/amd/common/ac_gpu_info.c                  |  21 ++-
+ src/amd/common/ac_gpu_info.h                  |   2 +
+ src/amd/common/ac_sqtt.c                      |  15 +-
+ src/amd/common/amdgpu_devices.c               | 129 ++++++++++++++++++
+ src/amd/common/amdgpu_devices.h               |   7 +
+ src/amd/common/nir/ac_nir_lower_image_tex.c   |   9 +-
+ src/amd/common/nir/ac_nir_lower_ps_early.c    |  14 --
+ .../common/tools/ac_print_tiling_layouts.c    |   3 +-
+ src/amd/drm-shim/README.md                    |   1 +
+ src/amd/drm-shim/amdgpu_list_devices.c        |   8 +-
+ src/amd/vulkan/radv_perfcounter.c             |   3 +
+ src/amd/vulkan/radv_pipeline_rt.c             |  12 +-
+ src/amd/vulkan/radv_shader.c                  |  28 ++--
+ src/amd/vulkan/radv_shader.h                  |   9 ++
+ src/compiler/nir/nir_serialize.c              |  24 +++-
+ src/compiler/nir/tests/serialize_tests.cpp    |  93 ++++++++++++-
+ 18 files changed, 311 insertions(+), 73 deletions(-)
+
+diff --git a/bin/drm-shim.py b/bin/drm-shim.py
+index 19fd867e..978e297d 100755
+--- a/bin/drm-shim.py
++++ b/bin/drm-shim.py
+@@ -50,6 +50,7 @@ TARGETS = {
+     "renoir": ["amd", "RENOIR"],
+     "cezanne": ["amd", "RENOIR"],
+     "vega20": ["amd", "VEGA20"],
++    "gfx944": ["amd", "GFX944"],
+     "navi10": ["amd", "NAVI10"],
+     "navi21": ["amd", "NAVI21"],
+     "vangogh": ["amd", "VANGOGH"],
+diff --git a/src/amd/common/ac_debug.c b/src/amd/common/ac_debug.c
+index 722b8e2b..97c9af5f 100644
+--- a/src/amd/common/ac_debug.c
++++ b/src/amd/common/ac_debug.c
+@@ -314,6 +314,7 @@ unsigned ac_get_wave_info(enum amd_gfx_level gfx_level, const struct radeon_info
+    }
+ 
+    unsigned num_waves = 0;
++   const char *dump_end = wave_dump + strlen(wave_dump);
+ 
+    while (true) {
+       const char *end = strchr(wave_dump, '\n');
+@@ -340,10 +341,10 @@ unsigned ac_get_wave_info(enum amd_gfx_level gfx_level, const struct radeon_info
+          const char *scan = wave_dump;
+ 
+          /* Tracks how many characters are left inside 'scan', used to avoid costly strlen calls */
+-         size_t remaining_scan = strlen(scan);
++         size_t remaining_scan = dump_end - scan;
+ 
+          while (scan < end2) {
+-            assert(strlen(scan) == remaining_scan);
++            assert(scan + remaining_scan == dump_end);
+             if (strncmp(scan, "ix", MIN2(remaining_scan, strlen("ix")))) {
+                scan++;
+                remaining_scan--;
+diff --git a/src/amd/common/ac_gpu_info.c b/src/amd/common/ac_gpu_info.c
+index 4a663375..c5a6e312 100644
+--- a/src/amd/common/ac_gpu_info.c
++++ b/src/amd/common/ac_gpu_info.c
+@@ -23,6 +23,10 @@
+ #include <ctype.h>
+ #include <inttypes.h>
+ 
++#if AMD_LLVM_AVAILABLE
++#include <llvm/Config/llvm-config.h>
++#endif
++
+ #define AMDGPU_MI100_RANGE       0x32, 0x3C
+ #define AMDGPU_MI200_RANGE       0x3C, 0x46
+ #define AMDGPU_GFX940_RANGE      0x46, 0xFF
+@@ -1085,11 +1089,12 @@ void ac_fill_bug_info(struct radeon_info *info)
+ 
+    info->has_export_conflict_bug = info->gfx_level == GFX11;
+ 
+-   /* When LLVM is fixed to handle multiparts shaders, this value will depend
+-    * on the known good versions of LLVM. Until then, enable the equivalent WA
+-    * in the nir -> llvm backend.
+-    */
+-   info->needs_llvm_wait_wa = info->gfx_level == GFX11;
++   /* LLVM 24+ waits for VALU writes at the end of each shader part itself. */
++#if AMD_LLVM_AVAILABLE
++   info->needs_llvm_wait_wa = info->gfx_level == GFX11 && LLVM_VERSION_MAJOR < 24;
++#else
++   info->needs_llvm_wait_wa = false;
++#endif
+ 
+    info->never_stop_sq_perf_counters = info->gfx_level == GFX10 ||
+                                        info->gfx_level == GFX10_3;
+@@ -2757,3 +2762,9 @@ uint32_t ac_gfx103_get_cu_mask_ps(const struct radeon_info *info)
+     */
+    return BITFIELD_MASK(info->min_good_cu_per_sa);
+ }
++
++bool ac_se_is_disabled(const struct radeon_info *info, unsigned se)
++{
++   /* No active CU on the SE means it is disabled. */
++   return info->cu_mask[se][0] == 0;
++}
+diff --git a/src/amd/common/ac_gpu_info.h b/src/amd/common/ac_gpu_info.h
+index 0f9d0bea..5a36ae48 100644
+--- a/src/amd/common/ac_gpu_info.h
++++ b/src/amd/common/ac_gpu_info.h
+@@ -651,6 +651,8 @@ uint32_t ac_memory_ops_per_clock(uint32_t vram_type);
+ 
+ uint32_t ac_gfx103_get_cu_mask_ps(const struct radeon_info *info);
+ 
++bool ac_se_is_disabled(const struct radeon_info *info, unsigned se);
++
+ /* Number of entries in the mesh shader scratch ring.
+  * This depends on VGT_GS_MAX_WAVE_ID which is set by the kernel
+  * and is impossible to query. We leave it on its maximum value
+diff --git a/src/amd/common/ac_sqtt.c b/src/amd/common/ac_sqtt.c
+index 6245ef9a..4c5c4079 100644
+--- a/src/amd/common/ac_sqtt.c
++++ b/src/amd/common/ac_sqtt.c
+@@ -234,13 +234,6 @@ ac_sqtt_get_next_cmdbuf_id(struct ac_sqtt *data, enum amd_ip_type ip_type)
+    return cb_id;
+ }
+ 
+-static bool
+-ac_sqtt_se_is_disabled(const struct radeon_info *info, unsigned se)
+-{
+-   /* No active CU on the SE means it is disabled. */
+-   return info->cu_mask[se][0] == 0;
+-}
+-
+ static uint32_t
+ ac_sqtt_get_active_cu(const struct radeon_info *info, unsigned se)
+ {
+@@ -277,7 +270,7 @@ ac_sqtt_get_trace(struct ac_sqtt *data, const struct radeon_info *info,
+       struct ac_sqtt_data_se data_se = {0};
+       int active_cu = ac_sqtt_get_active_cu(info, se);
+ 
+-      if (ac_sqtt_se_is_disabled(info, se))
++      if (ac_se_is_disabled(info, se))
+          continue;
+ 
+       if (!ac_is_sqtt_complete(info, data, trace_info))
+@@ -374,7 +367,7 @@ ac_sqtt_emit_start(const struct radeon_info *info, struct ac_pm4_state *pm4,
+       uint64_t shifted_va = data_va >> SQTT_BUFFER_ALIGN_SHIFT;
+       int active_cu = ac_sqtt_get_active_cu(info, se);
+ 
+-      if (ac_sqtt_se_is_disabled(info, se))
++      if (ac_se_is_disabled(info, se))
+          continue;
+ 
+       const bool instruction_timing_enabled =
+@@ -643,7 +636,7 @@ ac_sqtt_emit_wait(const struct radeon_info *info, struct ac_pm4_state *pm4,
+    const unsigned max_se = info->max_se;
+ 
+    for (unsigned se = 0; se < max_se; se++) {
+-      if (ac_sqtt_se_is_disabled(info, se))
++      if (ac_se_is_disabled(info, se))
+          continue;
+ 
+       /* Target SEi and SH0. */
+@@ -767,4 +760,4 @@ bool ac_sqtt_update_bo_size(struct ac_sqtt *sqtt, const char *env_var_prefix)
+       return false;
+    }
+    return true;
+-}
+\ No newline at end of file
++}
+diff --git a/src/amd/common/amdgpu_devices.c b/src/amd/common/amdgpu_devices.c
+index 3cc796b2..e3846377 100644
+--- a/src/amd/common/amdgpu_devices.c
++++ b/src/amd/common/amdgpu_devices.c
+@@ -1766,6 +1766,135 @@ const struct amdgpu_device amdgpu_devices[] = {
+          },
+       },
+    },
++   {
++      .name = "gfx944",
++      .radeon_family = CHIP_GFX940,
++      .hw_ip_gfx = {
++         .hw_ip_version_major = 9,
++         .hw_ip_version_minor = 4,
++         .capabilities_flags = UINT64_C(0),
++         .ib_start_alignment = 32,
++         .ib_size_alignment = 32,
++         .available_rings = 0x0,
++         .ip_discovery_version = 0x90404,
++      },
++      .hw_ip_compute = {
++         .hw_ip_version_major = 9,
++         .hw_ip_version_minor = 4,
++         .capabilities_flags = UINT64_C(0),
++         .ib_start_alignment = 32,
++         .ib_size_alignment = 32,
++         .available_rings = 0xf,
++         .ip_discovery_version = 0x90404,
++      },
++      .fw_gfx_me = {
++         .ver = 0,
++         .feature = 0,
++      },
++      .fw_gfx_pfp = {
++         .ver = 0,
++         .feature = 0,
++      },
++      .fw_gfx_mec = {
++         .ver = 186,
++         .feature = 50,
++      },
++      .mmr_regs = {
++         0x263e, 0xffffffff, 0x2a110012,
++      },
++      .mmr_reg_count = 1,
++      .dev = {
++         .device_id = 0x74a2,
++         .chip_rev = 0x01,
++         .external_rev = 0x47,
++         .pci_rev = 0x00,
++         .family = AMDGPU_FAMILY_AI,
++         .num_shader_engines = 4,
++         .num_shader_arrays_per_engine = 1,
++         .gpu_counter_freq = 100000,
++         .max_engine_clock = UINT64_C(1420000),
++         .max_memory_clock = UINT64_C(1300000),
++         .cu_active_number = 80,
++         .cu_ao_mask = 0x3f003f,
++         .cu_bitmap = {
++            { 0x2f, 0x0, 0x0, 0x0, },
++            { 0x1f, 0x0, 0x0, 0x0, },
++            { 0x1f, 0x0, 0x0, 0x0, },
++            { 0x2f, 0x0, 0x0, 0x0, },
++         },
++         .enabled_rb_pipes_mask = 0x0,
++         .num_rb_pipes = 16,
++         .num_hw_gfx_contexts = 8,
++         .pcie_gen = 5,
++         .ids_flags = UINT64_C(0x0),
++         .virtual_address_offset = UINT64_C(0x10000),
++         .virtual_address_max = UINT64_C(0x800000000000),
++         .virtual_address_alignment = 4096,
++         .pte_fragment_size = 2097152,
++         .gart_page_size = 4096,
++         .ce_ram_size = 0,
++         .vram_type = 6,
++         .vram_bit_width = 8192,
++         .vce_harvest_config = 0,
++         .gc_double_offchip_lds_buf = 1,
++         .prim_buf_gpu_addr = UINT64_C(0),
++         .pos_buf_gpu_addr = UINT64_C(0),
++         .cntl_sb_buf_gpu_addr = UINT64_C(0),
++         .param_buf_gpu_addr = UINT64_C(0),
++         .prim_buf_size = 0,
++         .pos_buf_size = 0,
++         .cntl_sb_buf_size = 0,
++         .param_buf_size = 0,
++         .wave_front_size = 64,
++         .num_shader_visible_vgprs = 512,
++         .num_cu_per_sh = 10,
++         .num_tcc_blocks = 16,
++         .gs_vgt_table_depth = 32,
++         .gs_prim_buffer_depth = 1792,
++         .max_gs_waves_per_vgt = 32,
++         .pcie_num_lanes = 16,
++         .cu_ao_bitmap = {
++            { 0x1f, 0x0, 0x0, 0x0, },
++            { 0x2f, 0x0, 0x0, 0x0, },
++            { 0x1f, 0x0, 0x0, 0x0, },
++            { 0x2f, 0x0, 0x0, 0x0, },
++         },
++         .high_va_offset = UINT64_C(0xffff800000000000),
++         .high_va_max = UINT64_C(0xffffffffffbfe000),
++         .pa_sc_tile_steering_override = 0,
++         .tcc_disabled_mask = UINT64_C(0),
++         .min_engine_clock = UINT64_C(500000),
++         .min_memory_clock = UINT64_C(900000),
++         .tcp_cache_size = 0,
++         .num_sqc_per_wgp = 0,
++         .sqc_data_cache_size = 16,
++         .sqc_inst_cache_size = 64,
++         .gl1c_cache_size = 0,
++         .gl2c_cache_size = 0,
++         .mall_size = UINT64_C(268435456),
++         .enabled_rb_pipes_mask_hi = 0,
++      },
++      .mem = {
++         .vram = {
++            .total_heap_size = UINT64_C(206141652992),
++            .usable_heap_size = UINT64_C(205835653120),
++            .heap_usage = UINT64_C(297648128),
++            .max_allocation = UINT64_C(154376739840),
++         },
++         .cpu_accessible_vram = {
++            .total_heap_size = UINT64_C(206141652992),
++            .usable_heap_size = UINT64_C(205835653120),
++            .heap_usage = UINT64_C(297648128),
++            .max_allocation = UINT64_C(154376739840),
++         },
++         .gtt = {
++            .total_heap_size = UINT64_C(1216160137216),
++            .usable_heap_size = UINT64_C(1216139677696),
++            .heap_usage = UINT64_C(20459520),
++            .max_allocation = UINT64_C(912104758272),
++         },
++      },
++   },
+    {
+       .name = "navi10",
+       .radeon_family = CHIP_NAVI10,
+diff --git a/src/amd/common/amdgpu_devices.h b/src/amd/common/amdgpu_devices.h
+index ce5205b0..57773fde 100644
+--- a/src/amd/common/amdgpu_devices.h
++++ b/src/amd/common/amdgpu_devices.h
+@@ -3,6 +3,7 @@
+  * SPDX-License-Identifier: MIT
+  */
+ 
++#include <stdbool.h>
+ #include <stdint.h>
+ #include <stddef.h>
+ #include "common/amd_family.h"
+@@ -26,5 +27,11 @@ struct amdgpu_device {
+    struct drm_amdgpu_memory_info mem;
+ };
+ 
++static inline bool
++amdgpu_device_has_graphics(const struct amdgpu_device *dev)
++{
++   return dev->hw_ip_gfx.available_rings != 0;
++}
++
+ extern const struct amdgpu_device amdgpu_devices[];
+ extern const size_t num_amdgpu_devices;
+diff --git a/src/amd/common/nir/ac_nir_lower_image_tex.c b/src/amd/common/nir/ac_nir_lower_image_tex.c
+index 26579269..75228635 100644
+--- a/src/amd/common/nir/ac_nir_lower_image_tex.c
++++ b/src/amd/common/nir/ac_nir_lower_image_tex.c
+@@ -113,10 +113,11 @@ replace_with_formatted_load_buffer_amd(nir_builder *b, nir_def *old_def, nir_der
+ 
+       /* The 64-bit result is: (xy, 0, 0, zw, sparse). */
+       if (0 < old_def->num_components - is_sparse) {
+-         if (2 <= result->num_components - is_sparse)
+-            vec[0] = nir_pack_64_2x32(b, nir_channels(b, result, BITFIELD_MASK(2)));
+-         else
+-            vec[0] = undef64;
++         /* result->num_components can only be (2 or 4) + (is_sparse && sparse_used),
++          * so result->num_components >= 2 always be true.
++          */
++         vec[0] = nir_pack_64_2x32(b, nir_channels(b, result, BITFIELD_MASK(2)));
++
+       }
+       if (1 < old_def->num_components - is_sparse)
+          vec[1] = nir_imm_int64(b, 0);
+diff --git a/src/amd/common/nir/ac_nir_lower_ps_early.c b/src/amd/common/nir/ac_nir_lower_ps_early.c
+index 13a9af99..16a7d809 100644
+--- a/src/amd/common/nir/ac_nir_lower_ps_early.c
++++ b/src/amd/common/nir/ac_nir_lower_ps_early.c
+@@ -29,8 +29,6 @@ typedef struct {
+ 
+    bool frag_color_is_frag_data0;
+    bool seen_color0_alpha;
+-
+-   nir_def *load_helper_invoc_at_top;
+ } lower_ps_early_state;
+ 
+ static nir_variable *
+@@ -255,18 +253,6 @@ optimize_lower_ps_outputs(nir_builder *b, nir_intrinsic_instr *intrin, lower_ps_
+    return progress;
+ }
+ 
+-static nir_def *
+-get_load_helper_invocation(nir_function_impl *impl, lower_ps_early_state *s)
+-{
+-   /* Insert this only once. */
+-   if (!s->load_helper_invoc_at_top) {
+-      nir_builder b = nir_builder_at(nir_before_impl(impl));
+-      s->load_helper_invoc_at_top = nir_load_helper_invocation(&b, 1);
+-   }
+-
+-   return s->load_helper_invoc_at_top;
+-}
+-
+ static nir_def *
+ lower_load_barycentric_at_offset(nir_builder *b, nir_def *offset, enum glsl_interp_mode mode)
+ {
+diff --git a/src/amd/common/tools/ac_print_tiling_layouts.c b/src/amd/common/tools/ac_print_tiling_layouts.c
+index 5f70aec1..c44608ca 100644
+--- a/src/amd/common/tools/ac_print_tiling_layouts.c
++++ b/src/amd/common/tools/ac_print_tiling_layouts.c
+@@ -448,7 +448,8 @@ main(int argc, char **argv)
+    for (int d = 0; d < num_amdgpu_devices; d++) {
+       const struct amdgpu_device *dev = &amdgpu_devices[d];
+ 
+-      print_tiling_layouts(dev);
++      if (amdgpu_device_has_graphics(dev))
++         print_tiling_layouts(dev);
+    }
+ 
+    return 0;
+diff --git a/src/amd/drm-shim/README.md b/src/amd/drm-shim/README.md
+index e1be7543..2a3c224c 100644
+--- a/src/amd/drm-shim/README.md
++++ b/src/amd/drm-shim/README.md
+@@ -22,6 +22,7 @@ to
+  - `renoir` to expose a `CHIP_RENOIR` device
+  - `raven` to expose a `CHIP_RAVEN` device
+  - `stoney` to expose a `CHIP_STONEY` device
++ - `gfx944` to expose a `CHIP_GFX940` device
+ 
+ Further names follow the `CHIP_*` enum values. By default, the `CHIP_RENOIR`
+ device is exposed.
+diff --git a/src/amd/drm-shim/amdgpu_list_devices.c b/src/amd/drm-shim/amdgpu_list_devices.c
+index dc0ac570..5ced33c5 100644
+--- a/src/amd/drm-shim/amdgpu_list_devices.c
++++ b/src/amd/drm-shim/amdgpu_list_devices.c
+@@ -9,8 +9,12 @@
+ int
+ main(void)
+ {
+-   for (int d = 0; d < num_amdgpu_devices; d++)
+-      printf("%s\n", amdgpu_devices[d].name);
++   for (int d = 0; d < num_amdgpu_devices; d++) {
++      const struct amdgpu_device *dev = &amdgpu_devices[d];
++
++      if (amdgpu_device_has_graphics(dev))
++         printf("%s\n", dev->name);
++   }
+ 
+    return 0;
+ }
+diff --git a/src/amd/vulkan/radv_perfcounter.c b/src/amd/vulkan/radv_perfcounter.c
+index b8a05b06..15d4a8fb 100644
+--- a/src/amd/vulkan/radv_perfcounter.c
++++ b/src/amd/vulkan/radv_perfcounter.c
+@@ -566,6 +566,9 @@ radv_pc_sample_block(struct radv_cmd_buffer *cmd_buffer, struct ac_pc_block *blo
+       sa_end = pdev->info.max_sa_per_se;
+ 
+    for (unsigned se = 0; se < se_end; ++se) {
++      if ((block->b->b->flags & AC_PC_BLOCK_SE) && ac_se_is_disabled(&pdev->info, se))
++         continue;
++
+       for (unsigned sa = 0; sa < sa_end; ++sa) {
+          for (unsigned instance = 0; instance < block->num_scoped_instances; ++instance) {
+             ac_pc_emit_instance(cmd_buffer->cs->b, se, per_sa ? (int)sa : -1,
+diff --git a/src/amd/vulkan/radv_pipeline_rt.c b/src/amd/vulkan/radv_pipeline_rt.c
+index b617fb52..81f126d2 100644
+--- a/src/amd/vulkan/radv_pipeline_rt.c
++++ b/src/amd/vulkan/radv_pipeline_rt.c
+@@ -1073,13 +1073,11 @@ combine_config(struct ac_shader_config *config, const struct ac_shader_config *o
+ static void
+ postprocess_rt_config(struct ac_shader_config *config, const struct radeon_info *info, unsigned wave_size)
+ {
+-   if (info->gfx_level >= GFX13) {
+-      config->rsrc1 = (config->rsrc1 & C_00B848_VGPRS_GFX13) |
+-                      S_00B848_VGPRS_GFX13((config->num_vgprs - 1) / (wave_size == 32 ? 8 : 4));
+-   } else {
+-      config->rsrc1 = (config->rsrc1 & C_00B848_VGPRS_GFX6) |
+-                      S_00B848_VGPRS_GFX6((config->num_vgprs - 1) / (wave_size == 32 ? 8 : 4));
+-   }
++   const unsigned vgprs = radv_shader_encode_vgprs(&info->compiler_info, config->num_vgprs, wave_size);
++   if (info->gfx_level >= GFX13)
++      config->rsrc1 = (config->rsrc1 & C_00B848_VGPRS_GFX13) | S_00B848_VGPRS_GFX13(vgprs);
++   else
++      config->rsrc1 = (config->rsrc1 & C_00B848_VGPRS_GFX6) | S_00B848_VGPRS_GFX6(vgprs);
+ 
+    if (info->gfx_level < GFX10)
+       config->rsrc1 = (config->rsrc1 & C_00B848_SGPRS) | S_00B848_SGPRS((config->num_sgprs - 1) / 8);
+diff --git a/src/amd/vulkan/radv_shader.c b/src/amd/vulkan/radv_shader.c
+index 46e5eb78..4114b20c 100644
+--- a/src/amd/vulkan/radv_shader.c
++++ b/src/amd/vulkan/radv_shader.c
+@@ -1841,12 +1841,12 @@ radv_postprocess_binary_config(const struct radv_compiler_info *compiler_info, s
+                        S_00B12C_SO_EN(!!info->so.enabled_stream_buffers_mask);
+    }
+ 
++   const unsigned vgprs = radv_shader_encode_vgprs(compiler_info->ac, num_vgprs, info->wave_size);
++   config->rsrc1 = S_00B848_DX10_CLAMP(dx10_clamp) | S_00B848_FLOAT_MODE(config->float_mode);
+    if (gfx_level >= GFX13)
+-      config->rsrc1 = S_00B848_VGPRS_GFX13((num_vgprs - 1) / (info->wave_size == 32 ? 8 : 4)) |
+-                      S_00B848_DX10_CLAMP(dx10_clamp) | S_00B848_FLOAT_MODE(config->float_mode);
++      config->rsrc1 |= S_00B848_VGPRS_GFX13(vgprs);
+    else
+-      config->rsrc1 = S_00B848_VGPRS_GFX6((num_vgprs - 1) / (info->wave_size == 32 ? 8 : 4)) |
+-                      S_00B848_DX10_CLAMP(dx10_clamp) | S_00B848_FLOAT_MODE(config->float_mode);
++      config->rsrc1 |= S_00B848_VGPRS_GFX6(vgprs);
+ 
+    if (gfx_level >= GFX10) {
+       /* Compute doesn't have this field. */
+@@ -2423,11 +2423,8 @@ radv_get_max_waves(const struct radv_device *device, const struct ac_shader_conf
+ 
+    if (conf->num_vgprs) {
+       unsigned physical_vgprs = gpu_info->compiler_info.num_physical_wave64_vgprs_per_simd * (64 / wave_size);
+-      unsigned vgprs = align(conf->num_vgprs, wave_size == 32 ? 8 : 4);
+-      if (gfx_level >= GFX10_3) {
+-         unsigned real_vgpr_gran = gpu_info->compiler_info.num_physical_wave64_vgprs_per_simd / 64;
+-         vgprs = util_align_npot(vgprs, real_vgpr_gran * (wave_size == 32 ? 2 : 1));
+-      }
++      unsigned vgpr_alloc_granularity = gpu_info->compiler_info.wave64_vgpr_alloc_granularity * 64 / wave_size;
++      unsigned vgprs = util_align_npot(conf->num_vgprs, vgpr_alloc_granularity);
+       max_simd_waves = MIN2(max_simd_waves, physical_vgprs / vgprs);
+    }
+ 
+@@ -2641,12 +2638,13 @@ radv_shader_part_create(struct radv_device *device, struct radv_shader_part_bina
+ 
+    shader_part->ref_count = 1;
+    shader_part->code_size = binary->code_size;
+-   if (pdev->info.gfx_level >= GFX13) {
+-      shader_part->rsrc1 = S_00B848_VGPRS_GFX13((binary->num_vgprs - 1) / (wave_size == 32 ? 8 : 4));
+-   } else {
+-      shader_part->rsrc1 = S_00B848_VGPRS_GFX6((binary->num_vgprs - 1) / (wave_size == 32 ? 8 : 4)) |
+-                           S_00B228_SGPRS((binary->num_sgprs - 1) / 8);
+-   }
++
++   const unsigned vgprs = radv_shader_encode_vgprs(&pdev->info.compiler_info, binary->num_vgprs, wave_size);
++   if (pdev->info.gfx_level >= GFX13)
++      shader_part->rsrc1 = S_00B848_VGPRS_GFX13(vgprs);
++   else
++      shader_part->rsrc1 = S_00B848_VGPRS_GFX6(vgprs) | S_00B228_SGPRS((binary->num_sgprs - 1) / 8);
++
+    shader_part->disasm_string = binary->disasm_size ? strdup((const char *)(binary->data + binary->code_size)) : NULL;
+ 
+    shader_part->spi_shader_col_format = binary->info.spi_shader_col_format;
+diff --git a/src/amd/vulkan/radv_shader.h b/src/amd/vulkan/radv_shader.h
+index 33027669..1056a916 100644
+--- a/src/amd/vulkan/radv_shader.h
++++ b/src/amd/vulkan/radv_shader.h
+@@ -16,6 +16,7 @@
+ #include "util/u_math.h"
+ #include "vulkan/vulkan.h"
+ #include "ac_binary.h"
++#include "ac_gpu_info.h"
+ #include "ac_shader_util.h"
+ #include "amd_family.h"
+ #include "radv_constants.h"
+@@ -878,6 +879,14 @@ radv_shader_part_from_cache_entry(const void *key)
+    return container_of(key, struct radv_shader_part, key);
+ }
+ 
++static inline unsigned
++radv_shader_encode_vgprs(const struct ac_compiler_info *info, unsigned num_vgprs, unsigned wave_size)
++{
++   const unsigned enc_granularity = info->wave64_vgpr_encode_granularity * 64 / wave_size;
++
++   return (num_vgprs - 1) / enc_granularity;
++}
++
+ static inline unsigned
+ get_tcs_input_vertex_stride(unsigned tcs_num_inputs)
+ {
+diff --git a/src/compiler/nir/nir_serialize.c b/src/compiler/nir/nir_serialize.c
+index ce1e578c..e12deedc 100644
+--- a/src/compiler/nir/nir_serialize.c
++++ b/src/compiler/nir/nir_serialize.c
+@@ -29,7 +29,6 @@
+ #include "nir_xfb_info.h"
+ 
+ #define NIR_SERIALIZE_FUNC_HAS_IMPL ((void *)(intptr_t)1)
+-#define MAX_OBJECT_IDS              (1 << 20)
+ 
+ typedef struct {
+    size_t blob_offset;
+@@ -99,7 +98,7 @@ static void
+ write_add_object(write_ctx *ctx, const void *obj)
+ {
+    uint32_t index = ctx->next_idx++;
+-   assert(index != MAX_OBJECT_IDS);
++   assert(index != UINT32_MAX);
+    _mesa_hash_table_insert(&ctx->remap_table, obj, (void *)(uintptr_t)index);
+ }
+ 
+@@ -443,7 +442,8 @@ read_var_list(read_ctx *ctx, struct exec_list *dst)
+ union packed_src {
+    uint32_t u32;
+    struct {
+-      unsigned _pad : 2; /* <-- Header */
++      unsigned _pad : 1; /* <-- Header */
++      unsigned object_idx_is_separate : 1;
+       unsigned object_idx : 20;
+       unsigned _footer : 10; /* <-- Footer */
+    } any;
+@@ -465,8 +465,17 @@ union packed_src {
+ static void
+ write_src_full(write_ctx *ctx, const nir_src *src, union packed_src header)
+ {
+-   header.any.object_idx = write_lookup_object(ctx, src->ssa);
+-   blob_write_uint32(ctx->blob, header.u32);
++   uint32_t index = write_lookup_object(ctx, src->ssa);
++   if (index < (1u << 20)) {
++      header.any.object_idx_is_separate = 0;
++      header.any.object_idx = index;
++      blob_write_uint32(ctx->blob, header.u32);
++   } else {
++      header.any.object_idx_is_separate = 1;
++      header.any.object_idx = 0;
++      blob_write_uint32(ctx->blob, header.u32);
++      blob_write_uint32(ctx->blob, index);
++   }
+ }
+ 
+ static void
+@@ -482,8 +491,9 @@ read_src(read_ctx *ctx, nir_src *src)
+    STATIC_ASSERT(sizeof(union packed_src) == 4);
+    union packed_src header;
+    header.u32 = blob_read_uint32(ctx->blob);
+-
+-   src->ssa = read_lookup_object(ctx, header.any.object_idx);
++   uint32_t index = header.any.object_idx_is_separate ?
++      blob_read_uint32(ctx->blob) : header.any.object_idx;
++   src->ssa = read_lookup_object(ctx, index);
+    return header;
+ }
+ 
+diff --git a/src/compiler/nir/tests/serialize_tests.cpp b/src/compiler/nir/tests/serialize_tests.cpp
+index f6989f6e..fe08ed4e 100644
+--- a/src/compiler/nir/tests/serialize_tests.cpp
++++ b/src/compiler/nir/tests/serialize_tests.cpp
+@@ -29,7 +29,7 @@
+ 
+ namespace {
+ 
+-class nir_serialize_test : public ::testing::TestWithParam<int> {
++class nir_serialize_test : public ::testing::Test {
+ protected:
+    nir_serialize_test();
+    ~nir_serialize_test();
+@@ -41,10 +41,11 @@ protected:
+    nir_builder *b, _b;
+    nir_shader *dup;
+    const nir_shader_compiler_options options;
++   bool print_on_failure;
+ };
+ 
+ nir_serialize_test::nir_serialize_test()
+-:  dup(NULL), options()
++:  dup(NULL), options(), print_on_failure(true)
+ {
+    glsl_type_singleton_init_or_ref();
+ 
+@@ -54,7 +55,7 @@ nir_serialize_test::nir_serialize_test()
+ 
+ nir_serialize_test::~nir_serialize_test()
+ {
+-   if (HasFailure()) {
++   if (HasFailure() && print_on_failure) {
+       printf("\nShader from the failed test\n\n");
+       printf("original Shader:\n");
+       nir_print_shader(b->shader, stdout);
+@@ -98,8 +99,10 @@ nir_serialize_test::ASSERT_SWIZZLE_EQ(nir_alu_instr *a, nir_alu_instr *b, unsign
+    ASSERT_EQ(memcmp(a->src[s].swizzle, b->src[s].swizzle, c), 0);
+ }
+ 
+-class nir_serialize_all_test : public nir_serialize_test {};
+-class nir_serialize_all_but_one_test : public nir_serialize_test {};
++class nir_serialize_all_test : public nir_serialize_test,
++                               public ::testing::WithParamInterface<int> {};
++class nir_serialize_all_but_one_test : public nir_serialize_test,
++                                       public ::testing::WithParamInterface<int> {};
+ 
+ } // namespace
+ 
+@@ -195,3 +198,83 @@ TEST_P(nir_serialize_all_but_one_test, single_channel)
+ 
+    ASSERT_SWIZZLE_EQ(vec_alu, vec_alu_dup, 1, 0);
+ }
++
++TEST_F(nir_serialize_test, large_object_idx)
++{
++   print_on_failure = false;
++
++   /* Function (0) + start block (1) + ((1 << 20) - 3) undefs puts the next
++    * object at index (1 << 20) - 1, right at the 20-bit inline boundary.
++    */
++   const unsigned inline_limit = 1u << 20;
++   for (unsigned i = 0; i < inline_limit - 3; i++)
++      nir_undef(b, 1, 32);
++
++   nir_def *c_inline_max = nir_imm_ivec4(b, 10, 11, 12, 13); /* idx = (1 << 20) - 1 */
++   nir_def *c_sep_0 = nir_imm_ivec4(b, 20, 21, 22, 23);      /* idx = (1 << 20) */
++   nir_def *c_sep_1 = nir_imm_ivec2(b, 30, 31);              /* idx = (1 << 20) + 1 */
++   nir_def *c_sep_2 = nir_imm_int(b, 42);                    /* idx = (1 << 20) + 2 */
++
++   /* ALU using both the max inline index and a separate 32-bit index, with
++    * non-trivial swizzles to verify the packed_src footer is preserved.
++    */
++   nir_def *add = nir_iadd(b, c_inline_max, c_sep_0);
++   nir_alu_instr *add_alu = nir_def_as_alu(add);
++   for (unsigned c = 0; c < 4; c++) {
++      add_alu->src[0].swizzle[c] = 3 - c;
++      add_alu->src[1].swizzle[c] = (c + 2) % 4;
++   }
++
++   /* TEX using separate 32-bit indices and a non-zero src_type footer. */
++   nir_tex_instr *tex = nir_tex_instr_create(b->shader, 2);
++   nir_def_init(&tex->instr, &tex->def, 4, 32);
++   tex->op = nir_texop_txl;
++   tex->sampler_dim = GLSL_SAMPLER_DIM_2D;
++   tex->dest_type = nir_type_float32;
++   tex->coord_components = 2;
++   tex->src[0].src_type = nir_tex_src_coord;
++   tex->src[0].src = nir_src_for_ssa(c_sep_1);
++   tex->src[1].src_type = nir_tex_src_lod;
++   tex->src[1].src = nir_src_for_ssa(c_sep_2);
++   nir_builder_instr_insert(b, &tex->instr);
++
++   /* Intrinsic using write_src / read_src with a separate 32-bit index. */
++   nir_read_first_invocation(b, c_sep_2);
++
++   serialize();
++
++   nir_block *last_block = nir_impl_last_block(nir_shader_get_entrypoint(dup));
++   nir_instr *intrin_instr = nir_block_last_instr(last_block);
++   nir_instr *tex_instr = nir_instr_prev(intrin_instr);
++   nir_instr *alu_instr = nir_instr_prev(tex_instr);
++
++   ASSERT_EQ(intrin_instr->type, nir_instr_type_intrinsic);
++   nir_intrinsic_instr *intrin_dup = nir_instr_as_intrinsic(intrin_instr);
++   ASSERT_EQ(intrin_dup->intrinsic, nir_intrinsic_read_first_invocation);
++   ASSERT_TRUE(nir_src_is_const(intrin_dup->src[0]));
++   ASSERT_EQ(nir_src_as_int(intrin_dup->src[0]), 42);
++
++   ASSERT_EQ(tex_instr->type, nir_instr_type_tex);
++   nir_tex_instr *tex_dup = nir_instr_as_tex(tex_instr);
++   ASSERT_EQ(tex_dup->op, nir_texop_txl);
++   ASSERT_EQ(tex_dup->num_srcs, 2u);
++   ASSERT_EQ(tex_dup->src[0].src_type, nir_tex_src_coord);
++   ASSERT_TRUE(nir_src_is_const(tex_dup->src[0].src));
++   ASSERT_EQ(nir_src_comp_as_int(tex_dup->src[0].src, 0), 30);
++   ASSERT_EQ(nir_src_comp_as_int(tex_dup->src[0].src, 1), 31);
++   ASSERT_EQ(tex_dup->src[1].src_type, nir_tex_src_lod);
++   ASSERT_TRUE(nir_src_is_const(tex_dup->src[1].src));
++   ASSERT_EQ(nir_src_as_int(tex_dup->src[1].src), 42);
++
++   ASSERT_EQ(alu_instr->type, nir_instr_type_alu);
++   nir_alu_instr *add_dup = nir_instr_as_alu(alu_instr);
++   ASSERT_EQ(add_dup->op, nir_op_iadd);
++   ASSERT_TRUE(nir_src_is_const(add_dup->src[0].src));
++   ASSERT_TRUE(nir_src_is_const(add_dup->src[1].src));
++   for (unsigned c = 0; c < 4; c++) {
++      ASSERT_EQ(nir_src_comp_as_int(add_dup->src[0].src, c), 10 + (int)c);
++      ASSERT_EQ(nir_src_comp_as_int(add_dup->src[1].src, c), 20 + (int)c);
++   }
++   ASSERT_SWIZZLE_EQ(add_alu, add_dup, 4, 0);
++   ASSERT_SWIZZLE_EQ(add_alu, add_dup, 4, 1);
++}
+-- 
+2.43.0
+

@@ -1,0 +1,26 @@
+From cffc8db73e122e5814530a903070caf2fd9b40c5 Mon Sep 17 00:00:00 2001
+From: Press5elect <noreply@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 00:25:05 +0000
+Subject: [PATCH 8/9] build-radv: PS5 Mesa fb7307639eb (c9a92597421 with
+ PS5_Mesa main's 0a89f373 and 25771336 ported onto it)
+
+---
+ tools/build-radv.sh | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/tools/build-radv.sh b/tools/build-radv.sh
+index 89bc907..6bb4031 100644
+--- a/tools/build-radv.sh
++++ b/tools/build-radv.sh
+@@ -26,7 +26,7 @@ set -euo pipefail
+ 
+ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+ mesa_fork="${PS5_MESA_FORK:-$root/../PS5_Mesa}"
+-mesa_revision=${PS5_MESA_REVISION:-c9a92597421d43b83483a1b840a276f152b19f7e}
++mesa_revision=${PS5_MESA_REVISION:-fb7307639eb99fb7f004b1b9b46c5ee6320a3989}
+ variant=${1:-debug}
+ sdk="$root/.deps/native/ps5-payload-sdk"
+ source_tree="$root/.deps/work/radv-src"
+-- 
+2.43.0
+

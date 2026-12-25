@@ -1,0 +1,79 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 1 },
+  "configurePresets": [
+    {
+      "name": "pc-release",
+      "displayName": "PC (upstream desktop Cemu), Release",
+      "description": "Upstream's desktop build, unchanged (BUILD.md): vcpkg, wxWidgets. Proves the PS5 guards do not break the PC.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/pc-release",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "pc-debug",
+      "inherits": "pc-release",
+      "displayName": "PC (upstream desktop Cemu), Debug",
+      "binaryDir": "${sourceDir}/build/pc-debug",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "ps5-release",
+      "displayName": "PlayStation 5 title, Release",
+      "description": "The console build (x86_64-sie-ps5). Needs ps5/tools/setup-sdk.sh and ps5/tools/build-deps.sh first; ps5/tools/build.sh runs everything.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/ps5-release",
+      "toolchainFile": "${sourceDir}/ps5/cmake/ps5-toolchain.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CEMU_PS5": "ON",
+        "ENABLE_VCPKG": "OFF"
+      }
+    },
+    {
+      "name": "ps5-debug",
+      "inherits": "ps5-release",
+      "displayName": "PlayStation 5 title, Debug",
+      "binaryDir": "${sourceDir}/build/ps5-debug",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "pc-core",
+      "displayName": "PC core without wxWidgets, Release",
+      "description": "Cemu's core libraries and the headless driver of the CPU test (ps5/tests/guest/host), no wxWidgets, no vcpkg: the PC reference of ps5/tests/guest. Libraries from the system or CEMU_HOST_PREFIX (ps5/docs/TESTING.md).",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/pc-core",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_PREFIX_PATH": "$env{CEMU_HOST_PREFIX}",
+        "ENABLE_VCPKG": "OFF",
+        "ENABLE_WXWIDGETS": "OFF",
+        "ENABLE_SDL": "OFF",
+        "ENABLE_CUBEB": "OFF",
+        "ENABLE_DISCORD_RPC": "OFF",
+        "ENABLE_HIDAPI": "OFF",
+        "ENABLE_LIBUSB": "OFF",
+        "ENABLE_BLUEZ": "OFF",
+        "ENABLE_WAYLAND": "OFF",
+        "ENABLE_FERAL_GAMEMODE": "OFF",
+        "CEMU_GUEST_TEST_HOST": "ON"
+      }
+    },
+    {
+      "name": "pc-ps5abi",
+      "inherits": "pc-core",
+      "displayName": "PC core with the PS5's recompiler ABI path, Release",
+      "description": "pc-core with CEMU_PS5_ABI_ON_HOST: the recompiler's host calls go through the PS5's MS-to-SysV thunks and its entry through the SysV prologue, as on the console.",
+      "binaryDir": "${sourceDir}/build/pc-ps5abi",
+      "cacheVariables": { "CEMU_PS5_ABI_ON_HOST": "ON" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "pc-release", "configurePreset": "pc-release" },
+    { "name": "pc-debug", "configurePreset": "pc-debug" },
+    { "name": "ps5-release", "configurePreset": "ps5-release" },
+    { "name": "ps5-debug", "configurePreset": "ps5-debug" },
+    { "name": "pc-core", "configurePreset": "pc-core", "targets": [ "cemu-guest-host" ] },
+    { "name": "pc-ps5abi", "configurePreset": "pc-ps5abi", "targets": [ "cemu-guest-host" ] }
+  ]
+}

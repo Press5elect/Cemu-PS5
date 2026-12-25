@@ -1,0 +1,794 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Press5elect <noreply@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 08:35:37 +0000
+Subject: [PATCH] util/cache_db: an owned database gathers its writes
+
+A database one process owns wrote each entry and its index entry as it came,
+two small writes. On a system that holds back a process that has written much
+(near a second a write), the disk cache's queue grew by thousands of entries,
+and closing the cache waited for all of them.
+
+Entries now go into memory, where lookups find them, and a thread writes them
+in pieces of a megabyte or more, or what is there after ten seconds: the
+entries first, then the index that names them. A close writes what is left for
+at most five seconds. At most 256 MB are held; beyond that new entries are not
+kept. mesa_cache_db_set_writer lets the program do the writing another way.
+
+An index's torn last entry no longer discards the database, and an entry read
+while the eviction score is counted no longer looks ages old.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/util/mesa_cache_db.c           | 398 +++++++++++++++++++++++++++--
+ src/util/mesa_cache_db.h           |  32 +++
+ src/util/mesa_cache_db_multipart.c | 114 +++++++++
+ 3 files changed, 527 insertions(+), 17 deletions(-)
+
+diff --git a/src/util/mesa_cache_db.c b/src/util/mesa_cache_db.c
+index aa069993..2696605c 100644
+--- a/src/util/mesa_cache_db.c
++++ b/src/util/mesa_cache_db.c
+@@ -11,6 +11,7 @@
+ 
+ #if DETECT_OS_WINDOWS == 0
+ 
++#include <errno.h>
+ #include <fcntl.h>
+ #include <stddef.h>
+ #include <stdlib.h>
+@@ -289,6 +290,59 @@ mesa_db_cache_entry_valid(struct mesa_cache_db_file_entry *entry)
+    return entry->size && entry->crc;
+ }
+ 
++static mesa_cache_db_writer db_writer;
++static int64_t db_deadline;
++
++/* What all the owned databases hold in memory to be written. A console that
++ * does not take the writes makes it grow: beyond this, new entries are not
++ * kept, rather than have the program wait for the disk. */
++#define MESA_DB_MAX_PENDING (256 * 1024 * 1024)
++static int64_t db_pending_bytes;
++
++void
++mesa_cache_db_set_writer(mesa_cache_db_writer writer)
++{
++   p_atomic_set(&db_writer, writer);
++}
++
++void
++mesa_cache_db_set_deadline(int64_t deadline)
++{
++   p_atomic_set(&db_deadline, deadline);
++}
++
++static bool
++mesa_db_past_deadline(void)
++{
++   const int64_t deadline = p_atomic_read(&db_deadline);
++   return deadline && os_time_get_nano() > deadline;
++}
++
++static bool
++mesa_db_pwrite(struct mesa_cache_db_file *file, uint64_t offset,
++               const void *data, size_t size)
++{
++   mesa_cache_db_writer writer = p_atomic_read(&db_writer);
++   const int fd = fileno(file->file);
++   const char *bytes = data;
++
++   if (writer)
++      return writer(file->path, fd, offset, data, size);
++
++   while (size) {
++      ssize_t n = pwrite(fd, bytes, size, offset);
++      if (n < 0 && errno == EINTR)
++         continue;
++      if (n <= 0)
++         return false;
++      bytes += n;
++      offset += n;
++      size -= n;
++   }
++
++   return true;
++}
++
+ static bool
+ mesa_db_update_index(struct mesa_cache_db *db)
+ {
+@@ -340,8 +394,10 @@ mesa_db_update_index(struct mesa_cache_db *db)
+       db->index.offset += sizeof(*index_entry);
+    }
+ 
++   /* an owned index may end in a part of an entry, written over later */
+    if (mesa_db_seek(db->index.file, db->index.offset) &&
+-       db->index.offset == file_length)
++       (db->index.offset == file_length ||
++        (db->owned && file_length - db->index.offset < sizeof(*index_entry))))
+       ret = true;
+ 
+ error:
+@@ -495,16 +551,21 @@ mesa_db_write_times(struct mesa_cache_db *db)
+          continue;
+ 
+       i = (hash_entry->index_db_file_offset - header_size) / sizeof(*entries);
+-      if (i >= num_entries ||
+-          entries[i].cache_db_file_offset != hash_entry->cache_db_file_offset)
++      /* let go at the close, never written */
++      if (i >= num_entries)
++         continue;
++      if (entries[i].cache_db_file_offset != hash_entry->cache_db_file_offset)
+          goto out;
+ 
+       entries[i].last_access_time = hash_entry->last_access_time;
+    }
+ 
+-   if (!mesa_db_seek(db->index.file, header_size) ||
+-       !mesa_db_write_data(db->index.file, entries, num_entries * sizeof(*entries)) ||
+-       fflush(db->index.file))
++   if (!mesa_db_pwrite(&db->index, header_size, entries, num_entries * sizeof(*entries)))
++      goto out;
++
++   /* the stream's buffer holds the old times */
++   mesa_db_close_file(&db->index);
++   if (!mesa_db_reopen_file(&db->index))
+       goto out;
+ 
+    hash_table_foreach(&db->index_db->table, entry)
+@@ -812,6 +873,172 @@ cleanup:
+    return success;
+ }
+ 
++static bool
++mesa_db_pending_reserve(struct mesa_cache_db_pending *p, size_t more)
++{
++   size_t room = MAX2(p->room, 64 * 1024);
++
++   while (room < p->size + more)
++      room *= 2;
++
++   if (room != p->room) {
++      char *data = realloc(p->data, room);
++      if (!data)
++         return false;
++      p->data = data;
++      p->room = room;
++   }
++
++   return true;
++}
++
++static void
++mesa_db_pending_add(struct mesa_cache_db_pending *p, const void *data, size_t size)
++{
++   memcpy(p->data + p->size, data, size);
++   p->size += size;
++}
++
++static void
++mesa_db_pending_free(struct mesa_cache_db *db)
++{
++   for (unsigned i = 0; i < 2; i++) {
++      p_atomic_add(&db_pending_bytes, -(int64_t)db->cache_pending[i].size);
++      free(db->cache_pending[i].data);
++      free(db->index_pending[i].data);
++   }
++   memset(db->cache_pending, 0, sizeof(db->cache_pending));
++   memset(db->index_pending, 0, sizeof(db->index_pending));
++}
++
++/* Takes what was gathered to be written. Called with io_mtx and flock_mtx. */
++static bool
++mesa_db_pending_take(struct mesa_cache_db *db)
++{
++   if (!db->alive || !db->cache_pending[0].size)
++      return false;
++
++   simple_mtx_lock(&db->index_mtx);
++   SWAP(db->cache_pending[0], db->cache_pending[1]);
++   SWAP(db->index_pending[0], db->index_pending[1]);
++   simple_mtx_unlock(&db->index_mtx);
++
++   return true;
++}
++
++/* Writes what was taken, the entries before the index that names them, so a
++ * process that ends in between leaves a sound database. Called with io_mtx;
++ * lookups find the entries in memory meanwhile. */
++static bool
++mesa_db_pending_write(struct mesa_cache_db *db)
++{
++   const struct mesa_cache_db_pending *cache = &db->cache_pending[1];
++   const struct mesa_cache_db_pending *index = &db->index_pending[1];
++   const struct mesa_index_db_file_entry *entries = (void *)index->data;
++   const size_t num_entries = index->size / sizeof(*entries);
++   const size_t piece = 4 * 1024 * 1024;
++   size_t done = 0, i = 0;
++   bool success = true;
++
++   while (success && i < num_entries) {
++      size_t end = done;
++
++      if (mesa_db_past_deadline())
++         break;
++
++      do {
++         end += blob_file_size(entries[i++].size);
++      } while (i < num_entries && end - done < piece);
++
++      success = mesa_db_pwrite(&db->cache, cache->offset + done,
++                               cache->data + done, end - done);
++      done = end;
++   }
++
++   if (success && i)
++      success = mesa_db_pwrite(&db->index, index->offset, index->data,
++                               i * sizeof(*entries));
++
++   simple_mtx_lock(&db->index_mtx);
++   p_atomic_add(&db_pending_bytes, -(int64_t)cache->size);
++   for (unsigned j = 0; j < 2; j++) {
++      struct mesa_cache_db_pending *p = j ? &db->index_pending[1] : &db->cache_pending[1];
++      p->size = 0;
++      /* a burst's memory is given back */
++      if (p->room > piece) {
++         free(p->data);
++         p->data = NULL;
++         p->room = 0;
++      }
++   }
++   simple_mtx_unlock(&db->index_mtx);
++
++   return success;
++}
++
++void
++mesa_cache_db_flush(struct mesa_cache_db *db, size_t min_size, int64_t max_age)
++{
++   bool taken = false;
++
++   if (!db->owned)
++      return;
++
++   simple_mtx_lock(&db->io_mtx);
++
++   simple_mtx_lock(&db->flock_mtx);
++   if (db->cache_pending[0].size >= min_size ||
++       os_time_get_nano() - db->pending_since >= max_age)
++      taken = mesa_db_pending_take(db);
++   simple_mtx_unlock(&db->flock_mtx);
++
++   if (taken && !mesa_db_pending_write(db)) {
++      simple_mtx_lock(&db->flock_mtx);
++      mesa_db_zap(db);
++      simple_mtx_unlock(&db->flock_mtx);
++   }
++
++   simple_mtx_unlock(&db->io_mtx);
++}
++
++/* Bytes of an entry that is not in the file yet. Called with index_mtx. */
++static const char *
++mesa_db_pending_find(struct mesa_cache_db *db, uint64_t offset, size_t size)
++{
++   for (unsigned i = 0; i < 2; i++) {
++      const struct mesa_cache_db_pending *p = &db->cache_pending[i];
++      if (p->size && offset >= p->offset && offset + size <= p->offset + p->size)
++         return p->data + (offset - p->offset);
++   }
++
++   return NULL;
++}
++
++/* The ends of an owned database's files, what was gathered included: after
++ * the last entry the index names, over what a process that ended while it
++ * wrote has left there. Called with flock_mtx. */
++static bool
++mesa_db_find_ends(struct mesa_cache_db *db)
++{
++   if (db->ends_known)
++      return true;
++
++   db->cache_end = sizeof(struct mesa_db_file_header);
++   db->index_end = sizeof(struct mesa_db_file_header);
++
++   hash_table_foreach(&db->index_db->table, entry) {
++      const struct mesa_index_db_hash_entry *hash_entry = entry->data;
++      db->cache_end = MAX2(db->cache_end, hash_entry->cache_db_file_offset +
++                                          blob_file_size(hash_entry->size));
++      db->index_end = MAX2(db->index_end, hash_entry->index_db_file_offset +
++                                          sizeof(struct mesa_index_db_file_entry));
++   }
++   db->ends_known = true;
++
++   return true;
++}
++
++/* Called with flock_mtx, and io_mtx besides it for an owned database. */
+ static bool
+ mesa_db_compact(struct mesa_cache_db *db, int64_t blob_size,
+                 struct mesa_index_db_hash_entry *remove_entry)
+@@ -821,6 +1048,16 @@ mesa_db_compact(struct mesa_cache_db *db, int64_t blob_size,
+    if (!db->owned)
+       return mesa_db_compact_locked(db, blob_size, remove_entry);
+ 
++   /* it works on the files: all of the database is there first, and no
++    * stream's buffer holds what was there before */
++   if (mesa_db_pending_take(db) && !mesa_db_pending_write(db))
++      return false;
++   mesa_db_close_file(&db->cache);
++   mesa_db_close_file(&db->index);
++   if (!mesa_db_reopen_file(&db->cache) || !mesa_db_reopen_file(&db->index))
++      return false;
++   db->ends_known = false;
++
+    /* A compaction moves the entries: no lookup starts while it runs, and the
+     * reads under way end first. */
+    simple_mtx_lock(&db->index_mtx);
+@@ -863,6 +1100,7 @@ mesa_cache_db_open_impl(struct mesa_cache_db *db, const char *cache_path, bool o
+ 
+    simple_mtx_init(&db->flock_mtx, mtx_plain);
+    simple_mtx_init(&db->index_mtx, mtx_plain);
++   simple_mtx_init(&db->io_mtx, mtx_plain);
+ 
+    db->index_db = _mesa_hash_table_u64_create(NULL);
+    if (!db->index_db)
+@@ -876,6 +1114,7 @@ mesa_cache_db_open_impl(struct mesa_cache_db *db, const char *cache_path, bool o
+ destroy_hash:
+    _mesa_hash_table_u64_destroy(db->index_db);
+ destroy_mtx:
++   simple_mtx_destroy(&db->io_mtx);
+    simple_mtx_destroy(&db->index_mtx);
+    simple_mtx_destroy(&db->flock_mtx);
+ 
+@@ -925,13 +1164,17 @@ mesa_db_wipe_path(const char *cache_path)
+ void
+ mesa_cache_db_close(struct mesa_cache_db *db)
+ {
+-   if (db->owned && db->alive && db->stale_times) {
++   mesa_cache_db_flush(db, 0, 0);
++   mesa_db_pending_free(db);
++
++   if (db->owned && db->alive && db->stale_times && !mesa_db_past_deadline()) {
+       simple_mtx_lock(&db->flock_mtx);
+       mesa_db_write_times(db);
+       simple_mtx_unlock(&db->flock_mtx);
+    }
+ 
+    _mesa_hash_table_u64_destroy(db->index_db);
++   simple_mtx_destroy(&db->io_mtx);
+    simple_mtx_destroy(&db->index_mtx);
+    simple_mtx_destroy(&db->flock_mtx);
+    ralloc_free(db->mem_ctx);
+@@ -998,10 +1241,17 @@ mesa_cache_db_read_entry_owned(struct mesa_cache_db *db,
+    }
+    hash_entry->last_access_time = now;
+ 
++   data = malloc(length);
++
++   const char *pending = mesa_db_pending_find(db, offset, length);
++   if (pending && data) {
++      memcpy(data, pending, length);
++      done = length;
++   }
++
+    p_atomic_inc(&db->readers);
+    simple_mtx_unlock(&db->index_mtx);
+ 
+-   data = malloc(length);
+    while (data && done < length) {
+       ssize_t got = pread(db->lock_fds[0], data + done, length - done, offset + done);
+       if (got < 0 && errno == EINTR)
+@@ -1035,10 +1285,12 @@ mesa_cache_db_read_entry_owned(struct mesa_cache_db *db,
+ 
+    if (!valid) {
+       free(data);
++      simple_mtx_lock(&db->io_mtx);
+       simple_mtx_lock(&db->flock_mtx);
+       if (db->alive && db->uuid == uuid)
+          mesa_db_zap(db);
+       simple_mtx_unlock(&db->flock_mtx);
++      simple_mtx_unlock(&db->io_mtx);
+       return NULL;
+    }
+ 
+@@ -1135,11 +1387,104 @@ mesa_cache_db_eviction_size(struct mesa_cache_db *db)
+    return db->max_cache_size / 2 - sizeof(struct mesa_db_file_header);
+ }
+ 
++/* A write to an owned database: into memory (mesa_cache_db_flush writes it). */
++static bool
++mesa_cache_db_entry_write_owned(struct mesa_cache_db *db,
++                                const uint8_t *cache_key_160bit,
++                                const void *blob, size_t blob_size)
++{
++   const uint64_t hash = to_mesa_cache_db_hash(cache_key_160bit);
++   const uint32_t file_size = blob_file_size(blob_size);
++   struct mesa_index_db_hash_entry *hash_entry;
++   struct mesa_cache_db_file_entry cache_entry;
++   struct mesa_index_db_file_entry index_entry;
++   bool success = false;
++
++   if (p_atomic_read(&db_pending_bytes) + file_size > MESA_DB_MAX_PENDING)
++      return false;
++
++   simple_mtx_lock(&db->flock_mtx);
++
++   if (!db->alive || !mesa_db_find_ends(db))
++      goto out;
++
++   if (db->cache_end + file_size - sizeof(struct mesa_db_file_header) > db->max_cache_size) {
++      bool compacted = true;
++
++      simple_mtx_unlock(&db->flock_mtx);
++      simple_mtx_lock(&db->io_mtx);
++      simple_mtx_lock(&db->flock_mtx);
++      if (db->alive &&
++          db->cache_end + file_size - sizeof(struct mesa_db_file_header) > db->max_cache_size) {
++         compacted = mesa_db_compact(db, MAX2(blob_size, mesa_cache_db_eviction_size(db)), NULL);
++         if (!compacted)
++            mesa_db_zap(db);
++      }
++      simple_mtx_unlock(&db->io_mtx);
++
++      if (!db->alive || !compacted || !mesa_db_find_ends(db))
++         goto out;
++   }
++
++   if (_mesa_hash_table_u64_search(db->index_db, hash))
++      goto out;
++
++   memcpy(cache_entry.key, cache_key_160bit, sizeof(cache_entry.key));
++   cache_entry.crc = util_hash_crc32(blob, blob_size);
++   cache_entry.size = blob_size;
++
++   index_entry.hash = hash;
++   index_entry.size = blob_size;
++   index_entry.last_access_time = mesa_db_now();
++   index_entry.cache_db_file_offset = db->cache_end;
++
++   simple_mtx_lock(&db->index_mtx);
++
++   hash_entry = ralloc(db->mem_ctx, struct mesa_index_db_hash_entry);
++   if (hash_entry &&
++       mesa_db_pending_reserve(&db->cache_pending[0], file_size) &&
++       mesa_db_pending_reserve(&db->index_pending[0], sizeof(index_entry))) {
++      hash_entry->cache_db_file_offset = index_entry.cache_db_file_offset;
++      hash_entry->index_db_file_offset = db->index_end;
++      hash_entry->last_access_time = index_entry.last_access_time;
++      hash_entry->size = index_entry.size;
++      hash_entry->evicted = false;
++      hash_entry->time_dirty = false;
++
++      if (!db->cache_pending[0].size) {
++         db->cache_pending[0].offset = db->cache_end;
++         db->index_pending[0].offset = db->index_end;
++         db->pending_since = os_time_get_nano();
++      }
++      mesa_db_pending_add(&db->cache_pending[0], &cache_entry, sizeof(cache_entry));
++      mesa_db_pending_add(&db->cache_pending[0], blob, blob_size);
++      mesa_db_pending_add(&db->index_pending[0], &index_entry, sizeof(index_entry));
++      p_atomic_add(&db_pending_bytes, file_size);
++      db->cache_end += file_size;
++      db->index_end += sizeof(index_entry);
++
++      _mesa_hash_table_u64_insert(db->index_db, hash, hash_entry);
++      success = true;
++   } else {
++      ralloc_free(hash_entry);
++   }
++
++   simple_mtx_unlock(&db->index_mtx);
++
++out:
++   simple_mtx_unlock(&db->flock_mtx);
++
++   return success;
++}
++
+ bool
+ mesa_cache_db_entry_write(struct mesa_cache_db *db,
+                           const uint8_t *cache_key_160bit,
+                           const void *blob, size_t blob_size)
+ {
++   if (db->owned)
++      return mesa_cache_db_entry_write_owned(db, cache_key_160bit, blob, blob_size);
++
+    uint64_t hash = to_mesa_cache_db_hash(cache_key_160bit);
+    struct mesa_index_db_hash_entry *hash_entry = NULL;
+    struct mesa_cache_db_file_entry cache_entry;
+@@ -1151,7 +1496,7 @@ mesa_cache_db_entry_write(struct mesa_cache_db *db,
+    if (!db->alive)
+       goto fail;
+ 
+-   if (!db->owned && mesa_db_uuid_changed(db) && !mesa_db_reload(db))
++   if (mesa_db_uuid_changed(db) && !mesa_db_reload(db))
+       goto fail_fatal;
+ 
+    if (!mesa_db_seek_end(db->cache.file))
+@@ -1161,7 +1506,7 @@ mesa_cache_db_entry_write(struct mesa_cache_db *db,
+       if (!mesa_db_compact(db, MAX2(blob_size, mesa_cache_db_eviction_size(db)),
+                            NULL))
+          goto fail_fatal;
+-   } else if (!db->owned) {
++   } else {
+       if (!mesa_db_update_index(db))
+          goto fail_fatal;
+    }
+@@ -1206,11 +1551,7 @@ mesa_cache_db_entry_write(struct mesa_cache_db *db,
+ 
+    db->index.offset = ftell(db->index.file);
+ 
+-   if (db->owned)
+-      simple_mtx_lock(&db->index_mtx);
+    _mesa_hash_table_u64_insert(db->index_db, hash, hash_entry);
+-   if (db->owned)
+-      simple_mtx_unlock(&db->index_mtx);
+ 
+    mesa_db_unlock(db);
+ 
+@@ -1234,8 +1575,16 @@ mesa_cache_db_entry_remove(struct mesa_cache_db *db,
+    struct mesa_cache_db_file_entry cache_entry;
+    struct mesa_index_db_hash_entry *hash_entry;
+ 
+-   if (!mesa_db_lock(db))
+-      return NULL;
++   if (db->owned)
++      simple_mtx_lock(&db->io_mtx);
++   if (!mesa_db_lock(db)) {
++      if (db->owned)
++         simple_mtx_unlock(&db->io_mtx);
++      return false;
++   }
++
++   if (db->owned && mesa_db_pending_take(db) && !mesa_db_pending_write(db))
++      goto fail_fatal;
+ 
+    if (!db->alive)
+       goto fail;
+@@ -1259,6 +1608,8 @@ mesa_cache_db_entry_remove(struct mesa_cache_db *db,
+       goto fail_fatal;
+ 
+    mesa_db_unlock(db);
++   if (db->owned)
++      simple_mtx_unlock(&db->io_mtx);
+ 
+    return true;
+ 
+@@ -1266,6 +1617,8 @@ fail_fatal:
+    mesa_db_zap(db);
+ fail:
+    mesa_db_unlock(db);
++   if (db->owned)
++      simple_mtx_unlock(&db->io_mtx);
+ 
+    return false;
+ }
+@@ -1275,6 +1628,15 @@ mesa_cache_db_has_space(struct mesa_cache_db *db, size_t blob_size)
+ {
+    bool has_space;
+ 
++   if (db->owned) {
++      simple_mtx_lock(&db->flock_mtx);
++      has_space = mesa_db_find_ends(db) &&
++                  db->cache_end + blob_file_size(blob_size) -
++                  sizeof(struct mesa_db_file_header) <= db->max_cache_size;
++      simple_mtx_unlock(&db->flock_mtx);
++      return has_space;
++   }
++
+    if (!mesa_db_lock(db))
+       return false;
+ 
+@@ -1345,7 +1707,9 @@ mesa_cache_db_eviction_score(struct mesa_cache_db *db)
+       simple_mtx_unlock(&db->index_mtx);
+ 
+    for (i = 0; eviction_size > 0 && i < num_entries; i++) {
+-      uint64_t entry_age = mesa_db_now() - entries[i]->last_access_time;
++      /* read meanwhile, or the clock was set back: new */
++      const uint64_t now = mesa_db_now(), last = entries[i]->last_access_time;
++      uint64_t entry_age = now > last ? now - last : 0;
+       unsigned entry_size = blob_file_size(entries[i]->size);
+ 
+       /* Eviction score is a sum of weighted cache entry sizes,
+diff --git a/src/util/mesa_cache_db.h b/src/util/mesa_cache_db.h
+index 5b1de24a..86b54a46 100644
+--- a/src/util/mesa_cache_db.h
++++ b/src/util/mesa_cache_db.h
+@@ -53,8 +53,27 @@ struct mesa_cache_db {
+     * and whether one of them was more than a day old there. */
+    unsigned dirty_times;
+    bool stale_times;
++   /* Owned: entries gathered in memory and written in large pieces by
++    * mesa_cache_db_flush: [0] takes the new ones, [1] is being written. The
++    * end of each file counts them. io_mtx is held by whoever writes the files
++    * and is taken before flock_mtx. */
++   simple_mtx_t io_mtx;
++   struct mesa_cache_db_pending {
++      char *data;
++      size_t size, room;
++      uint64_t offset;
++   } cache_pending[2], index_pending[2];
++   uint64_t cache_end, index_end;
++   bool ends_known;
++   int64_t pending_since;
+ };
+ 
++/* How an owned database's files are written: `size` bytes at `offset` of the
++ * file `path`, which `fd` has open. NULL: pwrite. For a system that holds back
++ * a process's own writes and has another way. False: not written. */
++typedef bool (*mesa_cache_db_writer)(const char *path, int fd, uint64_t offset,
++                                     const void *data, size_t size);
++
+ #if DETECT_OS_WINDOWS == 0
+ bool
+ mesa_cache_db_open(struct mesa_cache_db *db, const char *cache_path);
+@@ -66,6 +85,19 @@ mesa_cache_db_open_exclusive(struct mesa_cache_db *db, const char *cache_path);
+ void
+ mesa_cache_db_close(struct mesa_cache_db *db);
+ 
++void
++mesa_cache_db_set_writer(mesa_cache_db_writer writer);
++
++/* Owned: writes what was gathered, once it is min_size bytes or max_age old
++ * (ns). */
++void
++mesa_cache_db_flush(struct mesa_cache_db *db, size_t min_size, int64_t max_age);
++
++/* When the owned databases' writes must end (os_time_get_nano; 0: never):
++ * entries not written by then are let go, to be made again another time. */
++void
++mesa_cache_db_set_deadline(int64_t deadline);
++
+ void
+ mesa_cache_db_set_size_limit(struct mesa_cache_db *db,
+                              uint64_t max_cache_size);
+diff --git a/src/util/mesa_cache_db_multipart.c b/src/util/mesa_cache_db_multipart.c
+index 0b96b831..d3ebb5ea 100644
+--- a/src/util/mesa_cache_db_multipart.c
++++ b/src/util/mesa_cache_db_multipart.c
+@@ -12,6 +12,8 @@
+ #include "mesa_cache_db_multipart.h"
+ #include "u_atomic.h"
+ #include "u_debug.h"
++#include "u_thread.h"
++#include "os_time.h"
+ 
+ /* A PS5 title's cache is in its own folder, used by it alone. */
+ #if defined(__PROSPERO__)
+@@ -37,6 +39,111 @@ static struct owned_part *owned_parts;
+  * changes, when this process alone makes them (exclusive). */
+ static unsigned parts_opened;
+ 
++/* Writes what the owned parts gathered: large pieces at a time, or what is
++ * there after some seconds, on a thread of its own, so nobody waits for a
++ * console that holds writes back. It runs while a cache is open. */
++static mtx_t flusher_lock;
++static cnd_t flusher_wake;
++static once_flag flusher_once = ONCE_FLAG_INIT;
++static unsigned flusher_users;
++static bool flusher_quit, flusher_runs;
++static thrd_t flusher;
++
++static void
++owned_part_close(struct mesa_cache_db *db);
++
++static int
++flusher_main(void *unused)
++{
++   u_thread_setname("disk$:flush");
++
++   mtx_lock(&flusher_lock);
++   while (!flusher_quit) {
++      struct timespec until;
++      timespec_get(&until, TIME_UTC);
++      until.tv_nsec += 500 * 1000000;
++      if (until.tv_nsec >= 1000000000) {
++         until.tv_sec++;
++         until.tv_nsec -= 1000000000;
++      }
++      cnd_timedwait(&flusher_wake, &flusher_lock, &until);
++      if (flusher_quit)
++         break;
++      mtx_unlock(&flusher_lock);
++
++      /* each part in turn, held open by a reference meanwhile */
++      for (unsigned n = 0;; n++) {
++         struct mesa_cache_db *db = NULL;
++         unsigned i = 0;
++
++         simple_mtx_lock(&owned_parts_lock);
++         for (struct owned_part *p = owned_parts; p; p = p->next) {
++            if (i++ == n) {
++               p->refs++;
++               db = p->db;
++               break;
++            }
++         }
++         simple_mtx_unlock(&owned_parts_lock);
++         if (!db)
++            break;
++
++         mesa_cache_db_flush(db, 1024 * 1024, 10ll * 1000000000);
++         owned_part_close(db);
++      }
++
++      mtx_lock(&flusher_lock);
++   }
++   mtx_unlock(&flusher_lock);
++
++   return 0;
++}
++
++static void
++flusher_init(void)
++{
++   mtx_init(&flusher_lock, mtx_plain);
++   cnd_init(&flusher_wake);
++}
++
++static simple_mtx_t flusher_users_lock = SIMPLE_MTX_INITIALIZER;
++
++static void
++flusher_add_user(void)
++{
++   call_once(&flusher_once, flusher_init);
++   simple_mtx_lock(&flusher_users_lock);
++   if (flusher_users++ == 0) {
++      mesa_cache_db_set_deadline(0);
++      flusher_quit = false;
++      flusher_runs = u_thread_create(&flusher, flusher_main, NULL) == thrd_success;
++   }
++   simple_mtx_unlock(&flusher_users_lock);
++}
++
++static void
++flusher_remove_user(void)
++{
++   simple_mtx_lock(&flusher_users_lock);
++   if (--flusher_users) {
++      simple_mtx_unlock(&flusher_users_lock);
++      return;
++   }
++
++   /* A console that holds writes back must not hold the program's end back:
++    * for all the parts together, the writes get some seconds. */
++   mesa_cache_db_set_deadline(os_time_get_nano() + 5ll * 1000000000);
++   if (flusher_runs) {
++      mtx_lock(&flusher_lock);
++      flusher_quit = true;
++      cnd_signal(&flusher_wake);
++      mtx_unlock(&flusher_lock);
++      thrd_join(flusher, NULL);
++      flusher_runs = false;
++   }
++   simple_mtx_unlock(&flusher_users_lock);
++}
++
+ static struct mesa_cache_db *
+ owned_part_open(const char *path)
+ {
+@@ -113,6 +220,8 @@ mesa_cache_db_multipart_open(struct mesa_cache_db_multipart *db,
+    }
+ 
+    simple_mtx_init(&db->lock, mtx_plain);
++   if (db->exclusive)
++      flusher_add_user();
+ 
+    return true;
+ #endif
+@@ -236,6 +345,11 @@ mesa_cache_db_multipart_init_part(struct mesa_cache_db_multipart *db,
+ void
+ mesa_cache_db_multipart_close(struct mesa_cache_db_multipart *db)
+ {
++#if !DETECT_OS_WINDOWS
++   if (db->exclusive)
++      flusher_remove_user();
++#endif
++
+    while (db->num_parts--) {
+       if (!db->parts[db->num_parts])
+          continue;
+-- 
+2.43.0
+

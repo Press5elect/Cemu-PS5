@@ -1,0 +1,106 @@
+From 34ed705ab65d699cc01326e75564ece7bf050862 Mon Sep 17 00:00:00 2001
+From: Press5elect <noreply@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 12:00:00 +0000
+Subject: [PATCH 11/11] build-radv: the build id from PS5_RADV_BUILD_ID, paths
+ relative to the checkout, provenance without the fork's path
+
+A title that builds the same Mesa tree from another commit passes a build id
+made from the content (PS5_RADV_BUILD_ID), so the shader cache key is the same
+on every machine. -ffile-prefix-map writes paths under this checkout relative
+to it. PROVENANCE.txt drops the fork's absolute path and names the revision's
+tree, this checkout's tree, the build id and the host compilers (clang, LLVM,
+libclc, SPIRV-LLVM-Translator) and the cross compiler.
+---
+ tools/build-radv.sh | 34 ++++++++++++++++++++++++++++------
+ 1 file changed, 28 insertions(+), 6 deletions(-)
+
+diff --git a/tools/build-radv.sh b/tools/build-radv.sh
+index 12649c8..9d99784 100644
+--- a/tools/build-radv.sh
++++ b/tools/build-radv.sh
+@@ -21,12 +21,22 @@
+ # Titles link the archive with tools/radv-link.sh. While a change to the fork
+ # is being worked on, RADV_ARCHIVE can name the fork's own build instead
+ # (../PS5_Mesa/build-ps5/src/amd/vulkan/libvulkan_radeon.a).
++#
++# The build id (the shader cache's key) is the revision unless PS5_RADV_BUILD_ID
++# gives another hex string: a title building the same sources from another
++# commit (the same tree) passes one made from the content, so every machine
++# gets the same id. Paths under this checkout are written relative to it
++# (-ffile-prefix-map), so the archive does not depend on where it was built.
++# PROVENANCE.txt names the revision, its tree, this checkout's tree, the build
++# id and the host compilers the build used.
+ 
+ set -euo pipefail
+ 
+ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+ mesa_fork="${PS5_MESA_FORK:-$root/../PS5_Mesa}"
+ mesa_revision=${PS5_MESA_REVISION:-1b4286c66ca0f17c5eaed99ed5407077830bba97}
++build_id=${PS5_RADV_BUILD_ID:-$mesa_revision}
++[[ $build_id =~ ^([0-9a-f]{2})+$ ]] || { echo "PS5_RADV_BUILD_ID must be hex digits in pairs: $build_id" >&2; exit 2; }
+ variant=${1:-debug}
+ sdk="$root/.deps/native/ps5-payload-sdk"
+ source_tree="$root/.deps/work/radv-src"
+@@ -50,6 +60,7 @@ ninja=${NINJA:-$(command -v ninja || echo "$HOME/.local/bin/ninja")}
+ command -v rsync > /dev/null || { echo "rsync is needed" >&2; exit 2; }
+ [[ -f $sdk/.ps5-sdk-revision ]] || { echo "run tools/setup-native-dependencies.sh first" >&2; exit 2; }
+ if [[ -f $install/PROVENANCE.txt ]] && grep -q "^revision: $mesa_revision$" "$install/PROVENANCE.txt" &&
++    grep -q "^build id: $build_id$" "$install/PROVENANCE.txt" &&
+     grep -q "^sdk: $(cat "$sdk/.ps5-sdk-revision")$" "$install/PROVENANCE.txt"; then
+     echo "==> [radv] $install is RADV ($variant) at ${mesa_revision:0:12}"
+     exit 0
+@@ -102,21 +113,22 @@ options=(-Dvulkan-drivers=amd -Dgallium-drivers= -Dplatforms= -Dradv-winsys=ps5
+     -Dglx=disabled -Degl=disabled -Dgbm=disabled -Dopengl=false -Dgles1=disabled -Dgles2=disabled
+     -Dvalgrind=disabled -Dlibunwind=disabled -Dzstd=disabled -Dzlib=enabled --force-fallback-for=zlib
+     -Dexpat=disabled -Dxmlconfig=disabled -Dshader-cache=enabled -Dbuild-tests=false -Dvulkan-layers= -Dtools=
+-    -Dmesa-clc=system)
++    -Dmesa-clc=system
++    "-Dc_args=-ffile-prefix-map=$root/=" "-Dcpp_args=-ffile-prefix-map=$root/=")
+ if [[ ! -f $build/build.ninja || $(cat "$build/.radv-options" 2>/dev/null) != "${options[*]}" ]]; then
+     # A tree configured with other options starts again from them.
+     wipe=()
+     [[ -f $build/build.ninja ]] && wipe=(--wipe)
+     "$meson" setup "${wipe[@]}" "$build" "$source_tree" \
+         --cross-file "$constants" --cross-file "$root/tooling/radv/ps5-cross.ini" \
+-        "${options[@]}" -Dradv-build-id="$mesa_revision" > "$build.setup.log" 2>&1 ||
++        "${options[@]}" -Dradv-build-id="$build_id" > "$build.setup.log" 2>&1 ||
+         { tail -20 "$build.setup.log" >&2; exit 1; }
+-elif [[ $(cat "$build/.radv-build-id" 2>/dev/null) != "$mesa_revision" ]]; then
+-    "$meson" configure "$build" -Dradv-build-id="$mesa_revision" > "$build.setup.log" 2>&1 ||
++elif [[ $(cat "$build/.radv-build-id" 2>/dev/null) != "$build_id" ]]; then
++    "$meson" configure "$build" -Dradv-build-id="$build_id" > "$build.setup.log" 2>&1 ||
+         { tail -20 "$build.setup.log" >&2; exit 1; }
+ fi
+ printf '%s\n' "${options[*]}" > "$build/.radv-options"
+-printf '%s\n' "$mesa_revision" > "$build/.radv-build-id"
++printf '%s\n' "$build_id" > "$build/.radv-build-id"
+ "$ninja" -C "$build" src/amd/vulkan/libvulkan_radeon.a > "$build.log" 2>&1 ||
+     { grep -E "error|FAILED" "$build.log" | head -20 >&2; exit 1; }
+ 
+@@ -125,12 +137,22 @@ mkdir -p "$install/lib" "$install/include"
+ cp "$build/src/amd/vulkan/libvulkan_radeon.a" "$install/lib/libvulkan_radeon.ps5.a"
+ cp -r "$source_tree/include/vulkan" "$install/include/vulkan"
+ cp -r "$source_tree/include/vk_video" "$install/include/vk_video" 2>/dev/null || true
++version() { "$@" 2>/dev/null | head -1 || true; }
++own_tree=$(git -C "$root" rev-parse HEAD^{tree} 2>/dev/null || echo unknown)
++[[ -n $(git -C "$root" status --porcelain 2>/dev/null) ]] && own_tree+=" (uncommitted changes)"
+ cat > "$install/PROVENANCE.txt" <<PROV
+ RADV for the PlayStation 5, built by tools/build-radv.sh $variant
+-fork: $mesa_fork
+ revision: $mesa_revision
++tree: $(git -C "$mesa_fork" rev-parse "$mesa_revision^{tree}")
++build id: $build_id
++ps5-vulkan tree: $own_tree
+ assertions: $([[ $ndebug == true ]] && echo off || echo on)
+ sdk: $(cat "$sdk/.ps5-sdk-revision")
++cross compiler: $(version "$sdk/bin/prospero-clang" --version)
++host clang: $(version clang --version)
++host llvm: $(version llvm-config --version)
++host libclc: $(version pkg-config --modversion libclc)
++host SPIRV-LLVM-Translator: $(version pkg-config --modversion LLVMSPIRVLib)
+ archive sha256: $(sha256sum "$install/lib/libvulkan_radeon.ps5.a" | cut -d' ' -f1)
+ PROV
+ echo "==> [radv] built RADV ($variant) at ${mesa_revision:0:12} into $install"
+-- 
+2.43.0
+

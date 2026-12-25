@@ -1,0 +1,64 @@
+From: Press5elect
+Subject: [PATCH] platform: the number of title heap arenas set at run time (8 until set, 64 at most)
+
+The heap gives threads eight arenas round robin, so more than eight compile threads wait on each
+other's locks. Found and measured on the console in the RPCS3 PS5 port, where this patch comes from
+(2026-12-02): 9 of 13 compile threads were waiting in mspace_malloc and mspace_free with 8 arenas, 1 of
+13 with 32. Its build with 64 stopped, cause not known: 32 is what a title should ask for.
+(Over PS5_PayloadSDK 88d6e41.)
+---
+diff -ru sdk-a/platform/include/ps5platform/heap.h sdk-b/platform/include/ps5platform/heap.h
+--- a/platform/include/ps5platform/heap.h	2026-12-02 16:29:43.782735283 +0000
++++ b/platform/include/ps5platform/heap.h	2026-12-02 16:29:55.587250059 +0000
+@@ -76,6 +76,11 @@
+ #define PS5_HEAP_TRIM 1
+ void ps5_heap_trim(void);
+ 
++/* How many arenas threads are given round robin from now on: 1 to 64 (8 until set). Threads that
++ * already have an arena keep it. Returns the number in use after the call. A title
++ * with many compile threads raises it at its start, so that they do not wait on each other's arenas. */
++unsigned ps5_heap_set_arenas(unsigned count);
++
+ void ps5_heap_stats(struct ps5_heap_stats *stats);
+ 
+ /* A title's own look at what it allocates (a profile of its heap by caller):
+diff -ru sdk-a/platform/src/heap.c sdk-b/platform/src/heap.c
+--- a/platform/src/heap.c	2026-12-02 16:29:43.783302309 +0000
++++ b/platform/src/heap.c	2026-12-02 16:29:55.587464012 +0000
+@@ -75,7 +75,10 @@
+ static uintptr_t range_base;
+ static size_t range_bytes;
+ 
+-#define HEAP_ARENAS 8
++#define HEAP_ARENAS 64           /* the most (arrays); arenas are made at their first use */
++#define HEAP_DEFAULT_ARENAS 8
++
++static unsigned heap_arena_count = HEAP_DEFAULT_ARENAS;
+ 
+ /* 0 none, 1 in progress, 2 ready, 3 refused. */
+ static int range_state;
+@@ -248,7 +251,8 @@
+    pthread_once(&arena_key_once, make_arena_key);
+    uintptr_t slot = (uintptr_t)pthread_getspecific(arena_key);
+    if (slot == 0) {
+-      slot = __atomic_fetch_add(&arena_next, 1, __ATOMIC_RELAXED) % HEAP_ARENAS + 1;
++      slot = __atomic_fetch_add(&arena_next, 1, __ATOMIC_RELAXED) %
++                __atomic_load_n(&heap_arena_count, __ATOMIC_RELAXED) + 1;
+       pthread_setspecific(arena_key, (void *)slot);
+    }
+    const mspace space = arena((unsigned)slot - 1);
+@@ -290,6 +294,14 @@
+          stats->in_use_bytes += ps5p_mspace_in_use(arenas[i]);
+ }
+ 
++unsigned
++ps5_heap_set_arenas(unsigned count)
++{
++   if (count >= 1 && count <= HEAP_ARENAS)
++      __atomic_store_n(&heap_arena_count, count, __ATOMIC_RELAXED);
++   return __atomic_load_n(&heap_arena_count, __ATOMIC_RELAXED);
++}
++
+ void
+ ps5_heap_trim(void)
+ {

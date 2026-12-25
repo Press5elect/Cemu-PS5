@@ -1,0 +1,146 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Press5elect <noreply@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 07:15:14 +0000
+Subject: [PATCH 05/32] radv/ps5: a wait for the GPU ends soon after the GPU does
+
+A wait looks at the marker without pause for 1.5 ms. It then slept a
+millisecond at a time, so one of 2 to 4 ms, an emulator's wait for a
+picture at 3840x2160, ended half a millisecond to a millisecond after the
+GPU had finished. It now sleeps for a sixteenth of the time it has waited,
+between 50 us and 1 ms, and asks for less by what the system's sleeps last
+beyond what they are asked for. In a simulation of it a wait of 3 ms ends
+0.1 ms late on average, one of 16 ms 0.5 ms late with the processor free
+for 81 % of it.
+
+vkGetFenceStatus is a wait without any time: it no longer reads the clock.
+
+No shader is compiled differently.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/amd/vulkan/winsys/ps5/radv_ps5_sync.c   |  3 +-
+ src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c | 75 +++++++++++++++------
+ 2 files changed, 55 insertions(+), 23 deletions(-)
+
+diff --git a/src/amd/vulkan/winsys/ps5/radv_ps5_sync.c b/src/amd/vulkan/winsys/ps5/radv_ps5_sync.c
+index 065db71920a17d31dd4858cdf72494ed2e2c24e5..0107f8bd526df660f18b4e28888e30f8e28b528e 100644
+--- a/src/amd/vulkan/winsys/ps5/radv_ps5_sync.c
++++ b/src/amd/vulkan/winsys/ps5/radv_ps5_sync.c
+@@ -141,7 +141,8 @@ radv_ps5_sync_wait_many(struct vk_device *device, uint32_t wait_count, const str
+          mtx_unlock(&queue->sync_lock);
+          return VK_SUCCESS;
+       }
+-      const uint64_t now = os_time_get_nano();
++      /* A fence's status is a wait without any time: no clock is read for it. */
++      const uint64_t now = abs_timeout_ns ? os_time_get_nano() : 0;
+       if (now >= abs_timeout_ns) {
+          mtx_unlock(&queue->sync_lock);
+          return VK_TIMEOUT;
+diff --git a/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c b/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c
+index 5db6893fe2fee1d848aa5a61201f6eab30172703..76e9223d47eb72e1602cd1e1bccd79d98c40ef74 100644
+--- a/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c
++++ b/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c
+@@ -20,6 +20,7 @@ extern void ps5_title_breadcrumb(const char *text) __attribute__((weak));
+ #include "tools/radv_debug.h"
+ #include "util/os_time.h"
+ #include "util/u_atomic.h"
++#include "util/u_debug.h"
+ #include "util/u_math.h"
+ #include "ac_linux_drm.h"
+ #include "sid.h"
+@@ -93,40 +94,70 @@ radv_ps5_queue_poll(struct radv_ps5_queue *queue)
+  * means the GPU is not running it: the device is lost (ps5vk gives up after 2 s;
+  * a conformance run's heaviest cases need more). */
+ #define RADV_PS5_STALL_NS (UINT64_C(10) * 1000000000)
+-/* Before sleeping, the marker is checked in a loop for this long: most waits
+- * end well inside a millisecond (PS5_Vulkan R36). */
++/* A wait looks at the marker without pause for this long first: most waits end
++ * well inside a millisecond (PS5_Vulkan R36). */
+ #define RADV_PS5_SPIN_NS UINT64_C(1500000)
++/* A longer wait sleeps between looks, for a sixteenth of what it has waited so
++ * far within these bounds: it ends at most that much after the GPU did, and a
++ * wait of a whole frame still leaves the processor nearly all of the time. */
++#define RADV_PS5_NAP_SHARE 16
++#define RADV_PS5_NAP_MIN_NS UINT64_C(50000)
++#define RADV_PS5_NAP_MAX_NS UINT64_C(1000000)
++/* What the console's sleeps last beyond what was asked for, smoothed over the
++ * process's sleeps: a nap asks for that much less. */
++static uint64_t radv_ps5_nap_late_ns;
++
++/* Waits about nap_ns; now is the time at the call. */
++static void
++radv_ps5_nap(uint64_t now, uint64_t nap_ns)
++{
++   const uint64_t late = p_atomic_read(&radv_ps5_nap_late_ns);
++   if (nap_ns < late + RADV_PS5_NAP_MIN_NS / 2) {
++      /* The shortest sleep there is lasts longer than this nap may. A longer
++       * nap follows, so the sleeps are measured again. */
++      while (os_time_get_nano() - now < nap_ns)
++         __builtin_ia32_pause();
++      return;
++   }
++   const uint64_t asked = nap_ns - late;
++   radv_ps5_sleep_us((unsigned)(asked / 1000));
++   const uint64_t slept = os_time_get_nano() - now;
++   /* A thread that lost its processor for long says nothing about sleeps. */
++   const uint64_t over = MIN2(slept > asked ? slept - asked : 0, RADV_PS5_NAP_MAX_NS / 2);
++   p_atomic_set(&radv_ps5_nap_late_ns, (late * 7 + over) / 8);
++}
+ 
+ bool
+ radv_ps5_queue_wait_seq(struct radv_ps5_queue *queue, uint64_t seq, uint64_t abs_timeout_ns)
+ {
+-   uint64_t completed = radv_ps5_queue_poll(queue);
+-   if (completed >= seq)
++   uint64_t reached = radv_ps5_queue_poll(queue);
++   if (reached >= seq)
+       return true;
+-   uint64_t now = os_time_get_nano();
+-   const uint64_t spin_until = now + RADV_PS5_SPIN_NS;
+-   uint64_t progress_at = now;
+-   uint64_t last = completed;
+-   for (;;) {
+-      completed = radv_ps5_queue_poll(queue);
+-      if (completed >= seq)
++   const uint64_t begin = os_time_get_nano();
++   uint64_t now = begin;
++   uint64_t moved_at = begin; /* when the marker last moved */
++   while (now < abs_timeout_ns) {
++      const uint64_t waited = now - begin;
++      if (waited < RADV_PS5_SPIN_NS) {
++         __builtin_ia32_pause();
++      } else {
++         const uint64_t nap = CLAMP(waited / RADV_PS5_NAP_SHARE, RADV_PS5_NAP_MIN_NS, RADV_PS5_NAP_MAX_NS);
++         radv_ps5_nap(now, MIN2(nap, abs_timeout_ns - now));
++      }
++      const uint64_t marker = radv_ps5_queue_poll(queue);
++      if (marker >= seq)
+          return true;
+       now = os_time_get_nano();
+-      if (now >= abs_timeout_ns)
+-         return false;
+-      if (completed != last) {
+-         last = completed;
+-         progress_at = now;
+-      } else if (now - progress_at > RADV_PS5_STALL_NS) {
++      if (marker != reached) {
++         reached = marker;
++         moved_at = now;
++      } else if (now - moved_at > RADV_PS5_STALL_NS) {
+          fprintf(stderr, "radv/ps5: the GPU has not reached submission %" PRIu64 " (at %" PRIu64 ") in %u s\n", seq,
+-                 completed, (unsigned)(RADV_PS5_STALL_NS / 1000000000));
++                 marker, (unsigned)(RADV_PS5_STALL_NS / 1000000000));
+          return false;
+       }
+-      if (now < spin_until)
+-         __builtin_ia32_pause();
+-      else
+-         radv_ps5_sleep_us(1000);
+    }
++   return false;
+ }
+ 
+ /* ----------------------------------------------------------- the GPU itself */
+-- 
+2.43.0
+

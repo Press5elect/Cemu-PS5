@@ -55,3 +55,9 @@ bin/graphicPacks/*
 
 # Ignore Finder view option files created by OS X
 .DS_Store
+# PS5 port (ps5/): dependencies, build trees and the title folder
+.deps/
+dist/
+
+# Python bytecode (ps5/tools, ps5/tests)
+__pycache__/

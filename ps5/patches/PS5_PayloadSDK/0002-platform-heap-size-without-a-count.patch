@@ -1,0 +1,62 @@
+From: Press5elect
+Subject: [PATCH] platform: ps5_heap_mapped, the heap's size without counting its blocks
+
+ps5_heap_stats counts in_use_bytes block by block with each arena locked. A title that shows its memory
+once a second stopped for that long each time, and so did every thread that allocated meanwhile: 200 ms
+for 1.5 GiB in 2.2 million blocks on a PC.
+(Over PS5_PayloadSDK 88d6e41 and 0001.)
+---
+diff --git a/platform/include/ps5platform/heap.h b/platform/include/ps5platform/heap.h
+index 0c250cf..95846b9 100644
+--- a/platform/include/ps5platform/heap.h
++++ b/platform/include/ps5platform/heap.h
+@@ -81,8 +81,16 @@ void ps5_heap_trim(void);
+  * with many compile threads raises it at its start, so that they do not wait on each other's arenas. */
+ unsigned ps5_heap_set_arenas(unsigned count);
+ 
++/* in_use_bytes is counted block by block with each arena locked: hundreds of
++ * milliseconds for a heap of gigabytes, in which no other thread allocates.
++ * Not for a title's running figures: those are ps5_heap_mapped's. */
+ void ps5_heap_stats(struct ps5_heap_stats *stats);
+ 
++/* mapped_bytes, and in *peak (may be NULL) peak_bytes, without a lock or a
++ * count: for a figure shown while a game runs. */
++#define PS5_HEAP_MAPPED 1
++size_t ps5_heap_mapped(size_t *peak);
++
+ /* A title's own look at what it allocates (a profile of its heap by caller):
+  * the wraps call allocated with every block they hand out and freed with every
+  * block they take back, libc's fallbacks included; a realloc is the old block
+diff --git a/platform/src/heap.c b/platform/src/heap.c
+index 3bd556f..58993bf 100644
+--- a/platform/src/heap.c
++++ b/platform/src/heap.c
+@@ -302,6 +302,14 @@ ps5_heap_set_arenas(unsigned count)
+    return __atomic_load_n(&heap_arena_count, __ATOMIC_RELAXED);
+ }
+ 
++size_t
++ps5_heap_mapped(size_t *peak)
++{
++   if (peak)
++      *peak = __atomic_load_n(&peak_bytes, __ATOMIC_RELAXED);
++   return __atomic_load_n(&mapped_bytes, __ATOMIC_RELAXED);
++}
++
+ void
+ ps5_heap_trim(void)
+ {
+diff --git a/platform/tests/test_platform.c b/platform/tests/test_platform.c
+index c8f459b..74e2210 100644
+--- a/platform/tests/test_platform.c
++++ b/platform/tests/test_platform.c
+@@ -1746,6 +1746,9 @@ test_heap(void)
+    check(stats.segments == segments && stats.mapped_bytes == mapped,
+          "heap: freeing it returns the segment's direct memory");
+    check(stats.peak_bytes >= mapped + ((size_t)100 << 20), "heap: the peak remembers it");
++   size_t peak = 0;
++   check(ps5_heap_mapped(&peak) == stats.mapped_bytes && peak == stats.peak_bytes && ps5_heap_mapped(NULL) == stats.mapped_bytes,
++         "heap: the figures that need no count are the same");
+ 
+    /* What a burst leaves: after most of 150 MiB is freed, a trim gives back
+     * the segments nothing is left in, wherever they lie among the ones still

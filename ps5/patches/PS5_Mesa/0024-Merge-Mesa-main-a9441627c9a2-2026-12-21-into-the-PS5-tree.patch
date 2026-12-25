@@ -1,0 +1,67 @@
+From 1b4286c66ca0f17c5eaed99ed5407077830bba97 Mon Sep 17 00:00:00 2001
+From: Press5elect <noreply@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 02:54:42 +0000
+Subject: [PATCH] Merge Mesa main a9441627c9a2 (2026-12-21) into the PS5 tree
+
+Upstream's two newest commits on top of 116fd763a9c3 (the previous
+merge): rusticl advertises SPV_KHR_float_controls2 and
+SPV_INTEL_fp_fast_math_mode, and spirv_to_nir lists
+FPFastMathModeINTEL as implemented. No conflicts; spirv_to_nir.c is
+compiled into RADV, so the driver archive is rebuilt.
+
+Generated-by: LLM
+---
+ docs/relnotes/new_features.txt               | 2 ++
+ src/compiler/spirv/spirv_to_nir.c            | 1 +
+ src/gallium/frontends/rusticl/core/device.rs | 4 ++++
+ 3 files changed, 7 insertions(+)
+
+diff --git a/docs/relnotes/new_features.txt b/docs/relnotes/new_features.txt
+index eada874790ec5029b009ba3d4ce981e97bec45c1..bfb81107c628422c7010307b83b92a6c5ef6b7ec 100644
+--- a/docs/relnotes/new_features.txt
++++ b/docs/relnotes/new_features.txt
+@@ -70,3 +70,5 @@ GL_EXT_vertex_array_bgra on etnaviv/HALTI0
+ VK_KHR_depth_clamp_zero_one on pvr
+ depthClamp on pvr
+ VK_EXT_depth_clamp_control on pvr
++SPV_KHR_float_controls2 on rusticl
++SPV_INTEL_fp_fast_math_mode on rusticl
+diff --git a/src/compiler/spirv/spirv_to_nir.c b/src/compiler/spirv/spirv_to_nir.c
+index 9c7b9cd2632b4f00d7f7c6385b888fa11b0ddd86..15551bc3dc10d30c872eb8b41ffbce051b2fc369 100644
+--- a/src/compiler/spirv/spirv_to_nir.c
++++ b/src/compiler/spirv/spirv_to_nir.c
+@@ -87,6 +87,7 @@ static const struct spirv_capabilities implemented_capabilities = {
+    .Float64 = true,
+    .FloatControls2 = true,
+    .FMAKHR = true,
++   .FPFastMathModeINTEL = true,
+    .FragmentBarycentricKHR = true,
+    .FragmentDensityEXT = true,
+    .FragmentFullyCoveredEXT = true,
+diff --git a/src/gallium/frontends/rusticl/core/device.rs b/src/gallium/frontends/rusticl/core/device.rs
+index 844444bd682098bf0223e9ace24a4a1103a5664e..264e5c6a727630af0316e0a3eb530a1a644e4c8d 100644
+--- a/src/gallium/frontends/rusticl/core/device.rs
++++ b/src/gallium/frontends/rusticl/core/device.rs
+@@ -661,8 +661,10 @@ impl DeviceBase {
+         add_spirv(c"SPV_KHR_bit_instructions");
+         add_spirv(c"SPV_KHR_expect_assume");
+         add_spirv(c"SPV_KHR_float_controls");
++        add_spirv(c"SPV_KHR_float_controls2");
+         add_spirv(c"SPV_KHR_integer_dot_product");
+         add_spirv(c"SPV_KHR_no_integer_wrap_decoration");
++        add_spirv(c"SPV_INTEL_fp_fast_math_mode");
+ 
+         if Platform::dbg().untyped_pointers {
+             add_spirv(c"SPV_KHR_untyped_pointers");
+@@ -675,6 +677,8 @@ impl DeviceBase {
+         add_cap(SpvCapability::SpvCapabilityDotProductInput4x8BitPacked);
+         add_cap(SpvCapability::SpvCapabilityExpectAssumeKHR);
+         add_cap(SpvCapability::SpvCapabilityFloat16Buffer);
++        add_cap(SpvCapability::SpvCapabilityFloatControls2);
++        add_cap(SpvCapability::SpvCapabilityFPFastMathModeINTEL);
+         add_cap(SpvCapability::SpvCapabilityInt8);
+         add_cap(SpvCapability::SpvCapabilityInt16);
+         add_cap(SpvCapability::SpvCapabilityLinkage);
+-- 
+2.43.0
+

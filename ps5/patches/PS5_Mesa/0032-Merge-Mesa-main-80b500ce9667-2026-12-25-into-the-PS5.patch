@@ -1,0 +1,3791 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Press5elect <noreply@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 05:58:43 +0000
+Subject: [PATCH 32/32] Merge Mesa main 80b500ce9667 (2026-12-25) into the PS5
+ tree
+
+From upstream, in what the PS5 driver is built from: radv reads more
+environment options through os_get_option_secure, a missing NULL terminator
+in radv_queue_disable_options, GFX12 streamout, nir_def_only_used_by_instr
+and a size check in the register allocator.
+
+Conflict: radv_device.c, the VRS config file: upstream's reading of it,
+under the PS5 tree's has_vrs test.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ docs/envvars.rst                              |  27 +++
+ meson.build                                   |   5 +-
+ src/amd/vulkan/radv_cmd_buffer.c              |  15 +-
+ src/amd/vulkan/radv_device.c                  |  11 +-
+ src/amd/vulkan/radv_instance.c                |   1 +
+ src/amd/vulkan/tools/radv_debug_hang.c        |   3 +-
+ src/amd/vulkan/tools/radv_spm.c               |   2 +-
+ src/compiler/nir/nir.h                        |  11 +
+ src/compiler/nir/nir_lower_vec_to_regs.c      |   9 +-
+ src/compiler/nir/nir_opt_shrink_vectors.c     |   8 +-
+ src/compiler/rust/nir.rs                      |   6 +
+ src/freedreno/vulkan/00-turnip-defaults.conf  |   3 +
+ .../drivers/etnaviv/etnaviv_compiler_nir.c    |   6 +-
+ .../drivers/etnaviv/etnaviv_compiler_nir.h    |   4 +-
+ src/gallium/drivers/iris/iris_state.c         |   4 +-
+ src/gallium/drivers/radeonsi/gfx/si_shader.c  |   3 +-
+ src/gallium/drivers/radeonsi/si_descriptors.c |   3 +-
+ src/gallium/drivers/v3d/v3dx_draw.c           |   3 +
+ src/glx/apple/apple_cgl.c                     |  80 ++++++-
+ src/glx/apple/apple_glapi.c                   |  15 +-
+ src/glx/apple/apple_glx.c                     |  24 +-
+ src/glx/apple/apple_glx.h                     |   1 -
+ src/glx/apple/apple_glx_context.c             | 150 +++++++++++--
+ src/glx/apple/apple_glx_context.h             |   3 +
+ src/glx/apple/apple_glx_drawable.h            |  28 ++-
+ src/glx/apple/apple_glx_surface.c             | 120 +++++++++-
+ src/glx/apple/apple_glx_surface_mask.m        | 122 ++++-------
+ src/glx/apple/apple_glx_swap_interval.c       |  67 ++----
+ src/glx/apple/apple_os_workarounds.h          |  49 +++++
+ src/glx/apple/apple_os_workarounds.m          | 103 +++++++++
+ src/glx/apple/apple_xgl_api_stereo.c          |  38 ++--
+ src/glx/apple/glx_empty.c                     | 206 ------------------
+ src/glx/apple/meson.build                     |   5 +-
+ src/glx/apple/xpcommon.c                      |  25 +++
+ src/glx/apple/xpcommon.h                      |   6 +
+ src/glx/applegl_glx.c                         |  64 ++++++
+ src/glx/glx_pbuffer.c                         |  24 +-
+ src/glx/glxclient.h                           |  39 +++-
+ src/glx/glxcmds.c                             |  70 ++++--
+ src/glx/glxcurrent.c                          |  48 ++++
+ src/glx/indirect_glx.c                        |  82 +++++--
+ src/glx/meson.build                           |   2 +-
+ src/intel/vulkan/anv_cmd_buffer.c             |   2 +
+ src/intel/vulkan/anv_drirc_gen.py             |  28 +++
+ src/intel/vulkan/anv_genX.h                   |   9 +-
+ src/intel/vulkan/anv_private.h                |  13 ++
+ src/intel/vulkan/genX_cmd_buffer.c            |   5 +-
+ src/intel/vulkan/genX_cmd_compute.c           |  99 +++++----
+ src/intel/vulkan/genX_init_state.c            |  12 +-
+ src/intel/vulkan/genX_shader.c                |   3 +
+ src/intel/vulkan/genX_simple_shader.c         |   3 +-
+ src/mesa/state_tracker/st_program.c           |   2 +
+ src/nouveau/vulkan/nvk_cmd_clear.c            |   7 +-
+ src/nouveau/vulkan/nvk_cmd_draw.c             |  10 +-
+ src/nouveau/vulkan/nvk_cubin.c                |   1 +
+ src/nouveau/vulkan/nvk_device.h               |   1 +
+ src/nouveau/vulkan/nvk_queue.c                |  45 +++-
+ src/nouveau/vulkan/nvk_queue.h                |   2 +
+ src/nouveau/vulkan/nvk_shader.c               |   1 +
+ .../compiler/bifrost/bi_helper_invocations.c  |   8 +
+ src/panfrost/compiler/bifrost/bi_quirks.h     |  30 ++-
+ src/panfrost/compiler/bifrost/bifrost/ISA.xml |  56 +++++
+ .../compiler/bifrost/bifrost/bi_pack.c        |   5 +-
+ .../compiler/bifrost/bifrost/bi_schedule.c    |   6 +
+ .../compiler/bifrost/bifrost_compile.c        |  62 +++++-
+ .../compiler/pan_nir_lower_subgroups.c        |  26 ++-
+ src/panfrost/vulkan/panvk_physical_device.c   |   5 +
+ src/util/register_allocate.c                  |   9 +-
+ src/vulkan/runtime/vk_meta_blit_resolve.c     |   1 -
+ 69 files changed, 1342 insertions(+), 604 deletions(-)
+ create mode 100644 src/glx/apple/apple_os_workarounds.h
+ create mode 100644 src/glx/apple/apple_os_workarounds.m
+ delete mode 100644 src/glx/apple/glx_empty.c
+
+diff --git a/docs/envvars.rst b/docs/envvars.rst
+index 8e6cd78ffcae7147339c14a99d80782fda9f6a88..15c6318aac864cfbe891317d7fecd830b76c434b 100644
+--- a/docs/envvars.rst
++++ b/docs/envvars.rst
+@@ -454,6 +454,12 @@ Core Mesa environment variables
+       * - ``ctxroll``
+         - Context rolls
+         - ``RADV``
++      * - ``gamma``
++        - Dump of the RADV internal BVH and ray history format
++        - ``RADV``
++      * - ``ranges``
++        - Accumulate u_trace tracepoint range durations over multiple frames
++        - ``RADV``
+       * - ``rdp``
+         - Radeon Developer Panel connection. Implicitly enables ``rgp``.
+         - ``RADV``
+@@ -1545,6 +1551,8 @@ RADV driver environment variables
+       enable LLVM compiler backend. Only available in debug builds.
+    ``allbos``
+       force all allocated buffers to be referenced in submissions
++   ``blitinfo``
++      print information about compute shader based meta blits
+    ``bo_history``
+       dump the BO history to /tmp/radv_bo_history.log after each BO operations
+    ``checkir``
+@@ -1569,6 +1577,9 @@ RADV driver environment variables
+       show GPU-related information
+    ``metashaders``
+       dump internal meta shaders
++   ``nirdebuginfo``
++      annotate NIR with source locations from the SPIR-V debug information, and
++      dump that annotated source instead of regular NIR when dumping shaders
+    ``noatocdithering``
+       disable dithering for alpha to coverage
+    ``nobinning``
+@@ -1579,6 +1590,8 @@ RADV driver environment variables
+       disable Delta Color Compression (DCC) on images
+    ``nodisplaydcc``
+       disable Delta Color Compression (DCC) on displayable images
++   ``nodma``
++      don't use a private SDMA queue for PRIME blits on GFX9+
+    ``noeso``
+       disable VK_EXT_shader_object
+    ``nofastclears``
+@@ -1876,6 +1889,20 @@ RADV driver environment variables
+    decrease the resolution used for dumping the ray history resolution when capturing
+    RRA traces. This allows for dumping every Nth invocation along each dispatch dimension.
+ 
++.. envvar:: RADV_RRA_TRACE_COPY_AFTER_BUILD
++
++   copy acceleration structures to a separate buffer after each build when
++   capturing RRA traces (enabled by default).
++
++.. envvar:: RADV_BVH_STATS_FILE
++
++   write statistics about every built acceleration structure as CSV to the given file
++
++.. envvar:: RADV_PRINTF_BUFFER_SIZE
++
++   size in bytes of the buffer used for shader printf output (default value is
++   0, which disables shader printf)
++
+ .. envvar:: RADV_PROFILE_PSTATE
+ 
+    choose the specific pstate to enter when using thread tracing or when acquiring the
+diff --git a/meson.build b/meson.build
+index 2403be34813d6cb11be1f7557a6dd36c657980f1..52da2913116fffa19022f4589c05f1e3c3dbfa3a 100644
+--- a/meson.build
++++ b/meson.build
+@@ -2454,7 +2454,7 @@ if with_platform_x11
+   endif
+   if with_glx == 'dri'
+     dep_glproto = dependency('glproto', version : dep_glproto_version)
+-    if with_dri_platform == 'drm' or with_dri_platform == 'pseudo-drm'
++    if with_dri_platform in ['drm', 'pseudo-drm', 'apple']
+       if with_glx_direct
+         dep_xxf86vm = dependency('xxf86vm')
+       endif
+@@ -2709,6 +2709,9 @@ if with_glx == 'dri'
+       gl_priv_reqs += 'xxf86vm'
+     endif
+   endif
++  if with_dri_platform == 'apple' and with_glx_direct
++    gl_priv_reqs += 'xxf86vm'
++  endif
+ endif
+ if dep_libdrm.found()
+   gl_priv_reqs += 'libdrm >= 2.4.75'
+diff --git a/src/amd/vulkan/radv_cmd_buffer.c b/src/amd/vulkan/radv_cmd_buffer.c
+index 84a24e423666874a09aaa1cb80228d8f2f6c4409..aac2a508a72f320eaacc81a3e8e9ccd588fc28df 100644
+--- a/src/amd/vulkan/radv_cmd_buffer.c
++++ b/src/amd/vulkan/radv_cmd_buffer.c
+@@ -19226,8 +19226,12 @@ radv_init_streamout_state(struct radv_cmd_buffer *cmd_buffer)
+     *
+     * The buffer must be initialized to 0 and the address must be aligned to 64
+     * because it's faster when the atomic doesn't straddle a 64B block boundary.
++    *
++    * Align the address to the cache line to make sure access to adjacent suballocations
++    * doesn't cache it when we expect the cache to be clean.
+     */
+-   if (!radv_cmd_buffer_vram_suballoc(cmd_buffer, MAX_SO_BUFFERS * 8, 64, &so->state_va))
++   if (!radv_cmd_buffer_vram_suballoc(cmd_buffer, align(MAX_SO_BUFFERS * 8, pdev->info.tcc_cache_line_size),
++                                      pdev->info.tcc_cache_line_size, &so->state_va))
+       return;
+ 
+    /* GE must be idle when GE_GS_ORDERED_ID is written. */
+@@ -19429,8 +19433,9 @@ radv_CmdEndTransformFeedback2EXT(VkCommandBuffer commandBuffer, uint32_t firstCo
+        * written.
+        */
+       cmd_buffer->state.flush_bits |= AC_BARRIER_SYNC_VS;
++      /* Shaders update the streamout state with atomics in L2, COPY_DATA reads it from memory. */
+       if (pdev->info.cp_sdma_ge_use_system_memory_scope)
+-         cmd_buffer->state.flush_bits |= AC_BARRIER_INV_L2;
++         cmd_buffer->state.flush_bits |= AC_BARRIER_WB_L2;
+ 
+       radv_emit_cache_flush(cmd_buffer, false);
+    } else {
+@@ -19489,6 +19494,12 @@ radv_CmdEndTransformFeedback2EXT(VkCommandBuffer commandBuffer, uint32_t firstCo
+ 
+    assert(cs->b->cdw <= cdw_max);
+ 
++   /* The CP writes the counter buffers without going through L2. */
++   if (needs_pfp_sync_me && pdev->info.cp_sdma_ge_use_system_memory_scope) {
++      cmd_buffer->state.flush_bits |= AC_BARRIER_INV_L2;
++      radv_emit_cache_flush(cmd_buffer, false);
++   }
++
+    if (needs_pfp_sync_me && pdev->info.has_load_ctx_reg_pkt) {
+       /* Make sure that PFP waits for ME to avoid a race condition because the data is written by
+        * STRMOUT_BUFFER_UPDATE/COPY_DATA in ME, but LOAD_CONTEXT_REG_INDEX loads the value from
+diff --git a/src/amd/vulkan/radv_device.c b/src/amd/vulkan/radv_device.c
+index f30fa3774b894c552f4240d69f1ae4d63cea2305..8f4fcf4578b592bd97bdf9fb6f1be25bf98dcfcb 100644
+--- a/src/amd/vulkan/radv_device.c
++++ b/src/amd/vulkan/radv_device.c
+@@ -55,7 +55,7 @@
+ static bool
+ radv_trap_handler_enabled()
+ {
+-   return !!os_get_option("RADV_TRAP_HANDLER");
++   return debug_get_bool_option("RADV_TRAP_HANDLER", false);
+ }
+ 
+ VKAPI_ATTR VkResult VKAPI_CALL
+@@ -375,7 +375,7 @@ radv_parse_vrs_rates(const char *str)
+ static const char *
+ radv_get_force_vrs_config_file(void)
+ {
+-   return os_get_option("RADV_FORCE_VRS_CONFIG_FILE");
++   return os_get_option_secure("RADV_FORCE_VRS_CONFIG_FILE");
+ }
+ 
+ static enum radv_force_vrs
+@@ -1655,11 +1655,10 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
+     * RADV_FORCE_VRS is mainly for testing.
+     */
+    if (pdev->info.gfx_level >= GFX10_3 && pdev->info.has_vrs) {
+-      if (pdev->info.gfx_level == GFX10_3 && !pdev->info.has_dedicated_vram &&
+-          os_get_option("RADV_FORCE_VRS_CONFIG_FILE")) {
+-         const char *file = radv_get_force_vrs_config_file();
++      const char *vrs_config_file = radv_get_force_vrs_config_file();
+ 
+-         device->force_vrs = radv_parse_force_vrs_config_file(file);
++      if (pdev->info.gfx_level == GFX10_3 && !pdev->info.has_dedicated_vram && vrs_config_file) {
++         device->force_vrs = radv_parse_force_vrs_config_file(vrs_config_file);
+ 
+          if (radv_device_init_notifier(device)) {
+             device->force_vrs_enabled = true;
+diff --git a/src/amd/vulkan/radv_instance.c b/src/amd/vulkan/radv_instance.c
+index 6917d0c794f1de23c7536b041bb9ce4c574df094..a540e4fdf5038652c01321346e3d1fa77378748b 100644
+--- a/src/amd/vulkan/radv_instance.c
++++ b/src/amd/vulkan/radv_instance.c
+@@ -175,6 +175,7 @@ static const struct debug_control radv_queue_disable_options[] = {
+    {"venc", RADV_QUEUE_DISABLE_VIDEO_ENC},
+    {"transfer", RADV_QUEUE_DISABLE_TRANSFER},
+    {"sparse", RADV_QUEUE_DISABLE_SPARSE},
++   {NULL, 0},
+ };
+ // clang-format on
+ 
+diff --git a/src/amd/vulkan/tools/radv_debug_hang.c b/src/amd/vulkan/tools/radv_debug_hang.c
+index ed9e44b5b04866d71d52a96fbad7024eac695136..be443c87a64f718ed48f930420ec85f55bb948da 100644
+--- a/src/amd/vulkan/tools/radv_debug_hang.c
++++ b/src/amd/vulkan/tools/radv_debug_hang.c
+@@ -857,6 +857,7 @@ static char *
+ radv_create_dump_dir()
+ {
+ #ifndef _WIN32
++   const char *home = os_get_option_secure("HOME");
+    char dump_dir[256], buf_time[128];
+    struct tm *timep, result;
+    time_t raw_time;
+@@ -865,7 +866,7 @@ radv_create_dump_dir()
+    timep = os_localtime(&raw_time, &result);
+    strftime(buf_time, sizeof(buf_time), "%Y.%m.%d_%H.%M.%S", timep);
+ 
+-   snprintf(dump_dir, sizeof(dump_dir), "%s/" RADV_DUMP_DIR "_%d_%s", debug_get_option("HOME", "."), getpid(),
++   snprintf(dump_dir, sizeof(dump_dir), "%s/" RADV_DUMP_DIR "_%d_%s", home ? home : ".", getpid(),
+             buf_time);
+    if (mkdir(dump_dir, 0774) && errno != EEXIST) {
+       fprintf(stderr, "radv: can't create directory '%s' (%i).\n", dump_dir, errno);
+diff --git a/src/amd/vulkan/tools/radv_spm.c b/src/amd/vulkan/tools/radv_spm.c
+index 8d9628fd2eee7682880da394b3d7f47c458501bd..c0ebd622e671cf3cab799f6b29204e5c37f67e73 100644
+--- a/src/amd/vulkan/tools/radv_spm.c
++++ b/src/amd/vulkan/tools/radv_spm.c
+@@ -95,7 +95,7 @@ radv_spm_init(struct radv_device *device)
+    }
+ 
+    /* Optional user config: RADV_SPM_COUNTERS_CONFIG=/path/to/file. */
+-   const char *config_path = getenv("RADV_SPM_COUNTERS_CONFIG");
++   const char *config_path = os_get_option_secure("RADV_SPM_COUNTERS_CONFIG");
+    if (config_path && config_path[0]) {
+       if (!ac_spm_user_config_load(config_path, pc, &device->spm_user_config))
+          return false;
+diff --git a/src/compiler/nir/nir.h b/src/compiler/nir/nir.h
+index 34e7b9da02a47aead61102ffa51d166207353632..abf8ab1c6e2130b4712968f713c47c08047de8e0 100644
+--- a/src/compiler/nir/nir.h
++++ b/src/compiler/nir/nir.h
+@@ -1252,6 +1252,17 @@ nir_def_only_used_by_if(const nir_def *def)
+    return true;
+ }
+ 
++static inline bool
++nir_def_only_used_by_instr(const nir_def *def, const nir_instr *instr)
++{
++   nir_foreach_use_including_if(src, def) {
++      if (nir_src_is_if(src) || nir_src_use_instr(src) != instr)
++         return false;
++   }
++
++   return true;
++}
++
+ static inline nir_src
+ nir_src_for_ssa(nir_def *def)
+ {
+diff --git a/src/compiler/nir/nir_lower_vec_to_regs.c b/src/compiler/nir/nir_lower_vec_to_regs.c
+index 8290aad34a1ce10b403d4c2a67fb20f1da97a3f4..6aabe507240b61ecea450a8902d3584c11183299 100644
+--- a/src/compiler/nir/nir_lower_vec_to_regs.c
++++ b/src/compiler/nir/nir_lower_vec_to_regs.c
+@@ -77,13 +77,8 @@ try_coalesce(nir_builder *b, nir_def *reg, nir_alu_instr *vec,
+    /* If we are going to do a reswizzle, then the vecN operation must be the
+     * only use of the source value.
+     */
+-   nir_foreach_use_including_if(src, vec->src[start_idx].src.ssa) {
+-      if (nir_src_is_if(src))
+-         return 0;
+-
+-      if (nir_src_use_instr(src) != &vec->instr)
+-         return 0;
+-   }
++   if (!nir_def_only_used_by_instr(vec->src[start_idx].src.ssa, &vec->instr))
++      return 0;
+ 
+    nir_alu_instr *src_alu = nir_src_as_alu(vec->src[start_idx].src);
+    if (!src_alu)
+diff --git a/src/compiler/nir/nir_opt_shrink_vectors.c b/src/compiler/nir/nir_opt_shrink_vectors.c
+index c074db8e6e09862bd908cf99a3198c262bcdbb97..3353617627d42348e53fc868ba6e43cfbcad58ad 100644
+--- a/src/compiler/nir/nir_opt_shrink_vectors.c
++++ b/src/compiler/nir/nir_opt_shrink_vectors.c
+@@ -519,12 +519,8 @@ opt_shrink_vectors_phi(nir_builder *b, nir_phi_instr *instr)
+       /* We don't mark the channels used if the only reader is the original phi.
+        * This can happen in the case of loops.
+        */
+-      nir_foreach_use_including_if(alu_use_src, alu_def) {
+-         if (nir_src_is_if(alu_use_src) || nir_src_use_instr(alu_use_src) != &instr->instr) {
+-            mask |= src_read_mask;
+-            break;
+-         }
+-      }
++      if (!nir_def_only_used_by_instr(alu_def, &instr->instr))
++         mask |= src_read_mask;
+ 
+       /* However, even if the instruction only points back at the phi, we still
+        * need to check that the swizzles are trivial.
+diff --git a/src/compiler/rust/nir.rs b/src/compiler/rust/nir.rs
+index 4ec36b72ba5857087e21b75bb1a19b15c95f945f..f9365839479e76bafc9fd7f7e945858bc2be2660 100644
+--- a/src/compiler/rust/nir.rs
++++ b/src/compiler/rust/nir.rs
+@@ -128,6 +128,12 @@ impl nir_def {
+     pub fn all_uses_are_fsat(&self) -> bool {
+         unsafe { nir_def_all_uses_are_fsat(self as *const _) }
+     }
++
++    pub fn only_used_by_instr(&self, instr: &nir_instr) -> bool {
++        unsafe {
++            nir_def_only_used_by_instr(self as *const _, instr as *const _)
++        }
++    }
+ }
+ 
+ pub trait AsDef {
+diff --git a/src/freedreno/vulkan/00-turnip-defaults.conf b/src/freedreno/vulkan/00-turnip-defaults.conf
+index 829331c5041a754320ad1aa3bc3b0d957ce97889..b50ab5f26a8a56b4755acee5324fbc751e61fa89 100644
+--- a/src/freedreno/vulkan/00-turnip-defaults.conf
++++ b/src/freedreno/vulkan/00-turnip-defaults.conf
+@@ -149,6 +149,9 @@
+         <application name="The Last of Us Part II Remastered" application_name_match="^tlou-ii(-l)?[.]exe$">
+             <option name="tu_enable_ssbo_emulation" value="true" />
+         </application>
++        <application name="Assassin's Creed Syndicate" application_name_match="^ACS[.]exe$">
++            <option name="tu_enable_ssbo_emulation" value="true" />
++        </application>
+         <application name="Assassin's Creed (Ubisoft Anvil)" application_name_match="^AC(Valhalla|Mirage|Shadows|BlackFlag)(_[Pp]lus)?[.]exe$">
+             <option name="tu_enable_ssbo_emulation" value="true" />
+             <option name="tu_enable_texel_buffer_emulation" value="true" />
+diff --git a/src/gallium/drivers/etnaviv/etnaviv_compiler_nir.c b/src/gallium/drivers/etnaviv/etnaviv_compiler_nir.c
+index a377400fa381164d5db7b9b1114748fde6e1943c..65956c08e7e7e5728e59ff6f573749495f95be86 100644
+--- a/src/gallium/drivers/etnaviv/etnaviv_compiler_nir.c
++++ b/src/gallium/drivers/etnaviv/etnaviv_compiler_nir.c
+@@ -1107,11 +1107,7 @@ lower_alu(struct etna_compile *c, nir_alu_instr *alu)
+       nir_def *ssa = alu->src[i].src.ssa;
+ 
+       /* check that vecN instruction is only user of this */
+-      bool need_mov = false;
+-      nir_foreach_use_including_if(use_src, ssa) {
+-         if (nir_src_is_if(use_src) || nir_src_use_instr(use_src) != &alu->instr)
+-            need_mov = true;
+-      }
++      bool need_mov = !nir_def_only_used_by_instr(ssa, &alu->instr);
+ 
+       nir_instr *instr = nir_def_instr(ssa);
+       switch (instr->type) {
+diff --git a/src/gallium/drivers/etnaviv/etnaviv_compiler_nir.h b/src/gallium/drivers/etnaviv/etnaviv_compiler_nir.h
+index 420077bac9766120649f8e9ba5bdf9f8db82569a..f90684c1f6aef28caa90f0f7aa54f6b92845c25b 100644
+--- a/src/gallium/drivers/etnaviv/etnaviv_compiler_nir.h
++++ b/src/gallium/drivers/etnaviv/etnaviv_compiler_nir.h
+@@ -238,9 +238,7 @@ real_def(nir_def *def, unsigned *swiz, unsigned *mask)
+       case nir_op_vec2:
+       case nir_op_vec3:
+       case nir_op_vec4:
+-         assert(!nir_def_used_by_if(def));
+-         nir_foreach_use(use_src, def)
+-            assert(nir_src_use_instr(use_src) == instr);
++         assert(nir_def_only_used_by_instr(def, instr));
+ 
+          update_swiz_mask(alu, def, swiz, mask);
+          break;
+diff --git a/src/gallium/drivers/iris/iris_state.c b/src/gallium/drivers/iris/iris_state.c
+index 85793b482e966987f4f60df5f22369296b7bac6f..35ccaad7bb18a499ca204fa82fa7911b8fcdb978 100644
+--- a/src/gallium/drivers/iris/iris_state.c
++++ b/src/gallium/drivers/iris/iris_state.c
+@@ -7549,8 +7549,7 @@ iris_upload_dirty_render_state(struct iris_context *ice,
+        * IndexedDrawCutIndexEnable (only used on primitive_restart).
+        */
+       setup_autostrip_state(ice, batch,
+-                            tri_list_topology &&
+-                            draw->primitive_restart);
++                            !(tri_list_topology && draw->primitive_restart));
+    }
+ 
+    /* When MSAA is enabled, instead of using BLENDFACTOR_ZERO use
+@@ -11383,6 +11382,7 @@ genX(init_state)(struct iris_context *ice)
+    ice->state.dirty = ~0ull;
+    ice->state.stage_dirty = ~0ull;
+ 
++   ice->state.autostrip_state = true;
+    ice->state.statistics_counters_enabled = true;
+ 
+    ice->state.sample_mask = 0xffff;
+diff --git a/src/gallium/drivers/radeonsi/gfx/si_shader.c b/src/gallium/drivers/radeonsi/gfx/si_shader.c
+index 266d37e1dbbd3f47a178d9b372ef972ea609170d..9794861d62ae645f439ec9868a97bac3b7704d63 100644
+--- a/src/gallium/drivers/radeonsi/gfx/si_shader.c
++++ b/src/gallium/drivers/radeonsi/gfx/si_shader.c
+@@ -1272,7 +1272,8 @@ static void si_postprocess_nir(struct si_nir_shader_ctx *ctx)
+    /* This helps LLVM form VMEM clauses and thus get more GPU cache hits.
+     * 200 is tuned for Viewperf. It should be done last.
+     */
+-   NIR_PASS(_, nir, nir_opt_group_loads, nir_group_same_resource_only, 200);
++   if (!nir->info.use_aco_amd)
++      NIR_PASS(_, nir, nir_opt_group_loads, nir_group_same_resource_only, 200);
+ }
+ 
+ static void get_input_nir(struct si_shader *shader, struct si_nir_shader_ctx *ctx)
+diff --git a/src/gallium/drivers/radeonsi/si_descriptors.c b/src/gallium/drivers/radeonsi/si_descriptors.c
+index 6078991a975ed057d647c94a9563a54a4cb11e2c..2098ddfed1a1afc51ef53223e9e1472a58fdeca6 100644
+--- a/src/gallium/drivers/radeonsi/si_descriptors.c
++++ b/src/gallium/drivers/radeonsi/si_descriptors.c
+@@ -656,7 +656,8 @@ static void si_set_shader_image_desc(struct si_context *ctx, const struct pipe_i
+ 
+       if (uses_dcc && !skip_decompress &&
+           !(access & SI_IMAGE_ACCESS_DCC_OFF) &&
+-          ((!(access & SI_IMAGE_ACCESS_ALLOW_DCC_STORE) && (access & PIPE_IMAGE_ACCESS_WRITE)) ||
++          ((!(access & SI_IMAGE_ACCESS_ALLOW_DCC_STORE) && (access & PIPE_IMAGE_ACCESS_WRITE) &&
++            (ctx->gfx_level < GFX10 || ctx->is_gfx_queue)) ||
+            !vi_dcc_formats_compatible(screen, res->b.b.format, view->format))) {
+          /* If DCC can't be disabled, at least decompress it.
+           * The decompression is relatively cheap if the surface
+diff --git a/src/gallium/drivers/v3d/v3dx_draw.c b/src/gallium/drivers/v3d/v3dx_draw.c
+index 21f589a6cf648ef1cba12266febc5f8b87f79cf7..41dbe65427d99869c28b869a2a7d830584b683a2 100644
+--- a/src/gallium/drivers/v3d/v3dx_draw.c
++++ b/src/gallium/drivers/v3d/v3dx_draw.c
+@@ -489,6 +489,9 @@ emit_shader_state_record(struct v3d_context *v3d,
+                                  v3d->rasterizer->base.point_size_per_vertex);
+                         shader.fragment_shader_does_z_writes =
+                                 v3d->prog.fs->prog_data.fs->writes_z;
++                        shader.enable_sample_rate_shading =
++                                job->msaa &&
++                                v3d->prog.fs->prog_data.fs->force_per_sample_msaa;
+                         shader.turn_off_early_z_test =
+                                 v3d->prog.fs->prog_data.fs->disable_ez;
+                         shader.fragment_shader_uses_real_pixel_centre_w_in_addition_to_centroid_w2 =
+diff --git a/src/glx/apple/apple_cgl.c b/src/glx/apple/apple_cgl.c
+index 90cf967b282af84e861d01aeb4481a666006c8ae..dad564a3926cd29dc4250345f1d8e3a85aa20e1c 100644
+--- a/src/glx/apple/apple_cgl.c
++++ b/src/glx/apple/apple_cgl.c
+@@ -3,13 +3,15 @@
+  * SPDX-License-Identifier: MIT
+  */
+ 
++#include <dlfcn.h>
++#include <pthread.h>
+ #include <stdbool.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+-#include <dlfcn.h>
+ 
+ #include "apple_cgl.h"
+ #include "apple_glx.h"
++#include "apple_os_workarounds.h"
+ #include "util/os_misc.h"
+ 
+ #ifndef OPENGL_FRAMEWORK_PATH
+@@ -20,7 +22,58 @@ static void *dl_handle = NULL;
+ 
+ struct apple_cgl_api apple_cgl;
+ 
+-static bool initialized = false;
++/* Unwrapped OpenGL.framework entry points called by the workaround wrappers below. */
++static struct apple_cgl_api real_cgl;
++
++static CGLError
++workaround_clear_drawable(CGLContextObj ctx)
++{
++   CGLError error;
++
++   apple_os_workarounds_cgl_drawable_lock();
++   error = real_cgl.clear_drawable(ctx);
++   apple_os_workarounds_cgl_drawable_unlock();
++
++   return error;
++}
++
++static CGLError
++workaround_destroy_context(CGLContextObj ctx)
++{
++   CGLError error;
++
++   apple_os_workarounds_cgl_drawable_lock();
++   error = real_cgl.destroy_context(ctx);
++   apple_os_workarounds_cgl_drawable_unlock();
++
++   return error;
++}
++
++static CGLError
++workaround_set_off_screen(CGLContextObj ctx, GLsizei width, GLsizei height,
++                          GLint rowbytes, void *baseaddr)
++{
++   CGLError error;
++
++   apple_os_workarounds_cgl_drawable_lock();
++   error = real_cgl.set_off_screen(ctx, width, height, rowbytes, baseaddr);
++   apple_os_workarounds_cgl_drawable_unlock();
++
++   return error;
++}
++
++static CGLError
++workaround_set_pbuffer(CGLContextObj ctx, CGLPBufferObj pbuffer, GLenum face,
++                       GLint level, GLint screen)
++{
++   CGLError error;
++
++   apple_os_workarounds_cgl_drawable_lock();
++   error = real_cgl.set_pbuffer(ctx, pbuffer, face, level, screen);
++   apple_os_workarounds_cgl_drawable_unlock();
++
++   return error;
++}
+ 
+ static void *
+ sym(void *h, const char *name)
+@@ -37,15 +90,12 @@ sym(void *h, const char *name)
+    return s;
+ }
+ 
+-void
+-apple_cgl_init(void)
++static void
++cgl_init_once(void)
+ {
+    void *h;
+    const char *opengl_framework_path;
+ 
+-   if (initialized)
+-      return;
+-
+    opengl_framework_path = os_get_option("OPENGL_FRAMEWORK_PATH");
+    if (!opengl_framework_path) {
+       opengl_framework_path = OPENGL_FRAMEWORK_PATH;
+@@ -97,7 +147,21 @@ apple_cgl_init(void)
+    apple_cgl.destroy_pbuffer = sym(h, "CGLDestroyPBuffer");
+    apple_cgl.set_pbuffer = sym(h, "CGLSetPBuffer");
+ 
+-   initialized = true;
++   if (apple_os_workarounds_enabled()) {
++      real_cgl = apple_cgl;
++      apple_cgl.clear_drawable = workaround_clear_drawable;
++      apple_cgl.destroy_context = workaround_destroy_context;
++      apple_cgl.set_off_screen = workaround_set_off_screen;
++      apple_cgl.set_pbuffer = workaround_set_pbuffer;
++   }
++}
++
++void
++apple_cgl_init(void)
++{
++   static pthread_once_t once = PTHREAD_ONCE_INIT;
++
++   pthread_once(&once, cgl_init_once);
+ }
+ 
+ void *
+diff --git a/src/glx/apple/apple_glapi.c b/src/glx/apple/apple_glapi.c
+index 3b69be918342f8556a62c3546a032a4db5e1cd36..9b38e2f787b927fe277cf40d68b71a3972e4495f 100644
+--- a/src/glx/apple/apple_glapi.c
++++ b/src/glx/apple/apple_glapi.c
+@@ -19,6 +19,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <stdio.h>
++#include <pthread.h>
+ 
+ #include <GL/gl.h>
+ 
+@@ -32,10 +33,7 @@
+ struct _glapi_table * __ogl_framework_api = NULL;
+ struct _glapi_table * __applegl_api = NULL;
+ 
+-static void _apple_glapi_create_table(void) {
+-    if (__applegl_api)
+-        return;
+-
++static void create_table_once(void) {
+     __ogl_framework_api = _glapi_create_table_from_handle(apple_cgl_get_dl_handle(), "gl");
+     assert(__ogl_framework_api);
+ 
+@@ -46,10 +44,17 @@ static void _apple_glapi_create_table(void) {
+ 
+     _glapi_table_patch(__applegl_api, "ReadPixels", __applegl_glReadPixels);
+     _glapi_table_patch(__applegl_api, "CopyPixels", __applegl_glCopyPixels);
+-    _glapi_table_patch(__applegl_api, "DrawBuffers", __applegl_glDrawBuffer);
++    _glapi_table_patch(__applegl_api, "DrawBuffer", __applegl_glDrawBuffer);
++    _glapi_table_patch(__applegl_api, "DrawBuffers", __applegl_glDrawBuffers);
+     _glapi_table_patch(__applegl_api, "Viewport", __applegl_glViewport);
+ }
+ 
++static void _apple_glapi_create_table(void) {
++    static pthread_once_t table_once = PTHREAD_ONCE_INIT;
++
++    pthread_once(&table_once, create_table_once);
++}
++
+ void apple_mesa_glapi_set_dispatch(void) {
+     _apple_glapi_create_table();
+     _mesa_glapi_set_dispatch(__applegl_api);
+diff --git a/src/glx/apple/apple_glx.c b/src/glx/apple/apple_glx.c
+index 4afa36fe2765304390c5091ad184983bc1546ad9..55756b86d22d9e8181d0cea4b848138285ce4b75 100644
+--- a/src/glx/apple/apple_glx.c
++++ b/src/glx/apple/apple_glx.c
+@@ -17,6 +17,7 @@
+ #include "apple_glx_context.h"
+ #include "apple_glx_surface_mask.h"
+ #include "apple_cgl.h"
++#include "apple_os_workarounds.h"
+ #include "xpcommon.h"
+ 
+ /* __glXInitialize() creates the display state without a lock, so several threads can run apple_init_glx() for their
+@@ -65,27 +66,6 @@ surface_notify_handler(Display * dpy, unsigned int uid, int kind)
+    }
+ }
+ 
+-static bool os_workarounds_enabled;
+-
+-static void
+-os_workarounds_init(void)
+-{
+-   os_workarounds_enabled = getenv("APPLEGL_DISABLE_OS_WORKAROUNDS") == NULL;
+-}
+-
+-/* The workarounds for OS bugs have no upper OS version bound.  Setting APPLEGL_DISABLE_OS_WORKAROUNDS in the
+- * environment turns them off.  This lets us test and validate newer OS versions without the workarounds.
+- */
+-bool
+-apple_glx_os_workarounds_enabled(void)
+-{
+-   static pthread_once_t once = PTHREAD_ONCE_INIT;
+-
+-   pthread_once(&once, os_workarounds_init);
+-
+-   return os_workarounds_enabled;
+-}
+-
+ static Bool
+ surface_shape_handler(Display * dpy, unsigned int uid, unsigned int width, unsigned int height, int nboxes,
+                       const short *boxes)
+@@ -130,7 +110,7 @@ apple_init_glx(Display * dpy)
+ 
+    /* The server sends the visible region of each surface from AppleDRI 1.1 on. */
+    if ((major > 1 || (major == 1 && minor >= 1)) &&
+-       apple_glx_os_workarounds_enabled() && apple_glx_surface_mask_enable())
++       apple_os_workarounds_enabled() && apple_glx_surface_mask_enable())
+       XAppleDRISelectSurfaceShape(dpy, True);
+ 
+    return false;
+diff --git a/src/glx/apple/apple_glx.h b/src/glx/apple/apple_glx.h
+index 9aed3ed12fc7ce1d952178ddb30019418c4d6536..0794db37c22da25cde5936046b48d846ace457d1 100644
+--- a/src/glx/apple/apple_glx.h
++++ b/src/glx/apple/apple_glx.h
+@@ -13,7 +13,6 @@
+ #include "apple_glx_log.h"
+ #include "xpcommon.h"
+ 
+-bool apple_glx_os_workarounds_enabled(void);
+ bool apple_init_glx(Display * dpy);
+ void apple_glx_swap_buffers(Display * dpy, void *ptr);
+ void apple_glx_waitx(Display * dpy, void *ptr);
+diff --git a/src/glx/apple/apple_glx_context.c b/src/glx/apple/apple_glx_context.c
+index ec0703a1c299d724581880d2dbdbeefe4e697df4..5324d55855dfe319b55f86db5b4311335c5f1aa1 100644
+--- a/src/glx/apple/apple_glx_context.c
++++ b/src/glx/apple/apple_glx_context.c
+@@ -30,6 +30,7 @@
+ #include "apple_visual.h"
+ #include "apple_cgl.h"
+ #include "apple_glx_drawable.h"
++#include "xpcommon.h"
+ 
+ #include "util/u_debug.h"
+ 
+@@ -238,6 +239,58 @@ apple_glx_create_context(void **ptr, Display * dpy, int screen,
+    return false;
+ }
+ 
++/* Bind drawable d to context ac, taking ownership of the caller's reference. */
++static void
++context_bind_drawable(struct apple_glx_context *ac, struct apple_glx_drawable *d)
++{
++   set_drawable(ac, d);
++   apple_glx_surface_increment_context_use(d);
++}
++
++/* Unbind ac's current drawable and release the context's reference to it. */
++static void
++context_unbind_drawable(struct apple_glx_context *ac)
++{
++   struct apple_glx_drawable *d = ac->drawable;
++
++   if (!d)
++      return;
++
++   apple_glx_surface_decrement_context_use(d);
++   clear_drawable(ac);
++}
++
++/* Like context_unbind_drawable(), but also hide a window surface once no
++ * contexts remain bound to it so its last frame does not obscure X11 drawing.
++ */
++static void
++context_unbind_drawable_and_hide(struct apple_glx_context *ac)
++{
++   struct apple_glx_drawable *d = ac->drawable;
++
++   if (!d)
++      return;
++
++   apple_glx_surface_decrement_context_use_and_hide(d);
++   clear_drawable(ac);
++}
++
++/*
++ * Clean up after a failed bind since no subsequent unbind will run.
++ * When apple_glx_context_update() fails to recreate a surface, it passes
++ * oldac == ac and expects the context to remain current.
++ */
++static void
++context_drop_failed_bind(struct apple_glx_context *ac, struct apple_glx_context *oldac)
++{
++   if (oldac != ac) {
++      apple_cgl.set_current_context(NULL);
++      ac->is_current = false;
++   }
++
++   context_unbind_drawable_and_hide(ac);
++}
++
+ void
+ apple_glx_destroy_context(void **ptr, Display * dpy)
+ {
+@@ -286,9 +339,7 @@ apple_glx_destroy_context(void **ptr, Display * dpy)
+     * an abort due to an attempted deadlock.  This is why we earlier
+     * removed the ac pointer from the double-linked list.
+     */
+-   if (ac->drawable) {
+-      ac->drawable->destroy(ac->drawable);
+-   }
++   context_unbind_drawable(ac);
+ 
+    if (apple_cgl.destroy_pixel_format(ac->pixel_format_obj)) {
+       fprintf(stderr, "error: destroying pixel format in %s\n", __func__);
+@@ -310,9 +361,9 @@ apple_glx_destroy_context(void **ptr, Display * dpy)
+ 
+ 
+ /* Return true if an error occurred. */
+-bool
+-apple_glx_make_current_context(Display * dpy, void *oldptr, void *ptr,
+-                               GLXDrawable drawable)
++static bool
++make_current_context(Display * dpy, void *oldptr, void *ptr,
++                     GLXDrawable drawable)
+ {
+    struct apple_glx_context *oldac = oldptr;
+    struct apple_glx_context *ac = ptr;
+@@ -335,6 +386,19 @@ apple_glx_make_current_context(Display * dpy, void *oldptr, void *ptr,
+                         (void *) (ac ? ac->context_obj : NULL));
+ #endif
+ 
++   /* Switching to another context.  For a non-None drawable, apple_glx_make_current_context() already took the
++    * drawable of the old context and hides it after the bind.  Releases (ac == NULL) are handled below.
++    */
++   if (oldac && ac && oldac != ac) {
++      oldac->is_current = false;
++
++      if (None == drawable)
++         context_unbind_drawable_and_hide(oldac);
++
++      /* Invalidate this to prevent surface recreation. */
++      oldac->last_surface_window = None;
++   }
++
+    /* This a common path for GLUT and other apps, so special case it. */
+    if (ac && ac->drawable && ac->drawable->drawable == drawable
+        && !(APPLE_GLX_DRAWABLE_SURFACE == ac->drawable->type
+@@ -345,10 +409,6 @@ apple_glx_make_current_context(Display * dpy, void *oldptr, void *ptr,
+          return false;
+    }
+ 
+-   /* Reset the is_current state of the old context, if non-NULL. */
+-   if (oldac && (ac != oldac))
+-      oldac->is_current = false;
+-
+    if (NULL == ac) {
+       /*Clear the current context for this thread. */
+       apple_cgl.set_current_context(NULL);
+@@ -356,7 +416,11 @@ apple_glx_make_current_context(Display * dpy, void *oldptr, void *ptr,
+       if (oldac) {
+          oldac->is_current = false;
+ 
+-         clear_drawable(oldac);
++         /* Detach the CGL context from the surface before releasing and hiding it. */
++         if (apple_cgl.clear_drawable(oldac->context_obj))
++            apple_glx_log_error("%s: error while clearing the drawable of the released context", __func__);
++
++         context_unbind_drawable_and_hide(oldac);
+ 
+          /* Invalidate this to prevent surface recreation. */
+          oldac->last_surface_window = None;
+@@ -376,7 +440,7 @@ apple_glx_make_current_context(Display * dpy, void *oldptr, void *ptr,
+       if (apple_cgl.clear_drawable(ac->context_obj))
+          error = true;
+ 
+-      clear_drawable(ac);
++      context_unbind_drawable_and_hide(ac);
+ 
+       /* Invalidate this to prevent surface recreation. */
+       ac->last_surface_window = None;
+@@ -384,8 +448,12 @@ apple_glx_make_current_context(Display * dpy, void *oldptr, void *ptr,
+       if (error) {
+          apple_glx_log_error("%s: drawable is None, error is: %d",
+                               __func__, error);
++
++         context_drop_failed_bind(ac, oldac);
+       } else {
+          apple_glx_log_debug("%s: drawable is None", __func__);
++
++         ac->is_current = true;
+       }
+ 
+       return error;
+@@ -412,12 +480,19 @@ apple_glx_make_current_context(Display * dpy, void *oldptr, void *ptr,
+     * Try to destroy the old drawable, so long as the new one
+     * isn't the old. 
+     */
+-   if (ac->drawable && !same_drawable)
+-      clear_drawable(ac);
++   if (ac->drawable && !same_drawable) {
++      /* A call with oldac == ac swaps the read drawable for a moment.  Keep the surface visible then. */
++      if (oldac == ac)
++         context_unbind_drawable(ac);
++      else
++         context_unbind_drawable_and_hide(ac);
++   }
+ 
+    if (NULL == newagd) {
+-      if (apple_glx_surface_create(dpy, ac->screen, drawable, &newagd))
++      if (apple_glx_surface_create(dpy, ac->screen, drawable, &newagd)) {
++         context_drop_failed_bind(ac, oldac);
+          return true;
++      }
+ 
+       /* apple_glx_surface_create() takes two references: one for the context and one for the surface itself. */
+ 
+@@ -435,7 +510,7 @@ apple_glx_make_current_context(Display * dpy, void *oldptr, void *ptr,
+        */
+ 
+       /* Save the new drawable with the context structure. */
+-      set_drawable(ac, newagd);
++      context_bind_drawable(ac, newagd);
+    }
+    else {
+       /* We are reusing an existing drawable structure. */
+@@ -445,7 +520,7 @@ apple_glx_make_current_context(Display * dpy, void *oldptr, void *ptr,
+          /* The drawable_find above retained a reference for us. */
+       }
+       else {
+-         set_drawable(ac, newagd);
++         context_bind_drawable(ac, newagd);
+       }
+    }
+ 
+@@ -464,6 +539,8 @@ apple_glx_make_current_context(Display * dpy, void *oldptr, void *ptr,
+    if (kCGLNoError != cglerr) {
+       fprintf(stderr, "set current error: %s\n",
+               apple_cgl.error_string(cglerr));
++
++      context_drop_failed_bind(ac, oldac);
+       return true;
+    }
+ 
+@@ -480,8 +557,10 @@ apple_glx_make_current_context(Display * dpy, void *oldptr, void *ptr,
+    case APPLE_GLX_DRAWABLE_SURFACE:
+    case APPLE_GLX_DRAWABLE_PIXMAP:
+       if (ac->drawable->callbacks.make_current) {
+-         if (ac->drawable->callbacks.make_current(ac, ac->drawable))
++         if (ac->drawable->callbacks.make_current(ac, ac->drawable)) {
++            context_drop_failed_bind(ac, oldac);
+             return true;
++         }
+       }
+       break;
+ 
+@@ -494,6 +573,35 @@ apple_glx_make_current_context(Display * dpy, void *oldptr, void *ptr,
+    return false;
+ }
+ 
++/* Return true if an error occurred. */
++bool
++apple_glx_make_current_context(Display * dpy, void *oldptr, void *ptr,
++                               GLXDrawable drawable)
++{
++   struct apple_glx_context *oldac = oldptr;
++   struct apple_glx_drawable *old_d = NULL;
++   bool error;
++
++   /* The old context leaves its window for another context.  Keep its
++    * drawable until the new context has bound its own, so that the surface
++    * stays visible when the new context takes over the same window.
++    */
++   if (oldac && ptr && oldac != ptr && None != drawable && oldac->drawable) {
++      old_d = oldac->drawable;
++      set_drawable(oldac, NULL);
++      apple_glx_surface_decrement_context_use(old_d);
++   }
++
++   error = make_current_context(dpy, oldptr, ptr, drawable);
++
++   if (old_d) {
++      apple_glx_surface_hide_if_unused(old_d);
++      old_d->destroy(old_d);
++   }
++
++   return error;
++}
++
+ bool
+ apple_glx_is_current_drawable(Display * dpy, void *ptr, GLXDrawable drawable)
+ {
+@@ -601,7 +709,7 @@ apple_glx_context_apply_update(void *ptr)
+    if (ac->drawable && APPLE_GLX_DRAWABLE_SURFACE == ac->drawable->type)
+       apple_glx_surface_update_context(&ac->drawable->types.surface, ac->context_obj);
+    else
+-      xp_update_gl_context(ac->context_obj);
++      apple_xp_update_gl_context(ac->context_obj);
+ 
+    apple_glx_log_debug("%s: updating context %p", __func__, ptr);
+ }
+@@ -642,8 +750,6 @@ apple_glx_context_update(Display * dpy, void *ptr)
+ 
+          ac->last_surface_window = d->drawable;
+ 
+-         set_drawable(ac, NULL);
+-
+          /* 
+           * This will destroy the surface drawable if there are 
+           * no references to it.  
+@@ -651,7 +757,7 @@ apple_glx_context_update(Display * dpy, void *ptr)
+           * If there are references to it, then it's probably made
+           * current in another context.
+           */
+-         d->destroy(d);
++         context_unbind_drawable(ac);
+       }
+    }
+ }
+diff --git a/src/glx/apple/apple_glx_context.h b/src/glx/apple/apple_glx_context.h
+index b8240a4f0f765ef6de0f6f28cd342d2611dc31d7..6bce57d3adff055a4212be55658e337f75ce5c0a 100644
+--- a/src/glx/apple/apple_glx_context.h
++++ b/src/glx/apple/apple_glx_context.h
+@@ -89,5 +89,8 @@ bool apple_glx_context_get_swap_interval(void *ptr, int *interval);
+ 
+ /* Defined in apple_glx_swap_interval.c. */
+ struct glx_context *apple_glx_get_current_context(void);
++int apple_glx_set_swap_interval(struct glx_context *gc, int interval);
++int apple_glx_get_swap_interval(struct glx_context *gc);
++void apple_glx_swap_interval_ext(Display *dpy, GLXDrawable drawable, int interval);
+ 
+ #endif /*APPLE_GLX_CONTEXT_H */
+diff --git a/src/glx/apple/apple_glx_drawable.h b/src/glx/apple/apple_glx_drawable.h
+index 32485030e91193b9472f44c88250ad1df425e1b0..a90576f3ad7e414243f93bedfd964bb5210dd3a9 100644
+--- a/src/glx/apple/apple_glx_drawable.h
++++ b/src/glx/apple/apple_glx_drawable.h
+@@ -43,8 +43,8 @@ struct apple_glx_surface
+ {
+    xp_surface_id surface_id;
+    atomic_uint uid;
+-   /* CGS window and surface IDs from the server.  Only the macOS 26 workaround uses them.  See
+-    * https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16523
++   /* CGS window and surface IDs from the server, used for CGS surface
++    * positioning and ordering calls.
+     */
+    unsigned int key[2];
+    /* Set when the server destroys the surface, or when its creation fails.  The notify handler and the creating
+@@ -55,6 +55,10 @@ struct apple_glx_surface
+    bool destroy_deferred;
+    /* True while the creating thread is still initializing the surface.  Protected by the drawables list lock. */
+    bool creating;
++   /* Number of contexts currently bound to this surface. */
++   unsigned int context_use_count;
++   /* True while the surface is ordered out (hidden) so it does not cover X11 contents. */
++   bool ordered_out;
+ };
+ 
+ struct apple_glx_pbuffer
+@@ -198,15 +202,29 @@ void apple_glx_surface_destroy(unsigned int uid);
+  */
+ void apple_glx_surface_reap_destroyed(void);
+ 
++/* Track how many contexts are bound to a surface drawable (no-op for other
++ * drawable types).
++ */
++void apple_glx_surface_increment_context_use(struct apple_glx_drawable *d);
++void apple_glx_surface_decrement_context_use(struct apple_glx_drawable *d);
++
++/* Like apple_glx_surface_decrement_context_use(), but also order the surface
++ * out once no contexts remain bound to it. The next bind orders it back in.
++ */
++void apple_glx_surface_decrement_context_use_and_hide(struct apple_glx_drawable *d);
++
++/* Order the surface out if no contexts are bound to it. */
++void apple_glx_surface_hide_if_unused(struct apple_glx_drawable *d);
++
+ /* Workaround for a macOS 26 regression.  See https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16523
+  *
+  * SkyLight places the surface at the window bottom after each CGLUpdateContext().  This function moves the surface to
+- * its real position and flushes the drawable.  Call it after xp_update_gl_context().  It does nothing on earlier macOS
+- * releases.
++ * its real position and flushes the drawable.  Call it after apple_xp_update_gl_context().  It does nothing on
++ * earlier macOS releases.
+  */
+ void apple_glx_surface_fix_position(const struct apple_glx_surface *s, CGLContextObj context_obj);
+ 
+-/* Call xp_update_gl_context(), mask the surface layer with the visible region of the window, and call
++/* Call apple_xp_update_gl_context(), mask the surface layer with the visible region of the window, and call
+  * apple_glx_surface_fix_position().
+  */
+ void apple_glx_surface_update_context(const struct apple_glx_surface *s, CGLContextObj context_obj);
+diff --git a/src/glx/apple/apple_glx_surface.c b/src/glx/apple/apple_glx_surface.c
+index 85663ef4de8f566d92b3321d51a1068bcc9e1f7d..8d58ce0745e4e6f4ec2b0ce5fd8c4766c08a93b3 100644
+--- a/src/glx/apple/apple_glx_surface.c
++++ b/src/glx/apple/apple_glx_surface.c
+@@ -11,6 +11,8 @@
+ #include "apple_glx_drawable.h"
+ #include "apple_glx_surface_mask.h"
+ #include "apple_cgl.h"
++#include "apple_os_workarounds.h"
++#include "xpcommon.h"
+ 
+ static bool surface_make_current(struct apple_glx_context *ac,
+                                  struct apple_glx_drawable *d);
+@@ -41,8 +43,8 @@ update_viewport_and_scissor(Display * dpy, GLXDrawable drawable)
+  * SkyLight on macOS 26 and later places the layer of an OpenGL surface at the bottom of the window each time
+  * CGLUpdateContext() binds the surface.  It skips a set of the same bounds after that.  A move of one pixel and
+  * back makes SkyLight place the layer from the real bounds.  The moves change nothing when SkyLight already places
+- * the layer correctly.  Call this after xp_update_gl_context() and after xp_attach_gl_context().  The move blanks
+- * the layer until the next flush, so the function flushes the drawable.
++ * the layer correctly.  Call this after apple_xp_update_gl_context() and apple_xp_attach_gl_context().  The move
++ * blanks the layer until the next flush, so the function flushes the drawable.
+  */
+ /* These CoreGraphics functions are not public API, so no header declares them.  The workaround for the macOS 26 bug
+  * needs them.
+@@ -51,6 +53,13 @@ extern CGError CGSGetSurfaceBounds(uint32_t cid, uint32_t wid, uint32_t sid, CGR
+ extern CGError CGSMoveSurface(uint32_t cid, uint32_t wid, uint32_t sid, CGPoint location);
+ extern CGError CGSGetWindowBounds(uint32_t cid, uint32_t wid, CGRect *bounds);
+ 
++typedef enum {
++   kCGSOrderOut = 0,
++   kCGSOrderAbove = 1,
++} CGSOrderOp;
++
++extern CGError CGSOrderSurface(uint32_t cid, uint32_t wid, uint32_t sid, CGSOrderOp op, uint32_t relative_to);
++
+ void
+ apple_glx_surface_fix_position(const struct apple_glx_surface *s, CGLContextObj context_obj)
+ {
+@@ -58,7 +67,7 @@ apple_glx_surface_fix_position(const struct apple_glx_surface *s, CGLContextObj
+       xp_client_id cid;
+       CGRect bounds, window_bounds;
+ 
+-      if (!apple_glx_os_workarounds_enabled())
++      if (!apple_os_workarounds_enabled())
+          return;
+ 
+       cid = apple_xp_client_id();
+@@ -86,13 +95,103 @@ apple_glx_surface_update_context(const struct apple_glx_surface *s, CGLContextOb
+ {
+    void *token = apple_glx_surface_mask_begin();
+ 
+-   xp_update_gl_context(context_obj);
++   apple_xp_update_gl_context(context_obj);
+    apple_glx_surface_mask_end(s->uid, token);
+ 
+    /* Mask the layer before the flush in apple_glx_surface_fix_position() shows the frame. */
+    apple_glx_surface_fix_position(s, context_obj);
+ }
+ 
++void
++apple_glx_surface_increment_context_use(struct apple_glx_drawable *d)
++{
++   if (APPLE_GLX_DRAWABLE_SURFACE != d->type)
++      return;
++
++   d->lock(d);
++   d->types.surface.context_use_count++;
++   d->unlock(d);
++}
++
++static void
++decrement_context_use(struct apple_glx_drawable *d)
++{
++   assert(d->types.surface.context_use_count > 0);
++   if (d->types.surface.context_use_count > 0)
++      d->types.surface.context_use_count--;
++}
++
++void
++apple_glx_surface_decrement_context_use(struct apple_glx_drawable *d)
++{
++   if (APPLE_GLX_DRAWABLE_SURFACE != d->type)
++      return;
++
++   d->lock(d);
++   decrement_context_use(d);
++   d->unlock(d);
++}
++
++static bool
++order_surface(const struct apple_glx_surface *s, CGSOrderOp op)
++{
++   xp_client_id cid = apple_xp_client_id();
++   CGError err;
++
++   if (cid == 0)
++      return false;
++
++   err = CGSOrderSurface(cid, s->key[0], s->key[1], op, 0);
++   if (err != kCGErrorSuccess) {
++      apple_glx_log_error("%s: CGSOrderSurface op %d failed: %d", __func__, (int) op, (int) err);
++      return false;
++   }
++
++   return true;
++}
++
++/* Order the surface out when no context uses it.  The caller holds the drawable lock.  A surface that the server
++ * already destroyed has nothing to hide.
++ */
++static void
++hide_if_unused_locked(struct apple_glx_surface *s)
++{
++   if (!atomic_load_explicit(&s->pending_destroy, memory_order_acquire) && s->context_use_count == 0 &&
++       !s->ordered_out)
++      s->ordered_out = order_surface(s, kCGSOrderOut);
++}
++
++void
++apple_glx_surface_decrement_context_use_and_hide(struct apple_glx_drawable *d)
++{
++   struct apple_glx_surface *s;
++
++   if (APPLE_GLX_DRAWABLE_SURFACE != d->type)
++      return;
++
++   s = &d->types.surface;
++
++   d->lock(d);
++   decrement_context_use(d);
++   hide_if_unused_locked(s);
++   d->unlock(d);
++}
++
++void
++apple_glx_surface_hide_if_unused(struct apple_glx_drawable *d)
++{
++   struct apple_glx_surface *s;
++
++   if (APPLE_GLX_DRAWABLE_SURFACE != d->type)
++      return;
++
++   s = &d->types.surface;
++
++   d->lock(d);
++   hide_if_unused_locked(s);
++   d->unlock(d);
++}
++
+ static bool
+ surface_make_current(struct apple_glx_context *ac,
+                      struct apple_glx_drawable *d)
+@@ -106,8 +205,14 @@ surface_make_current(struct apple_glx_context *ac,
+    apple_glx_log_debug("%s: ac->context_obj %p s->surface_id %u",
+                        __func__, (void *) ac->context_obj, s->surface_id);
+ 
++   /* Order the surface back above the window before attaching the context. */
++   d->lock(d);
++   if (s->ordered_out)
++      s->ordered_out = !order_surface(s, kCGSOrderAbove);
++   d->unlock(d);
++
+    token = apple_glx_surface_mask_begin();
+-   error = xp_attach_gl_context(ac->context_obj, s->surface_id);
++   error = apple_xp_attach_gl_context(ac->context_obj, s->surface_id);
+    apple_glx_surface_mask_end(s->uid, token);
+ 
+    if (error) {
+@@ -118,6 +223,11 @@ surface_make_current(struct apple_glx_context *ac,
+    /* Each bind places the layer at the window bottom, and a child window can get no change notification after it. */
+    apple_glx_surface_fix_position(s, ac->context_obj);
+ 
++   /* CGLSetSurface() no longer sizes the backing store to the surface bounds.
++    * Because the server's AppleDRISurfaceNotifyChanged event arrives before
++    * this context is bound to the surface, nothing else schedules an update.
++    */
++   atomic_store_explicit(&ac->need_update, true, memory_order_relaxed);
+ 
+    if (!ac->made_current) {
+       /* 
+diff --git a/src/glx/apple/apple_glx_surface_mask.m b/src/glx/apple/apple_glx_surface_mask.m
+index 5a926f7c38aaa08c9c3c56c2b7aa61c6d4d725dd..35580033b91915750eb821df05ed2ee1a2112dd5 100644
+--- a/src/glx/apple/apple_glx_surface_mask.m
++++ b/src/glx/apple/apple_glx_surface_mask.m
+@@ -15,20 +15,7 @@
+ #include "appledri.h"
+ #include "apple_glx_log.h"
+ #include "apple_glx_surface_mask.h"
+-
+-/* SkyLight has no public map from a surface to its layer.  It puts the layer of each bound surface, with this name,
+- * under a root layer with this name, in a CAContext of this process.  CAContext is SPI, so look it up at run time.
+- */
+-#define SURFACE_ROOT_NAME  @"Client-side CGSSurface-Above Root"
+-#define SURFACE_LAYER_NAME @"kCGSAcceleratedSurfaceType_metalLayer"
+-
+-@protocol AppleGLXCAContextClass
+-+ (NSArray *)allContexts;
+-@end
+-
+-@protocol AppleGLXCAContext
+-- (CALayer *)layer;
+-@end
++#include "apple_os_workarounds.h"
+ 
+ /* Regions for surfaces that have no entry yet.  The handler can get the region before the thread that creates the
+  * surface registers it.
+@@ -50,8 +37,8 @@ struct mask_entry
+    unsigned int uid;
+    struct mask_region region;
+    uint64_t generation;         /* goes up with each new region */
+-   CALayer *layer;              /* retained */
+-   CALayer *masked_layer;       /* retained, the layer of the last mask */
++   CFTypeRef layer;             /* retained CALayer */
++   CFTypeRef masked_layer;      /* retained CALayer, the layer of the last mask */
+    uint64_t mask_generation;    /* the region of the last mask */
+ };
+ 
+@@ -63,8 +50,13 @@ struct mask_pending
+    struct mask_region region;
+ };
+ 
+-/* Lock order: the display lock -> mask_lock; layer_lock -> mask_lock; apply_queue -> mask_lock.
+- * layer_lock keeps a bind on another thread out of the layer diff in end.
++/* Lock order:
++ *   GLX lock -> layer_lock -> { CGL drawable lock, mask_lock, CATransaction lock }
++ *   display lock -> mask_lock
++ *   apply_queue -> mask_lock
++ *
++ * layer_lock keeps a bind on another thread out of the layer diff in end, and encloses the CGL drawable lock taken by
++ * the bind between begin and end.  The CATransaction lock in apple_os_workarounds_copy_surface_layers() is a leaf lock.
+  * mask_lock guards the entries and the ring.  No other lock is taken and no object is freed while it is held.
+  * apply_queue runs every apply_mask, so its order is the order of the commits.  The queue takes mask_lock and no
+  * Xlib lock.  The notify handler holds the display lock and must not wait for a commit, so it only queues the block.
+@@ -124,7 +116,7 @@ is_tracked(CALayer *layer, const struct mask_entry *self)
+    struct mask_entry *e;
+ 
+    for (e = entries; e != NULL; e = e->next) {
+-      if (e != self && e->layer == layer)
++      if (e != self && (__bridge CALayer *) e->layer == layer)
+          return true;
+    }
+ 
+@@ -162,7 +154,7 @@ region_copy(struct mask_region *r, unsigned int width, unsigned int height, int
+    return true;
+ }
+ 
+-/* Return an autoreleased mask for the region, or nil for no mask. */
++/* Return a mask for the region, or nil for no mask. */
+ static CALayer *
+ make_mask(const struct mask_region *r)
+ {
+@@ -210,7 +202,7 @@ apply_mask(unsigned int uid)
+ 
+    pthread_mutex_lock(&mask_lock);
+    e = find_entry(uid);
+-   if (e != NULL && e->region.valid && e->layer != nil &&
++   if (e != NULL && e->region.valid && e->layer != NULL &&
+        (e->layer != e->masked_layer || e->generation != e->mask_generation)) {
+       generation = e->generation;
+       r = e->region;
+@@ -220,7 +212,7 @@ apply_mask(unsigned int uid)
+       if (r.boxes != NULL)
+          memcpy(r.boxes, e->region.boxes, (size_t) r.nboxes * 4 * sizeof(short));
+       if (r.boxes != NULL || !r.known || r.nboxes == 0)
+-         layer = [e->layer retain];
++         layer = (__bridge CALayer *) e->layer;
+       else
+          copy_failed = true;
+    }
+@@ -244,17 +236,14 @@ apply_mask(unsigned int uid)
+       pthread_mutex_lock(&mask_lock);
+       e = find_entry(uid);
+       if (e != NULL) {
+-         old = e->masked_layer;
+-         e->masked_layer = [layer retain];
++         old = CFBridgingRelease(e->masked_layer);
++         e->masked_layer = CFBridgingRetain(layer);
+          e->mask_generation = generation;
+       }
+       pthread_mutex_unlock(&mask_lock);
+ 
+       apple_glx_log_debug("%s: uid %u generation %llu boxes %d", __func__, uid,
+                           (unsigned long long) generation, r.known ? r.nboxes : -1);
+-
+-      [old release];
+-      [layer release];
+    }
+ 
+    free(r.boxes);
+@@ -412,70 +401,41 @@ apple_glx_surface_mask_forget(unsigned int uid)
+       region_free(&pending[i]);
+ 
+    if (e != NULL) {
+-      CALayer *layer = e->layer;
+-      CALayer *masked_layer = e->masked_layer;
++      CFTypeRef layer = e->layer;
++      CFTypeRef masked_layer = e->masked_layer;
+ 
+       region_free(&e->region);
+       free(e);
+ 
+       /* Release layers on apply_queue, so the notify handler runs no Core Animation teardown under the display lock. */
+-      if (layer != nil || masked_layer != nil) {
++      if (layer != NULL || masked_layer != NULL) {
+          dispatch_async(apply_queue, ^{
+             @autoreleasepool {
+-               [layer release];
+-               [masked_layer release];
++               if (layer != NULL)
++                  CFRelease(layer);
++               if (masked_layer != NULL)
++                  CFRelease(masked_layer);
+             }
+          });
+       }
+    }
+ }
+ 
+-/* Return the surface layers of this process in a retained set, or nil. */
+-static NSMutableSet *
+-surface_layers(void)
+-{
+-   NSMutableSet *layers = [[NSMutableSet alloc] init];
+-   Class cls = NSClassFromString(@"CAContext");
+-
+-   if (layers == nil || cls == Nil || ![cls respondsToSelector:@selector(allContexts)])
+-      return layers;
+-
+-   @autoreleasepool {
+-      for (id context in [(Class<AppleGLXCAContextClass>) cls allContexts]) {
+-         CALayer *root;
+-
+-         if (![context respondsToSelector:@selector(layer)])
+-            continue;
+-
+-         root = [(id<AppleGLXCAContext>) context layer];
+-         if (![root.name isEqualToString:SURFACE_ROOT_NAME])
+-            continue;
+-
+-         for (CALayer *layer in root.sublayers) {
+-            if ([layer.name isEqualToString:SURFACE_LAYER_NAME])
+-               [layers addObject:layer];
+-         }
+-      }
+-   }
+-
+-   return layers;
+-}
+-
+ void *
+ apple_glx_surface_mask_begin(void)
+ {
+-   NSMutableSet *layers;
++   NSSet<CALayer *> *layers;
+ 
+    if (!mask_in_use())
+       return NULL;
+ 
+    pthread_mutex_lock(&layer_lock);
+ 
+-   layers = surface_layers();
++   layers = apple_os_workarounds_copy_surface_layers();
+    if (layers == nil)
+       pthread_mutex_unlock(&layer_lock);
+ 
+-   return layers;
++   return (__bridge_retained void *) layers;
+ }
+ 
+ /* Find the layer of uid from the layers before and after the bind:
+@@ -486,9 +446,8 @@ apple_glx_surface_mask_begin(void)
+ void
+ apple_glx_surface_mask_end(unsigned int uid, void *token)
+ {
+-   NSSet *before = token;
+-   NSMutableSet *after;
+-   CALayer **layers = NULL, *chosen = nil, *old = nil;
++   CALayer *__unsafe_unretained *layers = NULL;
++   CALayer *__unsafe_unretained chosen = nil;
+    CGSize *sizes = NULL;
+    bool *is_new = NULL, found = false, missing = false;
+    NSUInteger count, i, n = 0, matches;
+@@ -498,11 +457,15 @@ apple_glx_surface_mask_end(unsigned int uid, void *token)
+       return;
+ 
+    @autoreleasepool {
++      NSSet<CALayer *> *before = (__bridge_transfer NSSet<CALayer *> *) token;
++      NSSet<CALayer *> *after;
++      CALayer *old = nil;
++
+       /* Read the layers here, so that no Core Animation call runs under mask_lock. */
+-      after = surface_layers();
++      after = apple_os_workarounds_copy_surface_layers();
+       count = [after count];
+       if (count > 0) {
+-         layers = calloc(count, sizeof(*layers));
++         layers = (CALayer *__unsafe_unretained *) calloc(count, sizeof(*layers));
+          sizes = calloc(count, sizeof(*sizes));
+          is_new = calloc(count, sizeof(*is_new));
+          if (layers != NULL && sizes != NULL && is_new != NULL) {
+@@ -524,7 +487,7 @@ apple_glx_surface_mask_end(unsigned int uid, void *token)
+ 
+          matches = 0;
+          for (i = 0; i < n; i++) {
+-            if (layers[i] == e->layer)
++            if (layers[i] == (__bridge CALayer *) e->layer)
+                tracked_present = true;
+             if (is_new[i] && !is_tracked(layers[i], e)) {
+                chosen = layers[i];
+@@ -548,23 +511,20 @@ apple_glx_surface_mask_end(unsigned int uid, void *token)
+             }
+          }
+ 
+-         if (chosen != nil && chosen != e->layer) {
+-            old = e->layer;
+-            e->layer = [chosen retain];
++         if (chosen != nil && chosen != (__bridge CALayer *) e->layer) {
++            old = CFBridgingRelease(e->layer);
++            e->layer = CFBridgingRetain(chosen);
+          }
+ 
+-         missing = e->region.valid && e->layer == nil;
++         missing = e->region.valid && e->layer == NULL;
+       }
+       pthread_mutex_unlock(&mask_lock);
++      pthread_mutex_unlock(&layer_lock);
+ 
+-      [old release];
+       free(layers);
+       free(sizes);
+       free(is_new);
+-      [after release];
+-      [before release];
+-
+-      pthread_mutex_unlock(&layer_lock);
++      (void) old;
+    }
+ 
+    if (missing && !__atomic_exchange_n(&missing_logged, true, __ATOMIC_RELAXED))
+diff --git a/src/glx/apple/apple_glx_swap_interval.c b/src/glx/apple/apple_glx_swap_interval.c
+index ec55de0be52297344b379551f9ee2d8e6c7d4968..61654d1d25124d09332322d8db02b8227a3eb4ce 100644
+--- a/src/glx/apple/apple_glx_swap_interval.c
++++ b/src/glx/apple/apple_glx_swap_interval.c
+@@ -10,8 +10,6 @@
+  * of CGL's kCGLCPSwapInterval context parameter.
+  */
+ 
+-#include <limits.h>
+-
+ #include "glxclient.h"
+ #include "glxextensions.h"
+ #include "glx_error.h"
+@@ -45,7 +43,7 @@ apple_glx_get_current_context(void)
+ }
+ 
+ /**
+- * Common back end for the swap-control entry points.
++ * Set the CGL swap interval of a context.
+  *
+  * A negative interval is rejected rather than passed through, since CGL
+  * would wrap it to a very large interval; GLX_EXT_swap_control_tear is
+@@ -54,13 +52,8 @@ apple_glx_get_current_context(void)
+  * wrapping around into no-vsync.
+  */
+ static int
+-set_swap_interval(int interval)
++set_context_swap_interval(struct glx_context *gc, int interval)
+ {
+-   struct glx_context *gc = apple_glx_get_current_context();
+-
+-   if (!gc)
+-      return GLX_BAD_CONTEXT;
+-
+    if (interval < 0)
+       return GLX_BAD_VALUE;
+ 
+@@ -73,55 +66,35 @@ set_swap_interval(int interval)
+    return 0;
+ }
+ 
+-/*
+-** GLX_SGI_swap_control
+-*/
++/**
++ * glx_context_vtable.set_swap_interval, for GLX_SGI_swap_control and
++ * GLX_MESA_swap_control.  Callers validate the interval range before
++ * dispatching here.
++ */
+ int
+-glXSwapIntervalSGI(int interval)
++apple_glx_set_swap_interval(struct glx_context *gc, int interval)
+ {
+-   /* Unlike the MESA and EXT variants, SGI_swap_control cannot disable
+-    * vsync.  Check the context first so a bad-context error takes
+-    * precedence, matching the DRI implementation in glxcmds.c.
+-    */
+-   if (!apple_glx_get_current_context())
++   if (!gc->driContext)
+       return GLX_BAD_CONTEXT;
+ 
+-   if (interval <= 0)
+-      return GLX_BAD_VALUE;
+-
+-   return set_swap_interval(interval);
+-}
+-
+-
+-/*
+-** GLX_MESA_swap_control
+-*/
+-int
+-glXSwapIntervalMESA(unsigned int interval)
+-{
+-   /* Reject rather than clamp here, matching the DRI implementation;
+-    * anything in range is clamped by set_swap_interval().
+-    */
+-   if (interval > INT_MAX)
+-      return GLX_BAD_VALUE;
+-
+-   return set_swap_interval(interval);
++   return set_context_swap_interval(gc, interval);
+ }
+ 
+ 
+ /**
++ * glx_context_vtable.get_swap_interval.
++ *
+  * Note that CGL defaults kCGLCPSwapInterval to 1, whereas
+  * MESA_swap_control specifies a default of 0.  Report what CGL is
+  * actually doing rather than forcing 0 at context creation, which would
+  * silently un-vsync every existing AppleGL application.
+  */
+ int
+-glXGetSwapIntervalMESA(void)
++apple_glx_get_swap_interval(struct glx_context *gc)
+ {
+-   struct glx_context *gc = apple_glx_get_current_context();
+    int interval;
+ 
+-   if (!gc)
++   if (!gc->driContext)
+       return 0;
+ 
+    if (!apple_glx_context_get_swap_interval(gc->driContext, &interval))
+@@ -131,12 +104,14 @@ glXGetSwapIntervalMESA(void)
+ }
+ 
+ 
+-/*
+-** GLX_EXT_swap_control
+-*/
++/**
++ * glx_drawable_vtable.swap_interval_ext.
++ */
+ void
+-glXSwapIntervalEXT(Display * dpy, GLXDrawable drawable, int interval)
++apple_glx_swap_interval_ext(Display * dpy, GLXDrawable drawable, int interval)
+ {
++   struct glx_context *gc = apple_glx_get_current_context();
++
+    (void) drawable;
+ 
+    /* CGL only exposes the swap interval per context, not per drawable,
+@@ -146,6 +121,6 @@ glXSwapIntervalEXT(Display * dpy, GLXDrawable drawable, int interval)
+     * GLX_EXT_swap_control_tear is not advertised, so a negative interval
+     * is a BadValue.  Report it rather than dropping it silently.
+     */
+-   if (set_swap_interval(interval) == GLX_BAD_VALUE)
++   if (gc && set_context_swap_interval(gc, interval) == GLX_BAD_VALUE)
+       __glXSendError(dpy, BadValue, interval, 0, True);
+ }
+diff --git a/src/glx/apple/apple_os_workarounds.h b/src/glx/apple/apple_os_workarounds.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..a26ad219245212dc0891f9c0fbe7616432c304c7
+--- /dev/null
++++ b/src/glx/apple/apple_os_workarounds.h
+@@ -0,0 +1,49 @@
++/*
++ * Copyright (c) 2026 Apple Inc.
++ * SPDX-License-Identifier: MIT
++ */
++
++/*
++ * Runtime toggle and helpers for OS bug workarounds.
++ */
++
++#ifndef APPLE_OS_WORKAROUNDS_H
++#define APPLE_OS_WORKAROUNDS_H
++
++#include <stdbool.h>
++
++/* OS bug workarounds have no upper OS version bound.  Setting APPLEGL_DISABLE_OS_WORKAROUNDS in the environment
++ * disables them, allowing newer OS releases to be tested without the workarounds.
++ */
++bool apple_os_workarounds_enabled(void);
++
++/* rdar://195827011: GLRendererFloat maintains a process-wide drawable list without its own lock.  CGL serializes
++ * CGLSetSurface(), CGLSetOffScreen(), and CGLSetPBuffer(), but not CGLUpdateContext(), CGLClearDrawable(), or
++ * CGLDestroyContext(), so concurrent calls can corrupt the list even across different contexts.
++ *
++ * Serialize all CGL and Xplugin calls that attach or release a drawable; these are no-ops when OS workarounds are
++ * disabled.  This is a non-recursive leaf lock ordered after the GLX lock, collector_lock, drawable locks, and
++ * layer_lock.  While holding it, do not call wrapped apple_cgl/apple_xp_* functions, acquire other AppleGL/GLX locks,
++ * or call Xlib.
++ *
++ * FIXME: Remove the lock on macOS releases that fix rdar://195827011.
++ */
++void apple_os_workarounds_cgl_drawable_lock(void);
++void apple_os_workarounds_cgl_drawable_unlock(void);
++
++#ifdef __OBJC__
++#import <Foundation/Foundation.h>
++
++@class CALayer;
++
++/* https://github.com/XQuartz/XQuartz/issues/505: SkyLight has no public map from a surface to its layer.  Return a
++ * set of all bound surface layers in this process.  Returns an empty set when OS workarounds are disabled or the layer
++ * SPI is unavailable, and nil on allocation failure.
++ *
++ * Holds the CATransaction lock while inspecting each context's root layer and copying its sublayers.  This is a leaf
++ * lock ordered after all AppleGL/GLX locks.
++ */
++NSSet<CALayer *> *apple_os_workarounds_copy_surface_layers(void);
++#endif
++
++#endif /* APPLE_OS_WORKAROUNDS_H */
+diff --git a/src/glx/apple/apple_os_workarounds.m b/src/glx/apple/apple_os_workarounds.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..c1dfb932907950f0881eb1db7cf3b43a00e816ca
+--- /dev/null
++++ b/src/glx/apple/apple_os_workarounds.m
+@@ -0,0 +1,103 @@
++/*
++ * Copyright (c) 2026 Apple Inc.
++ * SPDX-License-Identifier: MIT
++ */
++
++#include <pthread.h>
++#include <stdbool.h>
++#include <stdlib.h>
++
++#import <Foundation/Foundation.h>
++#import <QuartzCore/QuartzCore.h>
++
++#include "apple_os_workarounds.h"
++
++/* SkyLight places each bound surface's layer (SURFACE_LAYER_NAME) under a root layer (SURFACE_ROOT_NAME) in one of
++ * this process's CAContexts.  CAContext is private SPI, so look it up at runtime.
++ */
++#define SURFACE_ROOT_NAME  @"Client-side CGSSurface-Above Root"
++#define SURFACE_LAYER_NAME @"kCGSAcceleratedSurfaceType_metalLayer"
++
++@protocol AppleCAContextClass
+++ (NSArray *)allContexts;
++@end
++
++@protocol AppleCAContext
++- (CALayer *)layer;
++@end
++
++static bool os_workarounds_enabled;
++static pthread_mutex_t cgl_drawable_lock = PTHREAD_MUTEX_INITIALIZER;
++
++static void
++os_workarounds_init(void)
++{
++   os_workarounds_enabled = getenv("APPLEGL_DISABLE_OS_WORKAROUNDS") == NULL;
++}
++
++bool
++apple_os_workarounds_enabled(void)
++{
++   static pthread_once_t once = PTHREAD_ONCE_INIT;
++
++   pthread_once(&once, os_workarounds_init);
++
++   return os_workarounds_enabled;
++}
++
++void
++apple_os_workarounds_cgl_drawable_lock(void)
++{
++   if (apple_os_workarounds_enabled())
++      pthread_mutex_lock(&cgl_drawable_lock);
++}
++
++void
++apple_os_workarounds_cgl_drawable_unlock(void)
++{
++   if (apple_os_workarounds_enabled())
++      pthread_mutex_unlock(&cgl_drawable_lock);
++}
++
++NSSet<CALayer *> *
++apple_os_workarounds_copy_surface_layers(void)
++{
++   NSMutableSet<CALayer *> *layers = [[NSMutableSet alloc] init];
++   Class cls;
++
++   if (layers == nil || !apple_os_workarounds_enabled())
++      return layers;
++
++   cls = NSClassFromString(@"CAContext");
++   if (cls == Nil || ![cls respondsToSelector:@selector(allContexts)])
++      return layers;
++
++   /* CALayer returns its internal sublayers array without retaining it, so another thread mutating the layer tree can
++    * free it.  Copy sublayers under the transaction lock, and drain the autorelease pool after unlocking.
++    */
++   @autoreleasepool {
++      for (id context in [(Class<AppleCAContextClass>) cls allContexts]) {
++         NSArray<CALayer *> *sublayers = nil;
++
++         if (![context respondsToSelector:@selector(layer)])
++            continue;
++
++         [CATransaction lock];
++         @try {
++            CALayer *root = [(id<AppleCAContext>) context layer];
++
++            if ([root.name isEqualToString:SURFACE_ROOT_NAME])
++               sublayers = [root.sublayers copy];
++         } @finally {
++            [CATransaction unlock];
++         }
++
++         for (CALayer *layer in sublayers) {
++            if ([layer.name isEqualToString:SURFACE_LAYER_NAME])
++               [layers addObject:layer];
++         }
++      }
++   }
++
++   return layers;
++}
+diff --git a/src/glx/apple/apple_xgl_api_stereo.c b/src/glx/apple/apple_xgl_api_stereo.c
+index 8a05f095f631370ec08d870d3636189269099bf8..badaca018fdcbe4e72e4a1facbebbf8205feb9a1 100644
+--- a/src/glx/apple/apple_xgl_api_stereo.c
++++ b/src/glx/apple/apple_xgl_api_stereo.c
+@@ -25,38 +25,34 @@ extern struct _glapi_table * __ogl_framework_api;
+  * These are special functions for stereoscopic support 
+  * differences in MacOS X.
+  */
++#define MAX_STEREO_DRAW_BUFFERS 32
++
+ void
+ __applegl_glDrawBuffer(GLenum mode)
+ {
+    struct glx_context * gc = __glXGetCurrentContext();
+ 
+-   if (gc != &dummyContext && apple_glx_context_uses_stereo(gc->driContext)) {
++   if (gc != &dummyContext && gc->driContext &&
++       apple_glx_context_uses_stereo(gc->driContext)) {
+       GLenum buf[2];
+-      GLsizei n = 0;
+ 
+       switch (mode) {
+       case GL_BACK:
+          buf[0] = GL_BACK_LEFT;
+          buf[1] = GL_BACK_RIGHT;
+-         n = 2;
+-         break;
++         CALL_DrawBuffers(__ogl_framework_api, (2, buf));
++         return;
+       case GL_FRONT:
+          buf[0] = GL_FRONT_LEFT;
+          buf[1] = GL_FRONT_RIGHT;
+-         n = 2;
+-         break;
+-
++         CALL_DrawBuffers(__ogl_framework_api, (2, buf));
++         return;
+       default:
+-         buf[0] = mode;
+-         n = 1;
+          break;
+       }
+-
+-      CALL_DrawBuffers(__ogl_framework_api, (n, buf));
+-   }
+-   else {
+-      CALL_DrawBuffer(__ogl_framework_api, (mode));
+    }
++
++   CALL_DrawBuffer(__ogl_framework_api, (mode));
+ }
+ 
+ 
+@@ -65,8 +61,10 @@ __applegl_glDrawBuffers(GLsizei n, const GLenum * bufs)
+ {
+    struct glx_context * gc = __glXGetCurrentContext();
+ 
+-   if (gc != &dummyContext && apple_glx_context_uses_stereo(gc->driContext)) {
+-      GLenum newbuf[n + 2];
++   if (n > 0 && n <= MAX_STEREO_DRAW_BUFFERS && bufs != NULL &&
++       gc != &dummyContext && gc->driContext &&
++       apple_glx_context_uses_stereo(gc->driContext)) {
++      GLenum newbuf[MAX_STEREO_DRAW_BUFFERS + 2];
+       GLsizei i, outi = 0;
+       bool have_back = false;
+       bool have_front = false;
+@@ -76,7 +74,7 @@ __applegl_glDrawBuffers(GLsizei n, const GLenum * bufs)
+             have_back = true;
+          }
+          else if (GL_FRONT == bufs[i]) {
+-            have_back = true;
++            have_front = true;
+          }
+          else {
+             newbuf[outi++] = bufs[i];
+@@ -94,8 +92,8 @@ __applegl_glDrawBuffers(GLsizei n, const GLenum * bufs)
+       }
+ 
+       CALL_DrawBuffers(__ogl_framework_api, (outi, newbuf));
++      return;
+    }
+-   else {
+-      CALL_DrawBuffers(__ogl_framework_api, (n, bufs));
+-   }
++
++   CALL_DrawBuffers(__ogl_framework_api, (n, bufs));
+ }
+diff --git a/src/glx/apple/glx_empty.c b/src/glx/apple/glx_empty.c
+deleted file mode 100644
+index 88826f732a8a53be7910a71c9412a68f7360369e..0000000000000000000000000000000000000000
+--- a/src/glx/apple/glx_empty.c
++++ /dev/null
+@@ -1,206 +0,0 @@
+-#include "glxclient.h"
+-#include "glxextensions.h"
+-#include "glxconfig.h"
+-
+-/* The swap control entry points are implemented against CGL in
+- * apple_glx_swap_interval.c rather than stubbed out here.
+- */
+-
+-/*
+-** GLX_SGI_video_sync
+-*/
+-int
+-glXGetVideoSyncSGI(unsigned int *count)
+-{
+-   (void) count;
+-   return GLX_BAD_CONTEXT;
+-}
+-
+-int
+-glXWaitVideoSyncSGI(int divisor, int remainder, unsigned int *count)
+-{
+-   (void) count;
+-   return GLX_BAD_CONTEXT;
+-}
+-
+-
+-/*
+-** GLX_OML_sync_control
+-*/
+-Bool
+-glXGetSyncValuesOML(Display * dpy, GLXDrawable drawable,
+-                    int64_t * ust, int64_t * msc, int64_t * sbc)
+-{
+-   (void) dpy;
+-   (void) drawable;
+-   (void) ust;
+-   (void) msc;
+-   (void) sbc;
+-   return False;
+-}
+-
+-int64_t
+-glXSwapBuffersMscOML(Display * dpy, GLXDrawable drawable,
+-                     int64_t target_msc, int64_t divisor, int64_t remainder)
+-{
+-   (void) dpy;
+-   (void) drawable;
+-   (void) target_msc;
+-   (void) divisor;
+-   (void) remainder;
+-   return 0;
+-}
+-
+-
+-Bool
+-glXWaitForMscOML(Display * dpy, GLXDrawable drawable,
+-                 int64_t target_msc, int64_t divisor,
+-                 int64_t remainder, int64_t * ust,
+-                 int64_t * msc, int64_t * sbc)
+-{
+-   (void) dpy;
+-   (void) drawable;
+-   (void) target_msc;
+-   (void) divisor;
+-   (void) remainder;
+-   (void) ust;
+-   (void) msc;
+-   (void) sbc;
+-   return False;
+-}
+-
+-
+-Bool
+-glXWaitForSbcOML(Display * dpy, GLXDrawable drawable,
+-                 int64_t target_sbc, int64_t * ust,
+-                 int64_t * msc, int64_t * sbc)
+-{
+-   (void) dpy;
+-   (void) drawable;
+-   (void) target_sbc;
+-   (void) ust;
+-   (void) msc;
+-   (void) sbc;
+-   return False;
+-}
+-
+-
+-Bool
+-glXReleaseBuffersMESA(Display * dpy, GLXDrawable d)
+-{
+-   (void) dpy;
+-   (void) d;
+-   return False;
+-}
+-
+-
+-_X_EXPORT GLXPixmap
+-glXCreateGLXPixmapMESA(Display * dpy, XVisualInfo * visual,
+-                       Pixmap pixmap, Colormap cmap)
+-{
+-   (void) dpy;
+-   (void) visual;
+-   (void) pixmap;
+-   (void) cmap;
+-   return 0;
+-}
+-
+-
+-/**
+- * GLX_MESA_copy_sub_buffer
+- */
+-void
+-glXCopySubBufferMESA(Display * dpy, GLXDrawable drawable,
+-                     int x, int y, int width, int height)
+-{
+-   (void) dpy;
+-   (void) drawable;
+-   (void) x;
+-   (void) y;
+-   (void) width;
+-   (void) height;
+-}
+-
+-
+-_X_EXPORT void
+-glXQueryGLXPbufferSGIX(Display * dpy, GLXDrawable drawable,
+-                       int attribute, unsigned int *value)
+-{
+-   (void) dpy;
+-   (void) drawable;
+-   (void) attribute;
+-   (void) value;
+-}
+-
+-_X_EXPORT GLXDrawable
+-glXCreateGLXPbufferSGIX(Display * dpy, GLXFBConfig config,
+-                        unsigned int width, unsigned int height,
+-                        int *attrib_list)
+-{
+-   (void) dpy;
+-   (void) config;
+-   (void) width;
+-   (void) height;
+-   (void) attrib_list;
+-   return None;
+-}
+-
+-#if 0
+-/* GLX_SGIX_fbconfig */
+-_X_EXPORT int
+-glXGetFBConfigAttribSGIX(Display * dpy, void *config, int a, int *b)
+-{
+-   (void) dpy;
+-   (void) config;
+-   (void) a;
+-   (void) b;
+-   return 0;
+-}
+-
+-_X_EXPORT void *
+-glXChooseFBConfigSGIX(Display * dpy, int a, int *b, int *c)
+-{
+-   (void) dpy;
+-   (void) a;
+-   (void) b;
+-   (void) c;
+-   return NULL;
+-}
+-
+-_X_EXPORT GLXPixmap
+-glXCreateGLXPixmapWithConfigSGIX(Display * dpy, void *config, Pixmap p)
+-{
+-   (void) dpy;
+-   (void) config;
+-   (void) p;
+-   return None;
+-}
+-
+-_X_EXPORT GLXContext
+-glXCreateContextWithConfigSGIX(Display * dpy, void *config, int a,
+-                               GLXContext b, Bool c)
+-{
+-   (void) dpy;
+-   (void) config;
+-   (void) a;
+-   (void) b;
+-   (void) c;
+-   return NULL;
+-}
+-
+-_X_EXPORT XVisualInfo *
+-glXGetVisualFromFBConfigSGIX(Display * dpy, void *config)
+-{
+-   (void) dpy;
+-   (void) config;
+-   return NULL;
+-}
+-
+-_X_EXPORT void *
+-glXGetFBConfigFromVisualSGIX(Display * dpy, XVisualInfo * visinfo)
+-{
+-   (void) dpy;
+-   (void) visinfo;
+-   return NULL;
+-}
+-#endif
+diff --git a/src/glx/apple/meson.build b/src/glx/apple/meson.build
+index 85d3c6d92ece9e0020461497b435a76fd43b296f..2b09a801e03b9d961d0bd6927b4434aa690b6617 100644
+--- a/src/glx/apple/meson.build
++++ b/src/glx/apple/meson.build
+@@ -27,7 +27,6 @@ files_libappleglx = files(
+   'apple_xgl_api_read.c',
+   'apple_xgl_api_stereo.c',
+   'apple_xgl_api_viewport.c',
+-  'glx_empty.c',
+   'xpcommon.c',
+   'xpcommon.h',
+ )
+@@ -39,6 +38,8 @@ if with_dri_platform == 'apple'
+   files_libappleglx += files(
+     'apple_glx_surface_mask.h',
+     'apple_glx_surface_mask.m',
++    'apple_os_workarounds.h',
++    'apple_os_workarounds.m',
+   )
+   dep_xplugin = meson.get_compiler('c').find_library('Xplugin')
+   dep_coregraphics = dependency('appleframeworks', modules : ['CoreGraphics', 'Foundation', 'QuartzCore'])
+@@ -49,7 +50,7 @@ libappleglx = static_library(
+   [files_libappleglx, main_dispatch_h],
+   include_directories: [inc_mesa, inc_glx, inc_src, inc_include, inc_glapi, inc_gallium, inc_loader],
+   c_args: ['-DGL_SILENCE_DEPRECATION'],
+-  objc_args: ['-DGL_SILENCE_DEPRECATION'],
++  objc_args: ['-DGL_SILENCE_DEPRECATION', '-fobjc-arc'],
+   dependencies: [dep_xext, dep_xplugin, dep_coregraphics],
+   gnu_symbol_visibility : 'hidden',
+   build_by_default: false,
+diff --git a/src/glx/apple/xpcommon.c b/src/glx/apple/xpcommon.c
+index 955a30338b8bcbe4b8a6c75f703d3a69472e8ed9..826e94373927141b8c0c8f49cba25ffcbb6956e4 100644
+--- a/src/glx/apple/xpcommon.c
++++ b/src/glx/apple/xpcommon.c
+@@ -8,6 +8,7 @@
+ #include <stdbool.h>
+ #include <stdio.h>
+ 
++#include "apple_os_workarounds.h"
+ #include "xpcommon.h"
+ 
+ /* __glXInitialize() creates the display state without a lock, so several threads can reach the first call at once, and
+@@ -72,3 +73,27 @@ apple_xp_client_id(void)
+ 
+    return id;
+ }
++
++xp_error
++apple_xp_attach_gl_context(void *cgl_ctx, xp_surface_id sid)
++{
++   xp_error error;
++
++   apple_os_workarounds_cgl_drawable_lock();
++   error = xp_attach_gl_context(cgl_ctx, sid);
++   apple_os_workarounds_cgl_drawable_unlock();
++
++   return error;
++}
++
++xp_error
++apple_xp_update_gl_context(void *cgl_ctx)
++{
++   xp_error error;
++
++   apple_os_workarounds_cgl_drawable_lock();
++   error = xp_update_gl_context(cgl_ctx);
++   apple_os_workarounds_cgl_drawable_unlock();
++
++   return error;
++}
+diff --git a/src/glx/apple/xpcommon.h b/src/glx/apple/xpcommon.h
+index c5d3d378430b1c25f9507971143651a213cd1843..84d93ab9c9125ae141e4c2ed8256d071d8aa11eb 100644
+--- a/src/glx/apple/xpcommon.h
++++ b/src/glx/apple/xpcommon.h
+@@ -22,4 +22,10 @@
+  */
+ xp_client_id apple_xp_client_id(void);
+ 
++/* Wrappers for xp_attach_gl_context() (which calls CGLSetSurface()) and xp_update_gl_context() (which calls
++ * CGLUpdateContext()) that hold the CGL drawable workaround lock from apple_os_workarounds.h around each call.
++ */
++xp_error apple_xp_attach_gl_context(void *cgl_ctx, xp_surface_id sid);
++xp_error apple_xp_update_gl_context(void *cgl_ctx);
++
+ #endif /* APPLE_XPCOMMON_H */
+diff --git a/src/glx/applegl_glx.c b/src/glx/applegl_glx.c
+index 30872a2ff20ba94641f88ad3550361e0fbb13f17..04b6cd91fe35735aaa5eb9f8889af637b17df18b 100644
+--- a/src/glx/applegl_glx.c
++++ b/src/glx/applegl_glx.c
+@@ -94,6 +94,32 @@ applegl_unbind_context(struct glx_context *gc)
+    }
+ }
+ 
++static int
++applegl_rebind_context(struct glx_context *gc, struct glx_context *old,
++                       GLXDrawable draw, GLXDrawable read)
++{
++   Display *dpy = gc->psc->dpy;
++
++   /* Only pass oldptr when switching contexts; when old == gc we are only
++    * rebinding the same context to a new drawable.
++    */
++   bool error = apple_glx_make_current_context(
++       dpy,
++       (old != gc) ? old->driContext : NULL,
++       gc->driContext, draw);
++
++   if (error) {
++      apple_glx_log_error("%s: apple_glx_make_current_context failed", __func__);
++      return !Success;
++   }
++
++   apple_glx_log_debug("%s: apple_glx_make_current_context succeeded", __func__);
++
++   apple_mesa_glapi_set_dispatch();
++
++   return Success;
++}
++
+ static void
+ applegl_wait_gl(struct glx_context *gc)
+ {
+@@ -137,10 +163,13 @@ static const struct glx_context_vtable applegl_context_vtable = {
+    .destroy             = applegl_destroy_context,
+    .bind                = applegl_bind_context,
+    .unbind              = applegl_unbind_context,
++   .rebind              = applegl_rebind_context,
+    .wait_gl             = applegl_wait_gl,
+    .wait_x              = applegl_wait_x,
+    .copy_context        = applegl_copy_context,
+    .swap_buffers        = applegl_swap_buffers,
++   .set_swap_interval   = apple_glx_set_swap_interval,
++   .get_swap_interval   = apple_glx_get_swap_interval,
+ };
+ 
+ static struct glx_context *
+@@ -529,6 +558,37 @@ applegl_destroy_glx_pixmap(Display *dpy, GLXPixmap glxpixmap)
+       __glXSendError(dpy, GLXBadPixmap, glxpixmap, X_GLXDestroyPixmap, false);
+ }
+ 
++/* CGL has no equivalent for these extensions; keep them as no-ops to avoid
++ * sending unsupported protocol requests to the X server.
++ */
++static void
++applegl_copy_sub_buffer(Display *dpy, GLXDrawable drawable, int x, int y, int width, int height)
++{
++   (void) dpy;
++   (void) drawable;
++   (void) x;
++   (void) y;
++   (void) width;
++   (void) height;
++}
++
++static void
++applegl_bind_tex_image(Display *dpy, GLXDrawable drawable, int buffer, const int *attrib_list)
++{
++   (void) dpy;
++   (void) drawable;
++   (void) buffer;
++   (void) attrib_list;
++}
++
++static void
++applegl_release_tex_image(Display *dpy, GLXDrawable drawable, int buffer)
++{
++   (void) dpy;
++   (void) drawable;
++   (void) buffer;
++}
++
+ static const struct glx_drawable_vtable applegl_drawable_vtable = {
+    .create_pbuffer     = applegl_create_pbuffer,
+    .destroy_pbuffer    = applegl_destroy_pbuffer,
+@@ -541,6 +601,10 @@ static const struct glx_drawable_vtable applegl_drawable_vtable = {
+    .query_drawable     = applegl_query_drawable,
+    .create_glx_pixmap  = applegl_create_glx_pixmap,
+    .destroy_glx_pixmap = applegl_destroy_glx_pixmap,
++   .swap_interval_ext  = apple_glx_swap_interval_ext,
++   .copy_sub_buffer    = applegl_copy_sub_buffer,
++   .bind_tex_image     = applegl_bind_tex_image,
++   .release_tex_image  = applegl_release_tex_image,
+ };
+ 
+ /* CGL does not support texture-from-pixmap, transparent pixels, or optimal
+diff --git a/src/glx/glx_pbuffer.c b/src/glx/glx_pbuffer.c
+index fdbd0ff709edd236f6672f8f92575c68dc0e99f9..d05a30b8934a68b641ffd91273e91b340dc65e90 100644
+--- a/src/glx/glx_pbuffer.c
++++ b/src/glx/glx_pbuffer.c
+@@ -48,8 +48,8 @@
+  * display so we can dispatch through its drawable_vtable.  Every screen on a
+  * display uses the same backend, so the first non-NULL screen suffices.
+  */
+-static struct glx_screen *
+-any_screen(Display *dpy)
++struct glx_screen *
++__glXAnyScreen(Display *dpy)
+ {
+    struct glx_display *priv = __glXInitialize(dpy);
+    int n, i;
+@@ -705,7 +705,7 @@ __glXCreatePbuffer(Display * dpy, GLXFBConfig config, const int *attrib_list)
+ _GLX_PUBLIC void
+ glXDestroyPbuffer(Display * dpy, GLXPbuffer pbuf)
+ {
+-   any_screen(dpy)->drawable_vtable->destroy_pbuffer(dpy, pbuf);
++   __glXAnyScreen(dpy)->drawable_vtable->destroy_pbuffer(dpy, pbuf);
+ }
+ 
+ void
+@@ -722,7 +722,7 @@ _GLX_PUBLIC void
+ glXQueryDrawable(Display * dpy, GLXDrawable drawable,
+                  int attribute, unsigned int *value)
+ {
+-   any_screen(dpy)->drawable_vtable->query_drawable(dpy, drawable, attribute, value);
++   __glXAnyScreen(dpy)->drawable_vtable->query_drawable(dpy, drawable, attribute, value);
+ }
+ 
+ /**
+@@ -732,7 +732,7 @@ _GLX_PUBLIC void
+ glXQueryGLXPbufferSGIX(Display * dpy, GLXPbufferSGIX drawable,
+                        int attribute, unsigned int *value)
+ {
+-   struct glx_screen *psc = any_screen(dpy);
++   struct glx_screen *psc = __glXAnyScreen(dpy);
+ 
+    if (psc)
+       psc->drawable_vtable->query_drawable(dpy, drawable, attribute, value);
+@@ -744,7 +744,7 @@ glXQueryGLXPbufferSGIX(Display * dpy, GLXPbufferSGIX drawable,
+ _GLX_PUBLIC void
+ glXSelectEvent(Display * dpy, GLXDrawable drawable, unsigned long mask)
+ {
+-   any_screen(dpy)->drawable_vtable->select_event(dpy, drawable, mask);
++   __glXAnyScreen(dpy)->drawable_vtable->select_event(dpy, drawable, mask);
+ }
+ 
+ void
+@@ -765,7 +765,7 @@ __glXSelectEvent(Display * dpy, GLXDrawable drawable, unsigned long mask)
+ _GLX_PUBLIC void
+ glXGetSelectedEvent(Display * dpy, GLXDrawable drawable, unsigned long *mask)
+ {
+-   any_screen(dpy)->drawable_vtable->get_selected_event(dpy, drawable, mask);
++   __glXAnyScreen(dpy)->drawable_vtable->get_selected_event(dpy, drawable, mask);
+ }
+ 
+ void
+@@ -839,7 +839,7 @@ __glXCreateWindow(Display * dpy, GLXFBConfig config, Window win,
+ _GLX_PUBLIC void
+ glXDestroyPixmap(Display * dpy, GLXPixmap pixmap)
+ {
+-   any_screen(dpy)->drawable_vtable->destroy_pixmap(dpy, pixmap);
++   __glXAnyScreen(dpy)->drawable_vtable->destroy_pixmap(dpy, pixmap);
+ }
+ 
+ void
+@@ -852,7 +852,7 @@ __glXDestroyPixmap(Display * dpy, GLXPixmap pixmap)
+ _GLX_PUBLIC void
+ glXDestroyWindow(Display * dpy, GLXWindow win)
+ {
+-   any_screen(dpy)->drawable_vtable->destroy_window(dpy, win);
++   __glXAnyScreen(dpy)->drawable_vtable->destroy_window(dpy, win);
+ }
+ 
+ void
+@@ -956,7 +956,7 @@ __glXCreateGLXPixmap(Display * dpy, XVisualInfo * vis, Pixmap pixmap)
+ _GLX_PUBLIC void
+ glXDestroyGLXPixmap(Display * dpy, GLXPixmap glxpixmap)
+ {
+-   any_screen(dpy)->drawable_vtable->destroy_glx_pixmap(dpy, glxpixmap);
++   __glXAnyScreen(dpy)->drawable_vtable->destroy_glx_pixmap(dpy, glxpixmap);
+ }
+ 
+ void
+@@ -985,4 +985,8 @@ const struct glx_drawable_vtable glx_protocol_drawable_vtable = {
+    .query_drawable     = __glXQueryDrawable,
+    .create_glx_pixmap  = __glXCreateGLXPixmap,
+    .destroy_glx_pixmap = __glXDestroyGLXPixmap,
++   .swap_interval_ext  = __glXSwapIntervalEXT,
++   .copy_sub_buffer    = __glXCopySubBufferMESA,
++   .bind_tex_image     = __glXBindTexImageEXT,
++   .release_tex_image  = __glXReleaseTexImageEXT,
+ };
+diff --git a/src/glx/glxclient.h b/src/glx/glxclient.h
+index d27acb75c72a746d44394e10957986c3f3c0b50e..2240d59900cbe315e4fd0f39f51def5019a023ca 100644
+--- a/src/glx/glxclient.h
++++ b/src/glx/glxclient.h
+@@ -235,6 +235,12 @@ struct glx_context_vtable {
+    void (*destroy)(struct glx_context *ctx);
+    int (*bind)(struct glx_context *context, GLXDrawable draw, GLXDrawable read);
+    void (*unbind)(struct glx_context *context);
++   /* Optional. Switch directly from old to context (same vtable and display;
++    * old may equal context) while holding the GLX lock. On failure, unbind()
++    * is not called and neither context may remain current. When set, unbind()
++    * runs only when releasing to NULL or switching backends.
++    */
++   int (*rebind)(struct glx_context *context, struct glx_context *old, GLXDrawable draw, GLXDrawable read);
+    void (*wait_gl)(struct glx_context *ctx);
+    void (*wait_x)(struct glx_context *ctx);
+    void (*copy_context)(Display *dpy,
+@@ -242,6 +248,15 @@ struct glx_context_vtable {
+                         struct glx_context *dst,
+                         unsigned long mask);
+    void (*swap_buffers)(Display *dpy, GLXDrawable drawable);
++
++   /* Optional (unlike the slots above). When NULL, glxcmds.c falls back to
++    * the DRI drawable hooks or GLX protocol. Backends that track swap
++    * interval per context (such as AppleGL) populate these.
++    *   set_swap_interval returns 0 or a GLX error code
++    *   get_swap_interval returns the current interval (or 0 on failure).
++    */
++   int (*set_swap_interval)(struct glx_context *ctx, int interval);
++   int (*get_swap_interval)(struct glx_context *ctx);
+ };
+ 
+ /**
+@@ -505,9 +520,11 @@ struct glx_screen_vtable {
+ };
+ 
+ /**
+- * Backend-specific dispatch for GLX drawable lifecycle and per-drawable queries.
+- * The slot signatures match the public glX* entry points they back; each backend's
+- * screen-creation function installs an instance on struct glx_screen.drawable_vtable.
++ * Backend-specific dispatch for GLX drawable lifecycle and per-drawable
++ * operations.  The slot signatures match the public glX* entry points they
++ * back; each backend's screen-creation function installs an instance on
++ * struct glx_screen.drawable_vtable.  All slots are required; callers do not
++ * check for NULL.
+  */
+ struct glx_drawable_vtable {
+    GLXPbuffer (*create_pbuffer)(Display *dpy, GLXFBConfig config, const int *attrib_list);
+@@ -524,6 +541,10 @@ struct glx_drawable_vtable {
+                          unsigned int *value);
+    GLXPixmap (*create_glx_pixmap)(Display *dpy, XVisualInfo *vis, Pixmap pixmap);
+    void (*destroy_glx_pixmap)(Display *dpy, GLXPixmap glxpixmap);
++   void (*swap_interval_ext)(Display *dpy, GLXDrawable drawable, int interval);
++   void (*copy_sub_buffer)(Display *dpy, GLXDrawable drawable, int x, int y, int width, int height);
++   void (*bind_tex_image)(Display *dpy, GLXDrawable drawable, int buffer, const int *attrib_list);
++   void (*release_tex_image)(Display *dpy, GLXDrawable drawable, int buffer);
+ };
+ 
+ struct glx_screen
+@@ -741,6 +762,12 @@ extern int __glXQueryDrawable(Display *dpy, GLXDrawable drawable,
+ extern GLXPixmap __glXCreateGLXPixmap(Display *dpy, XVisualInfo *vis,
+                                       Pixmap pixmap);
+ extern void __glXDestroyGLXPixmap(Display *dpy, GLXPixmap glxpixmap);
++extern void __glXSwapIntervalEXT(Display *dpy, GLXDrawable drawable, int interval);
++extern void __glXCopySubBufferMESA(Display *dpy, GLXDrawable drawable,
++                                   int x, int y, int width, int height);
++extern void __glXBindTexImageEXT(Display *dpy, GLXDrawable drawable, int buffer,
++                                 const int *attrib_list);
++extern void __glXReleaseTexImageEXT(Display *dpy, GLXDrawable drawable, int buffer);
+ 
+ extern const struct glx_drawable_vtable glx_protocol_drawable_vtable;
+ 
+@@ -833,6 +860,12 @@ GetGLXDRIDrawable(Display *dpy, GLXDrawable drawable);
+ 
+ extern struct glx_screen *GetGLXScreenConfigs(Display * dpy, int scrn);
+ 
++/* Return the first non-NULL glx_screen on the display, or NULL if GLX is
++ * unavailable.  Used by entry points that take only a GLXDrawable to select a
++ * drawable_vtable; every screen on a display uses the same backend.
++ */
++extern struct glx_screen *__glXAnyScreen(Display *dpy);
++
+ #ifdef GLX_USE_APPLEGL
+ extern struct glx_screen *
+ applegl_create_screen(int screen, struct glx_display * priv);
+diff --git a/src/glx/glxcmds.c b/src/glx/glxcmds.c
+index f0c2f7c767352a9d23a2aea6e4d7968a97f09c73..1f47613c14239eb1e682b159c95857790b7f88ca 100644
+--- a/src/glx/glxcmds.c
++++ b/src/glx/glxcmds.c
+@@ -17,13 +17,8 @@
+ #include "glx_error.h"
+ 
+ #ifdef GLX_DIRECT_RENDERING
+-#ifdef GLX_USE_APPLEGL
+-#include "apple/apple_glx_context.h"
+-#include "apple/apple_glx.h"
+-#else
+ #ifndef GLX_USE_WINDOWSGL
+ #include <X11/extensions/xf86vmode.h>
+-#endif /* GLX_USE_WINDOWSGL */
+ #endif
+ #endif
+ #include <limits.h>
+@@ -1556,7 +1551,6 @@ glXGetVisualFromFBConfig(Display * dpy, GLXFBConfig fbconfig)
+    return XGetVisualInfo(dpy, VisualIDMask, &visualTemplate, &count);
+ }
+ 
+-#ifndef GLX_USE_APPLEGL
+ /*
+ ** GLX_SGI_swap_control
+ */
+@@ -1580,6 +1574,9 @@ glXSwapIntervalSGI(int interval)
+       return GLX_BAD_VALUE;
+    }
+ 
++   if (gc->vtable->set_swap_interval)
++      return gc->vtable->set_swap_interval(gc, interval);
++
+ #ifdef GLX_DIRECT_RENDERING
+    if (gc->isDirect && psc && psc->driScreen.setSwapInterval) {
+       __GLXDRIdrawable *pdraw = GetGLXDRIDrawable(gc->currentDpy, gc->currentDrawable);
+@@ -1629,6 +1626,9 @@ glXSwapIntervalMESA(unsigned int interval)
+    if (interval > INT_MAX)
+       return GLX_BAD_VALUE;
+ 
++   if (gc != &dummyContext && gc->vtable->set_swap_interval)
++      return gc->vtable->set_swap_interval(gc, interval);
++
+    if (gc != &dummyContext && gc->isDirect) {
+       struct glx_screen *psc = gc->psc;
+       if (psc && psc->driScreen.setSwapInterval) {
+@@ -1656,6 +1656,9 @@ glXGetSwapIntervalMESA(void)
+ #ifdef GLX_DIRECT_RENDERING
+    struct glx_context *gc = __glXGetCurrentContext();
+ 
++   if (gc != &dummyContext && gc->vtable->get_swap_interval)
++      return gc->vtable->get_swap_interval(gc);
++
+    if (gc != &dummyContext && gc->isDirect) {
+       struct glx_screen *psc = gc->psc;
+       if (psc && psc->driScreen.getSwapInterval) {
+@@ -1676,6 +1679,15 @@ glXGetSwapIntervalMESA(void)
+ */
+ void
+ glXSwapIntervalEXT(Display *dpy, GLXDrawable drawable, int interval)
++{
++   struct glx_screen *psc = __glXAnyScreen(dpy);
++
++   if (psc)
++      psc->drawable_vtable->swap_interval_ext(dpy, drawable, interval);
++}
++
++void
++__glXSwapIntervalEXT(Display *dpy, GLXDrawable drawable, int interval)
+ {
+ #ifdef GLX_DIRECT_RENDERING
+    __GLXDRIdrawable *pdraw = GetGLXDRIDrawable(dpy, drawable);
+@@ -1775,8 +1787,6 @@ glXWaitVideoSyncSGI(int divisor, int remainder, unsigned int *count)
+    return GLX_BAD_CONTEXT;
+ }
+ 
+-#endif /* GLX_USE_APPLEGL */
+-
+ /*
+ ** GLX_SGIX_fbconfig
+ ** Many of these functions are aliased to GLX 1.3 entry points in the
+@@ -1820,7 +1830,6 @@ glXGetFBConfigFromVisualSGIX(Display * dpy, XVisualInfo * vis)
+    return (GLXFBConfigSGIX)config;
+ }
+ 
+-#ifndef GLX_USE_APPLEGL
+ /*
+ ** GLX_OML_sync_control
+ */
+@@ -1850,7 +1859,7 @@ glXGetSyncValuesOML(Display *dpy, GLXDrawable drawable,
+    return False;
+ }
+ 
+-#if defined(GLX_DIRECT_RENDERING) && !defined(GLX_USE_APPLEGL)
++#if defined(GLX_DIRECT_RENDERING)
+ GLboolean
+ __glxGetMscRate(struct glx_screen *psc,
+       int32_t * numerator, int32_t * denominator)
+@@ -1928,7 +1937,7 @@ Bool
+ glXGetMscRateOML(Display * dpy, GLXDrawable drawable,
+                  int32_t * numerator, int32_t * denominator)
+ {
+-#if defined(GLX_DIRECT_RENDERING) && !defined(GLX_USE_APPLEGL) && !defined(GLX_USE_WINDOWSGL)
++#if defined(GLX_DIRECT_RENDERING) && !defined(GLX_USE_WINDOWSGL)
+    __GLXDRIdrawable *draw = GetGLXDRIDrawable(dpy, drawable);
+ 
+    if (draw == NULL)
+@@ -2054,6 +2063,16 @@ glXWaitForSbcOML(Display *dpy, GLXDrawable drawable, int64_t target_sbc,
+ void
+ glXCopySubBufferMESA(Display * dpy, GLXDrawable drawable,
+                      int x, int y, int width, int height)
++{
++   struct glx_screen *psc = __glXAnyScreen(dpy);
++
++   if (psc)
++      psc->drawable_vtable->copy_sub_buffer(dpy, drawable, x, y, width, height);
++}
++
++void
++__glXCopySubBufferMESA(Display * dpy, GLXDrawable drawable,
++                       int x, int y, int width, int height)
+ {
+    xGLXVendorPrivateReq *req;
+    struct glx_context *gc;
+@@ -2062,7 +2081,7 @@ glXCopySubBufferMESA(Display * dpy, GLXDrawable drawable,
+    INT32 *x_ptr, *y_ptr, *w_ptr, *h_ptr;
+    CARD8 opcode;
+ 
+-#if defined(GLX_DIRECT_RENDERING) && !defined(GLX_USE_APPLEGL)
++#if defined(GLX_DIRECT_RENDERING)
+    __GLXDRIdrawable *pdraw = GetGLXDRIDrawable(dpy, drawable);
+    if (pdraw != NULL) {
+       struct glx_screen *psc = pdraw->psc;
+@@ -2119,6 +2138,16 @@ glXCopySubBufferMESA(Display * dpy, GLXDrawable drawable,
+ void
+ glXBindTexImageEXT(Display *dpy, GLXDrawable drawable, int buffer,
+                    const int *attrib_list)
++{
++   struct glx_screen *psc = __glXAnyScreen(dpy);
++
++   if (psc)
++      psc->drawable_vtable->bind_tex_image(dpy, drawable, buffer, attrib_list);
++}
++
++void
++__glXBindTexImageEXT(Display *dpy, GLXDrawable drawable, int buffer,
++                     const int *attrib_list)
+ {
+    xGLXVendorPrivateReq *req;
+    struct glx_context *gc = __glXGetCurrentContext();
+@@ -2180,6 +2209,15 @@ glXBindTexImageEXT(Display *dpy, GLXDrawable drawable, int buffer,
+ 
+ void
+ glXReleaseTexImageEXT(Display * dpy, GLXDrawable drawable, int buffer)
++{
++   struct glx_screen *psc = __glXAnyScreen(dpy);
++
++   if (psc)
++      psc->drawable_vtable->release_tex_image(dpy, drawable, buffer);
++}
++
++void
++__glXReleaseTexImageEXT(Display * dpy, GLXDrawable drawable, int buffer)
+ {
+    xGLXVendorPrivateReq *req;
+    struct glx_context *gc = __glXGetCurrentContext();
+@@ -2217,8 +2255,6 @@ glXReleaseTexImageEXT(Display * dpy, GLXDrawable drawable, int buffer)
+ 
+ /*@}*/
+ 
+-#endif /* GLX_USE_APPLEGL */
+-
+ /*
+ ** glXGetProcAddress support
+ */
+@@ -2293,10 +2329,6 @@ static const struct name_address_pair GLX_functions[] = {
+    /*** GLX 1.4 ***/
+    GLX_FUNCTION2(glXGetProcAddress, glXGetProcAddressARB),
+ 
+-   /* Both the DRI and AppleGL back ends implement swap control, so these
+-    * are unconditional; the AppleGL versions sit in
+-    * apple/apple_glx_swap_interval.c.
+-    */
+    /*** GLX_SGI_swap_control ***/
+    GLX_FUNCTION(glXSwapIntervalSGI),
+ 
+@@ -2307,7 +2339,6 @@ static const struct name_address_pair GLX_functions[] = {
+    /*** GLX_EXT_swap_control ***/
+    GLX_FUNCTION(glXSwapIntervalEXT),
+ 
+-#ifndef GLX_USE_APPLEGL
+    /*** GLX_SGI_video_sync ***/
+    GLX_FUNCTION(glXGetVideoSyncSGI),
+    GLX_FUNCTION(glXWaitVideoSyncSGI),
+@@ -2343,7 +2374,6 @@ static const struct name_address_pair GLX_functions[] = {
+    /*** GLX_EXT_texture_from_pixmap ***/
+    GLX_FUNCTION(glXBindTexImageEXT),
+    GLX_FUNCTION(glXReleaseTexImageEXT),
+-#endif
+ 
+ #if defined(GLX_DIRECT_RENDERING) && !defined(GLX_USE_WINDOWSGL)
+    /*** DRI configuration ***/
+diff --git a/src/glx/glxcurrent.c b/src/glx/glxcurrent.c
+index 91c5664c324b60d1dfbf2bf577d7a16b9ce116bc..5777a5a641f2ccb05542450cddbc67a7a6903730 100644
+--- a/src/glx/glxcurrent.c
++++ b/src/glx/glxcurrent.c
+@@ -97,6 +97,39 @@ glXGetCurrentDrawable(void)
+    return gc->currentDrawable;
+ }
+ 
++/**
++ * Switch from oldGC to gc in a single backend call.
++ *
++ * oldGC remains current during rebind() so the backend can flush it.
++ */
++static Bool
++RebindContext(Display * dpy, GLXDrawable draw, GLXDrawable read,
++              struct glx_context *gc, struct glx_context *oldGC)
++{
++   Bool ret = True;
++
++   if (gc->vtable->rebind(gc, oldGC, draw, read) != Success)
++      ret = False;
++
++   oldGC->currentDpy = NULL;
++
++   if (oldGC->xid == None) {
++      /* Free a previously destroyed context once it is no longer current. */
++      oldGC->vtable->destroy(oldGC);
++   }
++
++   if (ret) {
++      gc->currentDpy = dpy;
++      gc->currentDrawable = draw;
++      gc->currentReadable = read;
++      __glXSetCurrentContext(gc);
++   } else {
++      __glXSetCurrentContextNull();
++   }
++
++   return ret;
++}
++
+ /**
+  * Make a particular context current.
+  *
+@@ -131,6 +164,21 @@ MakeContextCurrent(Display * dpy, GLXDrawable draw,
+ 
+    __glXLock();
+ 
++   /* If gc is current to another thread, fall through to unbind oldGC and
++    * generate BadAccess.
++    */
++   if (gc != NULL && oldGC != &dummyContext && gc->vtable == oldGC->vtable && gc->vtable->rebind &&
++       gc->psc->dpy == oldGC->psc->dpy && (gc == oldGC || gc->currentDpy == NULL)) {
++      ret = RebindContext(dpy, draw, read, gc, oldGC);
++
++      __glXUnlock();
++
++      if (!ret)
++         __glXSendError(dpy, GLXBadContext, None, opcode, False);
++
++      return ret;
++   }
++
+    if (oldGC != &dummyContext) {
+       oldGC->vtable->unbind(oldGC);
+       oldGC->currentDpy = NULL;
+diff --git a/src/glx/indirect_glx.c b/src/glx/indirect_glx.c
+index d5d79e47d7fb59eb8e8512b9e42a931c8a1e0d41..81aac552ae3f452d1fc0093dce39fd4b2431721e 100644
+--- a/src/glx/indirect_glx.c
++++ b/src/glx/indirect_glx.c
+@@ -112,7 +112,7 @@ SendMakeCurrentRequest(Display * dpy, GLXContextID gc_id,
+ 
+    ret = _XReply(dpy, (xReply *) &reply, 0, False);
+ 
+-   if (out_tag)
++   if (ret && out_tag)
+       *out_tag = reply.contextTag;
+ 
+    UnlockDisplay(dpy);
+@@ -121,37 +121,43 @@ SendMakeCurrentRequest(Display * dpy, GLXContextID gc_id,
+    return ret;
+ }
+ 
++static void
++indirect_finish_bind(struct glx_context *gc)
++{
++   if (!IndirectAPI)
++      IndirectAPI = __glXNewIndirectAPI();
++   _mesa_glapi_set_dispatch(IndirectAPI);
++
++   /* The indirect vertex array state must be initialised after we
++    * have setup the context, as it needs to query server attributes.
++    *
++    * At the point this is called gc->currentDpy is not initialized
++    * nor is the thread's current context actually set. Hence the
++    * cleverness before the GetString calls.
++    */
++   __GLXattribute *state = gc->client_state_private;
++   if (state && state->array_state == NULL) {
++      gc->currentDpy = gc->psc->dpy;
++      __glXSetCurrentContext(gc);
++      __indirect_glGetString(GL_EXTENSIONS);
++      __indirect_glGetString(GL_VERSION);
++      __glXInitVertexArrayState(gc);
++   }
++}
++
+ static int
+ indirect_bind_context(struct glx_context *gc,
+             GLXDrawable draw, GLXDrawable read)
+ {
+    Display *dpy = gc->psc->dpy;
++   GLXContextTag tag = 0;
+    Bool sent;
+ 
+-   sent = SendMakeCurrentRequest(dpy, gc->xid, 0, draw, read,
+-             &gc->currentContextTag);
++   sent = SendMakeCurrentRequest(dpy, gc->xid, 0, draw, read, &tag);
++   gc->currentContextTag = sent ? tag : 0;
+ 
+-   if (sent) {
+-      if (!IndirectAPI)
+-         IndirectAPI = __glXNewIndirectAPI();
+-      _mesa_glapi_set_dispatch(IndirectAPI);
+-
+-      /* The indirect vertex array state must to be initialised after we
+-       * have setup the context, as it needs to query server attributes.
+-       *
+-       * At the point this is called gc->currentDpy is not initialized
+-       * nor is the thread's current context actually set. Hence the
+-       * cleverness before the GetString calls.
+-       */
+-      __GLXattribute *state = gc->client_state_private;
+-      if (state && state->array_state == NULL) {
+-         gc->currentDpy = gc->psc->dpy;
+-         __glXSetCurrentContext(gc);
+-         __indirect_glGetString(GL_EXTENSIONS);
+-         __indirect_glGetString(GL_VERSION);
+-         __glXInitVertexArrayState(gc);
+-      }
+-   }
++   if (sent)
++      indirect_finish_bind(gc);
+ 
+    return !sent;
+ }
+@@ -165,6 +171,33 @@ indirect_unbind_context(struct glx_context *gc)
+    gc->currentContextTag = 0;
+ }
+ 
++static int
++indirect_rebind_context(struct glx_context *gc, struct glx_context *old,
++                        GLXDrawable draw, GLXDrawable read)
++{
++   Display *dpy = gc->psc->dpy;
++   GLXContextTag tag = 0;
++   Bool sent;
++
++   /* Flush the old context's buffered commands while its tag is still valid. */
++   __glXFlushRenderBuffer(old, old->pc);
++
++   sent = SendMakeCurrentRequest(dpy, gc->xid, old->currentContextTag, draw, read, &tag);
++
++   /* The server invalidates the old tag on release. Clear old before writing
++    * gc since old and gc may alias; on failure, clear both.
++    */
++   old->currentContextTag = 0;
++   gc->currentContextTag = sent ? tag : 0;
++
++   if (!sent)
++      return !Success;
++
++   indirect_finish_bind(gc);
++
++   return Success;
++}
++
+ static void
+ indirect_wait_gl(struct glx_context *gc)
+ {
+@@ -206,6 +239,7 @@ static const struct glx_context_vtable indirect_context_vtable = {
+    .destroy             = indirect_destroy_context,
+    .bind                = indirect_bind_context,
+    .unbind              = indirect_unbind_context,
++   .rebind              = indirect_rebind_context,
+    .wait_gl             = indirect_wait_gl,
+    .wait_x              = indirect_wait_x,
+    .copy_context        = __glXCopyContext,
+diff --git a/src/glx/meson.build b/src/glx/meson.build
+index 49e9fb991c948ccb0081e0aa44590230e342a7a5..78e33c33432ebc0675bb47f2bd54e9dc1876f087 100644
+--- a/src/glx/meson.build
++++ b/src/glx/meson.build
+@@ -73,7 +73,7 @@ endif
+ if with_dri_platform == 'apple'
+   files_libglx += files('applegl_glx.c')
+   extra_libs_libglx += libappleglx
+-  # applegl_glx.c and glxcmds.c include apple/apple_glx_*.h, which reference deprecated CGL types.
++  # applegl_glx.c includes apple/apple_glx_*.h, which reference deprecated CGL types.
+   c_args_libglx += ['-DGL_SILENCE_DEPRECATION']
+ elif with_dri_platform == 'windows'
+   files_libglx += files('driwindows_glx.c')
+diff --git a/src/intel/vulkan/anv_cmd_buffer.c b/src/intel/vulkan/anv_cmd_buffer.c
+index a34c335daaca1a688d5dff246adf6795c197efb2..d2a832b23c2cba09082e45024d3dcafe3adbe415 100644
+--- a/src/intel/vulkan/anv_cmd_buffer.c
++++ b/src/intel/vulkan/anv_cmd_buffer.c
+@@ -59,6 +59,8 @@ anv_cmd_state_init(struct anv_cmd_buffer *cmd_buffer)
+    state->compute.z_pass_async_compute_thread_limit = UINT8_MAX;
+    state->compute.np_z_async_throttle_settings = UINT8_MAX;
+ 
++   state->compute.over_dispatch = UINT32_MAX;
++
+    state->descriptor_buffers.surfaces_buffer = -1;
+    state->descriptor_buffers.samplers_buffer = -1;
+ 
+diff --git a/src/intel/vulkan/anv_drirc_gen.py b/src/intel/vulkan/anv_drirc_gen.py
+index 980118d6f32dc95113d3bb0d90b801f119f7aebf..26fb6bc3c5b045145c1096ba8df02569714ba1e9 100644
+--- a/src/intel/vulkan/anv_drirc_gen.py
++++ b/src/intel/vulkan/anv_drirc_gen.py
+@@ -266,6 +266,34 @@ def declare_options(android_version):
+            EV(2048, "2048 stackids")],
+           "Control the number stackIDs (i.e. number of unique rays in the RT subsytem)",
+           c_name="stack_ids"),
++        E("anv_compute_overdispatch", 2, 0, 3,
++          [EV(0, "none"),
++           EV(1, "low"),
++           EV(2, "normal"),
++           EV(3, "high")],
++          "Control overdispatch for normal compute shaders",
++          c_name="cs_overdispatch"),
++        E("anv_compute_ray_query_overdispatch", 2, 0, 3,
++          [EV(0, "none"),
++           EV(1, "low"),
++           EV(2, "normal"),
++           EV(3, "high")],
++          "Control overdispatch for normal compute shaders using ray queries",
++          c_name="cs_ray_query_overdispatch"),
++        E("anv_compute_systolic_overdispatch", 0, 0, 3,
++          [EV(0, "none"),
++           EV(1, "low"),
++           EV(2, "normal"),
++           EV(3, "high")],
++          "Control overdispatch for compute shaders using systolic (DPAS) operations",
++          c_name="cs_systolic_overdispatch"),
++        E("anv_ray_tracing_overdispatch", 2, 0, 3,
++          [EV(0, "none"),
++           EV(1, "low"),
++           EV(2, "normal"),
++           EV(3, "high")],
++          "Control overdispatch for ray tracing shaders",
++          c_name="rt_overdispatch"),
+         B("anv_dynamic_stack_id_control", False,
+           "Enable Xe3 dynamic StackID control for ray tracing dispatches",
+           c_name="dynamic_stack_id_control"),
+diff --git a/src/intel/vulkan/anv_genX.h b/src/intel/vulkan/anv_genX.h
+index 76d706d043e710bb63da5c782ea8144826d15a4f..5702bcb3ad183c7a90b9617601ed5757854afd31 100644
+--- a/src/intel/vulkan/anv_genX.h
++++ b/src/intel/vulkan/anv_genX.h
+@@ -266,8 +266,15 @@ void genX(cmd_emit_conditional_render_predicate)(struct anv_cmd_buffer *cmd_buff
+ 
+ struct anv_address genX(cmd_buffer_ray_query_globals)(struct anv_cmd_buffer *cmd_buffer);
+ 
++void genX(batch_emit_cfe_state)(struct anv_batch *batch,
++                                struct anv_device *device,
++                                bool protected,
++                                uint32_t total_scratch,
++                                uint32_t over_dispatch);
++
+ void genX(cmd_buffer_ensure_cfe_state)(struct anv_cmd_buffer *cmd_buffer,
+-                                       uint32_t total_scratch);
++                                       uint32_t total_scratch,
++                                       uint32_t over_dispatch);
+ 
+ void
+ genX(emit_urb_setup)(struct anv_batch *batch,
+diff --git a/src/intel/vulkan/anv_private.h b/src/intel/vulkan/anv_private.h
+index 965f44409a732a28f50a4d0d6e17672847a76543..46af33434686c220f42d173702a1fd9b766259e3 100644
+--- a/src/intel/vulkan/anv_private.h
++++ b/src/intel/vulkan/anv_private.h
+@@ -1795,6 +1795,18 @@ struct anv_physical_device {
+     VkResult                                    drirc_status;
+ };
+ 
++static inline uint32_t
++anv_cs_over_dispatch(const struct anv_physical_device *pdevice,
++                     bool uses_systolic,
++                     bool ray_queries)
++{
++   if (uses_systolic)
++      return pdevice->drirc.perf.cs_systolic_overdispatch;
++   if (ray_queries)
++      return pdevice->drirc.perf.cs_ray_query_overdispatch;
++   return pdevice->drirc.perf.cs_overdispatch;
++}
++
+ static inline const struct anv_va_range *
+ anv_physical_device_get_bindless_surface_state_pool_va(const struct anv_physical_device *pdevice)
+ {
+@@ -4681,6 +4693,7 @@ struct anv_cmd_compute_state {
+    bool pipeline_dirty;
+ 
+    uint32_t scratch_size;
++   uint32_t over_dispatch;
+    bool cfe_state_emitted;
+ 
+    uint8_t pixel_async_compute_thread_limit;
+diff --git a/src/intel/vulkan/genX_cmd_buffer.c b/src/intel/vulkan/genX_cmd_buffer.c
+index 67e16e38508b69e3c3424d092a88a7824b7041f6..c313c8d910ab6ef8deee6efb87aca84790aa9cc1 100644
+--- a/src/intel/vulkan/genX_cmd_buffer.c
++++ b/src/intel/vulkan/genX_cmd_buffer.c
+@@ -4700,8 +4700,11 @@ genX(CmdExecuteCommands)(
+       container->state.gfx.dirty |= secondary->state.gfx.emitted;
+       container->state.gfx.vb_dirty |= secondary->state.gfx.vb_emitted;
+ 
+-      if (secondary->state.compute.cfe_state_emitted)
++      if (secondary->state.compute.cfe_state_emitted) {
+          container->state.compute.scratch_size = secondary->state.compute.scratch_size;
++         container->state.compute.over_dispatch = secondary->state.compute.over_dispatch;
++         container->state.compute.cfe_state_emitted = true;
++      }
+ 
+       if (secondary->state.compute.shader)
+          container->state.compute.pipeline_dirty = true;
+diff --git a/src/intel/vulkan/genX_cmd_compute.c b/src/intel/vulkan/genX_cmd_compute.c
+index b5d47630b64e5b83d4864f40ef1e4250e8676546..466bde77d0d41a563c031670ad3c8d5efa1e3be6 100644
+--- a/src/intel/vulkan/genX_cmd_compute.c
++++ b/src/intel/vulkan/genX_cmd_compute.c
+@@ -40,29 +40,20 @@
+ #include "genX_mi_builder.h"
+ 
+ void
+-genX(cmd_buffer_ensure_cfe_state)(struct anv_cmd_buffer *cmd_buffer,
+-                                  uint32_t total_scratch)
++genX(batch_emit_cfe_state)(struct anv_batch *batch,
++                           struct anv_device *device,
++                           bool protected,
++                           uint32_t total_scratch,
++                           uint32_t over_dispatch)
+ {
+ #if GFX_VERx10 >= 125
+-   assert(cmd_buffer->state.current_pipeline == GPGPU);
+-
+-   struct anv_cmd_compute_state *comp_state = &cmd_buffer->state.compute;
+-
+-   if (total_scratch <= comp_state->scratch_size)
+-      return;
++   anv_batch_emit(batch, GENX(CFE_STATE), cfe) {
++      cfe.MaximumNumberofThreads = device->info->max_cs_threads * device->info->subslice_total;
+ 
+-   const struct intel_device_info *devinfo = cmd_buffer->device->info;
+-   anv_batch_emit(&cmd_buffer->batch, GENX(CFE_STATE), cfe) {
+-      cfe.MaximumNumberofThreads = devinfo->max_cs_threads * devinfo->subslice_total;
+-
+-      const bool protected = cmd_buffer->vk.pool->flags & VK_COMMAND_POOL_CREATE_PROTECTED_BIT;
+-      cfe.ScratchSpaceBuffer = anv_shader_get_scratch_surf(&cmd_buffer->batch,
+-                                                           cmd_buffer->device,
+-                                                           MESA_SHADER_COMPUTE,
+-                                                           total_scratch,
+-                                                           protected);
++      cfe.ScratchSpaceBuffer = anv_shader_get_scratch_surf(
++         batch, device, MESA_SHADER_COMPUTE, total_scratch, protected);
+ #if GFX_VER >= 20
+-      switch (cmd_buffer->device->physical->drirc.perf.stack_ids) {
++      switch (device->physical->drirc.perf.stack_ids) {
+       case 256:  cfe.StackIDControl = StackIDs256;  break;
+       case 512:  cfe.StackIDControl = StackIDs512;  break;
+       case 1024: cfe.StackIDControl = StackIDs1024; break;
+@@ -72,14 +63,36 @@ genX(cmd_buffer_ensure_cfe_state)(struct anv_cmd_buffer *cmd_buffer,
+ #endif
+ 
+ #if GFX_VER >= 30
+-      cfe.DynamicStackIDControl =
+-         cmd_buffer->device->physical->drirc.perf.dynamic_stack_id_control;
++      cfe.DynamicStackIDControl = device->physical->drirc.perf.dynamic_stack_id_control;
+ #endif
+ 
+-      cfe.OverDispatchControl = 2; /* 50% overdispatch */
++      cfe.OverDispatchControl = over_dispatch;
+    }
++#endif
++}
++
++void
++genX(cmd_buffer_ensure_cfe_state)(struct anv_cmd_buffer *cmd_buffer,
++                                  uint32_t total_scratch,
++                                  uint32_t over_dispatch)
++{
++#if GFX_VERx10 >= 125
++   assert(cmd_buffer->state.current_pipeline == GPGPU);
++
++   struct anv_cmd_compute_state *comp_state = &cmd_buffer->state.compute;
++
++   if (total_scratch <= comp_state->scratch_size &&
++       over_dispatch == comp_state->over_dispatch)
++      return;
++
++   genX(batch_emit_cfe_state)(&cmd_buffer->batch,
++                              cmd_buffer->device,
++                              cmd_buffer->vk.pool->flags & VK_COMMAND_POOL_CREATE_PROTECTED_BIT,
++                              total_scratch,
++                              over_dispatch);
+ 
+    comp_state->scratch_size = total_scratch;
++   comp_state->over_dispatch = over_dispatch;
+    comp_state->cfe_state_emitted = true;
+ #else
+    UNREACHABLE("Invalid call");
+@@ -117,6 +130,24 @@ cmd_buffer_flush_compute_state(struct anv_cmd_buffer *cmd_buffer,
+     */
+    genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
+ 
++#if GFX_VERx10 >= 125
++   /* All the information provided by CFE_STATE is now in COMPUTE_WALKER_2 */
++   const bool emit_cfe_state =
++      GFX_VERx10 < 350 || !device->physical->uses_efficient_64bit;
++   if (emit_cfe_state) {
++      genX(cmd_buffer_ensure_cfe_state)(
++         cmd_buffer,
++         indirect_set != NULL ?
++         indirect_set->max_scratch :
++         comp_state->shader->bin->info.total_scratch,
++         anv_cs_over_dispatch(
++            device->physical,
++            uses_systolic,
++            indirect_set == NULL &&
++            comp_state->shader->bin->info.ray_queries));
++   }
++#endif
++
+    if (indirect_set != NULL || comp_state->pipeline_dirty) {
+ #if GFX_VERx10 < 125
+       /* From the Sky Lake PRM Vol 2a, MEDIA_VFE_STATE:
+@@ -133,7 +164,6 @@ cmd_buffer_flush_compute_state(struct anv_cmd_buffer *cmd_buffer,
+                                 ANV_PIPE_CS_STALL_BIT,
+                                 "flush compute state");
+       genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
+-#endif
+ 
+ #define anv_batch_emit_cs(batch, cmd, field) ({                         \
+             void *__dst = anv_batch_emit_dwords(                        \
+@@ -149,28 +179,11 @@ cmd_buffer_flush_compute_state(struct anv_cmd_buffer *cmd_buffer,
+             __dst;                                                      \
+          })
+ 
+-
+-#if GFX_VERx10 >= 350
+-      /* All the information provided by CFE_STATE is now in COMPUTE_WALKER_2 */
+-      if (!device->physical->uses_efficient_64bit) {
+-         genX(cmd_buffer_ensure_cfe_state)(
+-            cmd_buffer,
+-            indirect_set != NULL ?
+-            indirect_set->max_scratch :
+-            comp_state->shader->bin->info.total_scratch);
+-      }
+-#elif GFX_VERx10 >= 125
+-      genX(cmd_buffer_ensure_cfe_state)(
+-         cmd_buffer,
+-         indirect_set != NULL ?
+-         indirect_set->max_scratch :
+-         comp_state->shader->bin->info.total_scratch);
+-#else
+       if (indirect_set == NULL)
+          anv_batch_emit_cs(&cmd_buffer->batch, GENX(MEDIA_VFE_STATE), cs.gfx9.vfe);
+-#endif
+ 
+ #undef anv_batch_emit_cs
++#endif
+ 
+       /* Changing the pipeline affects the push constants layout (different
+        * amount of cross/per thread allocations). The allocation is also
+@@ -1500,7 +1513,8 @@ cmd_buffer_flush_rt_state(struct anv_cmd_buffer *cmd_buffer,
+ #endif
+    }
+ 
+-   genX(cmd_buffer_ensure_cfe_state)(cmd_buffer, scratch_size);
++   genX(cmd_buffer_ensure_cfe_state)(cmd_buffer, scratch_size,
++                                     device->physical->drirc.perf.rt_overdispatch);
+ 
+    /* Add these to the reloc list as they're internal buffers that don't
+     * actually have relocs to pick them up manually.
+@@ -1702,6 +1716,7 @@ cmd_buffer_trace_rays(struct anv_cmd_buffer *cmd_buffer,
+          .EmitInlineParameter            = true,
+          .DispatchWalkOrder              = uses_sampler ? MortonWalk : LinearWalk,
+          .ThreadGroupBatchSize           = uses_sampler ? TG_BATCH_4 : TG_BATCH_1,
++         .OverDispatchControl            = device->physical->drirc.perf.rt_overdispatch,
+          .Post_sync_opn0.MOCS            = anv_mocs(device, NULL, 0),
+          .Post_sync_opn1.MOCS            = anv_mocs(device, NULL, 0),
+          .Post_sync_opn2.MOCS            = anv_mocs(device, NULL, 0),
+diff --git a/src/intel/vulkan/genX_init_state.c b/src/intel/vulkan/genX_init_state.c
+index 6e133ed70a4ca43f25b5c49912bf84a0739818dc..3c86c08f1f858c78f6c2953928a4974693fb5864 100644
+--- a/src/intel/vulkan/genX_init_state.c
++++ b/src/intel/vulkan/genX_init_state.c
+@@ -770,10 +770,8 @@ init_render_queue_state(struct anv_queue *queue, bool is_companion_rcs_batch)
+ #endif
+ 
+    genX(emit_pipeline_select)(batch, GPGPU, device, false);
+-   anv_batch_emit(batch, GENX(CFE_STATE), cfe) {
+-      cfe.MaximumNumberofThreads =
+-         devinfo->max_cs_threads * devinfo->subslice_total;
+-   }
++   genX(batch_emit_cfe_state)(batch, device, false /* protected */, 0 /* total_scratch */,
++                              device->physical->drirc.perf.cs_overdispatch);
+ 
+    /* We no longer required to explicitly flush or invalidate caches since the
+     * PIPELINE_SELECT is getting deprecated on Xe2+.
+@@ -967,10 +965,8 @@ init_compute_queue_state(struct anv_queue *queue)
+    init_common_queue_state(queue, batch);
+ 
+ #if GFX_VERx10 >= 125
+-   anv_batch_emit(batch, GENX(CFE_STATE), cfe) {
+-      cfe.MaximumNumberofThreads =
+-         devinfo->max_cs_threads * devinfo->subslice_total;
+-   }
++   genX(batch_emit_cfe_state)(batch, device, false /* protected */, 0 /* total_scratch */,
++                              device->physical->drirc.perf.cs_overdispatch);
+ #endif
+ 
+    anv_batch_emit(batch, GENX(MI_BATCH_BUFFER_END), bbe);
+diff --git a/src/intel/vulkan/genX_shader.c b/src/intel/vulkan/genX_shader.c
+index 96f4b09cd39ebbfeff45e3749df5444a76190224..2daf00e9115f24112186de45f82be05fefd21bb0 100644
+--- a/src/intel/vulkan/genX_shader.c
++++ b/src/intel/vulkan/genX_shader.c
+@@ -1173,6 +1173,9 @@ emit_cs_shader(struct anv_batch *batch,
+                                    DWO_Yorderwalk : DWO_LinearWalk,
+          .ThreadGroupBatchSize   = bin->info.cs.uses_sampler ?
+                                    TGBS_TG_BATCH_4 : TGBS_TG_BATCH_1,
++         .OverDispatchControl    = anv_cs_over_dispatch(device->physical,
++                                                        bin->info.wg.uses_systolic,
++                                                        bin->info.ray_queries),
+          .ExecutionMask          = dispatch.right_mask,
+          .LocalXMaximum          = bin->info.wg.local_size[0] - 1,
+          .LocalYMaximum          = bin->info.wg.local_size[1] - 1,
+diff --git a/src/intel/vulkan/genX_simple_shader.c b/src/intel/vulkan/genX_simple_shader.c
+index d7bc7673b1bb56d12813fcd448a13194218a9be9..561a87684e5d841b0fecbb3aac8bdd9c960d4047 100644
+--- a/src/intel/vulkan/genX_simple_shader.c
++++ b/src/intel/vulkan/genX_simple_shader.c
+@@ -412,7 +412,8 @@ genX(emit_simpler_shader_init_compute)(struct anv_simple_shader *state)
+ #if GFX_VERx10 >= 125
+    if (state->cmd_buffer != NULL) {
+       genX(cmd_buffer_ensure_cfe_state)(state->cmd_buffer,
+-                                        state->kernel->bin->info.total_scratch);
++                                        state->kernel->bin->info.total_scratch,
++                                        state->device->physical->drirc.perf.cs_overdispatch);
+    } else {
+       /* Currently our simple shaders not in the command buffers are simple
+        * enough that they never spill.
+diff --git a/src/mesa/state_tracker/st_program.c b/src/mesa/state_tracker/st_program.c
+index f4a0932f44c5832920d371e8b6d0684b6205f398..952f4bf537f95c31fead4608c1f4ba7ce5953d5e 100644
+--- a/src/mesa/state_tracker/st_program.c
++++ b/src/mesa/state_tracker/st_program.c
+@@ -623,6 +623,8 @@ st_translate_vertex_program(struct st_context *st,
+       prog->serialized_nir = NULL;
+    }
+    free(prog->base_serialized_nir);
++   prog->base_serialized_nir = NULL;
++   prog->base_serialized_nir_size = 0;
+ 
+    prog->state.type = PIPE_SHADER_IR_NIR;
+    if (prog->arb.Instructions)
+diff --git a/src/nouveau/vulkan/nvk_cmd_clear.c b/src/nouveau/vulkan/nvk_cmd_clear.c
+index 2d10c0ca74368e63088c07c94a129c796c948b90..8a93394bbf1e270fc44182f10c5b601f8d0a0175 100644
+--- a/src/nouveau/vulkan/nvk_cmd_clear.c
++++ b/src/nouveau/vulkan/nvk_cmd_clear.c
+@@ -156,6 +156,7 @@ nvk_CmdClearAttachments(VkCommandBuffer commandBuffer,
+ {
+    VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
+    const struct vk_dynamic_graphics_state *dyn = &cmd->vk.dynamic_graphics_state;
++   const struct nvk_rendering_state *render = &cmd->state.gfx.render;
+ 
+    struct nv_push *p = nvk_cmd_buffer_push(cmd, 4 + attachmentCount * 4);
+ 
+@@ -177,13 +178,15 @@ nvk_CmdClearAttachments(VkCommandBuffer commandBuffer,
+ 
+    bool clear_depth = false, clear_stencil = false;
+    for (uint32_t i = 0; i < attachmentCount; i++) {
+-      if (pAttachments[i].aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT) {
++      if (pAttachments[i].aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT &&
++          render->depth_att.vk_format != VK_FORMAT_UNDEFINED) {
+          P_IMMD(p, NV9097, SET_Z_CLEAR_VALUE,
+                 fui(pAttachments[i].clearValue.depthStencil.depth));
+          clear_depth = true;
+       }
+ 
+-      if (pAttachments[i].aspectMask & VK_IMAGE_ASPECT_STENCIL_BIT) {
++      if (pAttachments[i].aspectMask & VK_IMAGE_ASPECT_STENCIL_BIT &&
++          render->stencil_att.vk_format != VK_FORMAT_UNDEFINED) {
+          P_IMMD(p, NV9097, SET_STENCIL_CLEAR_VALUE,
+                 pAttachments[i].clearValue.depthStencil.stencil & 0xff);
+          clear_stencil = true;
+diff --git a/src/nouveau/vulkan/nvk_cmd_draw.c b/src/nouveau/vulkan/nvk_cmd_draw.c
+index 81d2340387177ebbb5084c1c4dd3ec3911f64abd..94cdfac02e3ede23a17b9763f33ec1bcbe45a882 100644
+--- a/src/nouveau/vulkan/nvk_cmd_draw.c
++++ b/src/nouveau/vulkan/nvk_cmd_draw.c
+@@ -16,6 +16,7 @@
+ #include "util/bitpack_helpers.h"
+ #include "util/compiler.h"
+ #include "vk_format.h"
++#include "vk_graphics_state.h"
+ #include "vk_render_pass.h"
+ #include "vk_standard_sample_locations.h"
+ 
+@@ -2726,9 +2727,8 @@ nvk_flush_vp_state(struct nvk_cmd_buffer *cmd)
+    struct nv_push *p =
+       nvk_cmd_buffer_push(cmd, 18 * viewport_count + 4 * NVK_MAX_VIEWPORTS);
+ 
+-   /* Nothing to do for MESA_VK_DYNAMIC_VP_VIEWPORT_COUNT */
+-
+-   if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_VP_VIEWPORTS) ||
++   if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_VP_VIEWPORT_COUNT) ||
++       BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_VP_VIEWPORTS) ||
+        BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_VP_DEPTH_CLIP_NEGATIVE_ONE_TO_ONE) ||
+        BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_VP_DEPTH_CLAMP_RANGE) ||
+        vp_broadcast_dirty) {
+@@ -2750,7 +2750,9 @@ nvk_flush_vp_state(struct nvk_cmd_buffer *cmd)
+          P_IMMD(p, NV9097, SET_SCISSOR_ENABLE(i), V_FALSE);
+    }
+ 
+-   if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_VP_SCISSORS) || vp_broadcast_dirty) {
++   if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_VP_SCISSOR_COUNT) ||
++       BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_VP_SCISSORS) ||
++       vp_broadcast_dirty) {
+       for (unsigned i = 0; i < scissor_count; i++) {
+          const VkRect2D *s = &dyn->vp.scissors[need_turing_vp_broadcast ? 0 : i];
+          nvk_emit_scissor(cmd, p, s, i);
+diff --git a/src/nouveau/vulkan/nvk_cubin.c b/src/nouveau/vulkan/nvk_cubin.c
+index d8ed1e3ea2a5a2f558a528b3432e38a4b280cb4b..d16212525aebcab32bac56c86b0582e3199cd291 100644
+--- a/src/nouveau/vulkan/nvk_cubin.c
++++ b/src/nouveau/vulkan/nvk_cubin.c
+@@ -161,6 +161,7 @@ nvk_cubin_function_init(struct nvk_device *dev,
+    if (result != VK_SUCCESS)
+       return result;
+ 
++   p_atomic_inc(&dev->shader_heap_update_count);
+    function->upload_size = function->info->code_size;
+    function->max_warps_per_sm = nak_max_warps_per_sm(function->info->gpr_count, nak);
+ 
+diff --git a/src/nouveau/vulkan/nvk_device.h b/src/nouveau/vulkan/nvk_device.h
+index c1a6665e4356bb4035a3be3491df3337056d892b..a270cffb427a14a2f791c7567a587428b4df776a 100644
+--- a/src/nouveau/vulkan/nvk_device.h
++++ b/src/nouveau/vulkan/nvk_device.h
+@@ -41,6 +41,7 @@ struct nvk_device {
+    struct nvk_heap event_heap;
+    struct nvk_heap qmd_heap;
+    struct nvkmd_mem *vab_memory;
++   uint64_t shader_heap_update_count;
+ 
+    struct u_printf_ctx printf;
+ 
+diff --git a/src/nouveau/vulkan/nvk_queue.c b/src/nouveau/vulkan/nvk_queue.c
+index 43889962c1577559c00d66e8e824641dd331010b..31c0a6fa9ea8f8ca2bc71206bd843629b9881b97 100644
+--- a/src/nouveau/vulkan/nvk_queue.c
++++ b/src/nouveau/vulkan/nvk_queue.c
+@@ -15,6 +15,7 @@
+ #include "nv_push_cl9039.h"
+ #include "nv_push_cl9097.h"
+ #include "nv_push_cl90b5.h"
++#include "nv_push_cla097.h"
+ #include "nv_push_cla0c0.h"
+ #include "cla1c0.h"
+ #include "nv_push_clc3c0.h"
+@@ -428,6 +429,45 @@ fail:
+    return result;
+ }
+ 
++static VkResult
++nvk_queue_flush_shader_heap(struct nvk_queue *queue)
++{
++   struct nvk_device *dev = nvk_queue_device(queue);
++   nvk_heap_flush_maps(dev, &dev->shader_heap);
++
++   if (!(queue->engines & (NVKMD_ENGINE_3D | NVKMD_ENGINE_COMPUTE)))
++      return VK_SUCCESS;
++
++   const uint64_t shader_heap_update_count =
++      p_atomic_read(&dev->shader_heap_update_count);
++
++   if (queue->shader_heap_update_count == shader_heap_update_count)
++      return VK_SUCCESS;
++
++   uint32_t push_data[1];
++   struct nv_push push;
++   nv_push_init(&push, push_data, 1,
++                nvk_queue_subchannels_from_engines(queue->engines));
++   struct nv_push *p = &push;
++
++   if (queue->engines & NVKMD_ENGINE_3D) {
++      P_IMMD_WORD(p, NVA097, INVALIDATE_SHADER_CACHES_NO_WFI, {
++         .instruction = INSTRUCTION_TRUE,
++      });
++   } else if (queue->engines & NVKMD_ENGINE_COMPUTE) {
++      P_IMMD_WORD(p, NVA0C0, INVALIDATE_SHADER_CACHES_NO_WFI, {
++         .instruction = INSTRUCTION_TRUE,
++      });
++   }
++
++   VkResult result = nvk_queue_push(queue, p);
++   if (result != VK_SUCCESS)
++      return result;
++
++   queue->shader_heap_update_count = shader_heap_update_count;
++   return result;
++}
++
+ static VkResult
+ nvk_queue_submit_exec(struct nvk_queue *queue,
+                       struct vk_queue_submit *submit)
+@@ -438,9 +478,12 @@ nvk_queue_submit_exec(struct nvk_queue *queue,
+    if (submit->command_buffer_count > 0) {
+       nvk_descriptor_table_flush_map(dev, &dev->images);
+       nvk_descriptor_table_flush_map(dev, &dev->samplers);
+-      nvk_heap_flush_maps(dev, &dev->shader_heap);
+       assert(dev->event_heap.arena.mem_flags & NVKMD_MEM_COHERENT);
+ 
++      result = nvk_queue_flush_shader_heap(queue);
++      if (result != VK_SUCCESS)
++         return result;
++
+       uint32_t max_slm = 0;
+       for (unsigned i = 0; i < submit->command_buffer_count; i++) {
+          struct nvk_cmd_buffer *cmd =
+diff --git a/src/nouveau/vulkan/nvk_queue.h b/src/nouveau/vulkan/nvk_queue.h
+index 7493eed75c9654ba6b2d01005ef2da3504bd3e37..d042264055434656bb6f62fa8f07660047d298d1 100644
+--- a/src/nouveau/vulkan/nvk_queue.h
++++ b/src/nouveau/vulkan/nvk_queue.h
+@@ -60,6 +60,8 @@ struct nvk_queue {
+ 
+    /* CB0 for all draw commands on this queue */
+    struct nvkmd_mem *draw_cb0;
++
++   uint64_t shader_heap_update_count;
+ };
+ 
+ static inline struct nvk_device *
+diff --git a/src/nouveau/vulkan/nvk_shader.c b/src/nouveau/vulkan/nvk_shader.c
+index 4ec4ed7025dfa9ebe4d944fdd601875764af986f..5a552e3132d18a1b0c8ddba0fb61c7f3041bff48 100644
+--- a/src/nouveau/vulkan/nvk_shader.c
++++ b/src/nouveau/vulkan/nvk_shader.c
+@@ -731,6 +731,7 @@ nvk_shader_upload(struct nvk_device *dev, struct nvk_shader *shader)
+                                      total_size, alignment,
+                                      &shader->upload_addr);
+    if (result == VK_SUCCESS) {
++      p_atomic_inc(&dev->shader_heap_update_count);
+       shader->upload_size = total_size;
+ 
+       shader->hdr_addr = shader->upload_addr + hdr_offset;
+diff --git a/src/panfrost/compiler/bifrost/bi_helper_invocations.c b/src/panfrost/compiler/bifrost/bi_helper_invocations.c
+index 903b2087778c38e1b959a08107b50d7e487afb15..74ff4703a3160cac23109baba7ef8fe427e7beeb 100644
+--- a/src/panfrost/compiler/bifrost/bi_helper_invocations.c
++++ b/src/panfrost/compiler/bifrost/bi_helper_invocations.c
+@@ -87,6 +87,14 @@ bi_instr_uses_helpers(bi_instr *I)
+    case BI_OPCODE_WMASK:
+       /* Helpers are needed to implement voting in fragment shaders. */
+       return true;
++   case BI_OPCODE_DELTA_X_F32:
++   case BI_OPCODE_DELTA_Y_F32:
++   case BI_OPCODE_DELTA_X_V2F16:
++   case BI_OPCODE_DELTA_Y_V2F16:
++   case BI_OPCODE_DAVG_X_F32:
++   case BI_OPCODE_DAVG_Y_F32:
++   case BI_OPCODE_DAVG_X_V2F16:
++   case BI_OPCODE_DAVG_Y_V2F16:
+    case BI_OPCODE_CLPER_I32:
+    case BI_OPCODE_CLPER_OLD_I32:
+       /* Fragment shaders require helpers to implement derivatives.
+diff --git a/src/panfrost/compiler/bifrost/bi_quirks.h b/src/panfrost/compiler/bifrost/bi_quirks.h
+index 8a30f7cfbb0d18df79fc8b699db1d4838144a4b2..e25916d69a494604aa4ef98d176621dfcd3f07df 100644
+--- a/src/panfrost/compiler/bifrost/bi_quirks.h
++++ b/src/panfrost/compiler/bifrost/bi_quirks.h
+@@ -17,13 +17,20 @@
+ 
+ #define BIFROST_NO_FP32_TRANSCENDENTALS (1 << 0)
+ 
+-/* Whether this GPU lacks support for the full form of the CLPER instruction.
+- * These GPUs use a simple encoding of CLPER that does not support
+- * inactive_result, subgroup_size, or lane_op. Using those features requires
+- * lowering to additional ALU instructions. The encoding forces inactive_result
+- * = zero, subgroup_size = subgroup4, and lane_op = none. */
++/* Derivative support level, a two-bit field ordered from best to worst.
++ * This order follows from these being quirks: 0 (CLPER_FULL) is the lowest
++ * quirk level and 3 (NONE) the highest, i.e. the worst case.
++ *   CLPER_FULL:    full CLPER (v7.2+)
++ *   CLPER_LIMITED: CLPER_OLD only, no inactive_result/subgroup/lane_op
++ *   DELTA:         no CLPER, derivatives via DELTA/DAVG (G71)
++ *   NONE:          no derivatives (v6 precompiled, model unknown)
++ */
+ 
+-#define BIFROST_LIMITED_CLPER (1 << 1)
++#define BIFROST_DERIV_MASK          (3 << 1)
++#define BIFROST_DERIV_CLPER_FULL    (0 << 1)
++#define BIFROST_DERIV_CLPER_LIMITED (1 << 1)
++#define BIFROST_DERIV_DELTA         (2 << 1)
++#define BIFROST_DERIV_NONE          (3 << 1)
+ 
+ static inline unsigned
+ bifrost_get_quirks(unsigned arch, const struct pan_model *model)
+@@ -42,9 +49,14 @@ bifrost_get_quirks(unsigned arch, const struct pan_model *model)
+    if (arch < 7 && arch_minor < 2)
+       quirks |= BIFROST_NO_FP32_TRANSCENDENTALS;
+ 
+-   /* Applies to archs before 7.2 */
+-   if (arch < 7 || (arch == 7 && arch_minor < 2))
+-      quirks |= BIFROST_LIMITED_CLPER;
++   if (arch == 6 && !model)
++      quirks |= BIFROST_DERIV_NONE;
++   else if (arch == 6 && arch_minor == 0)
++      quirks |= BIFROST_DERIV_DELTA;
++   else if (arch < 7 || (arch == 7 && arch_minor < 2))
++      quirks |= BIFROST_DERIV_CLPER_LIMITED;
++   else
++      quirks |= BIFROST_DERIV_CLPER_FULL;
+ 
+    return quirks;
+ }
+diff --git a/src/panfrost/compiler/bifrost/bifrost/ISA.xml b/src/panfrost/compiler/bifrost/bifrost/ISA.xml
+index fa34c54285566ff9dd50c93b4b0843bfb74cb0b6..8ff59d845c394c7c01d020f76dbb8e7862077071 100644
+--- a/src/panfrost/compiler/bifrost/bifrost/ISA.xml
++++ b/src/panfrost/compiler/bifrost/bifrost/ISA.xml
+@@ -3704,6 +3704,62 @@
+     <src start="6" mask="0xf7"/>
+   </ins>
+ 
++  <ins name="DELTA_X.f32" mask="0x7ffff8" exact="0x701760" unit="fma">
++    <src start="0" mask="0xfb"/>
++  </ins>
++
++  <ins name="DELTA_Y.f32" mask="0xffff8" exact="0x3d768" unit="add">
++    <src start="0" mask="0xf7"/>
++  </ins>
++
++  <ins name="DAVG_X.f32" mask="0xffff8" exact="0x3d770" unit="add">
++    <src start="0" mask="0xf7"/>
++  </ins>
++
++  <ins name="DAVG_Y.f32" mask="0x7ffff8" exact="0x701778" unit="fma">
++    <src start="0" mask="0xfb"/>
++  </ins>
++
++  <ins name="DELTA_X.v2f16" mask="0x7fffc8" exact="0x701780" unit="fma">
++    <src start="0" mask="0xfb"/>
++    <mod name="swz0" start="4" size="2" default="h01">
++      <opt>h00</opt>
++      <opt>h10</opt>
++      <opt>h01</opt>
++      <opt>h11</opt>
++    </mod>
++  </ins>
++
++  <ins name="DELTA_Y.v2f16" mask="0xfffc8" exact="0x3d788" unit="add">
++    <src start="0" mask="0xf7"/>
++    <mod name="swz0" start="4" size="2" default="h01">
++      <opt>h00</opt>
++      <opt>h10</opt>
++      <opt>h01</opt>
++      <opt>h11</opt>
++    </mod>
++  </ins>
++
++  <ins name="DAVG_X.v2f16" mask="0xfffc8" exact="0x3d7c0" unit="add">
++    <src start="0" mask="0xf7"/>
++    <mod name="swz0" start="4" size="2" default="h01">
++      <opt>h00</opt>
++      <opt>h10</opt>
++      <opt>h01</opt>
++      <opt>h11</opt>
++    </mod>
++  </ins>
++
++  <ins name="DAVG_Y.v2f16" mask="0x7fffc8" exact="0x7017c8" unit="fma">
++    <src start="0" mask="0xfb"/>
++    <mod name="swz0" start="4" size="2" default="h01">
++      <opt>h00</opt>
++      <opt>h10</opt>
++      <opt>h01</opt>
++      <opt>h11</opt>
++    </mod>
++  </ins>
++
+   <ins name="CLPER_OLD.i32" mask="0xfffc0" exact="0x3f0c0" unit="add">
+     <src start="0" mask="0x7"/>
+     <src start="3"/>
+diff --git a/src/panfrost/compiler/bifrost/bifrost/bi_pack.c b/src/panfrost/compiler/bifrost/bifrost/bi_pack.c
+index 905612847ddece9f0725d6ce8060234b78b99e32..9e038ac75a79913465b092000cfd621fbf5d5af2 100644
+--- a/src/panfrost/compiler/bifrost/bifrost/bi_pack.c
++++ b/src/panfrost/compiler/bifrost/bifrost/bi_pack.c
+@@ -612,9 +612,10 @@ bi_pack_clause(bi_context *ctx, bi_clause *clause, bi_clause *next_1,
+        * instruction. Check we use the right one for the target.
+        */
+       if (add && add->op == BI_OPCODE_CLPER_OLD_I32)
+-         assert(ctx->quirks & BIFROST_LIMITED_CLPER);
++         assert((ctx->quirks & BIFROST_DERIV_MASK) ==
++                BIFROST_DERIV_CLPER_LIMITED);
+       else if (add && add->op == BI_OPCODE_CLPER_I32)
+-         assert(!(ctx->quirks & BIFROST_LIMITED_CLPER));
++         assert((ctx->quirks & BIFROST_DERIV_MASK) == BIFROST_DERIV_CLPER_FULL);
+    }
+ 
+    bool ec0_packed = bi_ec0_packed(clause->tuple_count);
+diff --git a/src/panfrost/compiler/bifrost/bifrost/bi_schedule.c b/src/panfrost/compiler/bifrost/bifrost/bi_schedule.c
+index 6593d10a3fe40b572154ee3c53d63a0de4c97670..8349f3cb148408757157b37bb7387501790b5369 100644
+--- a/src/panfrost/compiler/bifrost/bifrost/bi_schedule.c
++++ b/src/panfrost/compiler/bifrost/bifrost/bi_schedule.c
+@@ -818,6 +818,12 @@ bi_reads_t(bi_instr *ins, unsigned src)
+    case BI_OPCODE_JUMP:
+       return false;
+ 
++   case BI_OPCODE_DELTA_Y_F32:
++   case BI_OPCODE_DELTA_Y_V2F16:
++   case BI_OPCODE_DAVG_X_F32:
++   case BI_OPCODE_DAVG_X_V2F16:
++      return false;
++
+    /* Else, just check if we can read any temps */
+    default:
+       return bi_reads_temps(ins, src);
+diff --git a/src/panfrost/compiler/bifrost/bifrost_compile.c b/src/panfrost/compiler/bifrost/bifrost_compile.c
+index 9f04ae44675e325a94dff9df1f76c1167b160ca6..8518310ea20095bfa5b85b1a139f594559b0ef84 100644
+--- a/src/panfrost/compiler/bifrost/bifrost_compile.c
++++ b/src/panfrost/compiler/bifrost/bifrost_compile.c
+@@ -1392,7 +1392,8 @@ bi_emit_st_tile(bi_builder *b, nir_intrinsic_instr *instr)
+ static bi_index
+ bi_clper(bi_builder *b, bi_index s0, bi_index s1, enum bi_lane_op lop)
+ {
+-   if (b->shader->quirks & BIFROST_LIMITED_CLPER) {
++   if ((b->shader->quirks & BIFROST_DERIV_MASK) ==
++       BIFROST_DERIV_CLPER_LIMITED) {
+       if (lop == BI_LANE_OP_XOR) {
+          bi_index lane_id = bi_fau(BIR_FAU_LANE_ID, false);
+          s1 = bi_lshift_xor_i32(b, lane_id, s1, bi_imm_u8(0));
+@@ -1407,14 +1408,64 @@ bi_clper(bi_builder *b, bi_index s0, bi_index s1, enum bi_lane_op lop)
+    }
+ }
+ 
++static void
++bi_emit_delta(bi_builder *b, bi_index dst, bi_index s0, unsigned sz,
++              unsigned axis, bool coarse)
++{
++   if (coarse) {
++      bi_index delta = bi_temp(b->shader);
++
++      if (axis == 1 && sz == 16) {
++         bi_delta_x_v2f16_to(b, delta, s0);
++         bi_davg_x_v2f16_to(b, dst, delta);
++      } else if (axis == 1) {
++         bi_delta_x_f32_to(b, delta, s0);
++         bi_davg_x_f32_to(b, dst, delta);
++      } else if (sz == 16) {
++         bi_delta_y_v2f16_to(b, delta, s0);
++         bi_davg_y_v2f16_to(b, dst, delta);
++      } else {
++         bi_delta_y_f32_to(b, delta, s0);
++         bi_davg_y_f32_to(b, dst, delta);
++      }
++   } else {
++      if (axis == 1 && sz == 16) {
++         bi_delta_x_v2f16_to(b, dst, s0);
++      } else if (axis == 1) {
++         bi_delta_x_f32_to(b, dst, s0);
++      } else if (sz == 16) {
++         bi_delta_y_v2f16_to(b, dst, s0);
++      } else {
++         bi_delta_y_f32_to(b, dst, s0);
++      }
++   }
++}
++
+ static void
+ bi_emit_derivative(bi_builder *b, bi_index dst, nir_intrinsic_instr *instr)
+ {
+    unsigned sz = instr->def.bit_size;
++   bi_index s0 = bi_src_index(&instr->src[0]);
++
++   unsigned deriv = b->shader->quirks & BIFROST_DERIV_MASK;
++   assert(deriv != BIFROST_DERIV_NONE &&
++          "Derivatives are unsupported on v6 without a known model "
++          "(precompiled shaders may run on G71, which lacks CLPER)");
++
+    bool ddy = instr->intrinsic == nir_intrinsic_ddy ||
+-              instr->intrinsic == nir_intrinsic_ddy_fine;
++              instr->intrinsic == nir_intrinsic_ddy_fine ||
++              instr->intrinsic == nir_intrinsic_ddy_coarse;
++   bool coarse = instr->intrinsic == nir_intrinsic_ddx_coarse ||
++                 instr->intrinsic == nir_intrinsic_ddy_coarse;
++
++   if (deriv == BIFROST_DERIV_DELTA) {
++      bi_emit_delta(b, dst, s0, sz, ddy ? 2 : 1, coarse);
++      return;
++   }
++
++   /* On all GPUs except G71, coarse derivatives are lowered in NIR */
++   assert(!coarse);
+ 
+-   bi_index s0 = bi_src_index(&instr->src[0]);
+    bi_index left = s0;
+    bi_index right = bi_clper(b, s0, bi_imm_u8(ddy ? 2 : 1), BI_LANE_OP_XOR);
+ 
+@@ -2076,7 +2127,8 @@ bi_emit_intrinsic(bi_builder *b, nir_intrinsic_instr *instr)
+          bi_subgroup_from_cluster_size(b->shader->arch, cluster_size);
+       bi_index val = bi_src_index(&instr->src[0]);
+ 
+-      if (b->shader->quirks & BIFROST_LIMITED_CLPER) {
++      if ((b->shader->quirks & BIFROST_DERIV_MASK) !=
++          BIFROST_DERIV_CLPER_FULL) {
+          assert(subgroup == BI_SUBGROUP_SUBGROUP4);
+          assert(lane_op == BI_LANE_OP_NONE);
+          bi_clper_old_i32_to(b, dst, val,
+@@ -2150,8 +2202,10 @@ bi_emit_intrinsic(bi_builder *b, nir_intrinsic_instr *instr)
+ 
+    case nir_intrinsic_ddx:
+    case nir_intrinsic_ddx_fine:
++   case nir_intrinsic_ddx_coarse:
+    case nir_intrinsic_ddy:
+    case nir_intrinsic_ddy_fine:
++   case nir_intrinsic_ddy_coarse:
+       bi_emit_derivative(b, dst, instr);
+       break;
+ 
+diff --git a/src/panfrost/compiler/pan_nir_lower_subgroups.c b/src/panfrost/compiler/pan_nir_lower_subgroups.c
+index 4859f59be4e8623e516de2e891f7bf8afd9ae44a..0422249cd92ad3337a4bc40ebed77295ad7f2cc3 100644
+--- a/src/panfrost/compiler/pan_nir_lower_subgroups.c
++++ b/src/panfrost/compiler/pan_nir_lower_subgroups.c
+@@ -461,17 +461,23 @@ pan_nir_lower_subgroups(nir_shader *nir, uint32_t gpu_prod_id)
+    /* This pass is assuming Bifrost and above. */
+    assert(arch_major >= 6);
+ 
+-   /* Before anything else, lower coarse derivatives to quad_broadcast, so our
+-    * first round of lower_subgroup_op can do optimal quad_broadcast lowering.
+-    */
+-   const nir_lower_subgroups_options lower_ddx = {
+-      .subgroup_size = pan_subgroup_size(arch_major),
+-      .ballot_bit_size = 32,
+-      .ballot_components = 1,
+-      .lower_coarse_derivs = true,
+-   };
++   /* G71 keeps coarse derivatives: it has its own via DAVG, like Midgard. */
++   bool lower_coarse_derivs = gpu_prod_id >= PAN_PROD_ID(6, 1, 0);
+ 
+-   NIR_PASS(progress, nir, nir_lower_subgroups, &lower_ddx);
++   if (lower_coarse_derivs) {
++      /* Before anything else, lower coarse derivatives to quad_broadcast, so
++       * our first round of lower_subgroup_op can do optimal quad_broadcast
++       * lowering.
++       */
++      const nir_lower_subgroups_options lower_ddx = {
++         .subgroup_size = pan_subgroup_size(arch_major),
++         .ballot_bit_size = 32,
++         .ballot_components = 1,
++         .lower_coarse_derivs = true,
++      };
++
++      NIR_PASS(progress, nir, nir_lower_subgroups, &lower_ddx);
++   }
+ 
+    /* First pass is here to lower all the subgroup ops we have optimal lowering
+     * for. This requires updated divergence analysis.
+diff --git a/src/panfrost/vulkan/panvk_physical_device.c b/src/panfrost/vulkan/panvk_physical_device.c
+index 37c4a41281de3c873a5af60a0ad4e6007d28abc8..9c14f7f04543631ac07b43de3964c49b1c0c7cc3 100644
+--- a/src/panfrost/vulkan/panvk_physical_device.c
++++ b/src/panfrost/vulkan/panvk_physical_device.c
+@@ -76,6 +76,11 @@ static VkResult
+ create_kmod_dev(struct panvk_physical_device *device,
+                 const struct panvk_instance *instance, drmDevicePtr drm_device)
+ {
++   if (!(drm_device->available_nodes & (1 << DRM_NODE_RENDER))) {
++      mesa_logd("DRM device does not have required render node.");
++      return VK_ERROR_INCOMPATIBLE_DRIVER;
++   }
++
+    const char *path = drm_device->nodes[DRM_NODE_RENDER];
+    int fd = open(path, O_RDWR | O_CLOEXEC);
+    if (fd < 0) {
+diff --git a/src/util/register_allocate.c b/src/util/register_allocate.c
+index fdea4bc78e7bd203195c0a897d39768add75cb02..44ea86bee2730b6f184c9a7cc32557cd1dca9da3 100644
+--- a/src/util/register_allocate.c
++++ b/src/util/register_allocate.c
+@@ -76,6 +76,8 @@
+ #include "blob.h"
+ #include "ralloc.h"
+ #include "util/bitset.h"
++#include "util/log.h"
++#include "util/os_misc.h"
+ #include "u_math.h"
+ #include "register_allocate.h"
+ #include "register_allocate_internal.h"
+@@ -587,9 +589,14 @@ ra_realloc_interference_graph(struct ra_graph *g, unsigned int alloc)
+    alloc = align(alloc, BITSET_WORDBITS);
+    g->nodes = rerzalloc(g, g->nodes, struct ra_node, g->alloc, alloc);
+    g->nodes_extra = rerzalloc(g, g->nodes_extra, struct ra_node_extra, g->alloc, alloc);
++   uint64_t requested_word_count = BITSET_WORDS(ra_get_num_adjacency_bits(alloc));
++   if (requested_word_count > UINT_MAX) {
++      mesa_loge("%s\n", "ra failed: adjacency graph too big\n");
++      os_abort();
++   }
+    g->adjacency = rerzalloc(g, g->adjacency, BITSET_WORD,
+                             BITSET_WORDS(ra_get_num_adjacency_bits(g->alloc)),
+-                            BITSET_WORDS(ra_get_num_adjacency_bits(alloc)));
++                            requested_word_count);
+ 
+    /* Initialize new nodes. */
+    for (unsigned i = g->alloc; i < alloc; i++) {
+diff --git a/src/vulkan/runtime/vk_meta_blit_resolve.c b/src/vulkan/runtime/vk_meta_blit_resolve.c
+index 474412f91c0800566d2962034034d45433f32e76..354ee5d7ccfad0a3968dc49ff2a5464250139a0c 100644
+--- a/src/vulkan/runtime/vk_meta_blit_resolve.c
++++ b/src/vulkan/runtime/vk_meta_blit_resolve.c
+@@ -107,7 +107,6 @@ compute_off_scale(uint32_t src_level_size,
+    }
+ 
+    double src_region_size = (double)src1 - (double)src0;
+-   assert(src_region_size != 0);
+ 
+    double dst_region_size = (double)*dst1_out - (double)*dst0_out;
+    assert(dst_region_size > 0);
+-- 
+2.43.0
+

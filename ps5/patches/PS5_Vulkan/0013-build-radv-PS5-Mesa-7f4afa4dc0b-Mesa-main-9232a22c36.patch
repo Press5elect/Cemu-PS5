@@ -1,0 +1,26 @@
+From 0d4c5f3005165047ff712ea5b8310fd73bfd3aa1 Mon Sep 17 00:00:00 2001
+From: Press5elect <noreply@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 18:05:00 +0000
+Subject: [PATCH] build-radv: PS5 Mesa 7f4afa4dc0b (Mesa main 9232a22c366f of
+ 2026-12-21 merged into e88601f6ac9)
+
+---
+ tools/build-radv.sh | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/tools/build-radv.sh b/tools/build-radv.sh
+index e7f37a6..cb52f5b 100644
+--- a/tools/build-radv.sh
++++ b/tools/build-radv.sh
+@@ -34,7 +34,7 @@ set -euo pipefail
+ 
+ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+ mesa_fork="${PS5_MESA_FORK:-$root/../PS5_Mesa}"
+-mesa_revision=${PS5_MESA_REVISION:-e88601f6ac913d0164b42b84f542766de3ab6d11}
++mesa_revision=${PS5_MESA_REVISION:-7f4afa4dc0bc7e95c5619a465f4ce9c509ed2e86}
+ build_id=${PS5_RADV_BUILD_ID:-$mesa_revision}
+ [[ $build_id =~ ^([0-9a-f]{2})+$ ]] || { echo "PS5_RADV_BUILD_ID must be hex digits in pairs: $build_id" >&2; exit 2; }
+ variant=${1:-debug}
+-- 
+2.43.0
+

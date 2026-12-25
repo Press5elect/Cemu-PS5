@@ -1,0 +1,27 @@
+From 42e7194a9b08b1869c9822661b8f57c78d94d230 Mon Sep 17 00:00:00 2001
+From: Press5elect <noreply@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 07:06:47 +0000
+Subject: [PATCH] build-radv: PS5 Mesa 529a0a97ab0 (reads of the shader cache
+ without waiting; Mesa main 874418e5f766 of 2026-12-23)
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ tools/build-radv.sh | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/tools/build-radv.sh b/tools/build-radv.sh
+index cb52f5b..25bce1f 100644
+--- a/tools/build-radv.sh
++++ b/tools/build-radv.sh
+@@ -34,7 +34,7 @@ set -euo pipefail
+ 
+ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+ mesa_fork="${PS5_MESA_FORK:-$root/../PS5_Mesa}"
+-mesa_revision=${PS5_MESA_REVISION:-7f4afa4dc0bc7e95c5619a465f4ce9c509ed2e86}
++mesa_revision=${PS5_MESA_REVISION:-529a0a97ab0c280a12f78dfea3f91808576ad15a}
+ build_id=${PS5_RADV_BUILD_ID:-$mesa_revision}
+ [[ $build_id =~ ^([0-9a-f]{2})+$ ]] || { echo "PS5_RADV_BUILD_ID must be hex digits in pairs: $build_id" >&2; exit 2; }
+ variant=${1:-debug}
+-- 
+2.43.0
+

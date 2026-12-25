@@ -25,7 +25,7 @@ elseif(UNIX)
 		else()
 			add_compile_definitions(_XOPEN_SOURCE)
 		endif()
-	else()
+	elseif(NOT CEMU_PS5) # PS5: the surface is VK_KHR_display, no Xlib/XCB
 		if (ENABLE_VULKAN)
 			add_compile_definitions(
 				VK_USE_PLATFORM_XLIB_KHR # legacy. Do we need to support XLIB surfaces?
@@ -65,6 +65,17 @@ add_subdirectory(audio)
 add_subdirectory(util)
 add_subdirectory(imgui)
 add_subdirectory(resource)
+
+if(CEMU_PS5)
+	# PS5: the title (CemuPS5) is built from src/platform/ps5 instead of CemuBin (main.cpp, wxWidgets)
+	add_subdirectory(platform/ps5)
+	return()
+endif()
+
+if(CEMU_GUEST_TEST_HOST)
+	# PS5: the headless guest-test driver: Cemu's core without wxWidgets, for ps5/tests/guest (pc-core, pc-ps5abi)
+	add_subdirectory("${CMAKE_SOURCE_DIR}/ps5/tests/guest/host" "${CMAKE_BINARY_DIR}/guest-test-host")
+endif()
 
 add_executable(CemuBin
 	main.cpp

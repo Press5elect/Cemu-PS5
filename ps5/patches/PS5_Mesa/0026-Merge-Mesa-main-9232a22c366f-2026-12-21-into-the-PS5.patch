@@ -1,0 +1,268 @@
+From 2b74339b90b1ec3d3c5e6261cdb10c99f0491961 Mon Sep 17 00:00:00 2001
+From: Press5elect <noreply@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 18:00:00 +0000
+Subject: [PATCH] Merge Mesa main 9232a22c366f (2026-12-21) into the PS5 tree
+
+Upstream's seven commits on top of 00db82fb0ac5 (the previous merge).
+For the driver the PS5 builds: two fixes to spirv_to_nir's structured
+control flow (compiled into RADV): a break to a selection merge that
+skips an early merge block keeps its wrapper loop, and a continue
+inside nested switch cases breaks out of each wrapper loop between it
+and its SPIR-V loop, so code after the inner switch no longer runs
+before the continue. The rest is etnaviv (its ISA and render target
+count; not built). No conflicts.
+---
+ src/compiler/spirv/vtn_structured_cfg.c       |  6 ++++--
+ src/etnaviv/common/etna_core_info.h           |  1 +
+ src/etnaviv/drm/etnaviv_gpu.c                 | 16 ++++++++++++++++
+ src/etnaviv/isa/etnaviv.xml                   | 19 ++++++++++++++++---
+ src/etnaviv/isa/tests/disasm.cpp              |  3 +++
+ src/gallium/drivers/etnaviv/etnaviv_blend.c   |  2 +-
+ src/gallium/drivers/etnaviv/etnaviv_emit.c    |  6 +++---
+ .../drivers/etnaviv/etnaviv_internal.h        |  2 --
+ src/gallium/drivers/etnaviv/etnaviv_screen.c  | 16 ++--------------
+ 9 files changed, 46 insertions(+), 25 deletions(-)
+
+diff --git a/src/compiler/spirv/vtn_structured_cfg.c b/src/compiler/spirv/vtn_structured_cfg.c
+index 9c33567a..91b6dac3 100644
+--- a/src/compiler/spirv/vtn_structured_cfg.c
++++ b/src/compiler/spirv/vtn_structured_cfg.c
+@@ -916,7 +916,7 @@ branch_type_for_successor(struct vtn_builder *b, struct vtn_block *block,
+             pos + 1 == inner->end_pos ||
+             (!has_early_merge && (pos + 1 == second_pos));
+ 
+-         inner->needs_nloop = !natural_exit_from_if;
++         inner->needs_nloop |= !natural_exit_from_if;
+          return vtn_branch_type_if_break;
+       }
+    }
+@@ -1512,7 +1512,9 @@ vtn_emit_control_flow_propagation(struct vtn_builder *b,
+       nir_pop_if(&b->nb, NULL);
+    }
+ 
+-   if (top->needs_break_propagation) {
++   /* A continue must break out of each intervening wrapper loop. */
++   if (top->needs_break_propagation ||
++       (top->needs_continue_propagation && parent_with_nloop != top->innermost_loop)) {
+       vtn_assert(parent_with_nloop->break_var);
+       nir_break_if(&b->nb, nir_load_var(&b->nb, parent_with_nloop->break_var));
+    }
+diff --git a/src/etnaviv/common/etna_core_info.h b/src/etnaviv/common/etna_core_info.h
+index 8131d399..a16b7f8a 100644
+--- a/src/etnaviv/common/etna_core_info.h
++++ b/src/etnaviv/common/etna_core_info.h
+@@ -102,6 +102,7 @@ struct etna_core_gpu_info {
+    unsigned max_registers;             /* maximum number of registers */
+    unsigned pixel_pipes;               /* available pixel pipes */
+    unsigned max_varyings;              /* maximum number of varyings */
++   unsigned num_rts;                   /* number of render targets */
+    unsigned num_constants;             /* number of constants */
+    unsigned result_window_max_size;    /* maximum size of the vertex shader result window */
+    unsigned usc_size;                  /* size of the unified shader cache in KB */
+diff --git a/src/etnaviv/drm/etnaviv_gpu.c b/src/etnaviv/drm/etnaviv_gpu.c
+index 97173868..241ecc3f 100644
+--- a/src/etnaviv/drm/etnaviv_gpu.c
++++ b/src/etnaviv/drm/etnaviv_gpu.c
+@@ -238,6 +238,21 @@ static void determine_halti(struct etna_gpu *gpu)
+ 		info->halti = -1; /* GC7000nanolite / pre-GC2000 except GC880 */
+ }
+ 
++static void determine_num_rts(struct etna_gpu *gpu)
++{
++	struct etna_core_info *info = &gpu->info;
++
++	if (!etna_core_has_feature(info, ETNA_FEATURE_CORE_GPU))
++		return;
++
++	if (info->halti >= 2)
++		info->gpu.num_rts = 8;
++	else if (info->halti >= 0)
++		info->gpu.num_rts = 4;
++	else
++		info->gpu.num_rts = 1;
++}
++
+ struct etna_gpu *etna_gpu_new(struct etna_device *dev, unsigned int core)
+ {
+ 	struct etna_gpu *gpu;
+@@ -286,6 +301,7 @@ struct etna_gpu *etna_gpu_new(struct etna_device *dev, unsigned int core)
+ 		etna_core_disable_feature(&gpu->info, ETNA_FEATURE_TEXTURE_ASTC);
+ 
+ 	determine_halti(gpu);
++	determine_num_rts(gpu);
+ 
+ 	return gpu;
+ fail:
+diff --git a/src/etnaviv/isa/etnaviv.xml b/src/etnaviv/isa/etnaviv.xml
+index c48a125d..8b2ccb76 100644
+--- a/src/etnaviv/isa/etnaviv.xml
++++ b/src/etnaviv/isa/etnaviv.xml
+@@ -15,7 +15,7 @@ SPDX-License-Identifier: MIT
+ </template>
+ 
+ <template name="INSTR_TEX">
+-	{NAME}{THREAD}
++	{NAME}{TYPE}{THREAD}
+ </template>
+ 
+ <template name="INSTR_CF">
+@@ -1119,8 +1119,8 @@ SPDX-License-Identifier: MIT
+ 	<pattern low="35" high="42">00000000</pattern><!-- TEX_SWIZ -->
+ 
+ 	<pattern low="99" high="102">0000</pattern>
+-	<field name="TARGET" low="103" high="117" type="absbranch"/>
+-	<pattern low="118" high="127">0000000000</pattern>
++	<field name="TARGET" low="103" high="122" type="absbranch"/>
++	<pattern low="123" high="127">00000</pattern>
+ </bitset>
+ 
+ <bitset name="#instruction-cf-no-src" extends="#instruction-cf">
+@@ -1712,6 +1712,15 @@ SPDX-License-Identifier: MIT
+ 	<pattern pos="80">1</pattern> <!-- OPCODE_BIT6 -->
+ </bitset>
+ 
++<bitset name="bit_insert_scalar" extends="#instruction-alu-src0-src1-src2">
++	<doc>
++		Like bit_insert, with the offset and the bit count in one scalar:
++		src2 = (bits &lt;&lt; 8) | offset.
++	</doc>
++	<pattern low="0" high="5">010100</pattern> <!-- OPC -->
++	<pattern pos="80">1</pattern> <!-- OPCODE_BIT6 -->
++</bitset>
++
+ <bitset name="movai" extends="#instruction-alu-src2">
+ 	<meta has_dest="false"/>
+ 
+@@ -1997,6 +2006,10 @@ SPDX-License-Identifier: MIT
+ 	<pattern low="100" high="108">000001100</pattern> <!-- OPC -->
+ </bitset>
+ 
++<bitset name="lodq" extends="#extended-instruction-tex-src0-src1">
++	<pattern low="100" high="108">000000100</pattern> <!-- OPC -->
++</bitset>
++
+ <bitset name="txf_ms" extends="#extended-instruction-tex-src0-src1">
+ 	<pattern low="100" high="108">000001101</pattern> <!-- OPC -->
+ </bitset>
+diff --git a/src/etnaviv/isa/tests/disasm.cpp b/src/etnaviv/isa/tests/disasm.cpp
+index c2be276f..96cb8932 100644
+--- a/src/etnaviv/isa/tests/disasm.cpp
++++ b/src/etnaviv/isa/tests/disasm.cpp
+@@ -180,6 +180,8 @@ INSTANTIATE_TEST_SUITE_P(Opcodes, DisasmTest,
+       disasm_state{ {0x0080101f, 0x00000004, 0x40010000, 0x00000018}, "not.s32           t0.x___, void, void, t1.xxxx\n"},
+       disasm_state{ {0x00811020, 0x00001804, 0x40010140, 0x00000038}, "bit_extract.s32   t1.x___, t1.xxxx, t2.xxxx, t3.xxxx\n"},
+       disasm_state{ {0x01811015, 0x15001804, 0x40a90140, 0x003f8018}, "bit_insert.s32    t1.xy__, t1.xyyy, t2.xyyy, t1.zwww\n"},
++      disasm_state{ {0x02001014, 0x2aa00804, 0x800100c0, 0x78008008}, "bit_insert_scalar.u32 t0.__z_, t0.zzzz, t1.xxxx, 1024:u20\n"},
++      disasm_state{ {0x0081102d, 0x00201804, 0x80010000, 0x00000000}, "bit_rev.u32       t1.x___, t1.xxxx, void, void\n"},
+       disasm_state{ {0x00801021, 0x00000004, 0x00010000, 0x00000008}, "popcount          t0.x___, void, void, t0.xxxx\n"},
+       disasm_state{ {0x02000016, 0x00200000, 0x80010000, 0x003fc018}, "movai.u32.pack    void, void, void, t1.wwww\n", FLAG_FAILING_ASM},
+       disasm_state{ {0x00801017, 0x00000004, 0x40010000, 0x00000018}, "iabs.s32          t0.x___, void, void, t1.xxxx\n"},
+@@ -207,6 +209,7 @@ INSTANTIATE_TEST_SUITE_P(Opcodes, DisasmTest,
+       disasm_state{ {0x0780083a, 0x39200c00, 0x80a90050, 0x00390018}, "img_store.sat.denorm.u32.pack mem, u0.xyzw, t0.xyyy, t1.xyzw\n"},
+       disasm_state{ {0x0781103d, 0x15001f20, 0x100101c0, 0x00000007}, "tg4               t1, tex0.xyzw, t1.xyyy, 3:s20, void\n"},
+       disasm_state{ {0x0781103d, 0x15001f20, 0x10010040, 0x002a801f}, "tg4pcf            t1, tex0.xyzw, t1.xyyy, 0:s20, t1.zzzz\n"},
++      disasm_state{ {0x0082103f, 0x15001f20, 0x40010040, 0x7800004f}, "lodq.s32          t2.x___, tex0.xyzw, t1.xyyy, 0.0:f20, void\n"},
+       disasm_state{ {0x0381103f, 0x29201804, 0x80010000, 0x780000b8}, "bit_findlsb.u32   t1.xyz_, t1.xyzz, void, void\n"},
+       disasm_state{ {0x0081103f, 0x00001804, 0x40010000, 0x780000c8}, "bit_findmsb.s32   t1.x___, t1.xxxx, void, void\n"},
+       disasm_state{ {0x0082103f, 0x15001f20, 0x10010040, 0x780000df}, "txf_ms            t2.x___, tex0.xyzw, t1.xyyy, 0:s20, void\n"},
+diff --git a/src/gallium/drivers/etnaviv/etnaviv_blend.c b/src/gallium/drivers/etnaviv/etnaviv_blend.c
+index bbc68d80..2fd439cd 100644
+--- a/src/gallium/drivers/etnaviv/etnaviv_blend.c
++++ b/src/gallium/drivers/etnaviv/etnaviv_blend.c
+@@ -252,7 +252,7 @@ etna_set_blend_color(struct pipe_context *pctx, const struct pipe_blend_color *b
+    struct etna_context *ctx = etna_context(pctx);
+    struct etna_screen *screen = etna_screen(pctx->screen);
+    struct compiled_blend_color *cs = &ctx->blend_color;
+-   const unsigned num_rts = screen->specs.num_rts;
++   const unsigned num_rts = screen->info->gpu.num_rts;
+ 
+    cs->PE_ALPHA_BLEND_COLOR =
+       VIVS_PE_ALPHA_BLEND_COLOR_R(float_to_ubyte(bc->color[0])) |
+diff --git a/src/gallium/drivers/etnaviv/etnaviv_emit.c b/src/gallium/drivers/etnaviv/etnaviv_emit.c
+index 7fed2d65..ca486df6 100644
+--- a/src/gallium/drivers/etnaviv/etnaviv_emit.c
++++ b/src/gallium/drivers/etnaviv/etnaviv_emit.c
+@@ -449,7 +449,7 @@ etna_emit_state(struct etna_context *ctx)
+                               : ctx->shader_state.PS_TEMP_REGISTER_CONTROL);
+       /*01010*/ EMIT_STATE(PS_CONTROL, ctx->framebuffer.PS_CONTROL);
+ 
+-      if (screen->specs.num_rts == 8)
++      if (screen->info->gpu.num_rts == 8)
+          /*0102C*/ EMIT_STATE(PS_OUTPUT_REG2, ctx->shader_state.PS_OUTPUT_REG[1]);
+ 
+       /*01030*/ EMIT_STATE(PS_CONTROL_EXT, ctx->framebuffer.PS_CONTROL_EXT);
+@@ -594,7 +594,7 @@ etna_emit_state(struct etna_context *ctx)
+    }
+ 
+    if (unlikely(dirty & (ETNA_DIRTY_FRAMEBUFFER))) {
+-      if (screen->specs.num_rts == 4) {
++      if (screen->info->gpu.num_rts == 4) {
+          for (int i = 1; i < ctx->framebuffer.num_rt; i++) {
+             const uint8_t rt = i - 1;
+             /*01500*/ EMIT_STATE_RELOC(PE_RT_ADDR_4_PIPE(rt, 0), &ctx->framebuffer.PE_RT_PIPE_COLOR_ADDR[i][0]);
+@@ -604,7 +604,7 @@ etna_emit_state(struct etna_context *ctx)
+             const uint8_t rt = i - 1;
+             /*01580*/ EMIT_STATE(PE_RT_CONFIG_4(rt), ctx->framebuffer.PE_RT_CONFIG[rt]);
+          }
+-      } else if (screen->specs.num_rts == 8) {
++      } else if (screen->info->gpu.num_rts == 8) {
+          for (int i = 1; i < ctx->framebuffer.num_rt; i++) {
+             const uint8_t rt = i - 1;
+             /*14800*/ EMIT_STATE_RELOC(PE_RT_ADDR_8_PIPE(rt, 0), &ctx->framebuffer.PE_RT_PIPE_COLOR_ADDR[i][0]);
+diff --git a/src/gallium/drivers/etnaviv/etnaviv_internal.h b/src/gallium/drivers/etnaviv/etnaviv_internal.h
+index e93eabd4..c491f6aa 100644
+--- a/src/gallium/drivers/etnaviv/etnaviv_internal.h
++++ b/src/gallium/drivers/etnaviv/etnaviv_internal.h
+@@ -123,8 +123,6 @@ struct etna_specs {
+    unsigned max_rendertarget_size;
+    /* available pixel pipes */
+    unsigned pixel_pipes;
+-   /* number of render targets */
+-   unsigned num_rts;
+    /* architecture version of NN cores */
+    unsigned nn_core_version;
+ };
+diff --git a/src/gallium/drivers/etnaviv/etnaviv_screen.c b/src/gallium/drivers/etnaviv/etnaviv_screen.c
+index 67aa18d4..141666f0 100644
+--- a/src/gallium/drivers/etnaviv/etnaviv_screen.c
++++ b/src/gallium/drivers/etnaviv/etnaviv_screen.c
+@@ -335,8 +335,8 @@ etna_init_screen_caps(struct etna_screen *screen)
+       /* If the GPU supports float formats we need to reserve half of
+        * the available render targets for emulation proposes.
+        */
+-      screen->specs.num_rts / 2 :
+-      screen->specs.num_rts;
++      screen->info->gpu.num_rts / 2 :
++      screen->info->gpu.num_rts;
+    caps->indep_blend_enable =
+    caps->indep_blend_func = screen->info->halti >= 5;
+ 
+@@ -748,17 +748,6 @@ etna_screen_get_dmabuf_modifier_planes(struct pipe_screen *pscreen,
+    return planes;
+ }
+ 
+-static void
+-etna_determine_num_rts(struct etna_screen *screen)
+-{
+-   if (screen->info->halti >= 2)
+-      screen->specs.num_rts = 8;
+-   else if (screen->info->halti >= 0)
+-      screen->specs.num_rts = 4;
+-   else
+-      screen->specs.num_rts = 1;
+-}
+-
+ static void
+ etna_determine_uniform_limits(struct etna_screen *screen)
+ {
+@@ -906,7 +895,6 @@ etna_get_specs(struct etna_screen *screen)
+       screen->specs.vertex_max_elements = 10;
+    }
+ 
+-   etna_determine_num_rts(screen);
+    etna_determine_uniform_limits(screen);
+    etna_determine_sampler_limits(screen);
+ 
+-- 
+2.43.0
+

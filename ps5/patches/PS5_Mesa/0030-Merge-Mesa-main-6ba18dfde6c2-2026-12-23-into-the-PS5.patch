@@ -1,0 +1,937 @@
+From c63f5db6c3f95ba5f966b70f8abc4433e45b6c66 Mon Sep 17 00:00:00 2001
+From: Press5elect <noreply@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 08:36:05 +0000
+Subject: [PATCH] Merge Mesa main 6ba18dfde6c2 (2026-12-23) into the PS5 tree
+
+Upstream's one commit on top of 874418e5f766 (the previous merge): licence
+texts in the Mac OpenGL code, which the PS5 driver does not build.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/glx/apple/apple_cgl.c              | 30 +++------------------
+ src/glx/apple/apple_cgl.h              | 30 +++------------------
+ src/glx/apple/apple_glapi.c            | 18 +------------
+ src/glx/apple/apple_glx.c              | 30 +++------------------
+ src/glx/apple/apple_glx.h              | 30 +++------------------
+ src/glx/apple/apple_glx_context.c      | 32 +++-------------------
+ src/glx/apple/apple_glx_context.h      | 30 +++------------------
+ src/glx/apple/apple_glx_drawable.c     | 30 +++------------------
+ src/glx/apple/apple_glx_drawable.h     | 30 +++------------------
+ src/glx/apple/apple_glx_log.c          | 26 +-----------------
+ src/glx/apple/apple_glx_log.h          | 26 +-----------------
+ src/glx/apple/apple_glx_pbuffer.c      | 30 +++------------------
+ src/glx/apple/apple_glx_pixmap.c       | 30 +++------------------
+ src/glx/apple/apple_glx_surface.c      | 30 +++------------------
+ src/glx/apple/apple_visual.c           | 30 +++------------------
+ src/glx/apple/apple_visual.h           | 30 +++------------------
+ src/glx/apple/apple_xgl_api.h          | 30 +++------------------
+ src/glx/apple/apple_xgl_api_read.c     | 30 +++------------------
+ src/glx/apple/apple_xgl_api_stereo.c   | 30 +++------------------
+ src/glx/apple/apple_xgl_api_viewport.c | 30 +++------------------
+ src/glx/apple/appledri.c               | 37 ++++++--------------------
+ src/glx/apple/appledri.h               | 37 ++++++--------------------
+ src/glx/apple/appledristr.h            | 36 ++++++-------------------
+ 23 files changed, 79 insertions(+), 613 deletions(-)
+
+diff --git a/src/glx/apple/apple_cgl.c b/src/glx/apple/apple_cgl.c
+index 358b864a1d2cb8d3d5a6146c121c9541f8f90fe3..90cf967b282af84e861d01aeb4481a666006c8ae 100644
+--- a/src/glx/apple/apple_cgl.c
++++ b/src/glx/apple/apple_cgl.c
+@@ -1,31 +1,7 @@
+ /*
+- Copyright (c) 2008 Apple Inc.
+- 
+- Permission is hereby granted, free of charge, to any person
+- obtaining a copy of this software and associated documentation files
+- (the "Software"), to deal in the Software without restriction,
+- including without limitation the rights to use, copy, modify, merge,
+- publish, distribute, sublicense, and/or sell copies of the Software,
+- and to permit persons to whom the Software is furnished to do so,
+- subject to the following conditions:
+- 
+- The above copyright notice and this permission notice shall be
+- included in all copies or substantial portions of the Software.
+- 
+- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+- EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+- MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+- NONINFRINGEMENT.  IN NO EVENT SHALL THE ABOVE LISTED COPYRIGHT
+- HOLDER(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+- WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+- DEALINGS IN THE SOFTWARE.
+- 
+- Except as contained in this notice, the name(s) of the above
+- copyright holders shall not be used in advertising or otherwise to
+- promote the sale, use or other dealings in this Software without
+- prior written authorization.
+-*/
++ * Copyright (c) 2008 Apple Inc.
++ * SPDX-License-Identifier: MIT
++ */
+ 
+ #include <stdbool.h>
+ #include <stdio.h>
+diff --git a/src/glx/apple/apple_cgl.h b/src/glx/apple/apple_cgl.h
+index e226cb1f8ce8f90e5a0af617a5faa46cc3b9ff18..916d913b16d692a48b2698671bc7413dc26b664e 100644
+--- a/src/glx/apple/apple_cgl.h
++++ b/src/glx/apple/apple_cgl.h
+@@ -1,31 +1,7 @@
+ /*
+- Copyright (c) 2008, 2009 Apple Inc.
+- 
+- Permission is hereby granted, free of charge, to any person
+- obtaining a copy of this software and associated documentation files
+- (the "Software"), to deal in the Software without restriction,
+- including without limitation the rights to use, copy, modify, merge,
+- publish, distribute, sublicense, and/or sell copies of the Software,
+- and to permit persons to whom the Software is furnished to do so,
+- subject to the following conditions:
+- 
+- The above copyright notice and this permission notice shall be
+- included in all copies or substantial portions of the Software.
+- 
+- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+- EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+- MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+- NONINFRINGEMENT.  IN NO EVENT SHALL THE ABOVE LISTED COPYRIGHT
+- HOLDER(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+- WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+- DEALINGS IN THE SOFTWARE.
+- 
+- Except as contained in this notice, the name(s) of the above
+- copyright holders shall not be used in advertising or otherwise to
+- promote the sale, use or other dealings in this Software without
+- prior written authorization.
+-*/
++ * Copyright (c) 2008, 2009 Apple Inc.
++ * SPDX-License-Identifier: MIT
++ */
+ 
+ #ifndef APPLE_CGL_H
+ #define APPLE_CGL_H
+diff --git a/src/glx/apple/apple_glapi.c b/src/glx/apple/apple_glapi.c
+index 008380760ab9b0859b9c9409bf3c6fad0cc1f5f7..3b69be918342f8556a62c3546a032a4db5e1cd36 100644
+--- a/src/glx/apple/apple_glapi.c
++++ b/src/glx/apple/apple_glapi.c
+@@ -11,23 +11,7 @@
+  * Copyright 1998-1999 Precision Insight, Inc., Cedar Park, Texas.
+  * All Rights Reserved.
+  *
+- * Permission is hereby granted, free of charge, to any person obtaining a
+- * copy of this software and associated documentation files (the "Software"),
+- * to deal in the Software without restriction, including without limitation
+- * the rights to use, copy, modify, merge, publish, distribute, sublicense,
+- * and/or sell copies of the Software, and to permit persons to whom the
+- * Software is furnished to do so, subject to the following conditions:
+- *
+- * The above copyright notice and this permission notice shall be included in
+- * all copies or substantial portions of the Software.
+- *
+- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+- * THE ABOVE LISTED COPYRIGHT HOLDER(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
+- * OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+- * ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+- * DEALINGS IN THE SOFTWARE.
++ * SPDX-License-Identifier: MIT
+  */
+ 
+ #include <assert.h>
+diff --git a/src/glx/apple/apple_glx.c b/src/glx/apple/apple_glx.c
+index 1553e766fb52a3c99e9d19af500489df52ee3753..4afa36fe2765304390c5091ad184983bc1546ad9 100644
+--- a/src/glx/apple/apple_glx.c
++++ b/src/glx/apple/apple_glx.c
+@@ -1,31 +1,7 @@
+ /*
+- Copyright (c) 2008, 2009 Apple Inc.
+- 
+- Permission is hereby granted, free of charge, to any person
+- obtaining a copy of this software and associated documentation files
+- (the "Software"), to deal in the Software without restriction,
+- including without limitation the rights to use, copy, modify, merge,
+- publish, distribute, sublicense, and/or sell copies of the Software,
+- and to permit persons to whom the Software is furnished to do so,
+- subject to the following conditions:
+- 
+- The above copyright notice and this permission notice shall be
+- included in all copies or substantial portions of the Software.
+- 
+- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+- EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+- MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+- NONINFRINGEMENT.  IN NO EVENT SHALL THE ABOVE LISTED COPYRIGHT
+- HOLDER(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+- WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+- DEALINGS IN THE SOFTWARE.
+- 
+- Except as contained in this notice, the name(s) of the above
+- copyright holders shall not be used in advertising or otherwise to
+- promote the sale, use or other dealings in this Software without
+- prior written authorization.
+-*/
++ * Copyright (c) 2008, 2009 Apple Inc.
++ * SPDX-License-Identifier: MIT
++ */
+ 
+ #include <stdio.h>
+ #include <stdlib.h>
+diff --git a/src/glx/apple/apple_glx.h b/src/glx/apple/apple_glx.h
+index 4191f49a966f2d70ce322c5e343ed1c4571b9805..9aed3ed12fc7ce1d952178ddb30019418c4d6536 100644
+--- a/src/glx/apple/apple_glx.h
++++ b/src/glx/apple/apple_glx.h
+@@ -1,31 +1,7 @@
+ /*
+- Copyright (c) 2008 Apple Inc.
+- 
+- Permission is hereby granted, free of charge, to any person
+- obtaining a copy of this software and associated documentation files
+- (the "Software"), to deal in the Software without restriction,
+- including without limitation the rights to use, copy, modify, merge,
+- publish, distribute, sublicense, and/or sell copies of the Software,
+- and to permit persons to whom the Software is furnished to do so,
+- subject to the following conditions:
+- 
+- The above copyright notice and this permission notice shall be
+- included in all copies or substantial portions of the Software.
+- 
+- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+- EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+- MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+- NONINFRINGEMENT.  IN NO EVENT SHALL THE ABOVE LISTED COPYRIGHT
+- HOLDER(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+- WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+- DEALINGS IN THE SOFTWARE.
+- 
+- Except as contained in this notice, the name(s) of the above
+- copyright holders shall not be used in advertising or otherwise to
+- promote the sale, use or other dealings in this Software without
+- prior written authorization.
+-*/
++ * Copyright (c) 2008 Apple Inc.
++ * SPDX-License-Identifier: MIT
++ */
+ 
+ #ifndef APPLE_GLX_H
+ #define APPLE_GLX_H
+diff --git a/src/glx/apple/apple_glx_context.c b/src/glx/apple/apple_glx_context.c
+index 6671a2c024de632a6ac4875eeed4007d56c90e38..ec0703a1c299d724581880d2dbdbeefe4e697df4 100644
+--- a/src/glx/apple/apple_glx_context.c
++++ b/src/glx/apple/apple_glx_context.c
+@@ -1,31 +1,7 @@
+-/* 
+- Copyright (c) 2008, 2009 Apple Inc.
+- 
+- Permission is hereby granted, free of charge, to any person
+- obtaining a copy of this software and associated documentation files
+- (the "Software"), to deal in the Software without restriction,
+- including without limitation the rights to use, copy, modify, merge,
+- publish, distribute, sublicense, and/or sell copies of the Software,
+- and to permit persons to whom the Software is furnished to do so,
+- subject to the following conditions:
+- 
+- The above copyright notice and this permission notice shall be
+- included in all copies or substantial portions of the Software.
+- 
+- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+- EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+- MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+- NONINFRINGEMENT.  IN NO EVENT SHALL THE ABOVE LISTED COPYRIGHT
+- HOLDER(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+- WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+- DEALINGS IN THE SOFTWARE.
+- 
+- Except as contained in this notice, the name(s) of the above
+- copyright holders shall not be used in advertising or otherwise to
+- promote the sale, use or other dealings in this Software without
+- prior written authorization.
+-*/
++/*
++ * Copyright (c) 2008, 2009 Apple Inc.
++ * SPDX-License-Identifier: MIT
++ */
+ 
+ #include <stdbool.h>
+ #include <stdio.h>
+diff --git a/src/glx/apple/apple_glx_context.h b/src/glx/apple/apple_glx_context.h
+index bf7d89e45ca8c3ad5646b07cfa1a4242681a7dec..b8240a4f0f765ef6de0f6f28cd342d2611dc31d7 100644
+--- a/src/glx/apple/apple_glx_context.h
++++ b/src/glx/apple/apple_glx_context.h
+@@ -1,31 +1,7 @@
+ /*
+- Copyright (c) 2008, 2009 Apple Inc.
+- 
+- Permission is hereby granted, free of charge, to any person
+- obtaining a copy of this software and associated documentation files
+- (the "Software"), to deal in the Software without restriction,
+- including without limitation the rights to use, copy, modify, merge,
+- publish, distribute, sublicense, and/or sell copies of the Software,
+- and to permit persons to whom the Software is furnished to do so,
+- subject to the following conditions:
+- 
+- The above copyright notice and this permission notice shall be
+- included in all copies or substantial portions of the Software.
+- 
+- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+- EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+- MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+- NONINFRINGEMENT.  IN NO EVENT SHALL THE ABOVE LISTED COPYRIGHT
+- HOLDER(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+- WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+- DEALINGS IN THE SOFTWARE.
+- 
+- Except as contained in this notice, the name(s) of the above
+- copyright holders shall not be used in advertising or otherwise to
+- promote the sale, use or other dealings in this Software without
+- prior written authorization.
+-*/
++ * Copyright (c) 2008, 2009 Apple Inc.
++ * SPDX-License-Identifier: MIT
++ */
+ #ifndef APPLE_GLX_CONTEXT_H
+ #define APPLE_GLX_CONTEXT_H
+ 
+diff --git a/src/glx/apple/apple_glx_drawable.c b/src/glx/apple/apple_glx_drawable.c
+index 5d103db514e03006c0654b23c63eb4137bb43af6..84ce9224d61c86923436ed211a9647f7abf2896b 100644
+--- a/src/glx/apple/apple_glx_drawable.c
++++ b/src/glx/apple/apple_glx_drawable.c
+@@ -1,31 +1,7 @@
+ /*
+- Copyright (c) 2008, 2009 Apple Inc.
+- 
+- Permission is hereby granted, free of charge, to any person
+- obtaining a copy of this software and associated documentation files
+- (the "Software"), to deal in the Software without restriction,
+- including without limitation the rights to use, copy, modify, merge,
+- publish, distribute, sublicense, and/or sell copies of the Software,
+- and to permit persons to whom the Software is furnished to do so,
+- subject to the following conditions:
+- 
+- The above copyright notice and this permission notice shall be
+- included in all copies or substantial portions of the Software.
+- 
+- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+- EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+- MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+- NONINFRINGEMENT.  IN NO EVENT SHALL THE ABOVE LISTED COPYRIGHT
+- HOLDER(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+- WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+- DEALINGS IN THE SOFTWARE.
+- 
+- Except as contained in this notice, the name(s) of the above
+- copyright holders shall not be used in advertising or otherwise to
+- promote the sale, use or other dealings in this Software without
+- prior written authorization.
+-*/
++ * Copyright (c) 2008, 2009 Apple Inc.
++ * SPDX-License-Identifier: MIT
++ */
+ 
+ #include <stdbool.h>
+ #include <stdio.h>
+diff --git a/src/glx/apple/apple_glx_drawable.h b/src/glx/apple/apple_glx_drawable.h
+index db2b4827b3c88519c54514a934ab68c9fb136337..32485030e91193b9472f44c88250ad1df425e1b0 100644
+--- a/src/glx/apple/apple_glx_drawable.h
++++ b/src/glx/apple/apple_glx_drawable.h
+@@ -1,31 +1,7 @@
+ /*
+- Copyright (c) 2008, 2009 Apple Inc.
+- 
+- Permission is hereby granted, free of charge, to any person
+- obtaining a copy of this software and associated documentation files
+- (the "Software"), to deal in the Software without restriction,
+- including without limitation the rights to use, copy, modify, merge,
+- publish, distribute, sublicense, and/or sell copies of the Software,
+- and to permit persons to whom the Software is furnished to do so,
+- subject to the following conditions:
+- 
+- The above copyright notice and this permission notice shall be
+- included in all copies or substantial portions of the Software.
+- 
+- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+- EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+- MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+- NONINFRINGEMENT.  IN NO EVENT SHALL THE ABOVE LISTED COPYRIGHT
+- HOLDER(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+- WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+- DEALINGS IN THE SOFTWARE.
+- 
+- Except as contained in this notice, the name(s) of the above
+- copyright holders shall not be used in advertising or otherwise to
+- promote the sale, use or other dealings in this Software without
+- prior written authorization.
+-*/
++ * Copyright (c) 2008, 2009 Apple Inc.
++ * SPDX-License-Identifier: MIT
++ */
+ #ifndef APPLE_GLX_DRAWABLE_H
+ #define APPLE_GLX_DRAWABLE_H
+ 
+diff --git a/src/glx/apple/apple_glx_log.c b/src/glx/apple/apple_glx_log.c
+index 7d66d521b7b10bd4ee9ba7ca758d1b102acb2bc3..918d4aaa434d7bb720af5e42b480586a993900c9 100644
+--- a/src/glx/apple/apple_glx_log.c
++++ b/src/glx/apple/apple_glx_log.c
+@@ -1,30 +1,6 @@
+ /*
+  * Copyright (c) 2012 Apple Inc.
+- *
+- * Permission is hereby granted, free of charge, to any person
+- * obtaining a copy of this software and associated documentation files
+- * (the "Software"), to deal in the Software without restriction,
+- * including without limitation the rights to use, copy, modify, merge,
+- * publish, distribute, sublicense, and/or sell copies of the Software,
+- * and to permit persons to whom the Software is furnished to do so,
+- * subject to the following conditions:
+- *
+- * The above copyright notice and this permission notice shall be
+- * included in all copies or substantial portions of the Software.
+- *
+- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+- * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+- * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+- * NONINFRINGEMENT.  IN NO EVENT SHALL THE ABOVE LISTED COPYRIGHT
+- * HOLDER(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+- * WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+- * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+- * DEALINGS IN THE SOFTWARE.
+- *
+- * Except as contained in this notice, the name(s) of the above
+- * copyright holders shall not be used in advertising or otherwise to
+- * promote the sale, use or other dealings in this Software without
+- * prior written authorization.
++ * SPDX-License-Identifier: MIT
+  */
+ 
+ #include "apple_glx_log.h"
+diff --git a/src/glx/apple/apple_glx_log.h b/src/glx/apple/apple_glx_log.h
+index f026a7474360741c9abde9e9868bc84c199f9b9d..bb3c0ae613897978fdf245aa9657329ec470f18c 100644
+--- a/src/glx/apple/apple_glx_log.h
++++ b/src/glx/apple/apple_glx_log.h
+@@ -1,30 +1,6 @@
+ /*
+  * Copyright (c) 2012 Apple Inc.
+- *
+- * Permission is hereby granted, free of charge, to any person
+- * obtaining a copy of this software and associated documentation files
+- * (the "Software"), to deal in the Software without restriction,
+- * including without limitation the rights to use, copy, modify, merge,
+- * publish, distribute, sublicense, and/or sell copies of the Software,
+- * and to permit persons to whom the Software is furnished to do so,
+- * subject to the following conditions:
+- *
+- * The above copyright notice and this permission notice shall be
+- * included in all copies or substantial portions of the Software.
+- *
+- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+- * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+- * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+- * NONINFRINGEMENT.  IN NO EVENT SHALL THE ABOVE LISTED COPYRIGHT
+- * HOLDER(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+- * WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+- * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+- * DEALINGS IN THE SOFTWARE.
+- *
+- * Except as contained in this notice, the name(s) of the above
+- * copyright holders shall not be used in advertising or otherwise to
+- * promote the sale, use or other dealings in this Software without
+- * prior written authorization.
++ * SPDX-License-Identifier: MIT
+  */
+ 
+ #ifndef APPLE_GLX_LOG_H
+diff --git a/src/glx/apple/apple_glx_pbuffer.c b/src/glx/apple/apple_glx_pbuffer.c
+index aad62e609367a83fe05c70b948332c00fc71ba49..a0b051f3f88ea924808e425c09e93f9acb2d9921 100644
+--- a/src/glx/apple/apple_glx_pbuffer.c
++++ b/src/glx/apple/apple_glx_pbuffer.c
+@@ -1,31 +1,7 @@
+ /*
+- Copyright (c) 2009 Apple Inc.
+- 
+- Permission is hereby granted, free of charge, to any person
+- obtaining a copy of this software and associated documentation files
+- (the "Software"), to deal in the Software without restriction,
+- including without limitation the rights to use, copy, modify, merge,
+- publish, distribute, sublicense, and/or sell copies of the Software,
+- and to permit persons to whom the Software is furnished to do so,
+- subject to the following conditions:
+- 
+- The above copyright notice and this permission notice shall be
+- included in all copies or substantial portions of the Software.
+- 
+- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+- EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+- MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+- NONINFRINGEMENT.  IN NO EVENT SHALL THE ABOVE LISTED COPYRIGHT
+- HOLDER(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+- WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+- DEALINGS IN THE SOFTWARE.
+- 
+- Except as contained in this notice, the name(s) of the above
+- copyright holders shall not be used in advertising or otherwise to
+- promote the sale, use or other dealings in this Software without
+- prior written authorization.
+-*/
++ * Copyright (c) 2009 Apple Inc.
++ * SPDX-License-Identifier: MIT
++ */
+ 
+ /* Must be before OpenGL.framework is included.  Remove once fixed:
+  * <rdar://problem/7872773>
+diff --git a/src/glx/apple/apple_glx_pixmap.c b/src/glx/apple/apple_glx_pixmap.c
+index 120824d85cef3fb48544a1076e81ada3188c6189..36222bcf5db208169c88f8ba3b8d75170cabecb5 100644
+--- a/src/glx/apple/apple_glx_pixmap.c
++++ b/src/glx/apple/apple_glx_pixmap.c
+@@ -1,31 +1,7 @@
+ /*
+- Copyright (c) 2009 Apple Inc.
+- 
+- Permission is hereby granted, free of charge, to any person
+- obtaining a copy of this software and associated documentation files
+- (the "Software"), to deal in the Software without restriction,
+- including without limitation the rights to use, copy, modify, merge,
+- publish, distribute, sublicense, and/or sell copies of the Software,
+- and to permit persons to whom the Software is furnished to do so,
+- subject to the following conditions:
+- 
+- The above copyright notice and this permission notice shall be
+- included in all copies or substantial portions of the Software.
+- 
+- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+- EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+- MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+- NONINFRINGEMENT.  IN NO EVENT SHALL THE ABOVE LISTED COPYRIGHT
+- HOLDER(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+- WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+- DEALINGS IN THE SOFTWARE.
+- 
+- Except as contained in this notice, the name(s) of the above
+- copyright holders shall not be used in advertising or otherwise to
+- promote the sale, use or other dealings in this Software without
+- prior written authorization.
+-*/
++ * Copyright (c) 2009 Apple Inc.
++ * SPDX-License-Identifier: MIT
++ */
+ 
+ #include <stdio.h>
+ #include <stdlib.h>
+diff --git a/src/glx/apple/apple_glx_surface.c b/src/glx/apple/apple_glx_surface.c
+index 97da0d2e74e454a94ad92d6fa75bf446bd0293d6..85663ef4de8f566d92b3321d51a1068bcc9e1f7d 100644
+--- a/src/glx/apple/apple_glx_surface.c
++++ b/src/glx/apple/apple_glx_surface.c
+@@ -1,31 +1,7 @@
+ /*
+- Copyright (c) 2009 Apple Inc.
+- 
+- Permission is hereby granted, free of charge, to any person
+- obtaining a copy of this software and associated documentation files
+- (the "Software"), to deal in the Software without restriction,
+- including without limitation the rights to use, copy, modify, merge,
+- publish, distribute, sublicense, and/or sell copies of the Software,
+- and to permit persons to whom the Software is furnished to do so,
+- subject to the following conditions:
+- 
+- The above copyright notice and this permission notice shall be
+- included in all copies or substantial portions of the Software.
+- 
+- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+- EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+- MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+- NONINFRINGEMENT.  IN NO EVENT SHALL THE ABOVE LISTED COPYRIGHT
+- HOLDER(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+- WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+- DEALINGS IN THE SOFTWARE.
+- 
+- Except as contained in this notice, the name(s) of the above
+- copyright holders shall not be used in advertising or otherwise to
+- promote the sale, use or other dealings in this Software without
+- prior written authorization.
+-*/
++ * Copyright (c) 2009 Apple Inc.
++ * SPDX-License-Identifier: MIT
++ */
+ #include <assert.h>
+ #include <CoreGraphics/CGGeometry.h>
+ #include <CoreGraphics/CGError.h>
+diff --git a/src/glx/apple/apple_visual.c b/src/glx/apple/apple_visual.c
+index 027dfef2c623c77689098ce667e42605180aeb3f..17fb75058be91319d9fc698a394d0cbd1ca15572 100644
+--- a/src/glx/apple/apple_visual.c
++++ b/src/glx/apple/apple_visual.c
+@@ -1,31 +1,7 @@
+ /*
+- Copyright (c) 2008, 2009 Apple Inc.
+- 
+- Permission is hereby granted, free of charge, to any person
+- obtaining a copy of this software and associated documentation files
+- (the "Software"), to deal in the Software without restriction,
+- including without limitation the rights to use, copy, modify, merge,
+- publish, distribute, sublicense, and/or sell copies of the Software,
+- and to permit persons to whom the Software is furnished to do so,
+- subject to the following conditions:
+- 
+- The above copyright notice and this permission notice shall be
+- included in all copies or substantial portions of the Software.
+- 
+- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+- EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+- MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+- NONINFRINGEMENT.  IN NO EVENT SHALL THE ABOVE LISTED COPYRIGHT
+- HOLDER(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+- WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+- DEALINGS IN THE SOFTWARE.
+- 
+- Except as contained in this notice, the name(s) of the above
+- copyright holders shall not be used in advertising or otherwise to
+- promote the sale, use or other dealings in this Software without
+- prior written authorization.
+-*/
++ * Copyright (c) 2008, 2009 Apple Inc.
++ * SPDX-License-Identifier: MIT
++ */
+ 
+ #include <stdbool.h>
+ #include <stdint.h>
+diff --git a/src/glx/apple/apple_visual.h b/src/glx/apple/apple_visual.h
+index d16e856718ec337a28bf026bf9d6e480a6b00a43..ee72411a33805a97f84bc6aefeb8bcfa4c80909f 100644
+--- a/src/glx/apple/apple_visual.h
++++ b/src/glx/apple/apple_visual.h
+@@ -1,31 +1,7 @@
+ /*
+- Copyright (c) 2008 Apple Inc.
+- 
+- Permission is hereby granted, free of charge, to any person
+- obtaining a copy of this software and associated documentation files
+- (the "Software"), to deal in the Software without restriction,
+- including without limitation the rights to use, copy, modify, merge,
+- publish, distribute, sublicense, and/or sell copies of the Software,
+- and to permit persons to whom the Software is furnished to do so,
+- subject to the following conditions:
+- 
+- The above copyright notice and this permission notice shall be
+- included in all copies or substantial portions of the Software.
+- 
+- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+- EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+- MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+- NONINFRINGEMENT.  IN NO EVENT SHALL THE ABOVE LISTED COPYRIGHT
+- HOLDER(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+- WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+- DEALINGS IN THE SOFTWARE.
+- 
+- Except as contained in this notice, the name(s) of the above
+- copyright holders shall not be used in advertising or otherwise to
+- promote the sale, use or other dealings in this Software without
+- prior written authorization.
+-*/
++ * Copyright (c) 2008 Apple Inc.
++ * SPDX-License-Identifier: MIT
++ */
+ 
+ #ifndef APPLE_VISUAL_H
+ #define APPLE_VISUAL_H
+diff --git a/src/glx/apple/apple_xgl_api.h b/src/glx/apple/apple_xgl_api.h
+index 80da881ac667d8d0ad321f41f02f6d5d49a9291c..50c407c3ddf58e443e5e09ad16cf8e8de543acfb 100644
+--- a/src/glx/apple/apple_xgl_api.h
++++ b/src/glx/apple/apple_xgl_api.h
+@@ -1,31 +1,7 @@
+ /*
+- Copyright (c) 2011 Apple Inc.
+- 
+- Permission is hereby granted, free of charge, to any person
+- obtaining a copy of this software and associated documentation files
+- (the "Software"), to deal in the Software without restriction,
+- including without limitation the rights to use, copy, modify, merge,
+- publish, distribute, sublicense, and/or sell copies of the Software,
+- and to permit persons to whom the Software is furnished to do so,
+- subject to the following conditions:
+- 
+- The above copyright notice and this permission notice shall be
+- included in all copies or substantial portions of the Software.
+- 
+- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+- EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+- MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+- NONINFRINGEMENT.  IN NO EVENT SHALL THE ABOVE LISTED COPYRIGHT
+- HOLDER(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+- WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+- DEALINGS IN THE SOFTWARE.
+- 
+- Except as contained in this notice, the name(s) of the above
+- copyright holders shall not be used in advertising or otherwise to
+- promote the sale, use or other dealings in this Software without
+- prior written authorization.
+-*/
++ * Copyright (c) 2011 Apple Inc.
++ * SPDX-License-Identifier: MIT
++ */
+ 
+ #ifndef APPLE_XGL_API_H
+ 
+diff --git a/src/glx/apple/apple_xgl_api_read.c b/src/glx/apple/apple_xgl_api_read.c
+index 6b6d0c0fe5db7a1ceaaf4ff44e037510407bc865..ca2c76d22682db54573b630d58edadb9fb0b1709 100644
+--- a/src/glx/apple/apple_xgl_api_read.c
++++ b/src/glx/apple/apple_xgl_api_read.c
+@@ -1,31 +1,7 @@
+ /*
+- Copyright (c) 2008-2011 Apple Inc.
+- 
+- Permission is hereby granted, free of charge, to any person
+- obtaining a copy of this software and associated documentation files
+- (the "Software"), to deal in the Software without restriction,
+- including without limitation the rights to use, copy, modify, merge,
+- publish, distribute, sublicense, and/or sell copies of the Software,
+- and to permit persons to whom the Software is furnished to do so,
+- subject to the following conditions:
+- 
+- The above copyright notice and this permission notice shall be
+- included in all copies or substantial portions of the Software.
+- 
+- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+- EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+- MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+- NONINFRINGEMENT.  IN NO EVENT SHALL THE ABOVE LISTED COPYRIGHT
+- HOLDER(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+- WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+- DEALINGS IN THE SOFTWARE.
+- 
+- Except as contained in this notice, the name(s) of the above
+- copyright holders shall not be used in advertising or otherwise to
+- promote the sale, use or other dealings in this Software without
+- prior written authorization.
+-*/
++ * Copyright (c) 2008-2011 Apple Inc.
++ * SPDX-License-Identifier: MIT
++ */
+ 
+ /*
+  * This file works with the glXMakeContextCurrent readable drawable. 
+diff --git a/src/glx/apple/apple_xgl_api_stereo.c b/src/glx/apple/apple_xgl_api_stereo.c
+index 280f92620d73f3572d473e313dfc0cb3ea234699..8a05f095f631370ec08d870d3636189269099bf8 100644
+--- a/src/glx/apple/apple_xgl_api_stereo.c
++++ b/src/glx/apple/apple_xgl_api_stereo.c
+@@ -1,31 +1,7 @@
+ /*
+- Copyright (c) 2009-2011 Apple Inc.
+- 
+- Permission is hereby granted, free of charge, to any person
+- obtaining a copy of this software and associated documentation files
+- (the "Software"), to deal in the Software without restriction,
+- including without limitation the rights to use, copy, modify, merge,
+- publish, distribute, sublicense, and/or sell copies of the Software,
+- and to permit persons to whom the Software is furnished to do so,
+- subject to the following conditions:
+- 
+- The above copyright notice and this permission notice shall be
+- included in all copies or substantial portions of the Software.
+- 
+- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+- EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+- MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+- NONINFRINGEMENT.  IN NO EVENT SHALL THE ABOVE LISTED COPYRIGHT
+- HOLDER(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+- WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+- DEALINGS IN THE SOFTWARE.
+- 
+- Except as contained in this notice, the name(s) of the above
+- copyright holders shall not be used in advertising or otherwise to
+- promote the sale, use or other dealings in this Software without
+- prior written authorization.
+-*/
++ * Copyright (c) 2009-2011 Apple Inc.
++ * SPDX-License-Identifier: MIT
++ */
+ 
+ /* This should be removed once stereo hardware bugs are fixed
+  * <rdar://problem/6729006>
+diff --git a/src/glx/apple/apple_xgl_api_viewport.c b/src/glx/apple/apple_xgl_api_viewport.c
+index d506e03cecac94e3f68c0bfc77e23b783a64ac5a..f478476a02d005ae5458f0a14d1c1ad1859b43e5 100644
+--- a/src/glx/apple/apple_xgl_api_viewport.c
++++ b/src/glx/apple/apple_xgl_api_viewport.c
+@@ -1,31 +1,7 @@
+ /*
+- Copyright (c) 2009-2011 Apple Inc.
+- 
+- Permission is hereby granted, free of charge, to any person
+- obtaining a copy of this software and associated documentation files
+- (the "Software"), to deal in the Software without restriction,
+- including without limitation the rights to use, copy, modify, merge,
+- publish, distribute, sublicense, and/or sell copies of the Software,
+- and to permit persons to whom the Software is furnished to do so,
+- subject to the following conditions:
+- 
+- The above copyright notice and this permission notice shall be
+- included in all copies or substantial portions of the Software.
+- 
+- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+- EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+- MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+- NONINFRINGEMENT.  IN NO EVENT SHALL THE ABOVE LISTED COPYRIGHT
+- HOLDER(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+- WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+- DEALINGS IN THE SOFTWARE.
+- 
+- Except as contained in this notice, the name(s) of the above
+- copyright holders shall not be used in advertising or otherwise to
+- promote the sale, use or other dealings in this Software without
+- prior written authorization.
+-*/
++ * Copyright (c) 2009-2011 Apple Inc.
++ * SPDX-License-Identifier: MIT
++ */
+ 
+ #include "glxclient.h"
+ #include "apple_glx_context.h"
+diff --git a/src/glx/apple/appledri.c b/src/glx/apple/appledri.c
+index b144394ded408f943f46384555ecf24d15236f5b..80a563ca776eec6a20655d2216abb6bb735cbdf9 100644
+--- a/src/glx/apple/appledri.c
++++ b/src/glx/apple/appledri.c
+@@ -1,32 +1,11 @@
+-/* $XFree86: xc/lib/GL/dri/XF86dri.c,v 1.12 2001/08/27 17:40:57 dawes Exp $ */
+-/**************************************************************************
+-
+-Copyright 1998-1999 Precision Insight, Inc., Cedar Park, Texas.
+-Copyright 2000 VA Linux Systems, Inc.
+-Copyright (c) 2002, 2008 Apple Computer, Inc.
+-All Rights Reserved.
+-
+-Permission is hereby granted, free of charge, to any person obtaining a
+-copy of this software and associated documentation files (the
+-"Software"), to deal in the Software without restriction, including
+-without limitation the rights to use, copy, modify, merge, publish,
+-distribute, sub license, and/or sell copies of the Software, and to
+-permit persons to whom the Software is furnished to do so, subject to
+-the following conditions:
+-
+-The above copyright notice and this permission notice (including the
+-next paragraph) shall be included in all copies or substantial portions
+-of the Software.
+-
+-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+-OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT.
+-IN NO EVENT SHALL PRECISION INSIGHT AND/OR ITS SUPPLIERS BE LIABLE FOR
+-ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+-TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+-SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+-
+-**************************************************************************/
++/*
++ * Copyright 1998-1999 Precision Insight, Inc., Cedar Park, Texas.
++ * Copyright 2000 VA Linux Systems, Inc.
++ * Copyright (c) 2002, 2008 Apple Computer, Inc.
++ * All Rights Reserved.
++ *
++ * SPDX-License-Identifier: MIT
++ */
+ 
+ /*
+  * Authors:
+diff --git a/src/glx/apple/appledri.h b/src/glx/apple/appledri.h
+index 27ae50643f16b97f7042c25e1d4de7763c31bf54..5ed84be6d04887feba5bd425bbb67ed7336d037e 100644
+--- a/src/glx/apple/appledri.h
++++ b/src/glx/apple/appledri.h
+@@ -1,32 +1,11 @@
+-/* $XFree86: xc/lib/GL/dri/xf86dri.h,v 1.7 2000/12/07 20:26:02 dawes Exp $ */
+-/**************************************************************************
+-
+-Copyright 1998-1999 Precision Insight, Inc., Cedar Park, Texas.
+-Copyright 2000 VA Linux Systems, Inc.
+-Copyright (c) 2002, 2008, 2009 Apple Computer, Inc.
+-All Rights Reserved.
+-
+-Permission is hereby granted, free of charge, to any person obtaining a
+-copy of this software and associated documentation files (the
+-"Software"), to deal in the Software without restriction, including
+-without limitation the rights to use, copy, modify, merge, publish,
+-distribute, sub license, and/or sell copies of the Software, and to
+-permit persons to whom the Software is furnished to do so, subject to
+-the following conditions:
+-
+-The above copyright notice and this permission notice (including the
+-next paragraph) shall be included in all copies or substantial portions
+-of the Software.
+-
+-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+-OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT.
+-IN NO EVENT SHALL PRECISION INSIGHT AND/OR ITS SUPPLIERS BE LIABLE FOR
+-ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+-TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+-SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+-
+-**************************************************************************/
++/*
++ * Copyright 1998-1999 Precision Insight, Inc., Cedar Park, Texas.
++ * Copyright 2000 VA Linux Systems, Inc.
++ * Copyright (c) 2002, 2008, 2009 Apple Computer, Inc.
++ * All Rights Reserved.
++ *
++ * SPDX-License-Identifier: MIT
++ */
+ 
+ /*
+  * Authors:
+diff --git a/src/glx/apple/appledristr.h b/src/glx/apple/appledristr.h
+index 23d457048e905d861c127a9860019ddcedc76a56..e20325af5730c90ba91c3e02988171615e46bc69 100644
+--- a/src/glx/apple/appledristr.h
++++ b/src/glx/apple/appledristr.h
+@@ -1,31 +1,11 @@
+-/**************************************************************************
+-
+-Copyright 1998-1999 Precision Insight, Inc., Cedar Park, Texas.
+-Copyright 2000 VA Linux Systems, Inc.
+-Copyright (c) 2002, 2008, 2009 Apple Computer, Inc.
+-All Rights Reserved.
+-
+-Permission is hereby granted, free of charge, to any person obtaining a
+-copy of this software and associated documentation files (the
+-"Software"), to deal in the Software without restriction, including
+-without limitation the rights to use, copy, modify, merge, publish,
+-distribute, sub license, and/or sell copies of the Software, and to
+-permit persons to whom the Software is furnished to do so, subject to
+-the following conditions:
+-
+-The above copyright notice and this permission notice (including the
+-next paragraph) shall be included in all copies or substantial portions
+-of the Software.
+-
+-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+-OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT.
+-IN NO EVENT SHALL PRECISION INSIGHT AND/OR ITS SUPPLIERS BE LIABLE FOR
+-ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+-TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+-SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+-
+-**************************************************************************/
++/*
++ * Copyright 1998-1999 Precision Insight, Inc., Cedar Park, Texas.
++ * Copyright 2000 VA Linux Systems, Inc.
++ * Copyright (c) 2002, 2008, 2009 Apple Computer, Inc.
++ * All Rights Reserved.
++ *
++ * SPDX-License-Identifier: MIT
++ */
+ 
+ /*
+  * Authors:
+-- 
+2.43.0
+
