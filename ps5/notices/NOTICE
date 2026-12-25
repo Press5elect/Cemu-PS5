@@ -1,0 +1,77 @@
+Cemu-PS5 by Press5elect
+=======================
+
+Cemu-PS5 is a port of Cemu, the Wii U emulator, to the PlayStation 5 as a native homebrew title
+(PPSA99250).
+
+Cemu
+    Copyright (C) Cemu project contributors.
+    Licensed under the Mozilla Public License 2.0 (LICENSE.txt at the top of this tree).
+    The files of Cemu this port changes keep that licence; each change is marked "PS5:".
+    Files derived from Cemu's (src/platform/ps5/frontend/Init.cpp and Init.h) keep MPL-2.0 too.
+
+The PS5 port
+    Copyright (C) 2026 Press5elect.
+    The port's own files (src/platform/ps5, ps5/) are licensed under the GNU General Public
+    License, version 3 or (at your option) any later version, unless a file states otherwise
+    (some build scripts carry the MIT licence of the template they come from, and say so).
+
+    Additional term under section 7(b) of the GPL-3.0: a copy or a modified version of these
+    files, and a title built from them, must keep the attribution "Cemu-PS5 by Press5elect"
+    in its notices (this file, or the LEGAL.txt and NOTICE.txt of a title folder).
+
+The parts that come from Press5elect's other titles
+    Some of the port's files come from Crux2 and OGBox, Press5elect's PS5 ports of other
+    emulators, and carry their attribution terms with them. Under section 7(b) of the GPL-3.0,
+    a copy or a modified version of these files, and a title built from them, must keep:
+
+    "Crux2 by Press5elect"  for the files made from Crux2 (github.com/Press5elect/Crux2): those
+                            whose header says "keep the attributions "Crux2 by Press5elect"" -
+                            the virtual file layer and network shares (src/platform/ps5/vfs), the
+                            sandbox elevation (ps5/elevation) and its test (ps5/tests/elevation),
+                            and the In-Game Menu's layout and its choosing and ordering of More's
+                            entries (src/platform/ps5/ui/InGameMenu.*, QuickLayout.h: Crux2's quick
+                            menu and its bp_quick_layout.h);
+    "OGBox by Press5elect"  for the files made from OGBox (github.com/Press5elect/OGBox): those
+                            whose header names OGBox - the shares' list (ps5_shares.*, which came
+                            to Crux2 from OGBox), the socket-buffer sizes, the elevation's
+                            root reference-count fix, the data folder's choice and move
+                            (src/platform/ps5/storage/DataFolder.*), the write helper and the
+                            title's side of it (ps5/broker, src/platform/ps5/storage/WriteHelper.*),
+                            the boot log's writer thread, and the quick menu Crux2's
+                            follows (src/platform/ps5/ui/InGameMenu.*, QuickLayout.h).
+
+    Both attributions go with "Cemu-PS5 by Press5elect": in the copyright notices of the files
+    that contain these parts, in this file, and in the legal notices of a title built from them.
+    The terms do not restrict running the title, or changing it for your own use.
+
+Other authors whose work the port builds on
+    BlackBearReloaded: ps5-native-app-boilerplate (GPL-3.0-or-later), whose app_crt.cpp the
+    title's start-up code follows (src/platform/ps5/sys/crt.cpp) and whose sandbox-elevation
+    example the elevation helper and its client come from (ps5/elevation; its LICENSE and
+    THIRD_PARTY_NOTICES.md are kept there). Copyright (C) BlackBearReloaded.
+
+    Porpoise: Copyright (C) 2026 Ruben (Project Porpoise), "Porpoise - Dolphin Emulator for PS5"
+    (GPL-3.0-or-later, https://github.com/elripalda/Porpoise-Dolphin-Emulator-for-PS5). The
+    shares' discovery of servers, their share and export lists, the share test and the plain
+    TCP check before a share connects follow its code (src/platform/ps5/vfs: ps5_shares.cpp,
+    ps5_vfs_smb.cpp, ps5_vfs_nfs.cpp; each place names the Porpoise commit it follows).
+
+    SSimco: the Cemu fork whose names for pausing and resuming a running title and whose idea of
+    hooks around the Wii U software keyboard the port follows (MPL-2.0; no code taken).
+
+    cemu-libretro and Cemu-nx, the libretro and Switch forks of Cemu: the layouts that show the
+    TV's and the GamePad's screen together follow theirs (src/platform/ps5/vulkan/ScreenLayout.h;
+    no code taken).
+
+    chriztr's collection of shader and pipeline caches
+    (https://chriztr.github.io/cemu_shader_and_pipeline_caches/): what a game's Shader Caches page
+    downloads when the player asks for it (src/platform/ps5/frontend/ShaderCacheServices.cpp). None of
+    it is part of this package.
+
+    PSFlycast (Press5elect): the DualSense calls (the pad's open, rumble rather than haptics, the
+    motion sensors and the touch pad's size) the pad hub makes (src/platform/ps5/ui/PadHubPS5.cpp).
+
+Files that come from other projects keep their own licences and copyright notices; a title
+folder lists every part it is built from, with its licence and source, in licenses/README.txt
+and licenses/components.json (ps5/notices/components.json, staged by ps5/tools/stage-notices.py).

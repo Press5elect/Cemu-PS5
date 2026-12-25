@@ -1,0 +1,669 @@
+{
+  "components": [
+    {
+      "id": "cemu",
+      "name": "Cemu, the Wii U emulator",
+      "licence": "MPL-2.0",
+      "copyright": "Cemu project contributors",
+      "modifications": "the PS5 port, Copyright (C) 2026 Press5elect: the changes marked \"PS5:\" in Cemu's files, src/platform/ps5/frontend/Init.cpp and Init.h (derived from Cemu's start-up, MPL-2.0), and src/platform/ps5/frontend/CemuLibrary.cpp and CemuLibrary.h (derived from Cemu's game list, MPL-2.0)",
+      "texts": {
+        "MPL-2.0.txt": "LICENSE.txt"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/cemu-project/Cemu",
+        "revision": "@CEMU_UPSTREAM"
+      }
+    },
+    {
+      "id": "cemu-ps5",
+      "name": "Cemu-PS5: the PS5 port layer (src/platform/ps5) and its build (ps5/)",
+      "licence": "GPL-3.0-or-later, with the attribution terms of NOTICE (GPL-3.0 section 7(b): keep \"Cemu-PS5 by Press5elect\", \"Crux2 by Press5elect\" and \"OGBox by Press5elect\")",
+      "copyright": "Press5elect; its start-up code after BlackBearReloaded's app_crt.cpp (ps5-native-app-boilerplate, GPL-3.0-or-later) and PSFlyCast's BSS clear; its clock (sys/clock.c), its virtual file layer and shares (src/platform/ps5/vfs), and its sandbox elevation client are Crux2's (keep \"Crux2 by Press5elect\"); the socket-buffer sizes, the elevation reference-count fix and the data folder's choice and move (src/platform/ps5/storage/DataFolder) are OGBox's (keep \"OGBox by Press5elect\"); the shares' discovery, test and the ZArchive read-through follow Porpoise and BlackBearReloaded (THIRD_PARTY_NOTICES); its DualSense reading follows Crux2's pad source and PSFlycast's pad calls (Press5elect), and its pause of a running title the console's menu status as Crux2 reads it; the In-Game Menu's layout and its choosing of More's entries are Crux2's quick menu (keep \"Crux2 by Press5elect\"), which follows OGBox's (keep \"OGBox by Press5elect\"); the quick menu's pause and the software keyboard's hooks follow the names and idea of SSimco's Cemu fork (MPL-2.0, ideas only, no code)",
+      "modifications": "",
+      "texts": {
+        "GPL-3.0.txt": "ps5/notices/texts/GPL-3.0.txt",
+        "Cemu-PS5-NOTICE.txt": "ps5/notices/NOTICE"
+      },
+      "artifacts": [
+        "eboot.bin",
+        "sce_sys/param.json",
+        "sce_sys/icon0.png",
+        "resources/ui/cemu-banner.png",
+        "resources/ui/cemu-button.png"
+      ],
+      "source": {
+        "url": "https://github.com/Press5elect/Cemu-PS5",
+        "revision": "@SOURCE"
+      }
+    },
+    {
+      "id": "cemu-uwp",
+      "name": "Cemu-UWP: its rules for the draws that are never skipped while their pipeline compiles (a game's occlusion query, stream-out, targets up to 256x256, cube maps, texture arrays and 3D textures), ported",
+      "licence": "MPL-2.0",
+      "copyright": "PrismFox67 (Cemu-UWP: src/Cafe/HW/Latte/Renderer/D3D12/D3D12PipelineCache.cpp, IsLikelyOneOffTarget; src/Cafe/HW/Latte/Core/LatteQuery.cpp, LatteQuery_IsOcclusionQueryActive)",
+      "modifications": "Copyright (C) 2026 Press5elect: the rules ported to Cemu's Vulkan renderer, for every game (src/Cafe/HW/Latte/Renderer/Vulkan/VulkanRendererCore.cpp, IsAsyncPipelineAllowed; src/Cafe/HW/Latte/Core/LatteQuery.cpp and Latte.h), kept as PS5:-marked hunks",
+      "texts": {
+        "MPL-2.0.txt": "LICENSE.txt"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/PrismFox67/Cemu-UWP",
+        "revision": "c39dbe99c1198d6e5b427391f6abdf59d9a044d1"
+      }
+    },
+    {
+      "id": "fontawesome",
+      "name": "Font Awesome 4.7 (the icon font Cemu embeds, src/resource/fontawesome-webfont.ttf)",
+      "licence": "OFL-1.1",
+      "copyright": "Dave Gandy 2016",
+      "modifications": "",
+      "texts": {
+        "OFL-1.1.txt": "ps5/notices/texts/OFL-1.1.txt"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/cemu-project/Cemu (src/resource)",
+        "revision": "@CEMU_UPSTREAM"
+      }
+    },
+    {
+      "id": "lato",
+      "name": "Lato (the text font Cemu embeds, src/resource/CafeDefaultFont.cpp; the launcher's fallback font)",
+      "licence": "OFL-1.1",
+      "copyright": "Lukasz Dziedzic (tyPoland)",
+      "modifications": "",
+      "texts": {
+        "OFL-1.1.txt": "ps5/notices/texts/OFL-1.1.txt"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/cemu-project/Cemu (src/resource)",
+        "revision": "@CEMU_UPSTREAM"
+      }
+    },
+    {
+      "id": "mplus",
+      "name": "M PLUS 1 (the launcher's font: Regular, Medium and Bold, made by ps5/tools/make-fonts.sh)",
+      "licence": "OFL-1.1",
+      "copyright": "The M+ FONTS Project Authors",
+      "modifications": "cut to the Latin characters the interface uses, without hinting (fontTools subset); the outlines are unchanged",
+      "texts": {
+        "MPLUS-OFL.txt": "ps5/notices/texts/MPLUS-OFL.txt"
+      },
+      "artifacts": [
+        "resources/fonts/MPLUS1-Regular.ttf",
+        "resources/fonts/MPLUS1-Medium.ttf",
+        "resources/fonts/MPLUS1-Bold.ttf"
+      ],
+      "source": {
+        "url": "@MPLUS_URL",
+        "revision": "@MPLUS_COMMIT"
+      }
+    },
+    {
+      "id": "cemu-shared-fonts",
+      "name": "Cemu's shared-font stand-ins (bin/resources/sharedFonts: CafeCn, CafeKr, CafeStd and CafeTw, which are Noto Sans SC, KR, JP and TC Medium)",
+      "licence": "OFL-1.1",
+      "copyright": "Copyright © 2014, 2015 Adobe Systems Incorporated (as the fonts' own name tables give it)",
+      "modifications": "none: Cemu's files, copied unchanged",
+      "texts": {
+        "OFL-1.1.txt": "ps5/notices/texts/OFL-1.1.txt"
+      },
+      "artifacts": [
+        "resources/sharedFonts/CafeCn.ttf",
+        "resources/sharedFonts/CafeKr.ttf",
+        "resources/sharedFonts/CafeStd.ttf",
+        "resources/sharedFonts/CafeTw.ttf"
+      ],
+      "source": {
+        "url": "https://github.com/cemu-project/Cemu",
+        "revision": "@CEMU_UPSTREAM"
+      }
+    },
+    {
+      "id": "cacert",
+      "name": "Certificate bundle (resources/cacert.pem): Mozilla's CA certificate list, as the certifi package carries it, for the community graphic packs' download",
+      "licence": "MPL-2.0",
+      "copyright": "Mozilla Foundation",
+      "modifications": "none",
+      "texts": {
+        "MPL-2.0.txt": "LICENSE.txt"
+      },
+      "artifacts": [
+        "resources/cacert.pem"
+      ],
+      "source": {
+        "url": "https://github.com/certifi/python-certifi",
+        "revision": "the certifi release of the build machine (package.sh), or the file CA_BUNDLE named"
+      }
+    },
+    {
+      "id": "cemu-icons",
+      "name": "Icons Cemu embeds (src/resource, icons8-*.png and the debugger and input icons)",
+      "licence": "as distributed with Cemu (Icons8's free licence for the icons8 images)",
+      "copyright": "Icons8 and Cemu project contributors",
+      "modifications": "",
+      "texts": {},
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/cemu-project/Cemu (src/resource)",
+        "revision": "@CEMU_UPSTREAM"
+      }
+    },
+    {
+      "id": "imgui",
+      "name": "Dear ImGui",
+      "licence": "MIT",
+      "copyright": "Omar Cornut",
+      "modifications": "",
+      "texts": {
+        "imgui-LICENSE.txt": "dependencies/imgui/LICENSE.txt"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/ocornut/imgui",
+        "revision": "@CEMU_SUB_IMGUI"
+      }
+    },
+    {
+      "id": "fidelityfx-fsr1",
+      "name": "AMD FidelityFX Super Resolution 1.0 (EASU and RCAS, the FSR1 upscale filter, in src/Cafe/HW/Latte/Renderer/RendererOuputShader.cpp)",
+      "licence": "MIT",
+      "copyright": "Advanced Micro Devices, Inc.",
+      "modifications": "Copyright (C) 2026 Press5elect: ported to GLSL (from OGBox, keep \"OGBox by Press5elect\"), the two passes in one shader",
+      "texts": {
+        "FidelityFX-FSR-LICENSE.txt": "ps5/notices/texts/FidelityFX-FSR-LICENSE.txt"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/GPUOpen-Effects/FidelityFX-FSR",
+        "revision": "ffx_fsr1.h v1.20210629"
+      }
+    },
+    {
+      "id": "robin-hood-hashing",
+      "name": "robin-hood-hashing 3.10.0 (robin_hood.h, in Cemu as src/util/containers/robin_hood.h)",
+      "licence": "MIT",
+      "copyright": "Martin Ankerl",
+      "modifications": "",
+      "texts": {
+        "robin-hood-hashing-LICENSE.txt": "ps5/notices/texts/robin-hood-hashing-LICENSE.txt"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/cemu-project/Cemu (src/util/containers/robin_hood.h; from https://github.com/martinus/robin-hood-hashing)",
+        "revision": "@CEMU_UPSTREAM"
+      }
+    },
+    {
+      "id": "fast-float",
+      "name": "fast_float (fast_float.h, in Cemu as src/Common/unix/fast_float.h)",
+      "licence": "MIT (offered under Apache-2.0 or MIT; taken under MIT)",
+      "copyright": "The fast_float authors (Daniel Lemire, João Paulo Magalhaes and contributors)",
+      "modifications": "",
+      "texts": {
+        "fast_float-LICENSE.txt": "ps5/notices/texts/fast_float-LICENSE.txt"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/cemu-project/Cemu (src/Common/unix/fast_float.h; from https://github.com/fastfloat/fast_float)",
+        "revision": "@CEMU_UPSTREAM"
+      }
+    },
+    {
+      "id": "date",
+      "name": "date (date.h, in Cemu as src/Common/unix/date.h)",
+      "licence": "MIT",
+      "copyright": "Howard Hinnant, Adrian Colomitchi, Florian Dang, Paul Thompson, Tomasz Kamiński, Jiangang Zhuang, fhgffy",
+      "modifications": "",
+      "texts": {
+        "date-LICENSE.txt": "ps5/notices/texts/date-LICENSE.txt"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/cemu-project/Cemu (src/Common/unix/date.h; from https://github.com/HowardHinnant/date)",
+        "revision": "@CEMU_UPSTREAM"
+      }
+    },
+    {
+      "id": "zarchive",
+      "name": "ZArchive",
+      "licence": "MIT-0",
+      "copyright": "Exzap",
+      "modifications": "",
+      "texts": {
+        "ZArchive-LICENSE.txt": "dependencies/ZArchive/LICENSE"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/Exzap/ZArchive",
+        "revision": "@CEMU_SUB_ZARCHIVE"
+      }
+    },
+    {
+      "id": "libsmb2",
+      "name": "libsmb2 (SMB2/3 client, for network shares)",
+      "licence": "LGPL-2.1-or-later (the library); simplified BSD (some protocol files)",
+      "copyright": "Ronnie Sahlberg and the libsmb2 contributors",
+      "modifications": "built static for the console; setsockopt renamed to the share layer's socket-buffer hook (ps5/tools/build-deps.sh). No source change.",
+      "texts": {
+        "LGPL-2.1.txt": "ps5/notices/texts/LGPL-2.1.txt",
+        "libsmb2-COPYING.txt": "ps5/notices/texts/libsmb2-COPYING.txt"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/sahlberg/libsmb2",
+        "revision": "@LIBSMB2_COMMIT"
+      }
+    },
+    {
+      "id": "libnfs",
+      "name": "libnfs (NFS client, for network shares)",
+      "licence": "LGPL-2.1-or-later (the library); simplified BSD (the protocol .x files and what is generated from them)",
+      "copyright": "Ronnie Sahlberg and the libnfs contributors",
+      "modifications": "built static for the console; setsockopt, getservbyport, getuid and getgid renamed to the share layer's (ps5/tools/build-deps.sh), NO_SRV_AUTOSCAN. No source change.",
+      "texts": {
+        "LGPL-2.1.txt": "ps5/notices/texts/LGPL-2.1.txt",
+        "libnfs-COPYING.txt": "ps5/notices/texts/libnfs-COPYING.txt"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/sahlberg/libnfs",
+        "revision": "@LIBNFS_COMMIT"
+      }
+    },
+    {
+      "id": "ih264d",
+      "name": "ih264d (the H.264 decoder of Android's libavc, as Cemu carries it)",
+      "licence": "Apache-2.0",
+      "copyright": "The Android Open Source Project; Ittiam Systems Pvt. Ltd",
+      "modifications": "Cemu's, in its tree",
+      "texts": {
+        "ih264d-NOTICE.txt": "dependencies/ih264d/NOTICE",
+        "Apache-2.0.txt": "ps5/notices/texts/Apache-2.0.txt"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/cemu-project/Cemu (dependencies/ih264d)",
+        "revision": "@CEMU_UPSTREAM"
+      }
+    },
+    {
+      "id": "vulkan-headers",
+      "name": "Vulkan-Headers",
+      "licence": "Apache-2.0 OR MIT",
+      "copyright": "The Khronos Group Inc.",
+      "modifications": "",
+      "texts": {
+        "Vulkan-Headers-LICENSE.md": "dependencies/Vulkan-Headers/LICENSE.md"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/KhronosGroup/Vulkan-Headers",
+        "revision": "@CEMU_SUB_VULKAN_HEADERS"
+      }
+    },
+    {
+      "id": "zstd",
+      "name": "Zstandard",
+      "licence": "BSD-3-Clause (zstd is dual-licensed BSD-3-Clause or GPL-2.0; used here under BSD-3-Clause)",
+      "copyright": "Meta Platforms, Inc. and affiliates",
+      "modifications": "",
+      "texts": {
+        "zstd-LICENSE.txt": ".deps/ps5/src/zstd/LICENSE"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/facebook/zstd",
+        "revision": "@ZSTD_COMMIT"
+      }
+    },
+    {
+      "id": "libpng",
+      "name": "libpng",
+      "licence": "libpng-2.0",
+      "copyright": "Cosmin Truta and the libpng authors",
+      "modifications": "",
+      "texts": {
+        "libpng-LICENSE.txt": ".deps/ps5/src/libpng/LICENSE"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/pnggroup/libpng",
+        "revision": "@LIBPNG_COMMIT"
+      }
+    },
+    {
+      "id": "libjpeg-turbo",
+      "name": "libjpeg-turbo",
+      "licence": "IJG AND BSD-3-Clause AND Zlib",
+      "copyright": "The libjpeg-turbo Project, the Independent JPEG Group and others",
+      "modifications": "",
+      "texts": {
+        "libjpeg-turbo-LICENSE.md": ".deps/ps5/src/libjpeg-turbo/LICENSE.md",
+        "libjpeg-turbo-README.ijg": ".deps/ps5/src/libjpeg-turbo/README.ijg"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/libjpeg-turbo/libjpeg-turbo",
+        "revision": "@LIBJPEG_TURBO_COMMIT"
+      }
+    },
+    {
+      "id": "qrcodegen",
+      "name": "QR Code generator library",
+      "licence": "MIT",
+      "copyright": "Project Nayuki",
+      "modifications": "",
+      "texts": {
+        "qrcodegen-LICENSE.txt": "ps5/notices/texts/qrcodegen-LICENSE.txt"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/nayuki/QR-Code-generator",
+        "revision": "9a217d443937f60cc56c1458c39a211d7f2d3af5"
+      }
+    },
+    {
+      "id": "pugixml",
+      "name": "pugixml",
+      "licence": "MIT",
+      "copyright": "Arseny Kapoulkine",
+      "modifications": "",
+      "texts": {
+        "pugixml-LICENSE.md": ".deps/ps5/src/pugixml/LICENSE.md"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/zeux/pugixml",
+        "revision": "@PUGIXML_COMMIT"
+      }
+    },
+    {
+      "id": "fmt",
+      "name": "{fmt}",
+      "licence": "MIT",
+      "copyright": "Victor Zverovich and {fmt} contributors",
+      "modifications": "",
+      "texts": {
+        "fmt-LICENSE.txt": ".deps/ps5/src/fmt/LICENSE"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/fmtlib/fmt",
+        "revision": "@FMT_COMMIT"
+      }
+    },
+    {
+      "id": "glm",
+      "name": "OpenGL Mathematics (GLM)",
+      "licence": "MIT (or the Happy Bunny License)",
+      "copyright": "G-Truc Creation",
+      "modifications": "",
+      "texts": {
+        "glm-copying.txt": ".deps/ps5/src/glm/copying.txt"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/g-truc/glm",
+        "revision": "@GLM_COMMIT"
+      }
+    },
+    {
+      "id": "glslang",
+      "name": "glslang",
+      "licence": "BSD-3-Clause and the other licences of its LICENSE.txt",
+      "copyright": "The Khronos Group Inc. and glslang contributors",
+      "modifications": "",
+      "texts": {
+        "glslang-LICENSE.txt": ".deps/ps5/src/glslang/LICENSE.txt"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/KhronosGroup/glslang",
+        "revision": "@GLSLANG_COMMIT"
+      }
+    },
+    {
+      "id": "boost",
+      "name": "Boost (headers, Boost.Nowide, Boost.Program_options)",
+      "licence": "BSL-1.0",
+      "copyright": "Boost contributors",
+      "modifications": "",
+      "texts": {
+        "Boost-LICENSE_1_0.txt": ".deps/ps5/src/boost/LICENSE_1_0.txt"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "@BOOST_URL",
+        "revision": "@BOOST_SHA256"
+      }
+    },
+    {
+      "id": "openssl",
+      "name": "OpenSSL (libcrypto, libssl)",
+      "licence": "Apache-2.0",
+      "copyright": "The OpenSSL Project Authors",
+      "modifications": "",
+      "texts": {
+        "OpenSSL-LICENSE.txt": ".deps/ps5/src/openssl/LICENSE.txt"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "@OPENSSL_URL",
+        "revision": "@OPENSSL_SHA256"
+      }
+    },
+    {
+      "id": "curl",
+      "name": "curl (libcurl)",
+      "licence": "curl",
+      "copyright": "Daniel Stenberg and many contributors",
+      "modifications": "",
+      "texts": {
+        "curl-COPYING.txt": ".deps/ps5/src/curl/COPYING"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "@CURL_URL",
+        "revision": "@CURL_SHA256"
+      }
+    },
+    {
+      "id": "zlib",
+      "name": "zlib (Mesa's zlib subproject, inside the RADV archive)",
+      "licence": "Zlib",
+      "copyright": "Jean-loup Gailly and Mark Adler",
+      "modifications": "",
+      "texts": {
+        "zlib-LICENSE.txt": ".deps/ps5/src/zlib/LICENSE"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/madler/zlib",
+        "revision": "@ZLIB_COMMIT"
+      }
+    },
+    {
+      "id": "radv",
+      "name": "RADV, Mesa's Vulkan driver for AMD GPUs, with the PS5 winsys",
+      "licence": "GPL-3.0 for the driver as built: it carries a GPL-3.0 change (HDR10 framebuffers, after VLC for PS5). Mesa's own code and the PS5 winsys: MIT and the other permissive licences of Mesa's notices",
+      "copyright": "Mesa contributors; the PS5 winsys and PS5_Mesa's changes: Mihawk; the HDR10 patch it follows: ZiZc3 (VLC for PS5); Crux2's and OGBox's driver changes and Cemu-PS5's merges of Mesa main: Press5elect",
+      "modifications": "PS5_Mesa at the base named below with Cemu-PS5's ps5/patches/PS5_Mesa (Crux2's, OGBox's and PSSwanStation's driver series, PS5_Mesa main's GS fixes, Mesa main merged to 80b500ce9667, and Cemu-PS5's shader cache reads and writes its submit thread and its waits for the GPU): see ps5/patches/README.md there",
+      "texts": {
+        "Mesa-license.rst": {
+          "checkout": "PS5_Mesa",
+          "revisions": [
+            "@PS5_MESA_TREE",
+            "@PS5_MESA_BASE"
+          ],
+          "path": "docs/license.rst"
+        },
+        "GPL-3.0.txt": "ps5/notices/texts/GPL-3.0.txt"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/mihawk-99/PS5_Mesa",
+        "revision": "@PS5_MESA_BASE with https://github.com/Press5elect/Cemu-PS5 ps5/patches/PS5_Mesa at @SOURCE applied (git am), giving tree @PS5_MESA_TREE"
+      }
+    },
+    {
+      "id": "ps5-vulkan",
+      "name": "PS5_Vulkan: the RADV archive's build, the link recipe, the packaging tool, libc.prx (ps5-native-app-boilerplate's runtime shim)",
+      "licence": "GPL-3.0",
+      "copyright": "Mihawk; BlackBearReloaded (libc.prx); the build-radv.sh changes in ps5/patches/PS5_Vulkan: Press5elect",
+      "modifications": "PS5_Vulkan at the base named below with Cemu-PS5's ps5/patches/PS5_Vulkan (tools/build-radv.sh: the PS5_Mesa revision, the payload SDK pin, the build id and provenance)",
+      "texts": {
+        "PS5_Vulkan-LICENSE.txt": {
+          "checkout": "PS5_Vulkan",
+          "revisions": [
+            "@PS5_VULKAN_TREE",
+            "@PS5_VULKAN_BASE"
+          ],
+          "path": "LICENSE"
+        }
+      },
+      "artifacts": [
+        "eboot.bin",
+        "sce_module/libc.prx"
+      ],
+      "source": {
+        "url": "https://github.com/mihawk-99/PS5_Vulkan",
+        "revision": "@PS5_VULKAN_BASE with https://github.com/Press5elect/Cemu-PS5 ps5/patches/PS5_Vulkan at @SOURCE applied (git am), giving tree @PS5_VULKAN_TREE"
+      }
+    },
+    {
+      "id": "platform",
+      "name": "The PS5 platform layer and payload SDK (PS5_PayloadSDK fork)",
+      "licence": "GPL-3.0-or-later (platform layer and SDK); BSD licences (the SDK's FreeBSD headers)",
+      "copyright": "John Törnblom and the ps5-payload-dev contributors; the platform layer: Mihawk and Press5elect",
+      "modifications": "",
+      "texts": {
+        "PS5_PayloadSDK-LICENSE.txt": {
+          "checkout": "PS5_PayloadSDK",
+          "revisions": [
+            "@PS5_PAYLOAD_SDK"
+          ],
+          "path": "LICENSE"
+        }
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/mihawk-99/PS5_PayloadSDK",
+        "revision": "@PS5_PAYLOAD_SDK"
+      }
+    },
+    {
+      "id": "llvm-runtime",
+      "name": "LLVM's libc++, libc++abi and libunwind (18.1.8, built by the payload SDK) and compiler-rt's builtins",
+      "licence": "Apache-2.0 WITH LLVM-exception",
+      "copyright": "the LLVM Project contributors",
+      "modifications": "",
+      "texts": {
+        "Apache-2.0.txt": "ps5/notices/texts/Apache-2.0.txt",
+        "LLVM-exception.txt": "ps5/notices/texts/LLVM-exception.txt"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/llvm/llvm-project",
+        "revision": "llvmorg-18.1.8"
+      }
+    },
+    {
+      "id": "elevator",
+      "name": "The sandbox elevation helper (sandbox-elevator.elf), for USB drives",
+      "licence": "GPL-3.0-or-later, with the attribution terms of NOTICE (keep \"Crux2 by Press5elect\" and \"OGBox by Press5elect\")",
+      "copyright": "BlackBearReloaded (ps5-native-app-boilerplate's sandbox-elevation example); the root reference-count fix: Press5elect (OGBox); this title's ID and the boot-log steps: Press5elect (Crux2, Cemu-PS5)",
+      "modifications": "retargeted to this title's ID (PPSA99250); OGBox's root reference-count trade; Crux2's connect retry and OGBox's boot-log steps on the client side (ps5/elevation).",
+      "texts": {
+        "GPL-3.0.txt": "ps5/notices/texts/GPL-3.0.txt",
+        "elevator-THIRD_PARTY_NOTICES.md": "ps5/elevation/THIRD_PARTY_NOTICES.md"
+      },
+      "artifacts": [
+        "sandbox-elevator.elf"
+      ],
+      "source": {
+        "url": "https://github.com/Press5elect/Cemu-PS5",
+        "revision": "@SOURCE"
+      }
+    },
+    {
+      "id": "write-helper",
+      "name": "The write helper (write-helper.elf), for the shader caches on the console's storage",
+      "licence": "GPL-3.0-or-later, with the attribution terms of NOTICE (keep \"OGBox by Press5elect\")",
+      "copyright": "Press5elect (OGBox's write broker, ps5/broker)",
+      "modifications": "without OGBox's benchmark; started and spoken to by src/platform/ps5/storage/WriteHelper.cpp.",
+      "texts": {
+        "GPL-3.0.txt": "ps5/notices/texts/GPL-3.0.txt"
+      },
+      "artifacts": [
+        "write-helper.elf"
+      ],
+      "source": {
+        "url": "https://github.com/Press5elect/Cemu-PS5",
+        "revision": "@SOURCE"
+      }
+    }
+  ]
+}
