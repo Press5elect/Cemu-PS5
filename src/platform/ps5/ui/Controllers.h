@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Press5elect
+// Additional term (GPL-3.0 section 7(b)): keep the attribution "Cemu-PS5 by Press5elect"; see ps5/notices/NOTICE.
+//
+// Cemu-PS5 - Settings > Controls > Input settings: Cemu's input settings window (src/gui/wxgui/input/
+// InputSettings2.cpp at the pin) on the pad. Its words are Cemu's: "Input settings", "Controller {}",
+// "Emulated controller", "Controller", "Disabled", the emulated controllers' names in its list's order
+// ("Wii U GamePad", "Wii U Pro Controller", "Wii U Classic Controller", "Wiimote"; the GamePad only while
+// fewer than two players have one, InputSettings2::on_emulated_controller_dropdown), the Wiimote panel's
+// "Extensions:" ("MotionPlus", "Nunchuck"; its "Classic" box is hidden in Cemu and here), the button
+// names of Cemu's panels ("A", "+", "1", "up", "click", "blow mic", "show screen") in their boxes ("Left
+// Axis", "Right Axis", "D-pad", "Nunchuck"), and its controller settings ("Rumble", "Use motion"). A button is mapped as in Cemu:
+// the mapping is chosen, then the button on the controller is pressed ("Clear" deletes it, as Cemu's
+// right click). The emulated controller changes at once and is saved as Cemu saves it
+// (controllerProfiles/controllerN.xml) when its page is left, only if something changed.
+//
+// A player can have a second controller, as Cemu's "+" adds one: each button of the Wii U controller is
+// mapped to one button of one of the two. "Profile" is Cemu's profile box: the controllers and mappings
+// saved under a name (controllerProfiles/<name>.xml), loaded for any player, deleted.
+//
+// The pages draw over Settings, full-screen, as Settings > Folders (ui/Folders.h); the data comes from
+// IControllerSettings (frontend/InputSetup.cpp on the console, a stand-in in the PC preview).
+#pragma once
+
+#include "ui/DrawKit.h"
+#include "ui/Fonts.h"
+#include "ui/Input.h"
+#include "ui/TextEntry.h"
+#include "ui/Theme.h"
+#include "ui/Widgets.h" // Ctx
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace ps5::ui
+{
+	// A mapping row of an emulated controller: its box ("" for the buttons, "Left Axis", ...), Cemu's
+	// name of the button and the controller's button mapped to it ("" when none).
+	struct MappingRow
+	{
+		std::string group;
+		std::string label;
+		std::string value;
+		uint64_t id = 0; // the emulated controller's mapping id
+		int controller = 0; // whose button it is: the player's first controller (0) or second (1)
+	};
+
+	enum class CaptureState : uint8_t
+	{
+		Waiting,   // no button yet
+		Mapped,    // a button was mapped
+		Cancelled, // Options, or 5 s without a press
+	};
+
+	class IControllerSettings
+	{
+	public:
+		virtual ~IControllerSettings() = default;
+		static constexpr int kPlayers = 4;
+
+		// 0 Disabled, 1 Wii U GamePad, 2 Wii U Pro Controller, 3 Wii U Classic Controller, 4 Wiimote (Cemu's list)
+		static constexpr int kTypes = 5;
+		virtual int Type(int player) = 0;
+		virtual void SetType(int player, int type) = 0;
+		virtual int GameType(uint64_t titleId) = 0; // player 1's in the game's own controllers (Game Settings); -1: it has none
+		virtual const char* TypeName(int type) = 0; // Cemu's own names (EmulatedController::type_to_string)
+		// Whether the type can be chosen for the player: Cemu offers the GamePad only while fewer than two
+		// players have one (InputManager::kMaxVPADControllers), unless the player has it.
+		virtual bool TypeAvailable(int player, int type) = 0;
+		// A Wiimote's extensions, the checkboxes of Cemu's Wiimote panel: 0 "MotionPlus", 1 "Nunchuck".
+		static constexpr int kExtensions = 2;
+		virtual bool Extension(int player, int extension) = 0;
+		virtual void SetExtension(int player, int extension, bool on) = 0;
+		// The controllers to choose from (the DualSense controllers by slot: "DualSense 1"), and the one used.
+		virtual int PadCount() = 0;
+		virtual std::string PadName(int pad) = 0;
+		virtual bool PadConnected(int pad) = 0;
+		// A player's controllers: `index` 0 is the first, 1 the second (none without a first).
+		static constexpr int kPads = 2;
+		virtual int Pad(int player, int index) = 0; // -1: none
+		// Another one in its place keeps the mappings; -1 takes it away, and its buttons go to the one left.
+		virtual void SetPad(int player, int index, int pad) = 0;
+
+		virtual std::vector<MappingRow> Rows(int player) = 0;
+		virtual void BeginCapture(int player, uint64_t id) = 0;
+		virtual CaptureState PollCapture(float dt) = 0;
+		virtual void Clear(int player, uint64_t id) = 0;
+		virtual void DefaultMapping(int player) = 0;
+
+		virtual int Rumble(int player, int index) = 0; // percent, 0..100
+		virtual void SetRumble(int player, int index, int percent) = 0;
+		virtual bool Motion(int player, int index) = 0;
+		virtual void SetMotion(int player, int index, bool on) = 0;
+
+		// The named profiles (InputManager::get_profiles), and the one the player's controllers came from or were
+		// saved as ("" for none). False and a sentence when nothing was done.
+		virtual std::vector<std::string> Profiles() = 0;
+		virtual std::string Profile(int player) = 0;
+		virtual bool LoadProfile(int player, const std::string& name, std::string& error) = 0;
+		virtual bool SaveProfile(int player, const std::string& name, std::string& error) = 0;
+		virtual bool DeleteProfile(const std::string& name, std::string& error) = 0;
+
+		virtual bool FromGameProfile(int player) = 0;
+		// Writes controllerN.xml; false and a sentence when it could not.
+		virtual bool Save(int player, std::string& error) = 0;
+	};
+
+	class ControllersUI
+	{
+	public:
+		void Bind(IControllerSettings* settings) { m_settings = settings; }
+		bool Active() const { return m_open; }
+		void Open(const std::string& game = {}); // game: whose own controllers these are, "" for everyone's
+		void Close();
+		bool Input(const NavFrame& in, float dt);
+		void Draw(Ctx& ctx, Theme& theme, Fonts& fonts, float dt);
+		void Hints(Ctx& ctx, Theme& theme) const;
+
+		// For the preview: the page and row in focus, and a mapping waiting for its button.
+		int Player() const { return m_player; }
+		int Focus() const { return m_focus; }
+		bool Capturing() const { return m_capturing; }
+		bool Profiles() const { return m_profilesOpen; }
+		bool Typing() const { return m_entry.Active(); }
+		const std::string& Message() const { return m_message; }
+
+	private:
+		enum class RowKind : uint8_t { Profile, Type, Pad, Extension, Rumble, Motion, Mapping, Defaults };
+		struct Row
+		{
+			RowKind kind;
+			std::string group, label, value;
+			uint64_t id = 0;
+			int index = 0; // Pad, Rumble, Motion: the player's first or second controller
+		};
+		std::vector<Row> PlayerRows();
+		void OpenProfiles();
+		void InputProfiles(const NavFrame& in);
+		void DrawProfiles(Ctx& ctx, Theme& theme);
+		void LeavePlayer();
+		void Toast(const std::string& text);
+
+		IControllerSettings* m_settings = nullptr;
+		bool m_open = false;
+		std::string m_game;
+		int m_player = -1; // -1: the list of players
+		int m_focus = 0, m_scroll = 0;
+		bool m_dirty = false;
+		bool m_capturing = false;
+		uint64_t m_captureId = 0;
+		bool m_mappingFocused = false; // for the hints: Square clears
+		bool m_defaultsFocused = false;
+		// the player's profiles: "Save As...", then each name
+		bool m_profilesOpen = false;
+		std::vector<std::string> m_profiles;
+		int m_profileFocus = 0, m_profileScroll = 0;
+		uint32_t m_confirm = 0; // the button pressed once (Triangle or Square) on m_profileFocus
+		float m_confirmTime = 0.f;
+		TextEntry m_entry;
+		std::string m_message;
+		float m_messageTime = 0.f;
+	};
+}

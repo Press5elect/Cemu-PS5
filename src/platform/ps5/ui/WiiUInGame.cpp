@@ -1,0 +1,394 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Press5elect
+// Additional term (GPL-3.0 section 7(b)): keep the attribution "Cemu-PS5 by Press5elect"; see ps5/notices/NOTICE.
+//
+// Cemu-PS5 - the In-Game Menu, its messages and the software keyboard in the Wii U Menu's look: the light over the
+// paused game, glass tiles and panels, the pages framed as the launcher's, the dark corner for Circle.
+// What the menu holds and does is InGameMenu.cpp's; only the drawing is here.
+
+#include "ui/WiiUInGame.h"
+
+#include "ui/OnScreenKeyboard.h"
+#include "ui/Widgets.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+namespace ps5::ui
+{
+	namespace
+	{
+		// The launcher's drawing context over a game: the overlay's two fonts, no movement.
+		struct GameCtx
+		{
+			GameCtx(ImDrawList* dl, ImFont* text, ImFont* large, float width, float height)
+			{
+				theme.colours = ActivePalette();
+				theme.SetOutput(width, height);
+				fonts.Use(text, kGameTextFont, large ? large : text, large ? kGameLargeFont : kGameTextFont);
+				ctx.dl = dl;
+				ctx.theme = &theme;
+				ctx.fonts = &fonts;
+				ctx.reducedMotion = true;
+			}
+			Theme theme;
+			Fonts fonts;
+			Ctx ctx;
+		};
+
+		void Veil(const Ctx& c, float alpha)
+		{
+			const Palette& p = c.C();
+			const ImU32 a = Fade(p.background, alpha), b = Fade(p.secondary, alpha), m = Fade(Mix(p.background, p.secondary, 0.55f), alpha);
+			c.dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(c.theme->OutputW(), c.theme->OutputH()), a, m, b, m);
+		}
+
+		// Text with its middle at `y` (logical), from `x` or ending there.
+		float Label(const Ctx& c, float x, float y, float size, float room, ImU32 colour, const char* text, bool right = false, Weight weight = Weight::SemiBold)
+		{
+			ImFont* font = c.F(weight, size);
+			const float s = c.S(size), w = std::min(kit::TextSize(font, s, text).x, c.S(room)), h = kit::TextSize(font, s, "Ag").y;
+			const ImVec2 at = c.P(x, y);
+			kit::TextEllipsis(c.dl, font, s, ImVec2(right ? at.x - w : at.x, at.y - h * 0.5f), c.S(room) + 1.f, colour, text);
+			return w / c.theme->Scale();
+		}
+
+		void Centred(const Ctx& c, float x, float y, float size, float room, ImU32 colour, const char* text)
+		{
+			const float w = std::min(kit::TextSize(c.F(Weight::SemiBold, size), c.S(size), text).x / c.theme->Scale(), room);
+			Label(c, x - w * 0.5f, y, size, room, colour, text);
+		}
+
+		void Hairline(const Ctx& c, float x0, float x1, float y)
+		{
+			kit::RoundedRect(c.dl, c.R(x0, y - 1.f, x1, y + 1.f), 0.f, c.C().hairline);
+		}
+
+		struct GameHint
+		{
+			Glyph glyph;
+			const char* label;
+		};
+		void Hints(const Ctx& c, const GameHint* list, int count)
+		{
+			float x = c.P(350.f, 0).x; // beside the corner, as on the launcher's pages
+			for (int i = 0; i < count; ++i)
+				x += widget::Hint(c, x, c.P(0, 1038.f).y, list[i].glyph, list[i].label, false) + c.S(40.f);
+		}
+
+		void Pill(const Ctx& c, float y, const char* text, float alpha, bool right = false)
+		{
+			ImFont* font = c.F(Weight::SemiBold, 26.f);
+			const float w = std::min(kit::TextSize(font, c.S(26.f), text).x / c.theme->Scale(), 1400.f);
+			const float x = right ? 1864.f - 45.f - w : 960.f - w * 0.5f;
+			const Rect r = c.R(x - 45.f, y - 30.f, x + w + 45.f, y + 30.f);
+			widget::Message(c, r, alpha);
+			Label(c, x, y, 26.f, 1400.f, Fade(c.C().text, alpha), text);
+		}
+
+		constexpr Icon kTileIcons[InGameMenu::kTiles] = {Icon::Play, Icon::Display, Icon::Camera, Icon::Download, Icon::Home};
+		constexpr float kX0 = 84.f, kX1 = 1836.f;
+
+		void DrawTiles(const Ctx& c, const InGameMenu::View& view)
+		{
+			constexpr float gap = 24.f, w = (kX1 - kX0 - gap * (InGameMenu::kTiles - 1)) / InGameMenu::kTiles, y0 = 150.f, y1 = 356.f;
+			const Palette& p = c.C();
+			for (int i = 0; i < InGameMenu::kTiles; ++i)
+			{
+				const float x = kX0 + static_cast<float>(i) * (w + gap), mid = x + w * 0.5f;
+				const bool on = view.zone == 0 && view.tile == i;
+				const Rect r = c.R(x, y0, x + w, y1);
+				if (on)
+				{
+					kit::Glow(c.dl, r.Expand(c.S(4.f)), c.S(30.f), c.S(18.f), Fade(p.selection, 0.6f));
+					look::Filled(c.dl, p, r.Expand(c.S(4.f)), c.S(30.f), c.theme->Scale());
+					// the button stands on white inside the frame, as a game's picture does on Home
+					kit::RoundedRect(c.dl, c.R(mid - 66.f, y0 + 12.f, mid + 66.f, y0 + 118.f), c.S(20.f), p.tileBottom);
+				}
+				else
+					look::Raised(c.dl, p, r, c.S(26.f), c.theme->Scale());
+				widget::ColourButton(c, c.R(mid - 42.f, y0 + 22.f, mid + 42.f, y0 + 106.f), kTileIcons[i], 0.f);
+				const bool detail = view.tiles[i].detail[0] != 0;
+				Centred(c, mid, y0 + (detail ? 143.f : 156.f), 28.f, w - 36.f, on ? p.textOnAccent : p.text, view.tiles[i].label);
+				if (detail)
+					Centred(c, mid, y0 + 178.f, 21.f, w - 36.f, on ? p.textOnAccent : p.textSecondary, view.tiles[i].detail);
+			}
+		}
+
+		void DrawPanels(const Ctx& c, const InGameMenu::View& view)
+		{
+			constexpr float mid = 960.f, y0 = 384.f, y1 = 836.f, top = y0 + 62.f, pitch = 63.f;
+			constexpr int shown = 6;
+			const Palette& p = c.C();
+			const bool edit = view.zone == 3;
+			widget::Panel(c, c.R(kX0, y0, mid - 12.f, y1), c.S(24.f));
+			widget::Panel(c, c.R(mid + 12.f, y0, kX1, y1), c.S(24.f));
+			const float lx0 = kX0 + 32.f, lx1 = mid - 12.f - 32.f, rx0 = mid + 12.f + 32.f, rx1 = kX1 - 32.f;
+			Label(c, lx0, y0 + 32.f, 22.f, 600.f, p.textSecondary, edit ? "How It Is Chosen" : "Now");
+			Label(c, rx0, y0 + 32.f, 22.f, 600.f, p.textSecondary, edit ? "More: Shown or Not" : "More");
+			if (edit)
+				kit::TextWrapped(c.dl, c.F(Weight::Regular, 26.f), c.S(26.f), c.P(lx0, top + 8.f), c.S(lx1 - lx0), p.text,
+								 "Cross shows an entry in More or takes it out; left and right move it up and down; Square brings back More as it comes. "
+								 "Resume, the screen, Screenshot, Community Patches and Return to Library are always there, as tiles.");
+			else
+				for (int i = 0; i < std::min(view.facts, shown); ++i)
+				{
+					const MenuRow& f = view.fact[i];
+					const float y = top + pitch * (static_cast<float>(i) + 0.5f) - 4.f;
+					const float vw = Label(c, lx1, y, 26.f, 480.f, f.accent ? p.accentText : p.text, f.value, true);
+					Label(c, lx0, y, 26.f, lx1 - lx0 - vw - 20.f, p.textSecondary, f.label);
+					if (i + 1 < std::min(view.facts, shown))
+						Hairline(c, lx0, lx1, top + pitch * static_cast<float>(i + 1) - 4.f);
+				}
+
+			const int first = std::clamp(view.moreFirst, std::max(0, view.moreFocus - shown + 1), std::max(0, view.moreFocus));
+			const int last = std::min(view.more, first + shown);
+			for (int i = first; i < last; ++i)
+			{
+				const InGameMenu::View::Entry& e = view.entry[i];
+				const float y = top + pitch * static_cast<float>(i - first), middle = y + pitch * 0.5f - 4.f;
+				const bool on = (view.zone == 1 || edit) && view.moreFocus == i;
+				if (on)
+					look::Focus(c.dl, p, c.R(rx0 - 20.f, y - 1.f, rx1 + 20.f, y + pitch - 7.f), c.S(16.f), c.theme->Scale());
+				else if (i + 1 < last && !((view.zone == 1 || edit) && view.moreFocus == i + 1))
+					Hairline(c, rx0, rx1, y + pitch - 4.f);
+				float right = rx1;
+				if (edit)
+				{
+					const Rect sw = c.R(right - 64.f, middle - 17.f, right, middle + 17.f);
+					kit::RoundedRect(c.dl, sw, c.S(17.f), e.shown ? p.accent : p.disabled);
+					c.dl->AddCircleFilled(ImVec2(e.shown ? sw.x1 - c.S(17.f) : sw.x0 + c.S(17.f), sw.Centre().y), c.S(13.f), Rgb(0xFFFFFF), 24);
+					right -= 84.f;
+				}
+				else if (e.detail[0])
+					right -= Label(c, right, middle, 24.f, 420.f, e.accent ? p.accentText : p.textSecondary, e.detail, true) + 20.f;
+				Label(c, rx0, middle, 28.f, right - rx0, e.accent ? p.accentText : edit && !e.shown ? p.textSecondary : p.text, e.label);
+			}
+			if (view.more > shown)
+			{
+				const float h = pitch * shown - 12.f, n = static_cast<float>(view.more);
+				kit::RoundedRect(c.dl, c.R(rx1 + 22.f, top, rx1 + 26.f, top + h), c.S(2.f), p.hairline);
+				kit::RoundedRect(c.dl, c.R(rx1 + 21.f, top + h * static_cast<float>(first) / n, rx1 + 27.f, top + h * static_cast<float>(last) / n), c.S(3.f), p.accent);
+			}
+			if (view.more == 0 && !edit)
+				kit::TextWrapped(c.dl, c.F(Weight::Regular, 26.f), c.S(26.f), c.P(rx0, top + 8.f), c.S(rx1 - rx0), p.textSecondary,
+								 "Nothing else is chosen to be here: Triangle chooses.");
+		}
+
+		Icon PageIcon(MenuPage page)
+		{
+			switch (page)
+			{
+			case MenuPage::GraphicPacks: return Icon::Download;
+			case MenuPage::Controls:
+			case MenuPage::Phone: return Icon::Gamepad;
+			default: return Icon::Gear;
+			}
+		}
+
+		void DrawMenuPage(const Ctx& c, const InGameMenu::View& view)
+		{
+			constexpr float x0 = 290.f, x1 = 1630.f, top = 138.f, pitch = 66.f;
+			constexpr int shown = 10; // as InGameMenu.cpp scrolls
+			const Palette& p = c.C();
+			widget::Panel(c, c.R(230.f, 30.f, 1690.f, 950.f), c.S(24.f));
+			Hairline(c, 238.f, 1682.f, 118.f);
+			widget::PageTitle(c, PageIcon(view.page), view.pageTitle);
+			Label(c, x1, 77.f, 24.f, 620.f, p.textSecondary, view.title, true);
+
+			int first = std::clamp(view.rowFirst, std::max(0, view.rowFocus - shown + 1), std::max(0, view.rowFocus));
+			if (first > 0 && first == view.rowFocus && view.row[first - 1].kind == MenuRow::Kind::Heading)
+				--first; // a heading just above the focused row is shown with it
+			const int last = std::min(view.rows, first + shown);
+			for (int i = first; i < last; ++i)
+			{
+				const MenuRow& r = view.row[i];
+				const float y = top + pitch * static_cast<float>(i - first), middle = y + pitch * 0.5f - 4.f;
+				if (r.kind == MenuRow::Kind::Heading)
+				{
+					Label(c, x0, y + pitch - 24.f, 22.f, 900.f, p.accentText, r.label);
+					Hairline(c, x0, x1, y + pitch - 4.f);
+					continue;
+				}
+				const bool on = view.rowFocus == i;
+				const float left = x0 + 28.f + (r.indent ? 48.f : 0.f);
+				if (on)
+					look::Focus(c.dl, p, c.R(left - 28.f, y, x1, y + pitch - 8.f), c.S(16.f), c.theme->Scale());
+				else if (i + 1 < last && view.rowFocus != i + 1)
+					Hairline(c, left - 16.f, x1 - 12.f, y + pitch - 4.f);
+				const bool arrows = on && r.enabled && r.kind == MenuRow::Kind::Choice;
+				float right = x1 - 28.f;
+				if (arrows)
+				{
+					DrawIcon(c.dl, Icon::ChevronRight, c.P(right - 6.f, middle), c.S(18.f), p.accent);
+					right -= 30.f;
+				}
+				right -= Label(c, right, middle, 26.f, 640.f, !r.enabled ? p.disabled : r.accent ? p.accentText : p.textSecondary, r.value, true);
+				if (arrows)
+				{
+					DrawIcon(c.dl, Icon::ChevronLeft, c.P(right - 24.f, middle), c.S(18.f), p.accent);
+					right -= 40.f;
+				}
+				Label(c, left, middle, 30.f, right - left - 20.f, r.enabled ? p.text : p.disabled, r.label);
+			}
+			if (view.code.size)
+			{
+				const float y = top + pitch * static_cast<float>(view.rows) + 14.f;
+				DrawQrCode(c.dl, c.R(960.f - 210.f, y, 960.f + 210.f, y + 420.f), view.code);
+				Centred(c, 960.f, y + 440.f, 20.f, 1200.f, p.textSecondary, view.codeText);
+			}
+			if (view.rows == 0)
+				Label(c, x0 + 28.f, top + 30.f, 28.f, 1200.f, p.textSecondary, "Nothing to show.");
+			if (view.rows > shown)
+			{
+				const float h = pitch * shown - 12.f, n = static_cast<float>(view.rows);
+				kit::RoundedRect(c.dl, c.R(1653.f, top, 1659.f, top + h), c.S(3.f), p.hairline);
+				kit::RoundedRect(c.dl, c.R(1651.f, top + h * static_cast<float>(first) / n, 1661.f, top + h * static_cast<float>(last) / n), c.S(5.f), p.accent);
+			}
+			if (view.help[0])
+				kit::TextWrapped(c.dl, c.F(Weight::Regular, 24.f), c.S(24.f), c.P(x0 + 28.f, 812.f), c.S(x1 - x0 - 56.f), p.textSecondary, view.help);
+
+			GameHint hints[3];
+			int count = 0;
+			const MenuRow* focused = view.rows > 0 ? &view.row[view.rowFocus] : nullptr;
+			if (focused && focused->enabled && (focused->kind == MenuRow::Kind::Choice || focused->kind == MenuRow::Kind::Toggle))
+				hints[count++] = {Glyph::Cross, "Change"};
+			if (focused && focused->enabled && focused->kind == MenuRow::Kind::Action)
+				hints[count++] = {Glyph::Cross, "Select"};
+			if (view.putBack[0])
+				hints[count++] = {Glyph::Triangle, view.putBack};
+			if (view.anyOwn && count < 3)
+				hints[count++] = {Glyph::Square, "Reset All"};
+			Hints(c, hints, count);
+			widget::BackCorner(c, "Back");
+		}
+	}
+
+	void DrawWiiUInGameMenu(ImDrawList* dl, ImFont* text, ImFont* large, float width, float height, const InGameMenu::View& view)
+	{
+		const GameCtx game(dl, text, large, width, height);
+		const Ctx& c = game.ctx;
+		const Palette& p = c.C();
+		const float t = std::clamp(view.opened, 0.f, 1.f);
+		Veil(c, (view.zone == 2 ? 0.96f : 0.92f) * t);
+		if (t < 0.5f)
+			return; // the light first (0.15 s in all), then what stands on it
+		if (view.zone == 2)
+			DrawMenuPage(c, view);
+		else
+		{
+			Label(c, kX0 + 4.f, 44.f, 22.f, 1200.f, view.zone == 3 ? p.accentText : p.good, view.paused);
+			Label(c, kX0 + 2.f, 96.f, 54.f, 1700.f, p.text, view.title[0] ? view.title : "Game");
+			DrawTiles(c, view);
+			DrawPanels(c, view);
+			if (view.help[0])
+				kit::TextWrapped(dl, c.F(Weight::Regular, 26.f), c.S(26.f), c.P(372.f, 872.f), c.S(1450.f), p.textSecondary, view.help);
+			constexpr GameHint edit[] = {{Glyph::Cross, "Show"}, {Glyph::DPad, "Move"}, {Glyph::Square, "As It Comes"}};
+			constexpr GameHint menu[] = {{Glyph::DPad, "Navigate"}, {Glyph::Cross, "Select"}, {Glyph::Triangle, "Edit This Menu"}};
+			Hints(c, view.zone == 3 ? edit : menu, 3);
+			widget::BackCorner(c, view.zone == 3 ? "Done" : "Resume");
+		}
+		if (view.message[0] && view.messageTime > 0.f)
+			Pill(c, view.zone == 2 ? 1034.f : 44.f, view.message, std::min(1.f, view.messageTime / 0.3f), view.zone == 2); // a page's: beside its hints
+	}
+
+	void DrawLoadingScreen(ImDrawList* dl, ImFont* text, ImFont* large, float width, float height, const LoadingView& view)
+	{
+		GameCtx game(dl, text, large, width, height);
+		game.ctx.time = view.time;
+		game.ctx.reducedMotion = view.reducedMotion;
+		const Ctx& c = game.ctx;
+		const Palette& p = c.C();
+		widget::WiiUBackground(c);
+
+		// the game's picture in its glass
+		constexpr float x0 = 480.f, x1 = 1440.f, y0 = 104.f, y1 = 644.f; // 960x540
+		const Rect picture = c.R(x0, y0, x1, y1);
+		look::Raised(dl, p, picture.Expand(c.S(18.f)), c.S(28.f), c.theme->Scale());
+		if (view.picture)
+		{
+			dl->AddImageRounded(view.picture, picture.Min(), picture.Max(), ImVec2(0.f, view.lastLineFirst ? 1.f : 0.f),
+								ImVec2(1.f, view.lastLineFirst ? 0.f : 1.f), IM_COL32_WHITE, c.S(14.f));
+			Centred(c, 960.f, 730.f, 44.f, 1500.f, p.text, view.game);
+		}
+		else
+			widget::Placeholder(c, picture, c.S(14.f), view.game, false, kGameLargeFont); // with the name
+
+		if (!view.doing[0])
+		{
+			Centred(c, 960.f, 800.f, 28.f, 1500.f, p.textSecondary, "Starting\xE2\x80\xA6");
+			return;
+		}
+		// what is being done and how far it is, over the bar
+		if (view.total == 0)
+		{
+			Centred(c, 960.f, 800.f, 28.f, 1500.f, p.textSecondary, view.doing);
+			return;
+		}
+		const float part = std::clamp(static_cast<float>(view.loaded) / static_cast<float>(view.total), 0.f, 1.f);
+		char line[128];
+		Label(c, x0, 812.f, 28.f, 560.f, p.text, view.doing);
+		std::snprintf(line, sizeof(line), "%u/%u (%d%%)", view.loaded, view.total, static_cast<int>(part * 100.f));
+		Label(c, x1, 812.f, 28.f, 380.f, p.textSecondary, line, true);
+		const Rect track = c.R(x0, 846.f, x1, 872.f);
+		const float radius = track.H() * 0.5f;
+		look::Raised(dl, p, track.Expand(c.S(6.f)), radius + c.S(6.f), c.theme->Scale(), 1.f, 0.7f);
+		kit::RoundedRect(dl, track, radius, p.chip);
+		if (part > 0.f)
+			kit::GradientRect(dl, Rect(track.x0, track.y0, track.x0 + std::max(track.H(), track.W() * part), track.y1), radius, p.accentLight, p.accentDeep);
+		std::snprintf(line, sizeof(line), "Vertex shaders %d     Pixel shaders %d     Geometry shaders %d", view.vertexShaders, view.pixelShaders, view.geometryShaders);
+		Centred(c, 960.f, 926.f, 24.f, 1500.f, p.textSecondary, line);
+	}
+
+	void DrawWiiUInGameMessage(ImDrawList* dl, ImFont* text, float width, float height, const char* message, float left)
+	{
+		const GameCtx game(dl, text, nullptr, width, height);
+		Pill(game.ctx, 90.f, message, std::min(1.f, left));
+	}
+
+	void DrawWiiUGameKeyboard(ImDrawList* dl, ImFont* text, ImFont* large, float width, float height, const GameKeyboardView& view)
+	{
+		const GameCtx game(dl, text, large, width, height);
+		const Ctx& c = game.ctx;
+		const Palette& p = c.C();
+		Veil(c, 0.55f);
+		widget::Dialog(c, 300.f, 110.f, 1620.f, 960.f, "Software Keyboard");
+		const Rect field = c.R(344.f, 226.f, 1576.f, 310.f);
+		look::Focus(dl, p, field, c.S(16.f), c.theme->Scale());
+		char shown[272];
+		std::snprintf(shown, sizeof(shown), "%s_", view.text);
+		Label(c, 372.f, 268.f, 38.f, 1040.f, p.text, shown);
+		if (view.maxLength > 0)
+		{
+			char count[32];
+			std::snprintf(count, sizeof(count), "%d/%d", static_cast<int>(std::strlen(view.text)), view.maxLength);
+			Label(c, 1548.f, 268.f, 24.f, 160.f, p.textSecondary, count, true);
+		}
+		int rowCount = 0;
+		const char* const* rows = KeyboardRows(false, view.cursor.symbols, rowCount);
+		constexpr float keyW = 108.f, keyH = 84.f, startY = 342.f;
+		for (int r = 0; r < rowCount; ++r)
+		{
+			const int cols = static_cast<int>(std::strlen(rows[r]));
+			const bool spaceBar = cols == 1 && rows[r][0] == ' ';
+			const float w = spaceBar ? keyW * 6.f : keyW, x0 = 960.f - static_cast<float>(cols) * w * 0.5f, y = startY + static_cast<float>(r) * (keyH + 12.f);
+			for (int k = 0; k < cols; ++k)
+			{
+				const float x = x0 + static_cast<float>(k) * w;
+				const bool on = r == view.cursor.row && k == view.cursor.col;
+				widget::Key(c, c.R(x + 6.f, y, x + w - 6.f, y + keyH), on);
+				char label[2] = {rows[r][k], 0};
+				if (view.cursor.shift && !view.cursor.symbols && label[0] >= 'a' && label[0] <= 'z')
+					label[0] = static_cast<char>(label[0] - 'a' + 'A');
+				Centred(c, x + w * 0.5f, y + keyH * 0.5f, spaceBar ? 28.f : 38.f, w, on ? p.textOnAccent : p.text, spaceBar ? "Space" : label);
+			}
+		}
+		const GameHint hints[] = {{Glyph::Cross, "Type"}, {Glyph::Square, "Delete"}, {Glyph::Triangle, "Shift"}, {Glyph::L1, view.cursor.symbols ? "Letters" : "Symbols"}, {Glyph::R1, "Done"}};
+		float x = c.P(470.f, 0).x;
+		for (const GameHint& hint : hints)
+			if (hint.glyph != Glyph::Triangle || !view.cursor.symbols)
+				x += widget::Hint(c, x, c.P(0, 902.f).y, hint.glyph, hint.label, false) + c.S(56.f);
+	}
+}

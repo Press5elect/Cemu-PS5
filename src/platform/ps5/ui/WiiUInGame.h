@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Press5elect
+// Additional term (GPL-3.0 section 7(b)): keep the attribution "Cemu-PS5 by Press5elect"; see ps5/notices/NOTICE.
+//
+// Cemu-PS5 - the In-Game Menu and the software keyboard in the Wii U Menu's look. Called by DrawInGameMenu,
+// DrawInGameMessage and DrawGameKeyboard when the palette is one of theirs.
+#pragma once
+
+#include "ui/InGameMenu.h"
+
+namespace ps5::ui
+{
+	struct GameKeyboardView;
+
+	// The screen while a game's stored shaders load, after the launcher's Starting screen, up to the game's first picture.
+	struct LoadingView
+	{
+		const char* game = "";
+		const char* doing = "";			// Cemu's words for the stage; "" when all is loaded (then "Starting...")
+		unsigned loaded = 0, total = 0; // of that stage; no bar without a total
+		int vertexShaders = 0, pixelShaders = 0, geometryShaders = 0;
+		ImTextureID picture = nullptr; // the game's boot picture, 16:9; null when it has none
+		bool lastLineFirst = false;	   // how the picture's lines are stored
+		float time = 0.f;			   // seconds, for the shapes behind
+		bool reducedMotion = false;
+	};
+	void DrawLoadingScreen(ImDrawList* dl, ImFont* text, ImFont* large, float width, float height, const LoadingView& view);
+
+	void DrawWiiUInGameMenu(ImDrawList* dl, ImFont* text, ImFont* large, float width, float height, const InGameMenu::View& view);
+	void DrawWiiUInGameMessage(ImDrawList* dl, ImFont* text, float width, float height, const char* message, float left);
+	void DrawWiiUGameKeyboard(ImDrawList* dl, ImFont* text, ImFont* large, float width, float height, const GameKeyboardView& view);
+}
