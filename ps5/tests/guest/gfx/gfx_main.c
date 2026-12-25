@@ -44,7 +44,8 @@
 // "scene=depth" reads its depth buffer as a texture between the draws that write it, and with "loop=1" in one that
 // writes it; one draw has its vertices in another order (scene_depth below; run-gfx-test.py).
 // "target=N" (with any scene) reads the colour buffer as a texture: 1 in a draw that writes it, 2 so and as another
-// format, 3 as its sRGB twin and in a pass of its own (read_target below; run-gfx-test.py).
+// format, 3 as its sRGB twin and in a pass of its own (read_target below; run-gfx-test.py). 4 is 1 in the first ten
+// pictures alone, and no picture but the first clears the buffer: a draw covers it. 5 is 4 without the draw that reads it.
 // "volume=1" (with any scene) copies four cleared color buffers into the four slices of a 3D texture and one into a
 // 1D texture (GX2CopySurface), none of them used before, and draws them (volume_* below; run-gfx-test.py).
 // The shaders are written in the GPU's own code (latte_asm.h): homebrew has no shader compiler.
@@ -1377,7 +1378,9 @@ int main(int argc, char** argv)
 			readback_check(context);
 		if (volume && frame == 2)
 			volume_copies(&sprites, context);
-		if (threeD)
+		if (target >= 4 && frame > 0)
+			;
+		else if (threeD)
 			GX2ClearColor(&colour, 0.06f, 0.07f, 0.09f, 1.f);
 		else
 			GX2ClearColor(&colour, 0.08f, 0.10f, 0.16f, 1.f);
@@ -1393,6 +1396,14 @@ int main(int argc, char** argv)
 		GX2SetCullOnlyControl(GX2_FRONT_FACE_CCW, FALSE, FALSE);
 		if (query)
 			GX2QueryBegin(QUERY_CPU, queries);
+		if (target >= 4)
+		{
+			static const float grey[4] = {0.5f, 0.5f, 0.5f, 1.f}, whole[4] = {1.f, 1.f, 0.f, 0.f};
+			blend(FALSE);
+			use_program(&sprites);
+			GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quad);
+			sprite(0.f, 0.f, TV_W, TV_H, grey, whole);
+		}
 		if (draws)
 			scene_draws(frame);
 		else if (threeD)
@@ -1405,8 +1416,8 @@ int main(int argc, char** argv)
 			scene_depth(&lit, &sprites, &depth, frame, loop);
 		else
 			scene_2d(&sprites, frame);
-		if (target)
-			read_target(&sprites, &colour, target);
+		if (target && target != 5 && (target != 4 || frame < 10))
+			read_target(&sprites, &colour, target == 4 ? 1 : target);
 		if (volume && frame >= 2)
 			volume_draw();
 		frame_bars(&sprites, frame);

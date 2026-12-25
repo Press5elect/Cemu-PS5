@@ -330,6 +330,40 @@ def color_buffers(host, rpx, work, expected):
     return sum(run(n, 2 if n == 1 else 0) for n in (1, 2, 3))
 
 
+def color_buffer_returns(host, rpx, work):
+    """scene=2d with target=4: a draw reads the colour buffer it writes in the first ten pictures only, and nothing clears
+    the buffer. It has to leave the layout the driver compresses once and be back in it later, and the picture is that of
+    target=5, which never reads it."""
+    work.mkdir(parents=True, exist_ok=True)
+    runs = {}
+    for n in (4, 5):
+        folder, out, log = work / f"cemu-target-{n}", work / f"target-{n}.ppm", work / f"target-{n}.log"
+        out.unlink(missing_ok=True)
+        env = dict(os.environ, **({"VK_INSTANCE_LAYERS": "VK_LAYER_KHRONOS_validation"} if HAVE_LAYER else {}))
+        with open(log, "w") as f:
+            runs[n] = subprocess.Popen([str(host), "--rpx", str(rpx), "--mode", "multicore", "--args", f"scene=2d target={n} frames={FRAMES}", "--capture", str(PICTURE),
+                                        "--capture-out", str(out), "--work", str(folder), "--timeout", "120"], stdout=f, stderr=subprocess.STDOUT, env=env)
+    failed = 0
+    for n, process in runs.items():
+        try:
+            status = process.wait(timeout=180)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            status = "a HANG (killed at the time limit)"
+        text = (work / f"cemu-target-{n}" / "log.txt").read_text(errors="replace")
+        moved, back = text.count("is read by a draw that writes it"), text.count("is compressed again")
+        messages = [line for line in (work / f"target-{n}.log").read_text(errors="replace").splitlines() if "VUID-" in line and "VUID-vkCmdPipelineBarrier-None-07889" not in line]
+        ok = status == 0 and not messages and moved == back == int(n == 4)
+        failed += not ok
+        print(f"gfx: target={n}: status {status}, uncompressed {moved} times and compressed again {back} times (wanted {int(n == 4)}), "
+              f"{len(messages) if HAVE_LAYER else 'no'} validation {'messages' if HAVE_LAYER else 'layer'}: {'passed' if ok else 'FAILED'}")
+    pictures = [work / f"target-{n}.ppm" for n in (4, 5)]
+    result = difference(load(pictures[0]), load(pictures[1])) if all(p.exists() for p in pictures) else None
+    ok = result is not None and result[0] == 0
+    print(f"gfx: target=4 against target=5: {describe(result)}: {'passed' if ok else 'FAILED'}")
+    return failed + (not ok)
+
+
 def volume_copies(host, rpx, work):
     """volume=1: GX2CopySurface into the slices of a 3D texture and into a 1D one that nothing used before (an assertion of
     Cemu's stopped it there), then both drawn: five squares, each the color its copy had"""
@@ -843,6 +877,7 @@ def main():
         failed += volume_copies(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-volume")
         failed += depth_buffers(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-depth", expected)
         failed += color_buffers(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-color", expected)
+        failed += color_buffer_returns(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-color")
         failed += gamepad_screen(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-gamepad", expected, a.update and i == 0)
         failed += graphic_packs(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-packs", expected, a.update and i == 0)
         failed += between_games(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-packs")

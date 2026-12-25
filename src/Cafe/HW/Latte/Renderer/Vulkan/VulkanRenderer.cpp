@@ -2469,7 +2469,7 @@ void VulkanRenderer::PS5_NextPictureTimes()
 		vkResetQueryPool(m_logicalDevice, times.pool, 0, PS5PassTimes::kQueries);
 		times.passes.clear();
 		times.betweens.clear();
-		times.between = times.moves = 0;
+		times.between = times.moves = times.loops = 0;
 		times.used = 0;
 		times.state = PS5PassTimes::Recording;
 		times.timeline.Begin(ps5::perf::NowNs());
@@ -2479,6 +2479,7 @@ void VulkanRenderer::PS5_NextPictureTimes()
 	{
 		times.last = GetCurrentCommandBufferId();
 		times.movesTimed = times.moves;
+		times.loopsTimed = times.loops;
 		times.state = PS5PassTimes::Waiting;
 		times.timeline.to = ps5::perf::NowNs();
 		ps5::perf::s_timeline = nullptr;
@@ -2514,9 +2515,10 @@ void VulkanRenderer::PS5_NextPictureTimes()
 			line += fmt::format("{} {:.2f} ms {}x {}x{} ({} color{}, {} compressible{})", i ? "," : "", kinds[i].ms, kinds[i].count, p.size.width, p.size.height, p.colors,
 				p.colors ? fmt::format(", format {}", (uint32)p.format) : "", p.compressed, p.depth ? ", depth" : "");
 		}
-		// the time between them, by the first of these that lies there; the rest is barriers and state alone
+		// the time between them, by the first of these that lies there
 		struct { uint32 what; const char* name; double ms; uint32 count; } gaps[] = {{PS5PassTimes::Moved, "a decompression", 0.0, 0}, {PS5PassTimes::Copied, "a copy", 0.0, 0},
-			{PS5PassTimes::Cleared, "a clear", 0.0, 0}, {PS5PassTimes::Submitted, "the next submit", 0.0, 0}, {~0u, "barriers alone", 0.0, 0}};
+			{PS5PassTimes::Cleared, "a clear", 0.0, 0}, {PS5PassTimes::Submitted, "the next submit", 0.0, 0},
+			{PS5PassTimes::WaitedToRead, "a wait to read a target", 0.0, 0}, {PS5PassTimes::WaitedToWrite, "a wait to write one again", 0.0, 0}, {~0u, "nothing", 0.0, 0}};
 		for (size_t i = 1; i < times.passes.size(); ++i)
 		{
 			auto* gap = gaps;
@@ -2525,7 +2527,7 @@ void VulkanRenderer::PS5_NextPictureTimes()
 			gap->ms += at[i * 2] > at[i * 2 - 1] ? (double)(at[i * 2] - at[i * 2 - 1]) * m_ps5TimestampNs / 1e6 : 0.0;
 			++gap->count;
 		}
-		line += fmt::format("; between them ({} decompressions):", times.movesTimed);
+		line += fmt::format("; {} times a draw that reads what it writes; between them ({} decompressions):", times.loopsTimed, times.movesTimed);
 		for (const auto& gap : gaps)
 			line += fmt::format("{} {:.2f} ms {}x {}", &gap == gaps ? "" : ",", gap.ms, gap.count, gap.name);
 		cemuLog_log(LogType::Force, "{}", line);

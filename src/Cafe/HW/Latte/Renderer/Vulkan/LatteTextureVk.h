@@ -27,6 +27,9 @@ public:
 	void PS5_NeverCompress() { m_ps5Compressible = false; }
 	bool PS5_CanReturnToGeneral() const { return m_ps5Compressible && m_defaultLayout != VK_IMAGE_LAYOUT_GENERAL && m_layoutsMips == 1 && PS5_LayoutLayers() == 1; }
 	bool m_ps5ToldLoop{false};
+	// in the feedback loop layout: the picture of the last draw that needs it, and how many without one bring the texture back
+	uint32 m_ps5LoopPicture{0}, m_ps5LoopWait{30}, m_ps5ReturnPicture{0};
+	bool PS5_IsReturnDue(uint32 picture) const { return m_ps5Compressible && !isDepth && m_defaultLayout != VK_IMAGE_LAYOUT_GENERAL && picture - m_ps5LoopPicture >= m_ps5LoopWait; }
 	uint32 PS5_LayoutMips() const { return m_layoutsMips; }
 	uint32 PS5_LayoutLayers() const { return Is3DTexture() ? 1 : m_layoutsDepth; }
 #endif

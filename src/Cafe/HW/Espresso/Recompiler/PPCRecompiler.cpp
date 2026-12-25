@@ -63,6 +63,8 @@ struct
 	std::vector<ppcInvalidationRange> invalidationRanges; // only those a compile in progress may still have missed
 	uint64 invalidationCount{0};
 	std::array<uint64, PPCREC_WORKER_COUNT> workerBeganAt; // the invalidation count as the worker took its function, or PPCREC_WORKER_IDLE
+	std::array<std::vector<PPCFunctionBoundaryTracker::PPCRange_t>, PPCREC_WORKER_COUNT> workerRanges; // the code the worker compiles
+	std::array<std::vector<MPTR>, PPCREC_WORKER_COUNT> workerWaiting; // addresses in that code, queued again once it is compiled
 	std::atomic_int_fast32_t recompilerEnableCount{0};
 	// recompiler threads
 	std::array<std::thread, PPCREC_WORKER_COUNT> workerThreads;
@@ -86,7 +88,7 @@ PPCRecompilerInstanceData_t* ppcRecompilerInstanceData;
 static std::mutex s_singleRecompilationMutex;
 #endif
 
-void PPCRecompiler_recompileAtAddress(uint32 address, uint64 beganAt, bool behindGame = false);
+void PPCRecompiler_recompileAtAddress(uint32 address, uint64 beganAt, size_t worker = 0, bool onlyThis = false);
 
 // this function does never block and can fail if the recompiler lock cannot be acquired immediately
 void PPCRecompiler_visitAddressNoBlock(uint32 enterAddress)
@@ -458,7 +460,93 @@ bool PPCRecompiler_makeRecompiledFunctionActive(uint32 initialEntryPoint, PPCFun
 	return true;
 }
 
-void PPCRecompiler_recompileAtAddress(uint32 address, uint64 beganAt, bool behindGame)
+// The cases of a switch are only reached through a table of addresses, so no branch names them, and each would have the
+// whole function compiled again once it is reached. Compilers build the table's address from two halves (ADDIS and ADDI,
+// ORI or LWZ): of those in the function, the ones that lead to a row of addresses near its code are its tables. A table that
+// is missed costs time, and one that is none gives an entry point that is never used.
+static std::set<MPTR> PPCRecompiler_findJumpTableTargets(const std::vector<PPCFunctionBoundaryTracker::PPCRange_t>& ranges)
+{
+	constexpr uint32 MAX_DISTANCE = 0x10000, MIN_CASES = 4;
+	std::set<MPTR> targets;
+	uint32 maxCases = 0; // by the bounds check (CMPLWI) before each jump
+	uint32 lowest = 0xFFFFFFFF, highest = 0;
+	for (const auto& range : ranges)
+	{
+		lowest = std::min(lowest, range.startAddress);
+		highest = std::max(highest, range.getEndAddress());
+		for (uint32 address = range.startAddress; address < range.getEndAddress(); address += 4)
+		{
+			if (memory_readU32(address) != 0x4E800420) // BCTR
+				continue;
+			// a call of another library or module jumps to an address that the code has as a constant
+			const uint32 mtctr = address >= range.startAddress + 8 ? memory_readU32(address - 4) : 0;
+			const uint32 setter = mtctr != 0 ? memory_readU32(address - 8) : 0;
+			if ((mtctr & 0xFC1FFFFF) == 0x7C0903A6 && (setter >> 26) == 14 && ((setter ^ mtctr) & 0x03E00000) == 0)
+				continue;
+			uint32 cases = 1024;
+			for (uint32 before = address; before > range.startAddress && address - before < 64; before -= 4)
+			{
+				const uint32 opcode = memory_readU32(before - 4);
+				if ((opcode >> 26) != 10 || (opcode & 0xFFFF) >= cases)
+					continue;
+				cases = (opcode & 0xFFFF) + 1;
+				break;
+			}
+			maxCases = std::max(maxCases, cases);
+		}
+	}
+	if (maxCases == 0)
+		return targets;
+	lowest = lowest > MAX_DISTANCE ? lowest - MAX_DISTANCE : 0;
+	highest += MAX_DISTANCE;
+	std::set<MPTR> tables;
+	for (const auto& range : ranges)
+	{
+		std::array<uint32, 32> upper{}, upperAt{};
+		for (uint32 address = range.startAddress; address < range.getEndAddress(); address += 4)
+		{
+			const uint32 opcode = memory_readU32(address);
+			const uint32 rD = (opcode >> 21) & 31, rA = (opcode >> 16) & 31;
+			const uint32 op = opcode >> 26;
+			if ((op == 14 || op == 32) && rA != 0 && upperAt[rA] != 0 && address - upperAt[rA] <= 64) // ADDI, LWZ
+				tables.emplace(upper[rA] + (uint32)(sint32)(sint16)opcode);
+			else if (op == 24 && upperAt[rD] != 0 && address - upperAt[rD] <= 64) // ORI, from rD
+				tables.emplace(upper[rD] | (opcode & 0xFFFF));
+			// from here on the register holds something else
+			if (op == 15) // ADDIS
+			{
+				upper[rD] = opcode << 16;
+				upperAt[rD] = address;
+			}
+			else if (op == 7 || op == 8 || (op >= 12 && op <= 14) || (op >= 32 && op <= 35) || (op >= 40 && op <= 43)) // the immediate ones and the loads
+				upperAt[rD] = 0;
+			else if (op >= 20 && op <= 29) // the logical ones and the rotates, into rA
+				upperAt[rA] = 0;
+		}
+	}
+	for (auto it = tables.begin(); it != tables.end(); ++it)
+	{
+		const MPTR table = *it;
+		const uint32 limit = std::next(it) == tables.end() ? maxCases : std::min<uint32>(maxCases, (*std::next(it) - table) / 4);
+		for (const uint32 base : {0u, table}) // of addresses, or of distances from the table
+		{
+			std::vector<MPTR> cases;
+			while (cases.size() < limit && (table & 3) == 0 && memory_isAddressRangeAccessible(table + (uint32)cases.size() * 4, 4))
+			{
+				const MPTR target = base + memory_readU32(table + (uint32)cases.size() * 4);
+				if ((target & 3) != 0 || target < lowest || target >= highest || !memory_isAddressRangeAccessible(target, 4) || (memory_readU32(target) >> 26) == 0)
+					break;
+				cases.emplace_back(target);
+			}
+			if (cases.size() >= MIN_CASES)
+				targets.insert(cases.begin(), cases.end());
+		}
+	}
+	return targets;
+}
+
+// onlyThis: without what its jump tables lead to
+void PPCRecompiler_recompileAtAddress(uint32 address, uint64 beganAt, size_t worker, bool onlyThis)
 {
 	// get size
 	PPCFunctionBoundaryTracker funcBoundaries;
@@ -475,9 +563,50 @@ void PPCRecompiler_recompileAtAddress(uint32 address, uint64 beganAt, bool behin
 	// collect all currently known entry points for this range
 	std::set<uint32> entryAddresses;
 	entryAddresses.emplace(address);
+	// a function with a switch can be hundreds of ranges, all of which are compiled for each entry point
+	auto ranges = funcBoundaries.GetRanges();
+	if (!onlyThis)
+	{
+		const auto targets = PPCRecompiler_findJumpTableTargets(ranges);
+		if (!targets.empty())
+		{
+			funcBoundaries.trackMoreTargets(targets);
+			ranges = funcBoundaries.GetRanges();
+			funcBoundaries.getRangeForAddress(address, range);
+			entryAddresses.insert(targets.begin(), targets.end());
+		}
+	}
+
+	s_ppcRecompilerState.recompilerSpinlock.lock();
+	for (size_t i = 0; i < PPCREC_WORKER_COUNT; i++)
+	{
+		const auto& others = s_ppcRecompilerState.workerRanges[i];
+		if (i != worker && std::any_of(others.begin(), others.end(), [address](const auto& other) { return address >= other.startAddress && address < other.getEndAddress(); }))
+		{
+			// another thread compiles this code right now: see first what it leaves over
+			s_ppcRecompilerState.workerWaiting[i].emplace_back(address);
+			s_ppcRecompilerState.recompilerSpinlock.unlock();
+			return;
+		}
+	}
+	// what else is queued of this function goes along, each would compile all of it again. They stay queued, and are
+	// passed over there once they have code
+	uint32 allBytes = 0;
+	for (const auto& r : ranges)
+	{
+		allBytes += r.length;
+		for (uint32 v = r.startAddress; v < r.getEndAddress(); v += 4)
+		{
+			if (!onlyThis && ppcRecompilerInstanceData->ppcRecompilerDirectJumpTable[v / 4] == PPCRecompiler_leaveRecompilerCode_visited)
+				entryAddresses.emplace(v);
+		}
+	}
+	s_ppcRecompilerState.workerRanges[worker] = std::move(ranges);
+	s_ppcRecompilerState.recompilerSpinlock.unlock();
 
 	std::vector<std::pair<MPTR, uint32>> functionEntryPoints;
 #if defined(__PROSPERO__)
+	const bool behindGame = worker != 0;
 	if (behindGame)
 		CemuPS5_RunBehindGame(true);
 #endif
@@ -492,10 +621,14 @@ void PPCRecompiler_recompileAtAddress(uint32 address, uint64 beganAt, bool behin
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	const auto compileMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - compileStart).count();
 	if (compileMs >= 200)
-		cemuLog_log(LogType::Force, "[recompiler] the function at {:08x}, {} bytes with {} entry points, took {} ms", range.startAddress, range.length, entryAddresses.size(), compileMs);
+		cemuLog_log(LogType::Force, "[recompiler] {:08x} and the {} bytes it leads to, with {} entry points, took {} ms", address, allBytes, entryAddresses.size(), compileMs);
 #endif
 	if (!func)
+	{
+		if (!onlyThis && entryAddresses.size() > 1) // one of the other places may be what can't be compiled
+			PPCRecompiler_recompileAtAddress(address, beganAt, worker, true);
 		return; // recompilation failed
+	}
 	if (!PPCRecompiler_makeRecompiledFunctionActive(address, range, func, functionEntryPoints, beganAt))
 		delete func;
 }
@@ -573,11 +706,21 @@ void PPCRecompiler_thread(size_t worker)
 			s_ppcRecompilerState.recompilerSpinlock.unlock();
 
 			const auto start = std::chrono::steady_clock::now();
-			PPCRecompiler_recompileAtAddress(enterAddress, beganAt, worker != 0);
+			PPCRecompiler_recompileAtAddress(enterAddress, beganAt, worker);
 			const uint64 us = (uint64)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
 
 			s_ppcRecompilerState.recompilerSpinlock.lock();
 			s_ppcRecompilerState.workerBeganAt[worker] = PPCREC_WORKER_IDLE;
+			s_ppcRecompilerState.workerRanges[worker].clear();
+			for (MPTR waiting : s_ppcRecompilerState.workerWaiting[worker])
+			{
+				auto& entry = ppcRecompilerInstanceData->ppcRecompilerDirectJumpTable[waiting / 4];
+				if (entry != PPCRecompiler_leaveRecompilerCode_visited && entry != PPCRecompiler_leaveRecompilerCode_unvisited)
+					continue; // it has code now
+				entry = PPCRecompiler_leaveRecompilerCode_visited;
+				s_ppcRecompilerState.targetQueue.emplace(waiting);
+			}
+			s_ppcRecompilerState.workerWaiting[worker].clear();
 			PPCRecompiler_forgetOldInvalidations();
 			s_ppcRecompilerState.statFunctions++;
 			s_ppcRecompilerState.statCompileUs += us;
@@ -853,6 +996,10 @@ void PPCRecompiler_Shutdown()
     while(!s_ppcRecompilerState.targetQueue.empty())
         s_ppcRecompilerState.targetQueue.pop();
     s_ppcRecompilerState.invalidationRanges.clear();
+	for (auto& waiting : s_ppcRecompilerState.workerWaiting)
+		waiting.clear();
+	for (auto& ranges : s_ppcRecompilerState.workerRanges)
+		ranges.clear();
     // clean range store
 	std::vector<PPCRecFunction_t*> functions;
 	s_ppcRecompilerState.functionStorage.findRanges(0, PPC_REC_CODE_AREA_SIZE, [&functions](uint32, uint32, PPCRecFunction_t* func) { functions.push_back(func); });

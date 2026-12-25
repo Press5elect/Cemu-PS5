@@ -18,7 +18,26 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
-## 2026-12-25 — M9: a crash in copies to 3D textures, functions that took seconds to compile, start-up sounds (PC-tested; not run on the console yet)
+## 2026-12-25 — M9: functions with switches compiled once, and color buffers that get their compression back (PC-tested; not run on the console yet)
+
+The console test of build 0a092fb3, three games in one session, about 13 minutes: no crash. The game that crashed before ran 220 s at about 30, its pace.
+The start-up sound played in all three. The demanding game at 3840x2160: 54.7, 53.3 and 50.4 pictures a second over three minutes. Its
+GPU thread works about 11 ms a picture; then it waits for the game's main core, and after that 1.3 to 3.7 ms for the GPU in `GX2DrawDone`.
+
+- **Fixed:** a function with a switch was compiled whole again for each case, as the game first reached it. One function was compiled at least 25 times in that session,
+  often by all three threads at once. The recompiler now finds the function's jump tables and compiles all cases in one go, takes along what else is queued of the same
+  code, and doesn't start on code another thread is at. A made-up function with 256 cases that run into each other, on the PC over 30 s: 289
+  functions and 54.8 s of work before, 107 functions and 1.0 s now, the same result as in the interpreter. That the console's function is of
+  this kind is inferred; the log now names the address each compile was for.
+- **Changed:** a color buffer that a draw read and wrote is compressed again after 30 pictures without such a draw; if it soon has one again, the next return takes twice as
+  long. Before, it needed a clear or a copy, which the main buffers of the demanding game never get: five of them, all at 4K, stayed uncompressed. The gain is the console's to say.
+- **Changed:** the range of a vertex or uniform buffer is looked up in a table of the last ones before the search tree (3.3 % of the GPU thread's samples), and each Wii U core's
+  record of library calls has cache lines of its own.
+- **Not done:** submitting earlier, whenever the GPU has nothing to do. Replayed with the times of seven pictures from the log, it saves 0.3 ms a picture at best.
+- **Added:** `[gpu] one picture` tells a wait before a target is read from one before it is written again, and counts the draws that read what they write.
+- Tests: `target=4` and `5` in the graphics test (the buffer is compressed again, and the picture is the same as without the draw that reads it).
+
+## 2026-12-25 — M9: a crash in copies to 3D textures, functions that took seconds to compile, start-up sounds (PC-tested; console run in the entry above)
 
 The console test of build 0261c61f, one session of several games, then one start more: one game stopped Cemu 31 s after its start, both times. The demanding game
 of the entries below: 52.5 to 53.6 pictures a second at 3840x2160, as before. The compiled functions' queue empties sooner there (none waiting 58 s after its start), but another game had 1714 waiting two minutes after its start: single functions took up to 12 s, and in

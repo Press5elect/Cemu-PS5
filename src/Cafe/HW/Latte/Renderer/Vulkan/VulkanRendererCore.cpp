@@ -1243,6 +1243,9 @@ void VulkanRenderer::sync_inputTexturesChanged(bool withinFeedbackLoopRenderPass
 		VkDependencyFlags dependencyFlags = withinFeedbackLoopRenderPass ? VK_DEPENDENCY_BY_REGION_BIT : 0;
 		vkCmdPipelineBarrier(m_state.currentCommandBuffer, srcStage, dstStage, dependencyFlags, 1, &memoryBarrier, 0, nullptr, 0, nullptr);
 
+		#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		m_ps5PassTimes.between |= PS5PassTimes::WaitedToRead;
+#endif
 		performanceMonitor.vk.numDrawBarriersPerFrame.increment();
 
 		m_state.currentFlushIndex++;
@@ -1296,6 +1299,9 @@ void VulkanRenderer::sync_RenderPassLoadTextures(CachedFBOVk* fboVk)
 
 		vkCmdPipelineBarrier(m_state.currentCommandBuffer, srcStage, dstStage, 0, 1, &memoryBarrier, 0, nullptr, 0, nullptr);
 
+		#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		m_ps5PassTimes.between |= PS5PassTimes::WaitedToWrite;
+#endif
 		performanceMonitor.vk.numDrawBarriersPerFrame.increment();
 
 		m_state.currentFlushIndex++;
@@ -1391,15 +1397,28 @@ static bool PS5_WritesDepth(const LatteContextRegister& lcr, bool hasStencil)
 // PS5: render targets are in the general layout, where the driver keeps them compressed (LatteTextureVk). A draw that
 // reads what it writes needs them as they are: the texture moves to the feedback loop layout, which decompresses it.
 // Every way back to that layout does so too, after a clear or a copy as well (they need another one), whereas
-// the way to the general layout costs nothing: so there it stays from the next clear or copy on, until a draw needs the move again.
+// the way to the general layout costs nothing: so there it goes with the next clear or copy, or once no draw has needed
+// the other for some pictures (PS5_ReturnUnlooped), until one does again.
 void VulkanRenderer::PS5_ToLoopLayout(LatteTextureVk* texture, const char* why)
 {
 	if (static int s_told = 0; !texture->m_ps5ToldLoop && s_told < 60)
 	{
 		++s_told;
 		texture->m_ps5ToldLoop = true;
-		cemuLog_log(LogType::Force, "[{}] {}x{} (format {}) {}: uncompressed until its next clear or copy", texture->isDepth ? "depth" : "color", texture->width, texture->height, (uint32)texture->GetFormat(), why);
+		cemuLog_log(LogType::Force, "[{}] {}x{} (format {}) {}: uncompressed until its next clear or copy, or {} pictures without such a draw", texture->isDepth ? "depth" : "color", texture->width, texture->height, (uint32)texture->GetFormat(), why, texture->m_ps5LoopWait);
 	}
+	// needed again soon after it was brought back: next time later, so that a game that does this now and then doesn't pay for each
+	const uint32 picture = LatteGPUState.frameCounter;
+	if (texture->m_ps5ReturnPicture != 0 && picture - texture->m_ps5ReturnPicture < 1200)
+		texture->m_ps5LoopWait = std::min<uint32>(texture->m_ps5LoopWait * 2, 7200);
+	texture->m_ps5LoopPicture = picture;
+	PS5_MoveTo(texture, VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT);
+	m_ps5PassTimes.between |= PS5PassTimes::Moved;
+	++m_ps5PassTimes.moves;
+}
+
+void VulkanRenderer::PS5_MoveTo(LatteTextureVk* texture, VkImageLayout layout)
+{
 	draw_endRenderPass();
 	constexpr uint32 ANY_USE = ANY_TRANSFER | IMAGE_READ | IMAGE_WRITE;
 	for (uint32 mip = 0; mip < texture->PS5_LayoutMips(); ++mip)
@@ -1407,12 +1426,48 @@ void VulkanRenderer::PS5_ToLoopLayout(LatteTextureVk* texture, const char* why)
 		for (uint32 layer = 0; layer < texture->PS5_LayoutLayers(); ++layer)
 		{
 			VkImageSubresourceLayers part{texture->GetImageAspect(), mip, layer, 1};
-			barrier_image<ANY_USE, ANY_USE>(texture, part, VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT);
+			barrier_image<ANY_USE, ANY_USE>(texture, part, layout);
 		}
 	}
-	PS5_SetLayout(texture, VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT);
-	m_ps5PassTimes.between |= PS5PassTimes::Moved;
-	++m_ps5PassTimes.moves;
+	PS5_SetLayout(texture, layout);
+}
+
+bool VulkanRenderer::PS5_DrawReads(const LatteTextureVk* texture) const
+{
+	auto reads = [texture](const VkDescriptorSetInfo* ds) {
+		return ds && std::find(ds->list_fboCandidates.begin(), ds->list_fboCandidates.end(), texture) != ds->list_fboCandidates.end();
+	};
+	return reads(m_state.activeVertexDS) || reads(m_state.activeGeometryDS) || reads(m_state.activePixelDS);
+}
+
+// PS5: the draw reads a color buffer it writes, and that one is in the layout for it
+void VulkanRenderer::PS5_NoteLoops(CachedFBOVk* fbo)
+{
+	for (auto& color : fbo->colorBuffer)
+	{
+		auto* const texture = color.texture ? static_cast<LatteTextureVk*>(color.texture->baseTexture) : nullptr;
+		if (texture && PS5_DrawReads(texture))
+			texture->m_ps5LoopPicture = LatteGPUState.frameCounter;
+	}
+	++m_ps5PassTimes.loops;
+}
+
+// PS5: before a render pass: color buffers that no draw has read and written at once for a while are compressed again
+void VulkanRenderer::PS5_ReturnUnlooped(CachedFBOVk* fbo)
+{
+	for (auto& color : fbo->colorBuffer)
+	{
+		auto* const texture = color.texture ? static_cast<LatteTextureVk*>(color.texture->baseTexture) : nullptr;
+		if (!texture || !texture->PS5_IsReturnDue(LatteGPUState.frameCounter) || PS5_DrawReads(texture))
+			continue;
+		if (static int s_told = 0; s_told < 60)
+		{
+			++s_told;
+			cemuLog_log(LogType::Force, "[color] {}x{} (format {}) is compressed again: {} pictures without a draw that reads and writes it", texture->width, texture->height, (uint32)texture->GetFormat(), texture->m_ps5LoopWait);
+		}
+		texture->m_ps5ReturnPicture = std::max(LatteGPUState.frameCounter, 1u);
+		PS5_MoveTo(texture, VK_IMAGE_LAYOUT_GENERAL);
+	}
 }
 
 void VulkanRenderer::PS5_SetLayout(LatteTextureVk* texture, VkImageLayout layout)
@@ -1435,13 +1490,9 @@ bool VulkanRenderer::PS5_MoveLoops(PipelineInfo* pipelineInfo)
 {
 	if (!UseAttachmentFeedbackLoop())
 		return false;
-	auto reads = [](const VkDescriptorSetInfo* ds, const LatteTextureVk* texture) {
-		return ds && std::find(ds->list_fboCandidates.begin(), ds->list_fboCandidates.end(), texture) != ds->list_fboCandidates.end();
-	};
 	auto move = [&](LatteTextureView* view) {
 		auto* const texture = view ? static_cast<LatteTextureVk*>(view->baseTexture) : nullptr;
-		if (!texture || texture->GetDefaultLayout() != VK_IMAGE_LAYOUT_GENERAL ||
-			(!reads(m_state.activeVertexDS, texture) && !reads(m_state.activeGeometryDS, texture) && !reads(m_state.activePixelDS, texture)))
+		if (!texture || texture->GetDefaultLayout() != VK_IMAGE_LAYOUT_GENERAL || !PS5_DrawReads(texture))
 			return false;
 		PS5_ToLoopLayout(texture, "is read by a draw that writes it");
 		draw_prepareDescriptorSets(pipelineInfo, m_state.activeVertexDS, m_state.activePixelDS, m_state.activeGeometryDS);
@@ -1466,6 +1517,10 @@ void VulkanRenderer::draw_setRenderPass()
 	if (m_state.descriptorSetsChanged || m_state.activeRenderpassFBO != fboVk)
 	{
 		currentSelfDependencyInfo = fboVk->CheckForSelfDependency(m_state.activeVertexDS, m_state.activeGeometryDS, m_state.activePixelDS);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if ((currentSelfDependencyInfo.GetAspectMask() & VK_IMAGE_ASPECT_COLOR_BIT) != 0 && UseAttachmentFeedbackLoop()) [[unlikely]]
+			PS5_NoteLoops(fboVk);
+#endif
 	}
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
@@ -1486,7 +1541,11 @@ void VulkanRenderer::draw_setRenderPass()
 	if (ps5Depth && m_state.activeRenderpassFBO == fboVk && (m_ps5DepthReadPass ? ps5WritesDepth : ps5ReadsDepth))
 		draw_endRenderPass();
 	if (m_state.activeRenderpassFBO != fboVk) // a texture that moves ends the pass
+	{
+		if (UseAttachmentFeedbackLoop())
+			PS5_ReturnUnlooped(fboVk);
 		fboVk->PS5_FollowLayouts();
+	}
 	const bool ps5ReadPass = ps5Depth && ps5ReadsDepth; // of a pass that begins here
 	auto vkObjRenderPass = ps5ReadPass ? fboVk->PS5_GetDepthReadPassObj() : fboVk->GetRenderPassObj();
 #else

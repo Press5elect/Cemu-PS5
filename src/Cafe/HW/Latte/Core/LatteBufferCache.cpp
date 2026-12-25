@@ -904,6 +904,17 @@ std::unique_ptr<VHeap> g_gpuBufferHeap = nullptr;
 std::vector<uint8> s_pageUploadBuffer;
 std::vector<class BufferCacheNode*> s_allCacheNodes;
 
+// Every vertex and uniform buffer of a draw looks up its range. The last one found for an address is kept here, until any range is removed.
+struct RecentRange
+{
+	MPTR begin{};
+	MPTR end{};
+	BufferCacheNode* node{};
+	uint32 generation{}; // valid if it's s_rangeGeneration
+};
+static std::array<RecentRange, 1024> s_recentRanges;
+static uint32 s_rangeGeneration = 1;
+
 void LatteBufferCache_removeSingleNodeFromTree(BufferCacheNode* node);
 
 class BufferCacheNode
@@ -914,6 +925,11 @@ class BufferCacheNode
 public:
 	~BufferCacheNode()
 	{
+		if (++s_rangeGeneration == 0) [[unlikely]]
+		{
+			s_recentRanges.fill({});
+			s_rangeGeneration = 1;
+		}
 		if (m_hasCacheAlloc)
 			g_deallocateQueue.emplace_back(m_cacheOffset); // release after current drawcall
 		// remove from array
@@ -1531,12 +1547,19 @@ void LatteBufferCache_removeSingleNodeFromTree(BufferCacheNode* node)
 
 BufferCacheNode* LatteBufferCache_reserveRange(MPTR physAddress, uint32 size)
 {
+	RecentRange& recent = s_recentRanges[(physAddress / CACHE_PAGE_SIZE) % s_recentRanges.size()];
+	if (recent.generation == s_rangeGeneration && physAddress >= recent.begin && (physAddress + size) <= recent.end) [[likely]]
+		return recent.node;
+
 	MPTR rangeStart = physAddress - (physAddress % CACHE_PAGE_SIZE);
 	MPTR rangeEnd = (physAddress + size + CACHE_PAGE_SIZE_M1) & ~CACHE_PAGE_SIZE_M1;
 
 	BufferCacheNode* range = g_gpuBufferCache.GetRange(physAddress);
 	if (range && physAddress >= range->GetRangeBegin() && (physAddress+size) <= range->GetRangeEnd())
+	{
+		recent = {range->GetRangeBegin(), range->GetRangeEnd(), range, s_rangeGeneration};
 		return range;
+	}
 	// no containing range found, we need to create a range and potentially merge with any overlapping ranges
 	g_gpuBufferCache.GetOverlappingRanges(rangeStart, rangeEnd, s_gpuCacheQueryResult);
 	if (s_gpuCacheQueryResult.empty())

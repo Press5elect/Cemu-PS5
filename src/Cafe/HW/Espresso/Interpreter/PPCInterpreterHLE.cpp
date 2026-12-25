@@ -75,25 +75,29 @@ HLECALL PPCInterpreter_getHLECall(HLEIDX funcIndex)
 // PS5: the last library calls of each core, for the crash report (diag/GuestCrash.cpp). A core's ring is
 // written by its own host thread, but for the result of a call whose guest thread moved to another core;
 // no lock is taken, and a result in the wrong place costs a wrong line in a report.
-static PS5LibCall s_ps5LibCalls[3][kPS5LibCallCount];
-static uint32 s_ps5LibCallNext[3];
+struct alignas(64) PS5LibCallRing // a cache line that two cores write goes back and forth between them
+{
+	uint32 next;
+	alignas(64) PS5LibCall calls[kPS5LibCallCount];
+};
+static PS5LibCallRing s_ps5LibCalls[3];
 
 PS5LibCallToken PPCInterpreter_ps5LibCallBegin(const PPCInterpreter_t* hCPU)
 {
 	const uint32 core = hCPU->spr.UPIR;
 	if (core >= 3)
 		return {};
-	const uint32 number = s_ps5LibCallNext[core]++;
-	s_ps5LibCalls[core][number % kPS5LibCallCount] = {hCPU->instructionPointer, hCPU->spr.LR, hCPU->gpr[1], hCPU->gpr[3], hCPU->gpr[4], hCPU->gpr[5], 0, 0};
+	const uint32 number = s_ps5LibCalls[core].next++;
+	s_ps5LibCalls[core].calls[number % kPS5LibCallCount] = {hCPU->instructionPointer, hCPU->spr.LR, hCPU->gpr[1], hCPU->gpr[3], hCPU->gpr[4], hCPU->gpr[5], 0, 0};
 	return {core, number};
 }
 
 // hCPU: the core the guest thread is on after the call. Nothing is written once the entry is another call's.
 void PPCInterpreter_ps5LibCallEnd(PS5LibCallToken token, const PPCInterpreter_t* hCPU)
 {
-	if (token.core >= 3 || s_ps5LibCallNext[token.core] - token.number > kPS5LibCallCount)
+	if (token.core >= 3 || s_ps5LibCalls[token.core].next - token.number > kPS5LibCallCount)
 		return;
-	PS5LibCall& call = s_ps5LibCalls[token.core][token.number % kPS5LibCallCount];
+	PS5LibCall& call = s_ps5LibCalls[token.core].calls[token.number % kPS5LibCallCount];
 	call.result = hCPU->gpr[3];
 	call.returned = 1;
 }
@@ -101,9 +105,9 @@ void PPCInterpreter_ps5LibCallEnd(PS5LibCallToken token, const PPCInterpreter_t*
 // back 0: the newest. false: there are no more.
 bool PPCInterpreter_ps5GetLibCall(uint32 core, uint32 back, PS5LibCall& call)
 {
-	if (core >= 3 || back >= kPS5LibCallCount || back >= s_ps5LibCallNext[core])
+	if (core >= 3 || back >= kPS5LibCallCount || back >= s_ps5LibCalls[core].next)
 		return false;
-	call = s_ps5LibCalls[core][(s_ps5LibCallNext[core] - 1 - back) % kPS5LibCallCount];
+	call = s_ps5LibCalls[core].calls[(s_ps5LibCalls[core].next - 1 - back) % kPS5LibCallCount];
 	return true;
 }
 #endif

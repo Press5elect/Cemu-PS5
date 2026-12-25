@@ -37,6 +37,13 @@ public:
 		processBranchTargets();
 	}
 
+	// follows more places the function goes on at, which no branch names (the targets of a jump table)
+	void trackMoreTargets(const std::set<MPTR>& addresses)
+	{
+		map_queuedBranchTargets.insert(addresses.begin(), addresses.end());
+		processBranchTargets();
+	}
+
 	bool getRangeForAddress(uint32 address, PPCRange_t& range)
 	{
 		for (auto itr : map_ranges)

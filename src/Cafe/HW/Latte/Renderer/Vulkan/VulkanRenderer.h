@@ -661,6 +661,10 @@ private:
 	bool draw_handleRECTFallback(uint32& count, MPTR& indexDataMPTR, LatteIndexType& indexType);
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	bool PS5_MoveLoops(PipelineInfo* pipelineInfo);
+	bool PS5_DrawReads(const class LatteTextureVk* texture) const;
+	void PS5_MoveTo(class LatteTextureVk* texture, VkImageLayout layout);
+	void PS5_NoteLoops(CachedFBOVk* fbo);
+	void PS5_ReturnUnlooped(CachedFBOVk* fbo);
 	bool m_ps5DepthReadPass{false}; // PS5: the draws' render pass was begun as one that only reads its depth buffer
 
 	// PS5: how long the GPU works, for the boot log's "perf:" lines: a timestamp at each command buffer's start and end
@@ -690,8 +694,9 @@ private:
 		uint64 last = 0; // the command buffer the picture ended in
 		std::vector<Pass> passes;
 		// what the GPU was given between two passes, and the layout moves (PS5_ToLoopLayout) in the picture
-		enum Between : uint32 { Submitted = 1, Cleared = 2, Copied = 4, Moved = 8 };
+		enum Between : uint32 { Submitted = 1, Cleared = 2, Copied = 4, Moved = 8, WaitedToRead = 16, WaitedToWrite = 32 };
 		uint32 between = 0, moves = 0, movesTimed = 0;
+		uint32 loops = 0, loopsTimed = 0; // times a draw that reads what it writes was set up in the picture
 		std::vector<uint32> betweens; // before each pass
 		ps5::perf::Timeline timeline; // of the same picture
 	} m_ps5PassTimes;
