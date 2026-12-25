@@ -212,6 +212,8 @@ echo "== sound effects"
 "$CXX" -std=c++20 -O1 "${common[@]}" -fsanitize=address,undefined -fno-sanitize-recover=all "$here/axfx/axfx_test.cpp" -o "$work/axfx_test"
 run "sound effects" "$work/axfx_test"
 
+run "driver memory" "$here/driver/run-memory-test.sh" "$work/driver-memory"
+
 echo "== input"
 "$CXX" -std=c++20 -O1 "${common[@]}" -fsanitize=address,undefined -fno-sanitize-recover=all \
     "$here/input_test.cpp" "$port/input/PadMath.cpp" "$port/ui/Input.cpp" -o "$work/input_test"

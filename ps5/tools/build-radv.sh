@@ -117,13 +117,13 @@ check_pin "$vulkan" PS5_VULKAN "$vulkan_expected"
 
 # The build id. With a new one a player's games compile all their pipelines again, so it stays for as long as the
 # sources the shaders come out of stay the same: ps5/patches/SHADER_SOURCES is their checksum. That is both trees
-# without how the driver submits and waits (three of the winsys' files) and without PS5_Vulkan's pin of the Mesa commit.
+# without how the driver submits and waits (three of the winsys' files) and places memory (a fourth), and without PS5_Vulkan's pin of the Mesa commit.
 build_id=$(<"$ps5/patches/SHADER_BUILD_ID")
 shader_sources() {
     local mesa_tree=$1 vulkan_tree=$2 winsys=src/amd/vulkan/winsys/ps5
     {
         git -C "$mesa" ls-tree -r "$mesa_tree" |
-            grep -v -e "$winsys/radv_ps5_winsys.c\$" -e "$winsys/radv_ps5_sync.c\$" -e "$winsys/radv_ps5_cs.c\$"
+            grep -v -e "$winsys/radv_ps5_winsys.c\$" -e "$winsys/radv_ps5_sync.c\$" -e "$winsys/radv_ps5_cs.c\$" -e "$winsys/radv_ps5_platform.c\$"
         # radv_ps5_winsys.c also describes the GPU to the compiler, from this heading on
         git -C "$mesa" show "$mesa_tree:$winsys/radv_ps5_winsys.c" | sed -n '/^\/\* -* the GPU itself/,$p' | grep .
         git -C "$vulkan" ls-tree -r "$vulkan_tree" | grep -v 'tools/build-radv.sh$'

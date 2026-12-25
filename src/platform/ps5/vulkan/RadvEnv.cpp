@@ -144,6 +144,8 @@ namespace ps5::vulkan
 		// too): the GPU thread, the first to run out of time in a large game, only queues them.
 		setenv("RADV_THREADED_RECORDING", test.threadedRecording ? "1" : "0", 1);
 		ps5::bootlog::Line("driver: threaded recording %s", test.threadedRecording ? "on" : "off");
+		// An address no buffer has can be read (PS5_Mesa 0033): the console ends the title for such a read by a shader.
+		setenv("RADV_PS5_STRAY_READS", "1", 1);
 		const char* radv = std::getenv("RADV_DEBUG");
 		const char* aco = std::getenv("ACO_DEBUG");
 		ps5::bootlog::Line("driver: Debug > Graphics Driver Test: %s; RADV_DEBUG=%s, ACO_DEBUG=%s", test.name, radv ? radv : "(not set)",

@@ -33,7 +33,7 @@ PS5_PAYLOAD_SDK=88d6e41ec7ee7e76d871ff14cd78b5cc4c8e5989
 # ps5-native-tool and libc.prx. GitHub's main 7f492b4c (2026-11-10, the newest) with the series in
 # ps5/patches/PS5_Vulkan: the build-radv.sh pin commits PSSwanStation carries, the moves to PS5_Mesa
 # fb7307639eb9, f2093550c272 and 1b4286c66ca0, 0011 (the build id from content, paths relative
-# to the checkout, provenance without the fork's path), 0012 (the move to e88601f6ac91), 0013 (the move to 7f4afa4dc0bc, M7), 0014 (the move to 529a0a97ab0c), 0015 (the move to 9d45310b11d6) 0016 (the move to e0aaab97d92a) and 0017 (the move to 4e3d34461986).
+# to the checkout, provenance without the fork's path), 0012 (the move to e88601f6ac91), 0013 (the move to 7f4afa4dc0bc, M7), 0014 (the move to 529a0a97ab0c), 0015 (the move to 9d45310b11d6) 0016 (the move to e0aaab97d92a), 0017 (the move to 4e3d34461986) and 0018 (the move to 22f8c2f9ff6e).
 # PS5_VULKAN is the commit the series gives with ps5/tools/build-radv.sh's fixed committer: the
 # same on every machine. What is checked is its tree (EXPECTED_TREE), never a commit id: any
 # PS5_Vulkan checkout at that tree is accepted. The archive is built with PS5_Vulkan's own SDK pin (3345cde); ps5/tools/build-radv.sh checks both
@@ -41,25 +41,25 @@ PS5_PAYLOAD_SDK=88d6e41ec7ee7e76d871ff14cd78b5cc4c8e5989
 # series without 0011.)
 PS5_VULKAN_URL=https://github.com/mihawk-99/PS5_Vulkan.git
 PS5_VULKAN_MAIN=7f492b4c6f67a4e8c8c67a4272cfeef22abea9cc
-PS5_VULKAN=719678c1aca4fbb61f1d776889e189b531250638
+PS5_VULKAN=1f4343c56cc3a592f73bb23b8d609e330b2f5a08
 # PS5_Mesa: the PSSwanStation/OGBox driver series (c9a92597421d), PS5_Mesa main's two newest commits
 # ported onto it (0a89f373, 25771336, the GS fixes of 2026-12-18), then upstream Mesa main merged in:
 # 116fd763a9c3 (freedesktop.org, 2026-12-20), then a9441627c9a2 (2026-12-21), then 00db82fb0ac5
-# (2026-12-21, M6), then 9232a22c366f (2026-12-21, M7), then 874418e5f766 and 6ba18dfde6c2 (2026-12-23) and 80b500ce9667 (2026-12-25), 0027 (the shader cache read without waiting) and 0029 (its writes gathered), 0031 (submissions on a thread of their own) and 0005 (waits for the GPU that end sooner). ps5/patches/PS5_Mesa gives that tree on PS5_Mesa 75238ae4db32 (EXPECTED_TREE);
+# (2026-12-21, M6), then 9232a22c366f (2026-12-21, M7), then 874418e5f766 and 6ba18dfde6c2 (2026-12-23) and 80b500ce9667 (2026-12-25), 0027 (the shader cache read without waiting) and 0029 (its writes gathered), 0031 (submissions on a thread of their own) 0005 (waits for the GPU that end sooner) and 0033 (addresses no buffer has can be read). ps5/patches/PS5_Mesa gives that tree on PS5_Mesa 75238ae4db32 (EXPECTED_TREE);
 # PS5_MESA is the commit it gives with ps5/tools/build-radv.sh's fixed committer. The owner's local branch cemu-ps5-nightly holds the same
-# tree as merges (4e3d34461986). PS5_Mesa main on GitHub is 25771336. Build-verified only: the first
+# tree as merges (22f8c2f9ff6e). PS5_Mesa main on GitHub is 25771336. Build-verified only: the first
 # console run is a cold shader cache start.
 PS5_MESA_URL=https://github.com/mihawk-99/PS5_Mesa.git
 PS5_MESA_MAIN=25771336e69cad54f8d8a6dacdfa198fd00cf9a9
 PS5_MESA_UPSTREAM_MAIN=80b500ce96678ba025c26a8e80e5eef0956897f2
-PS5_MESA=c1aed30907a77c26498328af061f74d1715fded1
+PS5_MESA=04bfd6733903442d941f076c95e4f5f451439ade
 PS5_MESA_SERIES_BASE=c9a92597421d43b83483a1b840a276f152b19f7e
 # The public bases the series apply to (ps5/patches/*/BASE): the corresponding source of the
 # driver and of PS5_Vulkan's build is each base on GitHub plus this tree's ps5/patches.
 PS5_MESA_BASE=75238ae4db3249803df3deeba47340f6de27962e
 PS5_VULKAN_BASE=7f492b4c6f67a4e8c8c67a4272cfeef22abea9cc
-PS5_MESA_TREE=85f7c5e266a99add62607fe12746411bd5539e94
-PS5_VULKAN_TREE=b51479f5e119d34fb37b1521ab6936017e9a012d
+PS5_MESA_TREE=7b5468aca9fc6895234c5d61bfa56047654555d7
+PS5_VULKAN_TREE=cb997d2e33a422c7585f18a7594e6ee7c3683bb1
 
 # PS5_VulkanTemplate: main (2026-10-10), the newest; the reference for the PS5 layer (Q13 open).
 PS5_VULKAN_TEMPLATE_URL=https://github.com/mihawk-99/PS5_VulkanTemplate.git

@@ -18,6 +18,18 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-25 — A shader's read of an address with no memory no longer ends the title (PC-tested; not run on the console yet)
+
+The console test of build 69e18903: one game ended the title twice, at 88 s and at about 70 s, at the same place. The console's log names it: a shader read address
+`0x40dea01000`, where nothing is mapped (`GPU_FAULT_PAGE_FAULT_ASYNC`). It has nothing to do with the build's change to the interpreter.
+
+- **Changed (`ps5/patches/PS5_Mesa/0033`):** the driver's free addresses, up to 32 MiB past its highest buffer, are a block of memory that can be read, where they were nothing. On
+  Linux such a read gives zeroes and the program goes on. Buffers go where they did, and no shader is compiled again.
+- **Not known yet:** which read it is. Uniform buffers (the GPU checks their size), texture memory (never given back while a game runs) and the
+  upload buffers (given back only after the GPU) look right in the code. What the shader reads there is not the game's data, so something may be drawn wrong at that place.
+- Between a buffer's end and the block's return, some microseconds, an address is still without memory.
+- Test: the driver's memory code against a model of the console's memory calls: reads past, before and after buffers, another's mapping left alone, four threads.
+
 ## 2026-12-25 — M9: tasks that had their function compiled again and again (PC-tested; not run on the console yet)
 
 The console test of build a9e6af67, three games in one session of 11 minutes: no crash. The demanding game at 3840x2160: 54.8, 52.2 and 55.6 pictures a second over three
