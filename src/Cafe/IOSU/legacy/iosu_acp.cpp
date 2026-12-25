@@ -694,9 +694,21 @@ namespace iosu
 
 				const auto outPath = ActiveSettings::GetMlcPath("usr/save/{:08x}/{:08x}/meta/meta.xml", GetTitleIdHigh(titleId), GetTitleIdLow(titleId));
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				// PS5: the console's internal NVMe: the save's copy is written only when it differs (the PC
+				// writes it at every SAVEInit, each time a game starts)
+				if (auto onDisk = FileStream::LoadIntoMemory(outPath); onDisk && onDisk->size() == (size_t)fileSize &&
+					std::equal(onDisk->begin(), onDisk->end(), fileContent.get()))
+					fileSize = -1;
+				if (fileSize >= 0)
+				{
+#endif
 				std::ofstream myFile(outPath, std::ios::out | std::ios::binary);
 				myFile.write((char*)fileContent.get(), fileSize);
 				myFile.close();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				}
+#endif
 			}
 
 			fscFile = fsc_open((titlePath + "/meta/iconTex.tga").c_str(), FSC_ACCESS_FLAG::OPEN_FILE | FSC_ACCESS_FLAG::READ_PERMISSION, &fscStatus);
@@ -710,9 +722,21 @@ namespace iosu
 
 				const auto outPath = ActiveSettings::GetMlcPath("usr/save/{:08x}/{:08x}/meta/iconTex.tga", GetTitleIdHigh(titleId), GetTitleIdLow(titleId));
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				// PS5: the console's internal NVMe: the save's copy is written only when it differs (the PC
+				// writes it at every SAVEInit, each time a game starts)
+				if (auto onDisk = FileStream::LoadIntoMemory(outPath); onDisk && onDisk->size() == (size_t)fileSize &&
+					std::equal(onDisk->begin(), onDisk->end(), fileContent.get()))
+					fileSize = -1;
+				if (fileSize >= 0)
+				{
+#endif
 				std::ofstream myFile(outPath, std::ios::out | std::ios::binary);
 				myFile.write((char*)fileContent.get(), fileSize);
 				myFile.close();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				}
+#endif
 			}
 
 			ACPUpdateSaveTimeStamp(persistentId, titleId, iosu::acp::ACPDeviceType::InternalDeviceType);

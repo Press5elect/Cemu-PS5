@@ -46,10 +46,21 @@ void CafeSaveList::Refresh()
 void CafeSaveList::RefreshThreadWorker()
 {
 	SetThreadName("SaveListWorker");
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the callbacks copied under the lock (Settings > Folders refreshes the list while the launcher's
+	// library registers and unregisters)
+	sSLMutex.lock();
+	const std::vector<SaveListCallbackEntry> callbacks = sSLCallbackList;
+	sSLMutex.unlock();
+#endif
 	// clear save list
 	for (auto& itSaveInfo : sSLList)
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		for (auto& it : callbacks)
+#else
 		for (auto& it : sSLCallbackList)
+#endif
 		{
 			CafeSaveListCallbackEvent evt;
 			evt.eventType = CafeSaveListCallbackEvent::TYPE::SAVE_REMOVED;
@@ -64,23 +75,46 @@ void CafeSaveList::RefreshThreadWorker()
 	fs::path mlcPath = sSLMLCPath;
 	sSLMutex.unlock();
 	std::error_code ec;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: an MLC on a USB drive pulled during the walk ends it instead of throwing (a range-for's ++ throws)
+	for (fs::directory_iterator it_titleHigh(mlcPath / "usr/save", ec), end_titleHigh; !ec && it_titleHigh != end_titleHigh; it_titleHigh.increment(ec))
+	{
+		std::error_code ecDir;
+		if(!it_titleHigh->is_directory(ecDir))
+			continue;
+		std::string dirName = _pathToUtf8(it_titleHigh->path().filename());
+		fs::path tmp = it_titleHigh->path();
+#else
 	for (auto it_titleHigh : fs::directory_iterator(mlcPath / "usr/save", ec))
 	{
 		if(!it_titleHigh.is_directory(ec))
 			continue;
 		std::string dirName = _pathToUtf8(it_titleHigh.path().filename());
+#endif
 		if(dirName.empty())
 			continue;		
 		uint32 titleIdHigh;
 		std::from_chars_result r = std::from_chars(dirName.data(), dirName.data() + dirName.size(), titleIdHigh, 16);
 		if (r.ec != std::errc())
 			continue;
+#if !(defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST))
 		fs::path tmp = it_titleHigh.path();
+#endif
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		std::error_code ecLow;
+		for (fs::directory_iterator it_titleLow(tmp, ecLow), end_titleLow; !ecLow && it_titleLow != end_titleLow; it_titleLow.increment(ecLow))
+		{
+			std::error_code ecDir;
+			if (!it_titleLow->is_directory(ecDir))
+				continue;
+			dirName = _pathToUtf8(it_titleLow->path().filename());
+#else
 		for (auto it_titleLow : fs::directory_iterator(tmp, ec))
 		{
 			if (!it_titleLow.is_directory(ec))
 				continue;
 			dirName = _pathToUtf8(it_titleLow.path().filename());
+#endif
 			if (dirName.empty())
 				continue;
 			uint32 titleIdLow;
@@ -100,7 +134,11 @@ void CafeSaveList::RefreshThreadWorker()
 	sSLWorkerThreadActive = false;
 	sSLMutex.unlock();
 	// send notification about finished scan
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	for (auto& it : callbacks)
+#else
 	for (auto& it : sSLCallbackList)
+#endif
 	{
 		CafeSaveListCallbackEvent evt;
 		evt.eventType = CafeSaveListCallbackEvent::TYPE::SCAN_FINISHED;

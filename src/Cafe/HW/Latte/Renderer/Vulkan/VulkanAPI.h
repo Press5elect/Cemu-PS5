@@ -7,6 +7,11 @@
 
 #include <vulkan/vulkan.h>
 
+#if defined(__PROSPERO__)
+// PS5: RADV's ICD entry point, linked into the title
+extern "C" VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vk_icdGetInstanceProcAddr(VkInstance instance, const char* pName);
+#endif
+
 bool InitializeGlobalVulkan();
 bool InitializeInstanceVulkan(VkInstance instance);
 bool InitializeDeviceVulkan(VkDevice device);
@@ -26,6 +31,9 @@ extern bool g_vulkan_available;
 	#if defined(VKFUNC_INIT)
 		#if BOOST_OS_WINDOWS
 		#define VKFUNC(__FUNC__) __FUNC__ = (PFN_##__FUNC__)GetProcAddress(hmodule, #__FUNC__)
+		#elif defined(__PROSPERO__)
+		// PS5: RADV is linked into the title (no loader); its ICD entry gives the global commands
+		#define VKFUNC(__FUNC__) __FUNC__ = (PFN_##__FUNC__)vk_icdGetInstanceProcAddr(nullptr, #__FUNC__)
 		#else
 		#define VKFUNC(__FUNC__) __FUNC__ = (PFN_##__FUNC__)dlsym(vulkan_so, #__FUNC__)
 		#endif
@@ -130,7 +138,11 @@ VKFUNC_DEVICE(vkDestroyPipeline);
 VKFUNC_DEVICE(vkCmdBindPipeline);
 
 // swapchain
-#if BOOST_OS_LINUX || BOOST_OS_BSD
+// PS5: no Xlib/XCB/Wayland surfaces; the display is VK_KHR_display (below)
+#if (BOOST_OS_LINUX || BOOST_OS_BSD) && !defined(__PROSPERO__)
+#if defined(CEMU_GUEST_TEST_HOST)
+VKFUNC_INSTANCE(vkCreateHeadlessSurfaceEXT); // PS5 test host: the PC driver of the graphics tests has no window
+#endif
 VKFUNC_INSTANCE(vkCreateXlibSurfaceKHR);
 VKFUNC_INSTANCE(vkCreateXcbSurfaceKHR);
 #ifdef HAS_WAYLAND
@@ -140,6 +152,16 @@ VKFUNC_INSTANCE(vkCreateWaylandSurfaceKHR);
 
 #if BOOST_OS_WINDOWS
 VKFUNC_INSTANCE(vkCreateWin32SurfaceKHR);
+#endif
+
+// PS5: the display is VK_KHR_display (a plane surface on a VideoOut mode)
+#if defined(__PROSPERO__)
+VKFUNC_INSTANCE(vkGetPhysicalDeviceDisplayPropertiesKHR);
+VKFUNC_INSTANCE(vkGetPhysicalDeviceDisplayPlanePropertiesKHR);
+VKFUNC_INSTANCE(vkGetDisplayPlaneSupportedDisplaysKHR);
+VKFUNC_INSTANCE(vkGetDisplayModePropertiesKHR);
+VKFUNC_INSTANCE(vkGetDisplayPlaneCapabilitiesKHR);
+VKFUNC_INSTANCE(vkCreateDisplayPlaneSurfaceKHR);
 #endif
 
 #if BOOST_OS_MACOS
@@ -199,6 +221,11 @@ VKFUNC_DEVICE(vkWaitForPresentKHR);
 VKFUNC_DEVICE(vkCreateQueryPool);
 VKFUNC_DEVICE(vkDestroyQueryPool);
 VKFUNC_DEVICE(vkCmdResetQueryPool);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+VKFUNC_DEVICE(vkResetQueryPool); // PS5: the GPU's busy time (VulkanRenderer::PS5_BeginGpuTime)
+VKFUNC_DEVICE(vkCmdWriteTimestamp);
+VKFUNC_DEVICE(vkGetQueryPoolResults);
+#endif
 VKFUNC_DEVICE(vkCmdBeginQuery);
 VKFUNC_DEVICE(vkCmdEndQuery);
 VKFUNC_DEVICE(vkCmdCopyQueryPoolResults);

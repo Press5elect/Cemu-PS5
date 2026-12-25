@@ -260,6 +260,9 @@ public:
 	void setApplied() { m_isApplied = true; }
 	void resetApplied() { m_isApplied = false; }
 	bool isApplied() const { return m_isApplied; }
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	MEMPTR<void> ps5TakeCodeCave() { return std::exchange(codeCaveMem, nullptr); } // PS5
+#endif
 
 private:
 	class GraphicPack2* graphicPack;
@@ -267,8 +270,8 @@ private:
 	std::vector<uint32> list_moduleMatches;
 	std::vector<PatchEntry*> list_patches;
 	std::vector<std::pair<std::string, GPCallbackType>> list_callbacks;
-	uint32 codeCaveSize;
-	MEMPTR<void> codeCaveMem;
+	uint32 codeCaveSize{};
+	MEMPTR<void> codeCaveMem{};
 	bool m_isApplied{};
 	bool m_isRpxOnlyTarget{};
 };

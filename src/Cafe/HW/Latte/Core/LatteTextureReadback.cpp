@@ -68,10 +68,31 @@ void LatteTextureReadback_NotifyTextureDeletion(LatteTexture* texture)
 		if (entry.textureView->baseTexture == texture)
 		{
 			vectorRemoveByIndex(sTextureScheduledReadbacks, i);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			i--; // PS5: every view of the texture: a second one queued was left pointing at freed memory
+#else
 			break;
+#endif
 		}
 	}
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: the readbacks a game left queued or in flight, dropped as its GPU thread ends: their textures and
+// their buffer go with its renderer, and the next game in this process must not wait for them or read
+// them (as LatteQuery_ps5DropAll). Returns how many.
+size_t LatteTextureReadback_ps5DropAll()
+{
+	const size_t dropped = sTextureScheduledReadbacks.size() + sTextureActiveReadbackQueue.size();
+	sTextureScheduledReadbacks.clear();
+	while (!sTextureActiveReadbackQueue.empty())
+	{
+		delete sTextureActiveReadbackQueue.front();
+		sTextureActiveReadbackQueue.pop();
+	}
+	return dropped;
+}
+#endif
 
 void LatteTextureReadback_Initate(LatteTextureView* textureView)
 {
@@ -145,6 +166,28 @@ void LatteTextureReadback_UpdateFinishedTransfers(bool forceFinish)
 		}
 #endif
 		uint8* pixelData = readbackInfo->GetData();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: the first readbacks' data in the boot log (its first 16 bytes and how many of its bytes are
+		// not zero), to see whether what the CPU is given is what the GPU drew
+		{
+			static uint32 s_ps5ReadbacksLogged = 0;
+			if (s_ps5ReadbacksLogged < 10)
+			{
+				++s_ps5ReadbacksLogged;
+				const uint32 bytes = readbackInfo->PS5_ImageSize();
+				std::string head;
+				for (uint32 b = 0; b < std::min<uint32>(bytes, 16); ++b)
+					head += fmt::format("{}{:02x}", b ? " " : "", pixelData ? pixelData[b] : 0);
+				uint32 nonZero = 0;
+				for (uint32 b = 0; pixelData && b < bytes; ++b)
+					nonZero += pixelData[b] != 0;
+				cemuLog_log(LogType::Force, "[copy] readback {} done: {:08x} {}x{} Wii U format {:#x} tile mode {} slice {} mip {}, {} bytes ({} not zero){}: {}",
+					s_ps5ReadbacksLogged, readbackInfo->hostTextureCopy.physAddress, readbackInfo->hostTextureCopy.width, readbackInfo->hostTextureCopy.height,
+					(uint32)readbackInfo->hostTextureCopy.format, (uint32)readbackInfo->hostTextureCopy.tileMode, readbackInfo->m_firstSlice,
+					readbackInfo->m_firstMip, bytes, nonZero, readbackInfo->forceFinish ? ", waited for" : "", pixelData ? head : std::string("NO DATA"));
+			}
+		}
+#endif
 		LatteTextureLoader_writeReadbackTextureToMemory(&readbackInfo->hostTextureCopy, readbackInfo->m_firstSlice, readbackInfo->m_firstMip, pixelData, readbackInfo->m_rowPitch);
 		readbackInfo->ReleaseData();
 		// get the original texture if it still exists and invalidate the current data hash

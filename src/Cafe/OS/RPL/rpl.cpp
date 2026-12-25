@@ -1807,6 +1807,9 @@ void RPLLoader_UnloadModule(RPLDependency* rplDependency, bool skipPPCCalls)
 	RPLLoader_decrementModuleDependencyRefs(rpl);
 	// save module config for this module in the debugger
 	g_debuggerDispatcher.NotifyModuleUnloaded(rpl);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	GraphicPack2::NotifyModuleUnloaded(rpl); // PS5: else its patches are looked for in the module once it is freed
+#endif
 	// call rpl_entry with reason unload
 	if (!skipPPCCalls)
 	{

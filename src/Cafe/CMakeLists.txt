@@ -684,3 +684,8 @@ endif()
 if(WIN32)
 	target_link_libraries(CemuCafe PRIVATE iphlpapi)
 endif()
+
+if(CEMU_PS5_ABI_ON_HOST OR CEMU_PS5)
+	# PS5: the recompiler's host-call thunks (the console's, and the PC's pc-ps5abi build of them)
+	target_sources(CemuCafe PRIVATE "${CMAKE_SOURCE_DIR}/src/platform/ps5/cpu/AbiThunks.cpp")
+endif()

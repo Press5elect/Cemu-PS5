@@ -9,6 +9,9 @@
 #if HAS_CUBEB
 #include "CubebAPI.h"
 #endif
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "PS5AudioAPI.h"
+#endif
 
 std::shared_mutex g_audioMutex;
 AudioAPIPtr g_tvAudio;
@@ -87,6 +90,9 @@ void IAudioAPI::InitializeStatic()
 #if HAS_CUBEB
 	s_availableApis[Cubeb] = CubebAPI::InitializeStatic();
 #endif
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	s_availableApis[PS5AudioOut] = PS5AudioAPI::InitializeStatic(); // PS5: the console's one audio API
+#endif
 }
 
 bool IAudioAPI::IsAudioAPIAvailable(AudioAPI api)
@@ -164,6 +170,10 @@ AudioAPIPtr IAudioAPI::CreateDevice(AudioAPI api, const DeviceDescriptionPtr& de
 		return std::make_unique<CubebAPI>(tmp->GetDeviceId(), samplerate, channels, samples_per_block, bits_per_sample);
 	}
 #endif
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	case PS5AudioOut:
+		return std::make_unique<PS5AudioAPI>(device->GetIdentifier(), samplerate, channels, samples_per_block, bits_per_sample);
+#endif
 	default:
 		throw std::runtime_error(fmt::format("invalid audio api: {}", api));
 	}
@@ -196,6 +206,10 @@ std::vector<IAudioAPI::DeviceDescriptionPtr> IAudioAPI::GetDevices(AudioAPI api)
 		return CubebAPI::GetDevices();
 	}
 #endif
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	case PS5AudioOut:
+		return PS5AudioAPI::GetDevices();
+#endif
 	default:
 		throw std::runtime_error(fmt::format("invalid audio api: {}", api));
 	}
@@ -208,7 +222,13 @@ void IAudioAPI::SetAudioDelayOverride(uint32 delay)
 
 uint32 IAudioAPI::GetAudioDelay() const
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the latency as it is now: a game has its own, and both change while Cemu runs (s_audioDelay is the
+	// one Cemu started with)
+	return m_audioDelayOverride > 0 ? m_audioDelayOverride : std::max<uint32>(GetConfig().audio_delay, 1);
+#else
 	return m_audioDelayOverride > 0 ? m_audioDelayOverride : s_audioDelay;
+#endif
 }
 
 AudioChannels IAudioAPI::AudioTypeToChannels(AudioType type)

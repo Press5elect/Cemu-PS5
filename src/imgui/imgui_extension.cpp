@@ -54,6 +54,25 @@ extern char const g_fontawesome_data[];
 std::unordered_map<int, ImFont*> g_imgui_fonts;
 std::stack<int> g_font_requests;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+static std::vector<unsigned char> s_interface_font, s_interface_names_font;
+static std::vector<ImWchar> s_interface_ranges, s_interface_names_ranges;
+constexpr int kInterfaceFont = 100000; // the keys of its sizes in g_imgui_fonts start here
+
+void ImGui_SetInterfaceFont(std::vector<unsigned char> file, std::vector<ImWchar> ranges, std::vector<unsigned char> namesFile, std::vector<ImWchar> namesRanges)
+{
+	s_interface_font = std::move(file);
+	s_interface_ranges = std::move(ranges);
+	s_interface_names_font = std::move(namesFile);
+	s_interface_names_ranges = std::move(namesRanges);
+}
+
+ImFont* ImGui_GetInterfaceFont(float size)
+{
+	return ImGui_GetFont(s_interface_font.empty() ? size : (float)(kInterfaceFont + (int)size));
+}
+#endif
+
 void ImGui_PrecacheFonts()
 {
 	while (!g_font_requests.empty())
@@ -64,6 +83,29 @@ void ImGui_PrecacheFonts()
 		auto& io = ImGui::GetIO();
 		cemu_assert(io.Fonts->Locked == false);
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (size >= kInterfaceFont)
+		{
+			if (g_imgui_fonts.find(size) != g_imgui_fonts.cend())
+				continue;
+			void* data = IM_ALLOC(s_interface_font.size()); // the atlas frees it
+			std::memcpy(data, s_interface_font.data(), s_interface_font.size());
+			ImFontConfig config{};
+			config.OversampleH = 2;
+			config.OversampleV = 1;
+			g_imgui_fonts[size] = io.Fonts->AddFontFromMemoryTTF(data, (int)s_interface_font.size(), (float)(size - kInterfaceFont), &config, s_interface_ranges.data());
+			if (!s_interface_names_font.empty())
+			{
+				void* names = IM_ALLOC(s_interface_names_font.size());
+				std::memcpy(names, s_interface_names_font.data(), s_interface_names_font.size());
+				config.MergeMode = true;
+				io.Fonts->AddFontFromMemoryTTF(names, (int)s_interface_names_font.size(), (float)(size - kInterfaceFont), &config, s_interface_names_ranges.data());
+			}
+			g_renderer->Flush(true);
+			g_renderer->DeleteFontTextures();
+			continue;
+		}
+#endif
 		if (g_font_size == 0)
 			g_font_data = extractCafeDefaultFont(&g_font_size);
 
@@ -132,21 +174,18 @@ void ImGui_UpdateWindowInformation(bool mainWindow)
 	io.BackendFlags |= ImGuiBackendFlags_HasMouseCursors;
 	io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
 #if BOOST_OS_WINDOWS
-	io.ImeWindowHandle = mainWindow ? windowInfo.window_main.surface : windowInfo.window_pad.surface;
-#else
-	io.ImeWindowHandle = nullptr;
+	ImGui::GetMainViewport()->PlatformHandleRaw = mainWindow ? windowInfo.window_main.surface : windowInfo.window_pad.surface;
 #endif
-
-	io.MousePos = ImVec2(-FLT_MAX, -FLT_MAX);
 
 	auto& instance = InputManager::instance();
 
 	const auto mousePos = instance.get_mouse_position(!mainWindow);
-	io.MousePos = { (float)mousePos.x, (float)mousePos.y };
+	io.AddMousePosEvent((float)mousePos.x, (float)mousePos.y);
 
 	bool padDown;
 	const auto pos = instance.get_left_down_mouse_info(&padDown);
-	io.MouseDown[0] = padDown != mainWindow && pos.has_value();
+	io.AddMouseButtonEvent(0, padDown != mainWindow && pos.has_value());
+
 	auto get_mapping = [&](uint32 key_code)
 	{
 		auto key = keyboard_mapping.find(key_code);
@@ -161,31 +200,27 @@ void ImGui_UpdateWindowInformation(bool mainWindow)
 
 	// printf("%f %f %d\n", io.MousePos.x, io.MousePos.y, io.MouseDown[0]);
 
+	// gamepad navigation: the state of every controller, as key events (Dear ImGui 1.87+)
+	io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
+	bool start = false, a = false, b = false, left = false, right = false, up = false, down = false;
 	for (auto i = 0; i < InputManager::kMaxController; ++i)
 	{
 		const auto controller = instance.get_controller(i);
 		if (!controller)
 			continue;
-
-		if (controller->is_start_down())
-			io.NavInputs[ImGuiNavInput_Input] = 1.0f;
-
-		if (controller->is_a_down())
-			io.NavInputs[ImGuiNavInput_Activate] = 1.0f;
-		
-		if (controller->is_b_down())
-			io.NavInputs[ImGuiNavInput_Cancel] = 1.0f;
-		
-		if (controller->is_left_down())
-			io.NavInputs[ImGuiNavInput_DpadLeft] = 1.0f;
-		
-		if (controller->is_right_down())
-			io.NavInputs[ImGuiNavInput_DpadRight] = 1.0f;
-		
-		if (controller->is_up_down())
-			io.NavInputs[ImGuiNavInput_DpadUp] = 1.0f;
-		
-		if (controller->is_down_down())
-			io.NavInputs[ImGuiNavInput_DpadDown] = 1.0f;
+		start |= controller->is_start_down();
+		a |= controller->is_a_down();
+		b |= controller->is_b_down();
+		left |= controller->is_left_down();
+		right |= controller->is_right_down();
+		up |= controller->is_up_down();
+		down |= controller->is_down_down();
 	}
+	io.AddKeyEvent(ImGuiKey_GamepadFaceUp, start);
+	io.AddKeyEvent(ImGuiKey_GamepadFaceDown, a);
+	io.AddKeyEvent(ImGuiKey_GamepadFaceRight, b);
+	io.AddKeyEvent(ImGuiKey_GamepadDpadLeft, left);
+	io.AddKeyEvent(ImGuiKey_GamepadDpadRight, right);
+	io.AddKeyEvent(ImGuiKey_GamepadDpadUp, up);
+	io.AddKeyEvent(ImGuiKey_GamepadDpadDown, down);
 }

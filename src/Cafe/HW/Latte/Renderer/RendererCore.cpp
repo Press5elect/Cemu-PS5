@@ -81,6 +81,22 @@ void LatteDraw_handleSpecialState8_clearAsDepth()
 
 /* rects emulation */
 
+// PS5: the pixel shader's inputs the vertex shader does not export (LatteDecompilerEmitGLSLHeader.hpp's
+// _emitVSExports says why): the geometry shader is the last stage before it, so it writes their defaults
+void rectsEmulationGS_defaults(std::string& gsSrc, LatteDecompilerShader* vertexShader, LatteShaderPSInputTable* psInputTable, const LatteContextRegister& latteRegister, bool declare)
+{
+	for (sint32 i = 0; i < psInputTable->count; i++)
+	{
+		const auto& import = psInputTable->import[i];
+		if (import.semanticId > LATTE_ANALYZER_IMPORT_INDEX_PARAM_MAX || psInputTable->isExportedByVertexShader(latteRegister.GetRawView(), vertexShader->outputParameterMask, i))
+			continue;
+		if (declare)
+			gsSrc.append(fmt::format("layout(location = {}) {}{}out vec4 passParameterSem{}Out;\r\n", i, import.isFlat ? "flat " : "", import.isNoPerspective ? "noperspective " : "", import.semanticId));
+		else
+			gsSrc.append(fmt::format("passParameterSem{}Out = {};\r\n", import.semanticId, LatteShaderPSInputTable::getDefaultValueGLSL(import.defaultValue)));
+	}
+}
+
 void rectsEmulationGS_outputSingleVertex(std::string& gsSrc, LatteDecompilerShader* vertexShader, LatteShaderPSInputTable* psInputTable, sint32 vIdx, const LatteContextRegister& latteRegister)
 {
 	auto parameterMask = vertexShader->outputParameterMask;
@@ -96,6 +112,7 @@ void rectsEmulationGS_outputSingleVertex(std::string& gsSrc, LatteDecompilerShad
 			continue;
 		gsSrc.append(fmt::format("passParameterSem{}Out = passParameterSem{}In[{}];\r\n", vsSemanticId, vsSemanticId, vIdx));
 	}
+	rectsEmulationGS_defaults(gsSrc, vertexShader, psInputTable, latteRegister, false);
 	gsSrc.append(fmt::format("gl_Position = gl_in[{}].gl_Position;\r\n", vIdx));
 	gsSrc.append("EmitVertex();\r\n");
 }
@@ -115,6 +132,7 @@ void rectsEmulationGS_outputGeneratedVertex(std::string& gsSrc, LatteDecompilerS
 			continue;
 		gsSrc.append(fmt::format("passParameterSem{}Out = gen4thVertex{}(passParameterSem{}In[0], passParameterSem{}In[1], passParameterSem{}In[2]);\r\n", vsSemanticId, variant, vsSemanticId, vsSemanticId, vsSemanticId));
 	}
+	rectsEmulationGS_defaults(gsSrc, vertexShader, psInputTable, latteRegister, false);
 	gsSrc.append(fmt::format("gl_Position = gen4thVertex{}(gl_in[0].gl_Position, gl_in[1].gl_Position, gl_in[2].gl_Position);\r\n", variant));
 	gsSrc.append("EmitVertex();\r\n");
 }

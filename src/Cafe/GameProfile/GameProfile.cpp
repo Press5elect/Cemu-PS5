@@ -178,11 +178,13 @@ void gameProfile_load()
 		cemuLog_log(LogType::Force, "Thread quantum set to {}", ppcThreadQuantum);
 }
 
-bool GameProfile::Load(uint64_t title_id)
+bool GameProfile::Load(uint64_t title_id, bool shippedOnly)
 {
 	auto gameProfilePath = ActiveSettings::GetConfigPath("gameProfiles/{:016x}.ini", title_id);
 
-	std::optional<std::vector<uint8>> profileContents = FileStream::LoadIntoMemory(gameProfilePath);
+	std::optional<std::vector<uint8>> profileContents;
+	if (!shippedOnly)
+		profileContents = FileStream::LoadIntoMemory(gameProfilePath);
 	if (!profileContents)
 	{
 		gameProfilePath = ActiveSettings::GetDataPath("gameProfiles/default/{:016x}.ini", title_id);

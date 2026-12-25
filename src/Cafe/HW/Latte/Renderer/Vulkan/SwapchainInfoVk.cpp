@@ -1,4 +1,7 @@
 #include "SwapchainInfoVk.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "platform/ps5/diag/PerfStats.h" // PS5: the boot log's "perf:" lines
+#endif
 
 #include "config/CemuConfig.h"
 #include "WindowSystem.h"
@@ -26,8 +29,26 @@ SwapchainInfoVk::~SwapchainInfoVk()
 		vkDestroySurfaceKHR(m_instance, m_surface, nullptr);
 }
 
+#if defined(__PROSPERO__)
+VkSurfaceKHR CemuPS5_CreateDisplaySurface(VkInstance instance, int32_t width, int32_t height); // PS5: src/platform/ps5/vulkan/Display.cpp
+#endif
+
 void SwapchainInfoVk::Create()
 {
+#if defined(__PROSPERO__)
+	// PS5: a display surface has its mode's size; another size is another mode, so another surface (RISKS R05)
+	{
+		VkSurfaceCapabilitiesKHR capabilities{};
+		if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(m_physicalDevice, m_surface, &capabilities) == VK_SUCCESS &&
+			(capabilities.currentExtent.width != (uint32)m_desiredExtent.x || capabilities.currentExtent.height != (uint32)m_desiredExtent.y))
+		{
+			// the new one first: if it cannot be made (it throws), m_surface stays the old, valid one
+			VkSurfaceKHR surface = CemuPS5_CreateDisplaySurface(m_instance, m_desiredExtent.x, m_desiredExtent.y);
+			vkDestroySurfaceKHR(m_instance, m_surface, nullptr);
+			m_surface = surface;
+		}
+	}
+#endif
 	const auto details = QuerySwapchainSupport(m_surface, m_physicalDevice);
 	m_surfaceFormat = ChooseSurfaceFormat(details.formats);
 	m_actualExtent = ChooseSwapExtent(details.capabilities);
@@ -42,6 +63,9 @@ void SwapchainInfoVk::Create()
 	VkSwapchainCreateInfoKHR create_info = CreateSwapchainCreateInfo(m_surface, details, m_surfaceFormat, image_count, m_actualExtent);
 	create_info.oldSwapchain = nullptr;
 	create_info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	create_info.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT; // PS5: the test harness's screenshot of what is shown
+#endif
 
 	VkResult result = vkCreateSwapchainKHR(m_logicalDevice, &create_info, nullptr, &m_swapchain);
 	if (result != VK_SUCCESS)
@@ -207,7 +231,12 @@ bool SwapchainInfoVk::IsValid() const
 void SwapchainInfoVk::WaitAvailableFence()
 {
 	if(m_awaitableFence != VK_NULL_HANDLE)
+	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		ps5::perf::Waiting ps5Waiting(ps5::perf::Wait::Display);
+#endif
 		vkWaitForFences(m_logicalDevice, 1, &m_awaitableFence, VK_TRUE, UINT64_MAX);
+	}
 	m_awaitableFence = VK_NULL_HANDLE;
 }
 
@@ -228,6 +257,9 @@ bool SwapchainInfoVk::AcquireImage()
 	ResetAvailableFence();
 
 	VkSemaphore acquireSemaphore = m_acquireSemaphores[m_acquireIndex];
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	ps5::perf::Waiting ps5Waiting(ps5::perf::Wait::Display);
+#endif
 	VkResult result = vkAcquireNextImageKHR(m_logicalDevice, m_swapchain, 1'000'000'000, acquireSemaphore, m_imageAvailableFence, &swapchainImageIndex);
 	if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR)
 		m_shouldRecreate = true;

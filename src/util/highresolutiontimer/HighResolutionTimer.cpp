@@ -1,4 +1,7 @@
 #include "util/highresolutiontimer/HighResolutionTimer.h"
+#if defined(__PROSPERO__)
+extern "C" uint64_t cemu_ps5_monotonic_ns(void); // PS5: src/platform/ps5/sys/clock.c
+#endif
 
 HighResolutionTimer HighResolutionTimer::now()
 {
@@ -13,6 +16,9 @@ HighResolutionTimer HighResolutionTimer::now()
     return HighResolutionTimer(nsec);
 #elif BOOST_OS_MACOS
 	return HighResolutionTimer(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW));
+#elif defined(__PROSPERO__)
+	// PS5: nanoseconds from the processor's counter (src/platform/ps5/sys/clock.c), not a system call
+	return HighResolutionTimer(cemu_ps5_monotonic_ns());
 #elif BOOST_OS_BSD
     timespec pc;
     clock_gettime(CLOCK_MONOTONIC, &pc);
@@ -31,8 +37,8 @@ uint64 HighResolutionTimer::m_freq = []() -> uint64 {
 	LARGE_INTEGER freq;
 	QueryPerformanceFrequency(&freq);
 	return (uint64)(freq.QuadPart);
-#elif BOOST_OS_MACOS
-	return 1000000000;
+#elif BOOST_OS_MACOS || defined(__PROSPERO__)
+	return 1000000000; // PS5: nanoseconds; the console's clock_getres gives 81 ns, which is not a tick of the clock
 #elif BOOST_OS_BSD
 	timespec pc;
 	clock_getres(CLOCK_MONOTONIC, &pc);

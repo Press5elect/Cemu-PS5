@@ -3,6 +3,9 @@
 #include "Cafe/Filesystem/fscDeviceHostFS.h"
 
 #include "Common/FileStream.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "CemuVfs.h" // PS5: game folders on network shares
+#endif
 
 /* FSCVirtualFile implementation for HostFS */
 
@@ -121,6 +124,34 @@ bool FSCVirtualFile_Host::fscDirNext(FSCDirEntry* dirEntry)
 	if (m_type != FSC_TYPE_DIRECTORY)
 		return false;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the folder is read once, through the virtual file layer when it is on a network share, and given in the order
+	// of the names (SortByName). One that cannot be listed ends the listing instead of throwing (a USB drive pulled).
+	if (!m_ps5Entries)
+	{
+		m_ps5Entries = std::make_unique<std::vector<std::pair<std::string, std::pair<bool, uint64>>>>();
+		std::vector<ps5::vfs::Entry> entries;
+		std::error_code ec;
+		if (!ps5::vfs::ListFolder(*m_path, entries, ec))
+			cemuLog_log(LogType::Force, "Failed to iterate directory: {} ({})", _pathToUtf8(*m_path), ec.message());
+		ps5::vfs::SortByName(entries);
+		m_ps5Entries->reserve(entries.size());
+		for (auto& e : entries)
+			m_ps5Entries->emplace_back(std::move(e.name), std::make_pair(e.isDirectory, e.size));
+	}
+	if (m_ps5Next >= m_ps5Entries->size())
+		return false;
+	const auto& next = (*m_ps5Entries)[m_ps5Next++];
+	std::string name = next.first;
+	if (name.size() >= sizeof(dirEntry->path) - 1)
+		name.resize(sizeof(dirEntry->path) - 1);
+	strncpy(dirEntry->path, name.data(), sizeof(dirEntry->path));
+	dirEntry->isDirectory = next.second.first;
+	dirEntry->isFile = !next.second.first;
+	dirEntry->fileSize = next.second.first ? 0 : (uint32)next.second.second;
+	return true;
+#else
+
 	if (!m_dirIterator)
 	{
 		// init iterator on first iteration attempt
@@ -155,6 +186,7 @@ bool FSCVirtualFile_Host::fscDirNext(FSCDirEntry* dirEntry)
 
 	(*m_dirIterator)++;
 	return true;
+#endif
 }
 
 FSCVirtualFile* FSCVirtualFile_Host::OpenFile(const fs::path& path, FSC_ACCESS_FLAG accessFlags, sint32& fscStatus)
@@ -203,7 +235,12 @@ FSCVirtualFile* FSCVirtualFile_Host::OpenFile(const fs::path& path, FSC_ACCESS_F
 	if (HAS_FLAG(accessFlags, FSC_ACCESS_FLAG::OPEN_DIR))
 	{
 		std::error_code ec;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: a folder on a network share
+		bool isExistingDir = ps5::vfs::IsVirtual(path) ? ps5::vfs::IsDirectory(path) : fs::is_directory(path, ec);
+#else
 		bool isExistingDir = fs::is_directory(path, ec);
+#endif
 		if (isExistingDir)
 		{
 			FSCVirtualFile_Host* vf = new FSCVirtualFile_Host(FSC_TYPE_DIRECTORY);
@@ -232,6 +269,13 @@ public:
 	bool fscDeviceCreateDir(std::string_view path, void* ctx, sint32* fscStatus) override
 	{
 		fs::path dirPath = _utf8ToPath(path);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (ps5::vfs::IsVirtual(dirPath)) // PS5: a network share is read-only
+		{
+			*fscStatus = ps5::vfs::Exists(dirPath) ? FSC_STATUS_ALREADY_EXISTS : FSC_STATUS_FILE_NOT_FOUND;
+			return false;
+		}
+#endif
 		if (fs::exists(dirPath))
 		{
 			if (!fs::is_directory(dirPath))
@@ -252,6 +296,13 @@ public:
 		*fscStatus = FSC_STATUS_OK;
 		fs::path _path = _utf8ToPath(path);
 		std::error_code ec;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (ps5::vfs::IsVirtual(_path)) // PS5: a network share is read-only
+		{
+			*fscStatus = FSC_STATUS_FILE_NOT_FOUND;
+			return false;
+		}
+#endif
 		if (!fs::exists(_path, ec))
 		{
 			*fscStatus = FSC_STATUS_FILE_NOT_FOUND;
@@ -271,6 +322,13 @@ public:
 		fs::path _srcPath = _utf8ToPath(srcPath);
 		fs::path _dstPath = _utf8ToPath(dstPath);
 		std::error_code ec;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (ps5::vfs::IsVirtual(_srcPath) || ps5::vfs::IsVirtual(_dstPath)) // PS5: a network share is read-only
+		{
+			*fscStatus = FSC_STATUS_FILE_NOT_FOUND;
+			return false;
+		}
+#endif
 		if (!fs::exists(_srcPath, ec))
 		{
 			*fscStatus = FSC_STATUS_FILE_NOT_FOUND;

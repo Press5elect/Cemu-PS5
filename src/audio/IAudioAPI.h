@@ -45,6 +45,9 @@ public:
 		XAudio27,
 		XAudio2,
 		Cubeb,
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		PS5AudioOut, // PS5: the console's AudioOut (audio/PS5AudioAPI.h)
+#endif
 
 		AudioAPIEnd,
 	};
@@ -64,6 +67,11 @@ public:
 	virtual bool FeedBlock(sint16* data) = 0;
 	virtual bool Play() = 0;
 	virtual bool Stop() = 0;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the title is paused (CafeSystem::PauseTitle): silence out, the buffered blocks kept for the
+	// resume, and no underrun counted. Backends without a pause of their own stop and play again.
+	virtual void SetPaused(bool paused) { if (paused) Stop(); else Play(); }
+#endif
 	void SetAudioDelayOverride(uint32 delay);
 	uint32 GetAudioDelay() const;
 

@@ -13,6 +13,11 @@
 
 uint64 s_loggingFlagMask = cemuLog_getFlag(LogType::Force);
 
+#if defined(__PROSPERO__)
+// PS5: no log.txt; Cemu's lines go to the boot log (src/platform/ps5/diag/cemu_log.cpp)
+void CemuPS5_LogText(std::string_view text, bool newLine);
+#endif
+
 class LoggingDispatcher
 {
   private:
@@ -159,6 +164,9 @@ fs::path cemuLog_GetLogFilePath()
 
 void cemuLog_createLogFile(bool triggeredByCrash)
 {
+#if defined(__PROSPERO__)
+	return; // PS5: the boot log is the log file
+#endif
 	std::unique_lock lock(LogContext.log_mutex);
 	if (LogContext.file_stream.is_open())
 		return;
@@ -178,6 +186,10 @@ void cemuLog_createLogFile(bool triggeredByCrash)
 
 void cemuLog_writeLineToLog(std::string_view text, bool date, bool new_line)
 {
+#if defined(__PROSPERO__)
+	CemuPS5_LogText(text, new_line); // PS5: the boot log stamps its lines with the session's time
+	return;
+#endif
 	std::unique_lock lock(LogContext.log_mutex);
 
 	if (date)

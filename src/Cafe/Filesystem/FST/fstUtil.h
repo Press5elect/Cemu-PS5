@@ -320,6 +320,29 @@ public:
 		return true;
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: every node goes; release is called with each file's own data
+	template<typename TFunc>
+	void ps5Clear(TFunc release)
+	{
+		ps5ClearNode(rootNode, release);
+	}
+
+private:
+	template<typename TFunc>
+	void ps5ClearNode(node_t& node, TFunc& release)
+	{
+		for (node_t* subnode : node.subnodes)
+		{
+			ps5ClearNode(*subnode, release);
+			if (subnode->type == NODETYPE_FILE)
+				release(subnode->custom);
+			delete subnode;
+		}
+		node.subnodes.clear();
+	}
+#endif
+
 private:
 	node_t rootNode;
 };

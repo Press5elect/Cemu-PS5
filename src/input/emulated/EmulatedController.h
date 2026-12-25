@@ -72,6 +72,10 @@ public:
 	void add_controller(std::shared_ptr<ControllerBase> controller);
 	void remove_controller(const std::shared_ptr<ControllerBase>& controller);
 	void clear_controllers();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: another DualSense in a controller's place, with its place in the list and its mappings
+	void ps5_replace_controller(const std::shared_ptr<ControllerBase>& old, const std::shared_ptr<ControllerBase>& controller);
+#endif
 	const std::vector<std::shared_ptr<ControllerBase>>& get_controllers() const { return m_controllers; }
 
 	bool is_mapping_down(uint64 mapping) const;

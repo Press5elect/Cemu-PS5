@@ -7,6 +7,12 @@
 #include "config/LaunchSettings.h"
 #include <pugixml.hpp>
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: the frontend's answer to a title that starts another one, or itself again (frontend/GuestRun.cpp): it
+// shuts the title down and starts the other one as it starts every game, with a renderer of its own.
+void CemuPS5_TitleStartsTitle(uint64 titleId);
+#endif
+
 namespace coreinit
 {
 	sint32 ppc_vcprintf_pad(char* strOut, sint32 maxLength, sint32 padLength, char padChar)
@@ -696,10 +702,14 @@ namespace coreinit
 
 	void OSLauncherThread(uint64 titleId)
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		CemuPS5_TitleStartsTitle(titleId);
+#else
 		CafeSystem::ShutdownTitle();
 		CafeSystem::PrepareForegroundTitle(titleId);
 		CafeSystem::RequestRecreateCanvas();
 		CafeSystem::LaunchForegroundTitle();
+#endif
 	}
 
 	void OSShutdownThread(sint32 status)
@@ -738,6 +748,11 @@ namespace coreinit
 		for(uint32 i=0; i<argc; i++)
 			argArray.emplace_back(argv[i]);
 		CafeSystem::SetOverrideArgs(argArray);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: another title started without arguments (the Wii U Menu does it) keeps those of its own cos.xml
+		if (argc == 0 && titleId != CafeSystem::GetForegroundTitleId())
+			CafeSystem::UnsetOverrideArgs();
+#endif
 		// spawn launcher thread (this current thread will be destroyed during relaunch)
 		std::thread launcherThread(OSLauncherThread, titleId);
 		launcherThread.detach();

@@ -3,6 +3,9 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include <span>
+#endif
 
 enum class OnlineAccountError
 {
@@ -90,6 +93,13 @@ public:
 	void SetCountry(uint32 country) { m_country = country; }
 	void SetTimeZoneId(std::string_view timezone_id) { m_timezone_id = timezone_id; }
 	void SetUtcOffset(sint64 utc_offset) { m_utc_offset = utc_offset; }
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5 (src/platform/ps5/frontend/AccountServices.cpp): the name in the account and in its Mii data, which is
+	// where games read it (nn::act::GetMiiName), with the Mii data's checksum made right again
+	void PS5SetProfileName(std::wstring_view name);
+	// A Mii file's data (FFLStoreData, 96 bytes) and the name in it; false when it is not a Mii's
+	bool PS5SetMii(std::span<const uint8> mii);
+#endif
 
 	// this will always return at least one account (default one)
 	static const std::vector<Account>& RefreshAccounts();

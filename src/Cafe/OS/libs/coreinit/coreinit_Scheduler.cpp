@@ -1,7 +1,17 @@
 #include "Cafe/OS/common/OSCommon.h"
 #include "coreinit_Scheduler.h"
 
+#if defined(__PROSPERO__) && !defined(CEMU_DEBUG_ASSERT)
+// PS5: the count is read by debug asserts alone, and a thread_local is a call into the runtime on the console
+static struct
+{
+	void operator++(int) {}
+	void operator--(int) {}
+	operator sint32() const { return 0; }
+} s_schedulerLockCount;
+#else
 thread_local sint32 s_schedulerLockCount = 0;
+#endif
 
 #if BOOST_OS_WINDOWS
 #include <synchapi.h>
@@ -11,9 +21,39 @@ CRITICAL_SECTION s_csSchedulerLock;
 pthread_mutex_t s_ptmSchedulerLock;
 #endif
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: the console's mutex goes to sleep in the kernel as soon as it is found taken, and its holder then has
+// to wake it: two system calls for a lock that is held for well under a microsecond and that all three cores
+// take at every thread switch (10% of the busiest core's time in the profile of 2026-12-24). So a thread
+// that finds it taken first watches s_ps5SchedulerHeld, which only reads, and takes the lock as it comes free.
+static std::atomic<bool> s_ps5SchedulerHeld{false};
+
+static void __OSPS5LockSchedulerSlow()
+{
+	constexpr uint32 kLooksPerClock = 16;
+	const uint64 start = PPCTimer_getRawTsc();
+	const uint64 budget = PPCTimer_microsecondsToTsc(10);
+	do
+	{
+		for (uint32 i = 0; i < kLooksPerClock; i++)
+		{
+			if (!s_ps5SchedulerHeld.load(std::memory_order_relaxed) && pthread_mutex_trylock(&s_ptmSchedulerLock) == 0)
+				return;
+			_mm_pause();
+		}
+	}
+	while (PPCTimer_getRawTsc() - start < budget);
+	pthread_mutex_lock(&s_ptmSchedulerLock); // the holder is not running: asleep until it is done
+}
+#endif
+
 void __OSLockScheduler(void* obj)
 {
-#if BOOST_OS_WINDOWS
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (pthread_mutex_trylock(&s_ptmSchedulerLock) != 0)
+		__OSPS5LockSchedulerSlow();
+	s_ps5SchedulerHeld.store(true, std::memory_order_relaxed);
+#elif BOOST_OS_WINDOWS
 	EnterCriticalSection(&s_csSchedulerLock);
 #else
 	pthread_mutex_lock(&s_ptmSchedulerLock);
@@ -37,6 +77,9 @@ bool __OSTryLockScheduler(void* obj)
 #endif
 	if (r)
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		s_ps5SchedulerHeld.store(true, std::memory_order_relaxed);
+#endif
 		s_schedulerLockCount++;
 		return true;
 	}
@@ -50,6 +93,9 @@ void __OSUnlockScheduler(void* obj)
 #if BOOST_OS_WINDOWS
 	LeaveCriticalSection(&s_csSchedulerLock);
 #else
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	s_ps5SchedulerHeld.store(false, std::memory_order_relaxed);
+#endif
 	pthread_mutex_unlock(&s_ptmSchedulerLock);
 #endif
 }

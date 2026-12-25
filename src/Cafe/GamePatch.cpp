@@ -3,6 +3,10 @@
 #include "Cafe/HW/Espresso/Interpreter/PPCInterpreterInternal.h"
 #include "CafeSystem.h"
 #include "config/ActiveSettings.h" // Selectively add some patches based on network settings.
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/OS/RPL/rpl_structs.h"
+#include "platform/ps5/storage/MiiFiles.h"
+#endif
 
 void hleExport_breathOfTheWild_busyLoop(PPCInterpreter_t* hCPU)
 {
@@ -518,6 +522,23 @@ void GamePatch_scan()
 		memory_writeU32(hleAddr + 0x40, 0x38600001);
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the titles that crash without the Wii U's Mii files (MiiFiles.h). The community patch for them,
+	// when it is on, writes the same instruction after this.
+	for (const RPLModule* module : RPLLoader_GetModuleList())
+	{
+		const uint32 address = ps5::mii::MiiCheckAddress(module->patchCRC);
+		if (!address)
+			continue;
+		if (ps5::mii::HasMiiFiles(ActiveSettings::GetMlcPath()))
+		{
+			cemuLog_log(LogType::Force, "Mii files: all four are there, so the title's own Mii check runs");
+			continue;
+		}
+		memory_writeU32(address, ps5::mii::kSkipMiiCheck);
+		cemuLog_log(LogType::Force, "Mii files: missing, so the title's Mii check at 0x{:08x} is skipped (it would crash)", address);
+	}
+#endif
 	uint32 hleInstallEnd = GetTickCount();
 	cemuLog_log(LogType::Force, "HLE scan time: {}ms", hleInstallEnd-hleInstallStart);
 }

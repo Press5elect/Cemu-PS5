@@ -207,6 +207,29 @@ extern uint64 ppcMainThreadDECCycleStart; // at which cycle the dec register was
 void PPCTimer_init();
 void PPCTimer_waitForInit();
 uint64 PPCTimer_getFromRDTSC();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void PPCTimer_ps5Freeze(bool frozen); // PS5: the guest clock stands still while the title is paused
+
+// PS5: the last library calls of each core, for the crash report (PPCInterpreterHLE.cpp)
+struct PS5LibCall
+{
+	uint32 address; // of the library function's entry (rplSymbolStorage names it)
+	uint32 lr;
+	uint32 r1; // the caller's stack: which guest thread
+	uint32 r3, r4, r5;
+	uint32 result; // r3 after the call
+	uint32 returned;
+};
+struct PS5LibCallToken
+{
+	uint32 core = ~0u;
+	uint32 number = 0;
+};
+constexpr uint32 kPS5LibCallCount = 128;
+PS5LibCallToken PPCInterpreter_ps5LibCallBegin(const PPCInterpreter_t* hCPU);
+void PPCInterpreter_ps5LibCallEnd(PS5LibCallToken token, const PPCInterpreter_t* hCPU);
+bool PPCInterpreter_ps5GetLibCall(uint32 core, uint32 back, PS5LibCall& call);
+#endif
 
 uint64 PPCTimer_microsecondsToTsc(uint64 us);
 uint64 PPCTimer_tscToMicroseconds(uint64 us);

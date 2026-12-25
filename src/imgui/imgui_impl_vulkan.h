@@ -62,6 +62,14 @@ IMGUI_IMPL_API void     ImGui_ImplVulkan_SetMinImageCount(uint32_t min_image_cou
 IMGUI_IMPL_API ImTextureID    ImGui_ImplVulkan_AddTexture(VkSampler sampler, VkImageView image_view, VkImageLayout image_layout);
 IMGUI_IMPL_API ImTextureID ImGui_ImplVulkan_GenerateTexture(VkCommandBuffer commandBuffer, const std::vector<uint8>& data, const Vector2i& size);
 IMGUI_IMPL_API void ImGui_ImplVulkan_DeleteTexture(ImTextureID id);
+#if defined(__PROSPERO__)
+// PS5: the launcher's textures (src/platform/ps5/vulkan/RendererAccess.cpp): the upload buffer freed once
+// the copy has run, and a texture deleted with its record (DeleteTexture keeps the record)
+IMGUI_IMPL_API void ImGui_ImplVulkan_FreeTextureUpload(ImTextureID id);
+IMGUI_IMPL_API void ImGui_ImplVulkan_DestroyTexture(ImTextureID id);
+// PS5: whether the font texture exists (false after ImGui_ImplVulkan_Shutdown, until CreateFontsTexture)
+IMGUI_IMPL_API bool ImGui_ImplVulkan_HasFontTexture();
+#endif
 
 
 //-------------------------------------------------------------------------

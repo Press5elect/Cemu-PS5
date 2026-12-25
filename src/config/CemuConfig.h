@@ -94,6 +94,9 @@ enum UpscalingFilter
 	kBicubicFilter,
 	kBicubicHermiteFilter,
 	kNearestNeighborFilter,
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	kPS5Fsr1Filter, // PS5: AMD FSR 1 (RendererOutputShader::ps5GetFsr1Shader)
+#endif
 };
 
 enum FullscreenScaling
@@ -388,6 +391,18 @@ struct fmt::formatter<CrashDump> : formatter<string_view> {
 };
 #endif
 
+
+// PS5: the values of Settings a game can have its own of; set while such a game runs (frontend/LauncherConfig.cpp)
+struct PS5GlobalValues
+{
+	bool asyncCompile;
+	sint32 upscaleFilter = 0;
+	sint32 audioDelay;
+	AudioChannels tvChannels;
+	sint32 tvVolume, padVolume;
+	std::wstring tvDevice, padDevice;
+};
+extern const PS5GlobalValues* g_ps5GlobalValues;
 
 struct CemuConfig
 {

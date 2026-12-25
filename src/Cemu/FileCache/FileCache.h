@@ -2,6 +2,13 @@
 
 #include <mutex>
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+namespace ps5::storage
+{
+	class CacheFile;
+}
+#endif
+
 class FileCache
 {
 public:
@@ -80,7 +87,12 @@ private:
 	void _addFileInternal(uint64 name1, uint64 name2, const uint8* fileData, sint32 fileSize, bool noCompression);
 	bool _getFileDataInternal(const FileTableEntry* entry, std::vector<uint8>& dataOut);
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the writes gathered in memory and written by a thread of their own (src/platform/ps5/storage/CacheFile.h)
+	ps5::storage::CacheFile* fileStream{};
+#else
 	class FileStream* fileStream{};
+#endif
 	uint64 dataOffset{};
 	uint32 extraVersion{};
 	// file table

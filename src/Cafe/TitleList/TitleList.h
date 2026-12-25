@@ -30,6 +30,11 @@ public:
 	static bool IsScanning(); // returns true if async refresh is currently active
 	static void WaitForMandatoryScan(); // wait for current scan result if no cached info is available
 	static void AddTitleFromPath(fs::path path);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	static void JoinRefresh(); // PS5: waits for the refresh thread, and the cache it stores, to end
+	// PS5: what the last whole scan found and could not list, with the reason (TitleInfo::PS5WhyNotUsable)
+	static std::vector<std::pair<fs::path, std::string>> PS5NotListed();
+#endif
 
 	static uint64 RegisterCallback(void(*cb)(CafeTitleListCallbackEvent* evt, void* ctx), void* ctx); // on register, the callback will be invoked for every already known title
 	static void UnregisterCallback(uint64 id);

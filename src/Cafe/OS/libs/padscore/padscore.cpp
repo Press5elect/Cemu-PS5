@@ -427,6 +427,13 @@ void padscoreExport_KPADSetConnectCallback(PPCInterpreter_t* hCPU)
 }
 
 uint64 g_kpadLastRead[InputManager::kMaxWPADControllers] = {0};
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: told of each KPADRead (the channel, whether a Wii controller is on it, the buttons held), so the
+// boot log can say once a channel that the game reads it and once that a press reached it, as for the
+// GamePad (vpad.cpp); set by the frontend's game session
+void (*g_ps5KpadReadHook)(uint32 channel, bool controller, uint32 hold) = nullptr;
+#endif
 bool g_kpadIsInited = true;
 
 sint32 _KPADRead(uint32 channel, KPADStatus_t* samplingBufs, uint32 length, betype<KPAD_ERROR>* errResult)
@@ -447,6 +454,10 @@ sint32 _KPADRead(uint32 channel, KPADStatus_t* samplingBufs, uint32 length, bety
 	}
 
 	const auto controller = InputManager::instance().get_wpad_controller(channel);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (!controller && g_ps5KpadReadHook)
+		g_ps5KpadReadHook(channel, false, 0); // PS5: the game reads a Wii controller no player has
+#endif
 	if (!controller)
 	{
 		if (errResult)
@@ -477,6 +488,10 @@ sint32 _KPADRead(uint32 channel, KPADStatus_t* samplingBufs, uint32 length, bety
 		const auto btn_repeat = padscore::g_padscore.controller_data[channel].btn_repeat;
 		controller->KPADRead(*samplingBufs, btn_repeat);
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (g_ps5KpadReadHook)
+		g_ps5KpadReadHook(channel, true, samplingBufs->hold);
+#endif
 
 	if (errResult)
 		*errResult = KPAD_ERROR::NONE;
@@ -791,6 +806,28 @@ namespace padscore
 		void RPLMapped() override
 		{
 			s_padscoreStaticData.Allocate();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			// PS5: many titles run in one process. What the last one registered here (its callbacks are
+			// addresses in its own code) must not be called in the next one's memory.
+			for (auto& data : g_padscore.controller_data)
+				data = {};
+			g_padscore.kpad_initialized = false;
+			g_padscore.max_controllers = kWPADMaxControllers;
+			g_kpad_ringbuffer = nullptr;
+			g_kpad_ringbuffer_length = 0;
+			g_wpad_callback_by_kpad = false;
+			g_wpad_state = kWPADStateMaster;
+			std::fill(std::begin(g_kpadLastRead), std::end(g_kpadLastRead), 0);
+			// and the title is told of the controllers that are there
+			for (uint32 i = 0; i < InputManager::kMaxWPADControllers; i++)
+			{
+				if (const auto controller = InputManager::instance().get_wpad_controller(i))
+				{
+					controller->m_status = WPADController::ConnectCallbackStatus::ReportConnect;
+					controller->m_extension_status = WPADController::ConnectCallbackStatus::ReportConnect;
+				}
+			}
+#endif
 			cafeExportRegister("padscore", WPADIsMplsAttached, LogType::InputAPI);
 			cafeExportRegister("padscore", WPADGetAccGravityUnit, LogType::InputAPI);
 

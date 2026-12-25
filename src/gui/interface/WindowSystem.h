@@ -12,6 +12,7 @@ namespace WindowSystem
 			Wayland,
 			Cocoa,
 			Windows,
+			PS5Display, // PS5: the console's one display, through VK_KHR_display (src/platform/ps5)
 		} backend;
 		void* display = nullptr;
 		void* surface = nullptr;

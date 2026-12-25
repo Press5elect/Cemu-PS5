@@ -4,6 +4,9 @@
 #include "util/helpers/helpers.h"
 
 #include <zarchive/zarchivereader.h>
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "CemuVfs.h" // PS5: game folders on network shares and USB drives
+#endif
 
 bool sTLInitialized{ false };
 fs::path sTLCacheFilePath;
@@ -128,6 +131,17 @@ void CafeTitleList::StoreCacheFile()
 			titleInfoNode.append_child("sub_path").append_child(pugi::node_pcdata).set_value(_pathToUtf8(info.subPath).c_str());
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the console's internal NVMe: written only when what the cache holds changed
+	{
+		std::ostringstream serialized;
+		doc.save(serialized, " ", 1, pugi::xml_encoding::encoding_utf8);
+		const std::string text = serialized.str();
+		auto onDisk = FileStream::LoadIntoMemory(sTLCacheFilePath);
+		if (onDisk && onDisk->size() == text.size() && std::equal(text.begin(), text.end(), onDisk->begin()))
+			return;
+	}
+#endif
 	fs::path tmpPath = fs::path(sTLCacheFilePath.parent_path()).append(fmt::format("{}__tmp", _pathToUtf8(sTLCacheFilePath.filename())));
 	std::ofstream fileOut(tmpPath, std::ios::out | std::ios::binary | std::ios::trunc);
 	if (!fileOut.is_open())
@@ -188,6 +202,18 @@ bool CafeTitleList::IsScanning()
 	return sTLRefreshWorkerActive;
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: the title closes only after the refresh thread ended, so the cache is never left half written
+void CafeTitleList::JoinRefresh()
+{
+	std::unique_lock _lock(sTLMutex);
+	std::thread worker = std::move(sTLRefreshWorker);
+	_lock.unlock();
+	if (worker.joinable())
+		worker.join();
+}
+#endif
+
 void CafeTitleList::WaitForMandatoryScan()
 {
 	if (!sTLIsScanMandatory)
@@ -210,13 +236,63 @@ void _RemoveTitleFromMultimap(TitleInfo* titleInfo)
 	cemu_assert_suspicious();
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: Cemu passes over what it can't use without a word. A player who misses a game gets the reason: in the log, and
+// in the launcher's library, which has the list of the last scan that ran to its end.
+namespace
+{
+	class PS5LeftOut
+	{
+	public:
+		using List = std::vector<std::pair<fs::path, std::string>>;
+
+		void ScanBegins()
+		{
+			std::lock_guard lock(m_mutex);
+			m_scan.clear();
+		}
+		void ScanEnds()
+		{
+			std::lock_guard lock(m_mutex);
+			m_last = m_scan;
+		}
+		void Add(const fs::path& path, const TitleInfo& title)
+		{
+			const std::string why = title.PS5WhyNotUsable();
+			cemuLog_log(LogType::Force, "Not in the library: {} ({})", _pathToUtf8(path), why);
+			std::lock_guard lock(m_mutex);
+			m_scan.emplace_back(path, why);
+		}
+		List Last()
+		{
+			std::lock_guard lock(m_mutex);
+			return m_last;
+		}
+
+	private:
+		std::mutex m_mutex;
+		List m_scan, m_last;
+	} s_ps5LeftOut;
+}
+
+std::vector<std::pair<fs::path, std::string>> CafeTitleList::PS5NotListed()
+{
+	return s_ps5LeftOut.Last();
+}
+#endif
+
 // check if path is a valid title and if it is, permanently add it to the title list
 // in the special case that path points to a WUA file, all contained titles will be added
 void CafeTitleList::AddTitleFromPath(fs::path path)
 {
 	if (path.has_extension() && boost::iequals(_pathToUtf8(path.extension()), ".wua"))
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: a .wua on a network share is read through the virtual file layer
+		ZArchiveReader* zar = ps5::vfs::IsVirtual(path) ? ps5::vfs::OpenZArchive(path) : ZArchiveReader::OpenFromFile(path);
+#else
 		ZArchiveReader* zar = ZArchiveReader::OpenFromFile(path);
+#endif
 		if (!zar)
 		{
 			cemuLog_log(LogType::Force, "Found {} but it is not a valid Wii U archive file", _pathToUtf8(path));
@@ -244,7 +320,12 @@ void CafeTitleList::AddTitleFromPath(fs::path path)
 			if (titleInfo->IsValid())
 				AddDiscoveredTitle(titleInfo);
 			else
+			{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				s_ps5LeftOut.Add(path / dirEntry.name, *titleInfo);
+#endif
 				delete titleInfo;
+			}
 		}
 		delete zar;
 		return;
@@ -253,7 +334,12 @@ void CafeTitleList::AddTitleFromPath(fs::path path)
 	if (titleInfo->IsValid())
 		AddDiscoveredTitle(titleInfo);
 	else
+	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		s_ps5LeftOut.Add(path, *titleInfo);
+#endif
 		delete titleInfo;
+	}
 }
 
 bool CafeTitleList::RefreshWorkerThread()
@@ -262,6 +348,9 @@ bool CafeTitleList::RefreshWorkerThread()
 	while (sTLRefreshRequests.load())
 	{
 		sTLRefreshRequests.store(0);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		s_ps5LeftOut.ScanBegins();
+#endif
 		// create copies of all the paths
 		sTLMutex.lock();
 		fs::path mlcPath = sTLMLCPath;
@@ -273,17 +362,54 @@ bool CafeTitleList::RefreshWorkerThread()
 		sTLMutex.unlock();
 		// scan game paths
 		for (auto& it : gamePaths)
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		{
+			// PS5: a game folder on a network share that does not answer now keeps the titles found there before
+			// (they stay listed, and the cache is not written without them); a game folder on a share that answers
+			// is scanned as any other
+			if (ps5::vfs::IsVirtual(it) || _pathToUtf8(it).rfind("/smb/", 0) == 0) // mounted, or a share that was not mounted at this start
+			{
+				std::vector<ps5::vfs::Entry> probe;
+				std::error_code probeError;
+				if (!ps5::vfs::ListFolder(it, probe, probeError))
+				{
+					const std::string root = _pathToUtf8(it);
+					const size_t before = sTLListPending.size();
+					std::erase_if(sTLListPending, [&](TitleInfo* title) {
+						const std::string path = _pathToUtf8(title->GetPath());
+						return path == root || (path.size() > root.size() && path.compare(0, root.size(), root) == 0 && path[root.size()] == '/');
+					});
+					cemuLog_log(LogType::Force, "Title list: the game folder {} on a network share could not be read; its {} titles are kept",
+								root, before - sTLListPending.size());
+					continue;
+				}
+			}
 			ScanGamePath(it);
+		}
+#else
+			ScanGamePath(it);
+#endif
 		// scan MLC
 		if (!mlcPath.empty())
 		{
 			std::error_code ec;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			// PS5: an MLC on a USB drive: a drive pulled during the scan ends it instead of throwing
+			std::vector<ps5::vfs::Entry> entries;
+			ps5::vfs::ListFolder(mlcPath / "usr/title", entries, ec);
+			for (auto& it : entries)
+			{
+				if (it.isDirectory)
+					ScanMLCPath(it.path);
+			}
+#else
 			for (auto& it : fs::directory_iterator(mlcPath / "usr/title", ec))
 			{
 				if (!it.is_directory(ec))
 					continue;
 				ScanMLCPath(it.path());
 			}
+#endif
 			ScanMLCPath(mlcPath / "sys/title/00050010");
 			ScanMLCPath(mlcPath / "sys/title/00050030");
 		}
@@ -308,6 +434,9 @@ bool CafeTitleList::RefreshWorkerThread()
 		}
 		sTLListPending.clear();
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	s_ps5LeftOut.ScanEnds();
+#endif
 	sTLMutex.lock();
 	sTLRefreshWorkerActive = false;
 	// send notification that scanning finished
@@ -354,6 +483,22 @@ void CafeTitleList::ScanGamePath(const fs::path& path)
 	std::vector<fs::path> dirsInDirectory;
 	bool hasContentFolder = false, hasCodeFolder = false, hasMetaFolder = false;
 	std::error_code ec;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: a game folder on a network share is listed through the virtual file layer; one on a USB drive without
+	// throwing when the drive is pulled during the scan
+	std::vector<ps5::vfs::Entry> ps5Entries;
+	ps5::vfs::ListFolder(path, ps5Entries, ec);
+	for (auto& it : ps5Entries)
+	{
+		if (!it.isDirectory)
+		{
+			filesInDirectory.emplace_back(it.path);
+		}
+		else
+		{
+			dirsInDirectory.emplace_back(it.path);
+			std::string dirName = _pathToUtf8(it.path.filename());
+#else
 	for (auto& it : fs::directory_iterator(path, ec))
 	{		
 		if (it.is_regular_file(ec))
@@ -364,6 +509,7 @@ void CafeTitleList::ScanGamePath(const fs::path& path)
 		{
 			dirsInDirectory.emplace_back(it.path());
 			std::string dirName = _pathToUtf8(it.path().filename());
+#endif
 			if (boost::iequals(dirName, "content"))
 				hasContentFolder = true;
 			else if (boost::iequals(dirName, "code"))
@@ -390,7 +536,12 @@ void CafeTitleList::ScanGamePath(const fs::path& path)
 		if (titleInfo->IsValid())
 			AddDiscoveredTitle(titleInfo);
 		else
+		{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			s_ps5LeftOut.Add(path, *titleInfo);
+#endif
 			delete titleInfo;
+		}
 		// if there are other folders besides content/code/meta then traverse those
 		if (dirsInDirectory.size() > 3)
 		{
@@ -415,10 +566,21 @@ void CafeTitleList::ScanGamePath(const fs::path& path)
 void CafeTitleList::ScanMLCPath(const fs::path& path)
 {
 	std::error_code ec;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: an MLC on a USB drive: a drive pulled during the scan ends it instead of throwing
+	std::vector<ps5::vfs::Entry> ps5Entries;
+	ps5::vfs::ListFolder(path, ps5Entries, ec);
+	for (auto& ps5Entry : ps5Entries)
+	{
+		if (!ps5Entry.isDirectory)
+			continue;
+		const fs::directory_entry it(ps5Entry.path, ec);
+#else
 	for (auto& it : fs::directory_iterator(path, ec))
 	{
 		if (!it.is_directory())
 			continue;
+#endif
 		// only scan directories which match the title id naming scheme
 		std::string dirName = _pathToUtf8(it.path().filename());
 		if(dirName.size() != 8)
@@ -436,9 +598,13 @@ void CafeTitleList::ScanMLCPath(const fs::path& path)
 		if(containsNoHexCharacter)
 			continue;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (PS5TitleFolders(it.path()).Complete())
+#else
 		if (fs::is_directory(it.path() / "code", ec) &&
 			fs::is_directory(it.path() / "content", ec) &&
 			fs::is_directory(it.path() / "meta", ec))
+#endif
 		{
 			TitleInfo* titleInfo = new TitleInfo(it);
 			if (titleInfo->IsValid() && titleInfo->ParseXmlInfo())

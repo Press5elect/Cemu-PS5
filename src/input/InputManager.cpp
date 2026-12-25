@@ -12,6 +12,9 @@
 #ifdef HAS_SDL
 #include "input/api/SDL/SDLControllerProvider.h"
 #endif
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "input/api/PS5Pad/PS5PadControllerProvider.h"
+#endif
 
 #include "input/api/Keyboard/KeyboardControllerProvider.h"
 #include "input/api/DSU/DSUControllerProvider.h"
@@ -47,6 +50,9 @@ InputManager::InputManager()
 #endif
 #ifdef HAS_SDL
 	create_provider<SDLControllerProvider>();
+#endif
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	create_provider<PS5PadControllerProvider>(); // PS5: the console's DualSense controllers
 #endif
 #if HAS_XINPUT
 	create_provider<XInputControllerProvider>();
@@ -269,7 +275,11 @@ bool InputManager::save(size_t player_index, std::string_view filename)
 		emulated_controller->type_string()
 	}.c_str());
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if(!is_default_file && !ps5_is_game_controllers(filename)) // the named profile in use keeps its name
+#else
 	if(!is_default_file)
+#endif
 		emulated_controller->m_profile_name = std::string{filename};
 
 	if (emulated_controller->has_profile_name())

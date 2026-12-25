@@ -6,7 +6,8 @@
 #include "wglext.h"
 #endif
 
-#if ( BOOST_OS_LINUX || BOOST_OS_BSD ) > 0
+// PS5: no X11/GLX on the console (the compiler also defines __FreeBSD__)
+#if ( BOOST_OS_LINUX || BOOST_OS_BSD ) > 0 && !defined(__PROSPERO__)
 
 // from Xlib
 #define Bool int

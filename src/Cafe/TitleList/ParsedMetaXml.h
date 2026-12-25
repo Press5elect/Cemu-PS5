@@ -17,6 +17,11 @@ struct ParsedMetaXml
 	std::array<std::string, 12> m_publisher;
 
 	uint32 m_olv_accesskey;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the controllers the game supports (above 0: yes), for the launcher
+	uint32 m_drc_use{0};		// the GamePad
+	uint32 m_ext_dev_urcc{0}; // the Wii U Pro Controller
+#endif
 
 	std::string GetShortName(CafeConsoleLanguage languageId) const
 	{
@@ -110,6 +115,12 @@ struct ParsedMetaXml
 			}
 			else if (boost::starts_with(name, L"olv_accesskey"))
 				parsedMetaXml->m_olv_accesskey = child.text().as_uint(-1);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			else if (name == "drc_use")
+				parsedMetaXml->m_drc_use = child.text().as_uint();
+			else if (name == "ext_dev_urcc")
+				parsedMetaXml->m_ext_dev_urcc = child.text().as_uint();
+#endif
 		}
 		if (parsedMetaXml->m_title_id == 0)
 		{

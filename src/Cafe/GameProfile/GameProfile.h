@@ -10,11 +10,15 @@ struct gameProfileIntegerOption_t
 class GameProfile
 {
 	friend class GameProfileWindow;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the Game Settings pages change a profile as Cemu's window does (frontend/GameSettingsServices.cpp)
+	friend class GameProfilePS5;
+#endif
 
 public:
 	static const uint32 kThreadQuantumDefault = 45000;
 
-	bool Load(uint64_t title_id);
+	bool Load(uint64_t title_id, bool shippedOnly = false); // PS5: shippedOnly: gameProfiles/default/ only
 	void Save(uint64_t title_id);
 	void ResetOptional();
 	void Reset();

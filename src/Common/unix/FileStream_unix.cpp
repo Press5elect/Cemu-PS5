@@ -1,5 +1,9 @@
 #include "Common/unix/FileStream_unix.h"
 #include <cstdarg>
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "CemuVfs.h" // PS5: files on network shares
+#include "ps5_vfs.h"
+#endif
 
 fs::path findPathCI(const fs::path& path)
 {
@@ -82,6 +86,13 @@ std::optional<std::vector<uint8>> FileStream::LoadIntoMemory(const fs::path& pat
 void FileStream::SetPosition(uint64 pos)
 {
 	cemu_assert(m_isValid);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (m_ps5Vfs) // PS5: a file on a share
+	{
+		m_ps5VfsPos = pos;
+		return;
+	}
+#endif
 	if (m_prevOperationWasWrite)
 		m_fileStream.seekp((std::streampos)pos);
 	else
@@ -91,6 +102,10 @@ void FileStream::SetPosition(uint64 pos)
 uint64 FileStream::GetSize()
 {
 	cemu_assert(m_isValid);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (m_ps5Vfs) // PS5: a file on a share
+		return (uint64)std::max<int64_t>(m_ps5Vfs->size(), 0);
+#endif
 	auto currentPos = m_fileStream.tellg();
 	m_fileStream.seekg(0, std::ios::end);
 	auto fileSize = m_fileStream.tellg();
@@ -116,11 +131,25 @@ void FileStream::extract(std::vector<uint8>& data)
 
 void FileStream::Flush()
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (m_ps5Vfs) // PS5: a file on a share is read-only
+		return;
+#endif
     m_fileStream.flush();
 }
 
 uint32 FileStream::readData(void* data, uint32 length)
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (m_ps5Vfs) // PS5: a file on a share
+	{
+		int64_t got = m_ps5Vfs->read_at(data, length, m_ps5VfsPos);
+		if (got <= 0)
+			return 0;
+		m_ps5VfsPos += (uint64)got;
+		return (uint32)got;
+	}
+#endif
 	SyncReadWriteSeek(false);
 	m_fileStream.read((char*)data, length);
 	size_t bytesRead = m_fileStream.gcount();
@@ -161,6 +190,10 @@ bool FileStream::readLine(std::string& line)
 
 sint32 FileStream::writeData(const void* data, sint32 length)
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (m_ps5Vfs) // PS5: a file on a share is read-only
+		return 0;
+#endif
 	SyncReadWriteSeek(true);
 	m_fileStream.write((const char*)data, length);
 	return length;
@@ -203,6 +236,9 @@ void FileStream::writeLine(const char* str)
 
 FileStream::~FileStream()
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	delete m_ps5Vfs; // PS5: a file on a share
+#endif
 	if (m_isValid)
 	{
 		m_fileStream.close();
@@ -212,6 +248,16 @@ FileStream::~FileStream()
 
 FileStream::FileStream(const fs::path& path, bool isOpen, bool isWriteable)
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: a file on a network share is opened through the virtual file layer, for reading only
+	if (ps5::vfs::IsVirtual(path))
+	{
+		if (isOpen && !isWriteable)
+			m_ps5Vfs = ps5::vfs::OpenReader(path).release();
+		m_isValid = m_ps5Vfs != nullptr;
+		return;
+	}
+#endif
 	fs::path CIPath = findPathCI(path);
 	if (isOpen)
 	{
@@ -259,6 +305,19 @@ bool FileStream::WriteFileAtomic(const fs::path& path, std::span<uint8> fileData
 	}
 	fsAlt->Flush();
 	delete fsAlt;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: on a USB drive (exFAT) the old file is moved aside first: a rename onto it can report success and keep it
+	if (ps5::vfs::NeedsMoveAside(path))
+	{
+		if (!ps5::vfs::ReplaceFile(altPath, path, ec))
+		{
+			cemuLog_log(LogType::Force, "Failed to replace file {}, error {}", _pathToUtf8(path), ec.message());
+			fs::remove(altPath, ec);
+			return false;
+		}
+		return true;
+	}
+#endif
 	fs::rename(altPath, path, ec);
 	if (ec)
 	{

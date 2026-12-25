@@ -117,6 +117,12 @@ public:
 		return m_count == 0;
 	}
 
+	// PS5: for a loop that watches the count without the lock: read from memory each time
+	bool isZeroNow() const
+	{
+		return __atomic_load_n(&m_count, __ATOMIC_ACQUIRE) == 0;
+	}
+
 private:
 	std::mutex m_mutex;
 	std::condition_variable m_condition;

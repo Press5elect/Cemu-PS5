@@ -42,6 +42,14 @@ public:
 		   std::set<fs::path>& failedWriteAccess);
 
 	static void Init();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: Settings > Folders > Data Folder, while no title runs (every user keeps no path, but asks for it)
+	static void PS5SetDataFolder(const fs::path& userDataPath, const fs::path& cachePath)
+	{
+		s_user_data_path = userDataPath;
+		s_cache_path = cachePath;
+	}
+#endif
 
 	[[nodiscard]] static fs::path GetExecutablePath() { return s_executable_path; }
 	[[nodiscard]] static fs::path GetExecutableFilename() { return s_executable_filename; }

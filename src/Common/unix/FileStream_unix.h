@@ -57,5 +57,10 @@ class FileStream
 	bool m_isValid{};
 	std::fstream m_fileStream;
 	bool m_prevOperationWasWrite{false};
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: a file on a network share (src/platform/ps5/vfs/CemuVfs.h), read by position; read-only
+	class ps5vfs_reader* m_ps5Vfs{};
+	uint64 m_ps5VfsPos{0};
+#endif
 
 };

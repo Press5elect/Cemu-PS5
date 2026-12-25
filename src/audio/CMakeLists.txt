@@ -30,6 +30,16 @@ if(ENABLE_CUBEB)
 	#add_compile_definitions(HAS_CUBEB)
 endif()
 
+if(CEMU_PS5 OR CEMU_GUEST_TEST_HOST)
+	# PS5: the console's AudioOut (PS5AudioAPI.h); the stream logic is the port's (host-tested)
+	target_sources(CemuAudio PRIVATE
+		PS5AudioAPI.cpp
+		PS5AudioAPI.h
+		../platform/ps5/audio/AudioStream.cpp
+		../platform/ps5/audio/AudioStream.h
+	)
+endif()
+
 target_include_directories(CemuAudio PUBLIC "../")
 
 target_link_libraries(CemuAudio PRIVATE

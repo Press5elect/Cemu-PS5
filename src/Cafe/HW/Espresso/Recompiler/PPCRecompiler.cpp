@@ -19,6 +19,9 @@
 #include "BackendAArch64/BackendAArch64.h"
 #endif
 #include "util/highresolutiontimer/HighResolutionTimer.h"
+#if defined(__PROSPERO__)
+#include "platform/ps5/diag/Profiler.h" // PS5: Debug > CPU Profiler names the game's functions
+#endif
 
 #define PPCREC_FORCE_SYNCHRONOUS_COMPILATION	0 // if 1, then function recompilation will block and execute on the thread that called PPCRecompiler_visitAddressNoBlock
 #define PPCREC_LOG_RECOMPILATION_RESULTS		0
@@ -421,6 +424,9 @@ bool PPCRecompiler_makeRecompiledFunctionActive(uint32 initialEntryPoint, PPCFun
 	{
 		r.storedRange = s_ppcRecompilerState.functionStorage.storeRange(ppcRecFunc, r.ppcAddress, r.ppcAddress + r.ppcSize);
 	}
+#if defined(__PROSPERO__)
+	ps5::profiler::GameFunctionMade(ppcRecFunc->x86Code, ppcRecFunc->x86Size, ppcRecFunc->ppcAddress);
+#endif
 	s_ppcRecompilerState.recompilerSpinlock.unlock();
 	return true;
 }
@@ -566,6 +572,35 @@ bool PPCRecompiler_findFuncRanges(uint32 addr, ppcRecompilerFuncRange* rangesOut
 		return false;
 	return true;
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: from a signal handler (the crash report): try_lock only, the storage scanned without allocating
+int PPCRecompiler_ps5FindFunctionByHostAddress(uintptr_t hostAddress, uint32* ppcAddress, uint32* ppcSize, uintptr_t* hostCode, size_t* hostSize)
+{
+	if (!s_ppcRecompilerState.initialized.load(std::memory_order_relaxed))
+		return -2;
+	bool locked = false;
+	for (int attempt = 0; attempt < 1000 && !locked; attempt++)
+		locked = s_ppcRecompilerState.recompilerSpinlock.try_lock();
+	if (!locked)
+		return -1;
+	uint32 rangeStart = 0, rangeEnd = 0;
+	PPCRecFunction_t* func = nullptr;
+	const bool found = s_ppcRecompilerState.functionStorage.findFirstByData([hostAddress](const PPCRecFunction_t* f) {
+		const uintptr_t code = (uintptr_t)f->x86Code;
+		return code != 0 && hostAddress >= code && hostAddress - code < f->x86Size;
+	}, rangeStart, rangeEnd, func);
+	if (found)
+	{
+		*ppcAddress = func->ppcAddress;
+		*ppcSize = func->ppcSize;
+		*hostCode = (uintptr_t)func->x86Code;
+		*hostSize = func->x86Size;
+	}
+	s_ppcRecompilerState.recompilerSpinlock.unlock();
+	return found ? 1 : 0;
+}
+#endif
 
 extern "C" DLLEXPORT uintptr_t* PPCRecompiler_getJumpTableBase()
 {

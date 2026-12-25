@@ -90,6 +90,17 @@ RPLStoredSymbol* rplSymbolStorage_getByAddress(MPTR address)
 	return it->second;
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+RPLStoredSymbol* rplSymbolStorage_ps5TryGetByAddress(MPTR address)
+{
+	std::unique_lock<std::mutex> lck(rplSymbolStorage.m_symbolStorageMutex, std::try_to_lock);
+	if (!lck.owns_lock())
+		return nullptr;
+	auto it = rplSymbolStorage.map_symbolByAddress.find(address);
+	return it == rplSymbolStorage.map_symbolByAddress.end() ? nullptr : it->second;
+}
+#endif
+
 RPLStoredSymbol* rplSymbolStorage_getByClosestAddress(MPTR address)
 {
     // highly inefficient but doesn't matter for now

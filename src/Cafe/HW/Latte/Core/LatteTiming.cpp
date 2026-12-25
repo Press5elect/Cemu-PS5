@@ -153,8 +153,32 @@ void LatteTiming_NotifyHostVSync()
 }
 
 // handle timed vsync event
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: true while the title is paused (CafeSystem::PauseTitle); set by the frontend's game session
+bool (*g_ps5GpuPausedHook)() = nullptr;
+void LatteRenderTarget_ps5RedrawPaused();
+#endif
+
 void LatteTiming_HandleTimedVsync()
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: every GPU wait loop comes here. While the title is paused there is no guest vsync; the last
+	// picture is shown again with the quick menu about 60 times a second, and the vsync timer starts
+	// again from the moment of the resume.
+	if (g_ps5GpuPausedHook && g_ps5GpuPausedHook())
+	{
+		static uint64 s_ps5NextRedraw = 0;
+		const uint64 now = HighResolutionTimer::now().getTick();
+		if (now >= s_ps5NextRedraw)
+		{
+			LatteRenderTarget_ps5RedrawPaused();
+			s_ps5NextRedraw = now + HighResolutionTimer::getFrequency() / 60;
+		}
+		LatteGPUState.timer_nextVSync = now + LatteTime_CalculateTimeBetweenVSync();
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		return;
+	}
+#endif
 	// simulate VSync
 	uint64 currentTimer = HighResolutionTimer::now().getTick();
 	if( currentTimer >= LatteGPUState.timer_nextVSync )

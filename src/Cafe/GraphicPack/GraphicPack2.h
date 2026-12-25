@@ -182,6 +182,9 @@ public:
 
 	static void ActivateForCurrentTitle();
 	static void Reset();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	static void ps5ReleaseOutputShaders(); // PS5
+#endif
 
 private:
 	bool Activate();
@@ -254,6 +257,14 @@ private:
 
 	std::vector<CustomShader> m_custom_shaders;
 	std::vector<TextureRule> m_texture_rules;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	bool m_ps5TextureRules = false; // rules.txt has some; m_texture_rules is filled only while the pack is active
+#endif
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void ps5LeaveOutBrokenRules(); // PS5
+	void ps5ForgetTitle();
+	void ps5ReleaseCodeCaves();
+#endif
 	std::string m_output_shader_source, m_upscaling_shader_source, m_downscaling_shader_source;
 	std::unique_ptr<RendererOutputShader> m_output_shader, m_upscaling_shader, m_downscaling_shader, m_output_shader_ud, m_upscaling_shader_ud, m_downscaling_shader_ud;
 

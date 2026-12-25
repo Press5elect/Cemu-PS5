@@ -139,6 +139,25 @@ FSCMountPathNode* fsc_createMountPath(const FSCPath& mountPath, sint32 priority)
 	return nullptr;
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: the mount observer (fsc.h)
+void (*g_fscPS5MountObserver)(const FSCPS5MountEvent& event) = nullptr;
+static thread_local std::string s_ps5MountSource;
+
+void fsc_ps5SetMountSource(std::string source)
+{
+	s_ps5MountSource = std::move(source);
+}
+
+static void fsc_ps5ReportMount(std::string_view mountPath, std::string_view targetPath, sint32 priority, bool unmount, bool ok)
+{
+	std::string source = std::move(s_ps5MountSource);
+	s_ps5MountSource.clear();
+	if (auto observer = g_fscPS5MountObserver)
+		observer(FSCPS5MountEvent{mountPath, targetPath, source, priority, unmount, ok});
+}
+#endif
+
 // Map a virtual FSC directory to a device. targetPath points to the destination base directory within the device
 sint32 fsc_mount(std::string_view mountPath, std::string_view targetPath, fscDeviceC* fscDevice, void* ctx, sint32 priority)
 {
@@ -158,10 +177,16 @@ sint32 fsc_mount(std::string_view mountPath, std::string_view targetPath, fscDev
 		// path empty, invalid or already used
 		cemuLog_log(LogType::Force, "fsc_mount failed (virtual path: {})", mountPath);
 		fscLeave();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		fsc_ps5ReportMount(mountPath, targetPathWithSlash, priority, false, false); // PS5: the mount observer
+#endif
 		return FSC_STATUS_INVALID_PATH;
 	}
     node->AssignDevice(fscDevice, ctx, targetPathWithSlash);
 	fscLeave();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	fsc_ps5ReportMount(mountPath, targetPathWithSlash, priority, false, true); // PS5: the mount observer
+#endif
 	return FSC_STATUS_OK;
 }
 
@@ -173,6 +198,9 @@ bool fsc_unmount(std::string_view mountPath, sint32 priority)
 	if (!mountPathNode)
 	{
 		fscLeave();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		fsc_ps5ReportMount(mountPath, {}, priority, true, false); // PS5: the mount observer
+#endif
 		return false;
 	}
 	cemu_assert(mountPathNode->priority == priority);
@@ -188,6 +216,9 @@ bool fsc_unmount(std::string_view mountPath, sint32 priority)
 		mountPathNode = parent;
 	}
 	fscLeave();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	fsc_ps5ReportMount(mountPath, {}, priority, true, true); // PS5: the mount observer
+#endif
 	return true;
 }
 
@@ -375,8 +406,55 @@ private:
 };
 
 // Open file or directory from virtual file system
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: the last files opened, or not found, for the boot log's report on a title that waits (GuestCrash.h)
+static std::mutex s_ps5RecentLock;
+static std::array<std::string, 12> s_ps5Recent;
+static size_t s_ps5RecentCount = 0;
+
+struct PS5RecentFile
+{
+	const char* path;
+	const sint32* status;
+	bool file;
+	~PS5RecentFile()
+	{
+		if (!file)
+			return;
+		std::lock_guard lock(s_ps5RecentLock);
+		s_ps5Recent[s_ps5RecentCount++ % s_ps5Recent.size()] = *status == FSC_STATUS_OK ? std::string(path) : fmt::format("{} (not opened, status {})", path, *status);
+	}
+};
+
+// the oldest first
+std::vector<std::string> fsc_ps5RecentFiles()
+{
+	std::lock_guard lock(s_ps5RecentLock);
+	std::vector<std::string> files;
+	const size_t size = s_ps5Recent.size();
+	for (size_t i = s_ps5RecentCount > size ? s_ps5RecentCount - size : 0; i < s_ps5RecentCount; i++)
+		files.push_back(s_ps5Recent[i % size]);
+	return files;
+}
+
+// For the crash report's signal handler: nothing is allocated and the lock is only tried (false: it is held).
+bool fsc_ps5TryRecentFiles(void (*each)(const char* line))
+{
+	std::unique_lock lock(s_ps5RecentLock, std::try_to_lock);
+	if (!lock.owns_lock())
+		return false;
+	const size_t size = s_ps5Recent.size();
+	for (size_t i = s_ps5RecentCount > size ? s_ps5RecentCount - size : 0; i < s_ps5RecentCount; i++)
+		each(s_ps5Recent[i % size].c_str());
+	return true;
+}
+#endif
+
 FSCVirtualFile* fsc_open(const char* path, FSC_ACCESS_FLAG accessFlags, sint32* fscStatus, sint32 maxPriority)
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	const PS5RecentFile recent{path, fscStatus, HAS_FLAG(accessFlags, FSC_ACCESS_FLAG::OPEN_FILE)};
+#endif
 	cemu_assert_debug(HAS_FLAG(accessFlags, FSC_ACCESS_FLAG::OPEN_FILE) || HAS_FLAG(accessFlags, FSC_ACCESS_FLAG::OPEN_DIR)); // must open either file or directory
 	FSCVirtualFile* dirList[FSC_PRIORITY_COUNT];
 	uint8 dirListCount = 0;

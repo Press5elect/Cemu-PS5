@@ -31,4 +31,9 @@ private:
 	// directory
 	std::unique_ptr<std::filesystem::path> m_path{};
 	std::unique_ptr<std::filesystem::directory_iterator> m_dirIterator{};
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: a folder, on a network share or not, listed once and sorted by name (src/platform/ps5/vfs/CemuVfs.h)
+	std::unique_ptr<std::vector<std::pair<std::string, std::pair<bool, uint64>>>> m_ps5Entries{};
+	size_t m_ps5Next{0};
+#endif
 };

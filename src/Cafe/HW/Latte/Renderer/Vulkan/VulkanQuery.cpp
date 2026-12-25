@@ -102,6 +102,9 @@ void LatteQueryObjectVk::handleFinishedFragments()
 			break;
 		if (!m_rendererVk->HasCommandBufferFinished(it.m_finishCommandBuffer))
 			break;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		m_rendererVk->PS5_BeforeReadingQueryResults();
+#endif
 		m_acccumulatedSum += m_rendererVk->m_occlusionQueries.ptrQueryResults[it.queryIndex];
 		releaseQueryIndex(it.queryIndex);
 		list_queryFragments.erase(list_queryFragments.begin());

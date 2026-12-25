@@ -6,6 +6,26 @@
 #include "zlib.h"
 #include "Common/FileStream.h"
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "platform/ps5/storage/CacheFile.h"
+#endif
+
+namespace
+{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: CacheFile in FileStream's place. A table that grows is written again whole: grown by more, less often.
+	using CacheStream = ps5::storage::CacheFile;
+	constexpr sint32 kFileTableGrowth = 1024;
+	CacheStream* CreateCacheStream(const fs::path& path) { return CacheStream::Create(_pathToUtf8(path)); }
+	CacheStream* OpenCacheStream(const fs::path& path) { return CacheStream::Open(_pathToUtf8(path)); }
+#else
+	using CacheStream = FileStream;
+	constexpr sint32 kFileTableGrowth = 64;
+	CacheStream* CreateCacheStream(const fs::path& path) { return FileStream::createFile2(path); }
+	CacheStream* OpenCacheStream(const fs::path& path) { return FileStream::openFile2(path, true); }
+#endif
+}
+
 struct FileCacheAsyncJob
 {
 	FileCache* fileCache;
@@ -47,6 +67,17 @@ struct _FileCacheAsyncWriter
 		m_fileCacheCondVar.notify_one();
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: before a cache is deleted: a job still queued for it would write into freed memory
+	void Finish(const FileCache* fileCache)
+	{
+		std::unique_lock lock(m_fileCacheMutex);
+		m_idle.wait(lock, [&] {
+			return !m_busy && std::none_of(m_writeRequests.begin(), m_writeRequests.end(), [&](const FileCacheAsyncJob& job) { return job.fileCache == fileCache; });
+		});
+	}
+#endif
+
 private:
 	void FileCacheThread()
 	{
@@ -63,12 +94,21 @@ private:
 
 			std::vector<FileCacheAsyncJob> requestsCopy;
 			requestsCopy.swap(m_writeRequests); // fast copy & clear
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			m_busy = true;
+#endif
 			lock.unlock();
 
 			for (const auto& entry : requestsCopy)
 			{
 				entry.fileCache->AddFile({ entry.name1, entry.name2 }, entry.fileData.data(), (sint32)entry.fileData.size());
 			}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			lock.lock();
+			m_busy = false;
+			lock.unlock();
+			m_idle.notify_all();
+#endif
 		}
 	}
 
@@ -76,6 +116,10 @@ private:
 	std::mutex m_fileCacheMutex;
 	std::condition_variable m_fileCacheCondVar;
 	std::vector<FileCacheAsyncJob> m_writeRequests;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	std::condition_variable m_idle;
+	bool m_busy{false};
+#endif
 	std::atomic_bool m_isRunning;
 }FileCacheAsyncWriter;
 
@@ -89,7 +133,7 @@ private:
 
 FileCache* FileCache::Create(const fs::path& path, uint32 extraVersion)
 {
-	FileStream* fs = FileStream::createFile2(path);
+	CacheStream* fs = CreateCacheStream(path);
 	if (!fs)
 	{
 		cemuLog_log(LogType::Force, "Failed to create cache file \"{}\"", _pathToUtf8(path));
@@ -117,6 +161,9 @@ FileCache* FileCache::Create(const fs::path& path, uint32 extraVersion)
 	fs->writeU64(fileCache->dataOffset);
 	fs->writeU64(fileCache->fileTableOffset);
 	fs->writeU32(fileCache->fileTableSize);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	fs->SetTable(fileCache->dataOffset + fileCache->fileTableOffset, fileCache->fileTableSize); // PS5: the order of the writes
+#endif
 	// write file table
 	fs->SetPosition(fileCache->dataOffset+fileCache->fileTableOffset);
 	fs->writeData(fileCache->fileTableEntries, fileCache->fileTableSize);
@@ -126,7 +173,7 @@ FileCache* FileCache::Create(const fs::path& path, uint32 extraVersion)
 
 FileCache* FileCache::_OpenExisting(const fs::path& path, bool compareExtraVersion, uint32 extraVersion)
 {
-	FileStream* fs = FileStream::openFile2(path, true);
+	CacheStream* fs = OpenCacheStream(path);
 	if (!fs)
 		return nullptr;
 	// read header
@@ -190,6 +237,9 @@ FileCache* FileCache::_OpenExisting(const fs::path& path, bool compareExtraVersi
 	fileCache->fileTableSize = fileTableEntryCount * sizeof(FileTableEntry);
 	fileCache->fileTableEntries = (FileTableEntry*)malloc(fileTableEntryCount * sizeof(FileTableEntry));
 	memset(fileCache->fileTableEntries, 0, fileTableEntryCount * sizeof(FileTableEntry));
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	fs->SetTable(fileCache->dataOffset + fileCache->fileTableOffset, fileCache->fileTableSize); // PS5
+#endif
 	// read file table
 	fileCache->fileStream->SetPosition(fileCache->dataOffset + fileCache->fileTableOffset);
 	bool incompleteFileTable = false;
@@ -236,6 +286,9 @@ FileCache* FileCache::Open(const fs::path& path)
 
 FileCache::~FileCache()
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	FileCacheAsyncWriter.Finish(this);
+#endif
 	free(this->fileTableEntries);
 	delete fileStream;
 }
@@ -275,6 +328,9 @@ void FileCache::fileCache_updateFiletable(sint32 extraEntriesToAllocate)
 	fileStream->writeU64(this->dataOffset);
 	fileStream->writeU64(this->fileTableOffset);
 	fileStream->writeU32(this->fileTableSize);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	fileStream->SetTable(this->dataOffset + this->fileTableOffset, this->fileTableSize); // PS5
+#endif
 }
 
 uint8* _fileCache_compressFileData(const uint8* fileData, uint32 fileSize, sint32& compressedSize)
@@ -394,7 +450,7 @@ void FileCache::_addFileInternal(uint64 name1, uint64 name2, const uint8* fileDa
 					cemu_assert_debug(false);
 				}
 				// no free entry, recreate file table with larger size
-				fileCache_updateFiletable(64);
+				fileCache_updateFiletable(kFileTableGrowth);
 				// try again
 				continue;
 			}

@@ -72,6 +72,12 @@ LatteTextureVk::LatteTextureVk(class VulkanRenderer* vkRenderer, Latte::E_DIM di
 	{
 		imageInfo.usage |= VK_IMAGE_USAGE_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT;
 		m_defaultLayout = VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: a depth buffer stays in the general layout, where the driver keeps it compressed (the GPU then
+		// also rejects hidden tiles early), until a draw reads what it writes (VulkanRenderer::PS5_MoveDepthLoop)
+		if (isDepth)
+			m_defaultLayout = VK_IMAGE_LAYOUT_GENERAL;
+#endif
 	}
 
 	if (dim == Latte::E_DIM::DIM_2D)

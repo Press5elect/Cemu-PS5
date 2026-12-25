@@ -184,6 +184,12 @@ void VPADController::update()
 	}
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: Phone GamePad (src/platform/ps5/phone/PhoneGamePad.cpp): the phone's finger. `touching` is the
+// controller's own touch; true when the phone's is the one to use, at `position`
+std::atomic<bool (*)(const VPADController* controller, bool touching, glm::vec2& position)> g_ps5PhoneTouchHook{nullptr};
+#endif
+
 void VPADController::update_touch(VPADStatus_t& status)
 {
 	status.tpData.touch = kTpTouchOff;
@@ -195,9 +201,15 @@ void VPADController::update_touch(VPADStatus_t& status)
 
 	auto& instance = InputManager::instance();
 	bool pad_view;
-	if (has_position())
+	bool touching = has_position();
+	glm::vec2 touchPosition = touching ? get_position() : glm::vec2{};
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (auto hook = g_ps5PhoneTouchHook.load(std::memory_order_acquire); hook && hook(this, touching, touchPosition))
+		touching = true;
+#endif
+	if (touching)
 	{
-		const auto mouse = get_position();
+		const auto mouse = touchPosition;
 
 		status.tpData.touch = kTpTouchOn;
 		status.tpData.validity = kTpValid;
@@ -635,6 +647,48 @@ bool VPADController::set_default_mapping(const std::shared_ptr<ControllerBase>& 
 				{kButtonId_StickR_Right, kRotationXP},
 			};
 		}
+		break;
+	}
+#endif
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	case InputAPI::PS5Pad:
+	{
+		// PS5: Cemu's SDL layout on the DualSense (positional: Circle is A, Cross is B, Triangle is X,
+		// Square is Y); Create never reaches a title and Options opens the in-game menu, so + and - are
+		// the touch pad's right and left halves pressed (ps5::input::PadButton's numbers)
+		mapping =
+		{
+			{kButtonId_A, kButton1},
+			{kButtonId_B, kButton0},
+			{kButtonId_X, kButton3},
+			{kButtonId_Y, kButton2},
+
+			{kButtonId_L, kButton4},
+			{kButtonId_R, kButton5},
+			{kButtonId_ZL, kTriggerXP},
+			{kButtonId_ZR, kTriggerYP},
+
+			{kButtonId_Plus, kButton16},
+			{kButtonId_Minus, kButton15},
+
+			{kButtonId_Up, kButton10},
+			{kButtonId_Down, kButton11},
+			{kButtonId_Left, kButton12},
+			{kButtonId_Right, kButton13},
+
+			{kButtonId_StickL, kButton8},
+			{kButtonId_StickR, kButton9},
+
+			{kButtonId_StickL_Up, kAxisYN},
+			{kButtonId_StickL_Down, kAxisYP},
+			{kButtonId_StickL_Left, kAxisXN},
+			{kButtonId_StickL_Right, kAxisXP},
+
+			{kButtonId_StickR_Up, kRotationYN},
+			{kButtonId_StickR_Down, kRotationYP},
+			{kButtonId_StickR_Left, kRotationXN},
+			{kButtonId_StickR_Right, kRotationXP},
+		};
 		break;
 	}
 #endif

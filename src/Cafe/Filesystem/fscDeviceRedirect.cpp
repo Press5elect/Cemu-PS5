@@ -61,3 +61,11 @@ void fscDeviceRedirect_map()
 	fsc_mount("/", "/", &fscDeviceTypeRedirect::instance(), nullptr, FSC_PRIORITY_REDIRECT);
 	_redirectMapped = true;
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void fscDeviceRedirect_ps5Clear()
+{
+	// the device stays mounted: an empty tree redirects nothing
+	redirectTree.ps5Clear([](RedirectEntry* entry) { delete entry; });
+}
+#endif

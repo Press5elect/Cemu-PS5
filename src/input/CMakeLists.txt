@@ -97,6 +97,21 @@ if(ENABLE_SDL)
 	target_link_libraries(CemuInput PRIVATE	SDL3::SDL3)
 endif()
 
+if(CEMU_PS5 OR CEMU_GUEST_TEST_HOST)
+	# PS5: the console's DualSense controllers (InputAPI::PS5Pad), and the port's pad maths and pad
+	# source they read (host-tested; the console's pad hub is ui/PadHubPS5.cpp)
+	target_sources(CemuInput PRIVATE
+		api/PS5Pad/PS5PadController.cpp
+		api/PS5Pad/PS5PadController.h
+		api/PS5Pad/PS5PadControllerProvider.cpp
+		api/PS5Pad/PS5PadControllerProvider.h
+		../platform/ps5/input/PadMath.cpp
+		../platform/ps5/input/PadMath.h
+		../platform/ps5/input/PadSource.cpp
+		../platform/ps5/input/PadSource.h
+	)
+endif()
+
 target_include_directories(CemuInput PUBLIC "../")
 
 target_link_libraries(CemuInput PRIVATE

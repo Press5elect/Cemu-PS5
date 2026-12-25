@@ -2,6 +2,9 @@
 #include "Cafe/HW/Latte/Core/FetchShader.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineCompiler.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineStableCache.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/HW/Latte/Core/ShaderCacheStatsPS5.h" // PS5: the boot log's [cache] lines
+#endif
 #include "Cafe/HW/Latte/Core/LatteShader.h"
 #include "Cafe/HW/Latte/Core/LattePerformanceMonitor.h"
 #include "Cafe/OS/libs/gx2/GX2.h"
@@ -11,18 +14,28 @@
 #include "Cafe/HW/Latte/Common/RegisterSerializer.h"
 #include "HW/Latte/Renderer/RendererCore.h"
 
-RendererShaderVk* rectsEmulationGS_generate(LatteDecompilerShader* vertexShader, const LatteContextRegister& latteRegister)
+// PS5: the source on its own, which Capture Frame saves; rectsEmulationGS_generate compiles it
+std::string rectsEmulationGS_source(LatteDecompilerShader* vertexShader, const LatteContextRegister& latteRegister)
 {
 	std::string gsSrc;
 
 	gsSrc.append("#version 450\r\n");
 
-	LatteShaderPSInputTable* psInputTable = LatteSHRC_GetPSInputTable();
+	// PS5: the table of the pixel shader this is for, made from the same registers. Cemu takes the current one's,
+	// which for a stored pipeline is another shader's: its geometry shader passed on the wrong parameters, and the
+	// game compiled the right one when it drew (the draws of a few vertices, which wait for it)
+	LatteShaderPSInputTable psInputs{};
+	LatteShader_CreatePSInputTable(&psInputs, latteRegister.GetRawView());
+	LatteShaderPSInputTable* psInputTable = &psInputs;
 
 	// layout
 	gsSrc.append("layout(triangles) in;\r\n");
 	gsSrc.append("layout(triangle_strip) out;\r\n");
 	gsSrc.append("layout(max_vertices = 4) out;\r\n");
+
+	// PS5: the built-in block as the vertex shader declares it (Vulkan wants the two to match), as OpenGL's version has it
+	gsSrc.append("in gl_PerVertex {\r\nvec4 gl_Position;\r\n} gl_in[];\r\n");
+	gsSrc.append("out gl_PerVertex {\r\nvec4 gl_Position;\r\n};\r\n");
 
 	// inputs & outputs
 	auto parameterMask = vertexShader->outputParameterMask;
@@ -56,6 +69,8 @@ RendererShaderVk* rectsEmulationGS_generate(LatteDecompilerShader* vertexShader,
 				gsSrc.append(fmt::format(" vec4 passParameterSem{}Out;\r\n", vsSemanticId));
 		}
 	}
+
+	rectsEmulationGS_defaults(gsSrc, vertexShader, psInputTable, latteRegister, true);
 
 	// gen function
 	gsSrc.append("vec4 gen4thVertexA(vec4 a, vec4 b, vec4 c)\r\n");
@@ -105,7 +120,12 @@ RendererShaderVk* rectsEmulationGS_generate(LatteDecompilerShader* vertexShader,
 	gsSrc.append("}\r\n");
 
 	gsSrc.append("}\r\n");
+	return gsSrc;
+}
 
+RendererShaderVk* rectsEmulationGS_generate(LatteDecompilerShader* vertexShader, const LatteContextRegister& latteRegister)
+{
+	const std::string gsSrc = rectsEmulationGS_source(vertexShader, latteRegister);
 	auto vkShader = new RendererShaderVk(RendererShader::ShaderType::kGeometry, 0, 0, false, false, gsSrc);
 	vkShader->PreponeCompilation(true);
 	return vkShader;
@@ -518,8 +538,8 @@ void PipelineCompiler::InitRasterizerState(const LatteContextRegister& latteRegi
 	uint32 cullBack = polygonControlReg.get_CULL_BACK();
 	uint32 polyOffsetFrontEnable = polygonControlReg.get_OFFSET_FRONT_ENABLED();
 
-	cemu_assert_debug(LatteGPUState.contextNew.PA_CL_CLIP_CNTL.get_ZCLIP_NEAR_DISABLE() == LatteGPUState.contextNew.PA_CL_CLIP_CNTL.get_ZCLIP_FAR_DISABLE()); // near or far clipping can be disabled individually
-	bool zClipEnable = LatteGPUState.contextNew.PA_CL_CLIP_CNTL.get_ZCLIP_FAR_DISABLE() == false;
+	cemu_assert_debug(latteRegister.PA_CL_CLIP_CNTL.get_ZCLIP_NEAR_DISABLE() == latteRegister.PA_CL_CLIP_CNTL.get_ZCLIP_FAR_DISABLE()); // near or far clipping can be disabled individually
+	bool zClipEnable = latteRegister.PA_CL_CLIP_CNTL.get_ZCLIP_FAR_DISABLE() == false;
 
 	// z-clipping
 	rasterizerExt.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_DEPTH_CLIP_STATE_CREATE_INFO_EXT;
@@ -527,10 +547,10 @@ void PipelineCompiler::InitRasterizerState(const LatteContextRegister& latteRegi
 	rasterizerExt.flags = 0;
 
 	rasterizer.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-	rasterizer.rasterizerDiscardEnable = LatteGPUState.contextNew.PA_CL_CLIP_CNTL.get_DX_RASTERIZATION_KILL();
+	rasterizer.rasterizerDiscardEnable = latteRegister.PA_CL_CLIP_CNTL.get_DX_RASTERIZATION_KILL();
 	rasterizer.pNext = VulkanRenderer::GetInstance()->m_featureControl.deviceExtensions.depth_clip_enable ? &rasterizerExt : nullptr;
 	// GX2SetSpecialState(0, true) workaround
-	if (!LatteGPUState.contextNew.PA_CL_VTE_CNTL.get_VPORT_X_OFFSET_ENA())
+	if (!latteRegister.PA_CL_VTE_CNTL.get_VPORT_X_OFFSET_ENA())
 		rasterizer.rasterizerDiscardEnable = false;
 
 	rasterizer.polygonMode = VK_POLYGON_MODE_FILL;
@@ -731,12 +751,14 @@ void PipelineCompiler::InitDescriptorSetLayouts(VulkanRenderer* vkRenderer, Pipe
 	}
 }
 
-void PipelineCompiler::InitDepthStencilState()
+// PS5: from the pipeline's own registers, as every other state here. Cemu reads the GPU's current ones, which are
+// not a stored pipeline's: all of them were compiled without depth and stencil, and again when the game drew
+void PipelineCompiler::InitDepthStencilState(const LatteContextRegister& latteRegister)
 {
 	// get depth control parameters
-	bool depthEnable = LatteGPUState.contextNew.DB_DEPTH_CONTROL.get_Z_ENABLE();
-	auto depthFunc = LatteGPUState.contextNew.DB_DEPTH_CONTROL.get_Z_FUNC();
-	bool depthWriteEnable = LatteGPUState.contextNew.DB_DEPTH_CONTROL.get_Z_WRITE_ENABLE();
+	bool depthEnable = latteRegister.DB_DEPTH_CONTROL.get_Z_ENABLE();
+	auto depthFunc = latteRegister.DB_DEPTH_CONTROL.get_Z_FUNC();
+	bool depthWriteEnable = latteRegister.DB_DEPTH_CONTROL.get_Z_WRITE_ENABLE();
 
 	// setup VkPipelineDepthStencilStateCreateInfo
 	depthStencilState.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
@@ -762,23 +784,23 @@ void PipelineCompiler::InitDepthStencilState()
 	depthStencilState.maxDepthBounds = 1.0f;
 
 	// get stencil control parameters
-	bool stencilEnable = LatteGPUState.contextNew.DB_DEPTH_CONTROL.get_STENCIL_ENABLE();
-	bool backStencilEnable = LatteGPUState.contextNew.DB_DEPTH_CONTROL.get_BACK_STENCIL_ENABLE();
-	auto frontStencilFunc = LatteGPUState.contextNew.DB_DEPTH_CONTROL.get_STENCIL_FUNC_F();
-	auto frontStencilZPass = LatteGPUState.contextNew.DB_DEPTH_CONTROL.get_STENCIL_ZPASS_F();
-	auto frontStencilZFail = LatteGPUState.contextNew.DB_DEPTH_CONTROL.get_STENCIL_ZFAIL_F();
-	auto frontStencilFail = LatteGPUState.contextNew.DB_DEPTH_CONTROL.get_STENCIL_FAIL_F();
-	auto backStencilFunc = LatteGPUState.contextNew.DB_DEPTH_CONTROL.get_STENCIL_FUNC_B();
-	auto backStencilZPass = LatteGPUState.contextNew.DB_DEPTH_CONTROL.get_STENCIL_ZPASS_B();
-	auto backStencilZFail = LatteGPUState.contextNew.DB_DEPTH_CONTROL.get_STENCIL_ZFAIL_B();
-	auto backStencilFail = LatteGPUState.contextNew.DB_DEPTH_CONTROL.get_STENCIL_FAIL_B();
+	bool stencilEnable = latteRegister.DB_DEPTH_CONTROL.get_STENCIL_ENABLE();
+	bool backStencilEnable = latteRegister.DB_DEPTH_CONTROL.get_BACK_STENCIL_ENABLE();
+	auto frontStencilFunc = latteRegister.DB_DEPTH_CONTROL.get_STENCIL_FUNC_F();
+	auto frontStencilZPass = latteRegister.DB_DEPTH_CONTROL.get_STENCIL_ZPASS_F();
+	auto frontStencilZFail = latteRegister.DB_DEPTH_CONTROL.get_STENCIL_ZFAIL_F();
+	auto frontStencilFail = latteRegister.DB_DEPTH_CONTROL.get_STENCIL_FAIL_F();
+	auto backStencilFunc = latteRegister.DB_DEPTH_CONTROL.get_STENCIL_FUNC_B();
+	auto backStencilZPass = latteRegister.DB_DEPTH_CONTROL.get_STENCIL_ZPASS_B();
+	auto backStencilZFail = latteRegister.DB_DEPTH_CONTROL.get_STENCIL_ZFAIL_B();
+	auto backStencilFail = latteRegister.DB_DEPTH_CONTROL.get_STENCIL_FAIL_B();
 	// get stencil control parameters
-	uint32 stencilCompareMaskFront = LatteGPUState.contextNew.DB_STENCILREFMASK.get_STENCILMASK_F();
-	uint32 stencilWriteMaskFront = LatteGPUState.contextNew.DB_STENCILREFMASK.get_STENCILWRITEMASK_F();
-	uint32 stencilRefFront = LatteGPUState.contextNew.DB_STENCILREFMASK.get_STENCILREF_F();
-	uint32 stencilCompareMaskBack = LatteGPUState.contextNew.DB_STENCILREFMASK_BF.get_STENCILMASK_B();
-	uint32 stencilWriteMaskBack = LatteGPUState.contextNew.DB_STENCILREFMASK_BF.get_STENCILWRITEMASK_B();
-	uint32 stencilRefBack = LatteGPUState.contextNew.DB_STENCILREFMASK_BF.get_STENCILREF_B();
+	uint32 stencilCompareMaskFront = latteRegister.DB_STENCILREFMASK.get_STENCILMASK_F();
+	uint32 stencilWriteMaskFront = latteRegister.DB_STENCILREFMASK.get_STENCILWRITEMASK_F();
+	uint32 stencilRefFront = latteRegister.DB_STENCILREFMASK.get_STENCILREF_F();
+	uint32 stencilCompareMaskBack = latteRegister.DB_STENCILREFMASK_BF.get_STENCILMASK_B();
+	uint32 stencilWriteMaskBack = latteRegister.DB_STENCILREFMASK_BF.get_STENCILWRITEMASK_B();
+	uint32 stencilRefBack = latteRegister.DB_STENCILREFMASK_BF.get_STENCILREF_B();
 
 	static const VkStencilOp stencilOpTable[8] = {
 		VK_STENCIL_OP_KEEP,
@@ -901,7 +923,7 @@ bool PipelineCompiler::InitFromCurrentGPUState(PipelineInfo* pipelineInfo, const
 
 	// ###################################################
 
-	InitDepthStencilState();
+	InitDepthStencilState(latteRegister);
 
 	// ##########################################################################################################################################
 
@@ -916,6 +938,48 @@ bool PipelineCompiler::InitFromCurrentGPUState(PipelineInfo* pipelineInfo, const
 	m_renderPassObj->incRef();
 	return true;
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: what the pipeline is made of beside its shaders, to see whether a stored one is the one the game asks for
+ps5::cachestats::Made PipelineCompiler::PS5Made(const LatteContextRegister& latteRegister, LatteDecompilerShader* vertexShader) const
+{
+	ps5::cachestats::Made made;
+	const auto mix = [](uint64& hash, uint64 value) { hash = std::rotl<uint64>(hash ^ value, 23) * 0x9E3779B97F4A7C15ull; };
+	for (const auto& a : vertexInputAttributeDescription)
+		for (const uint64 v : {(uint64)a.location, (uint64)a.binding, (uint64)a.format, (uint64)a.offset})
+			mix(made.vertexLayout, v);
+	for (const auto& b : vertexInputBindingDescription)
+		for (const uint64 v : {(uint64)b.binding, (uint64)b.stride, (uint64)b.inputRate})
+			mix(made.vertexLayout, v);
+	for (const auto& d : m_vertexInputBindingDivisors)
+		mix(made.vertexLayout, ((uint64)d.binding << 32) | d.divisor);
+	if (m_rectEmulationGS)
+		made.rectangle = std::hash<std::string>{}(rectsEmulationGS_source(vertexShader, latteRegister));
+	for (const uint64 v : {(uint64)inputAssembly.topology, (uint64)inputAssembly.primitiveRestartEnable, (uint64)rasterizer.rasterizerDiscardEnable,
+			 (uint64)rasterizer.polygonMode, (uint64)rasterizer.depthBiasEnable, (uint64)rasterizer.cullMode, (uint64)rasterizer.frontFace,
+			 (uint64)rasterizerExt.depthClipEnable, (uint64)colorBlending.logicOpEnable, (uint64)colorBlending.logicOp, (uint64)m_requestRobustBufferAccess,
+			 (uint64)depthStencilState.depthTestEnable, (uint64)depthStencilState.depthWriteEnable, (uint64)depthStencilState.depthCompareOp,
+			 (uint64)depthStencilState.stencilTestEnable, (uint64)m_renderPassObj->GetDepthFormat()})
+		mix(made.state, v);
+	if (depthStencilState.stencilTestEnable)
+		for (const VkStencilOpState& f : {depthStencilState.front, depthStencilState.back})
+			for (const uint64 v : {(uint64)f.failOp, (uint64)f.passOp, (uint64)f.depthFailOp, (uint64)f.compareOp, (uint64)f.compareMask, (uint64)f.writeMask, (uint64)f.reference})
+				mix(made.state, v);
+	for (size_t i = 0; i < colorBlendAttachments.size(); ++i)
+	{
+		const auto& c = colorBlendAttachments[i];
+		mix(made.state, m_renderPassObj->GetColorFormat(i));
+		if (m_renderPassObj->GetColorFormat(i) == VK_FORMAT_UNDEFINED)
+			continue;
+		mix(made.state, c.colorWriteMask);
+		if (c.blendEnable)
+			for (const uint64 v : {(uint64)c.srcColorBlendFactor, (uint64)c.dstColorBlendFactor, (uint64)c.colorBlendOp, (uint64)c.srcAlphaBlendFactor,
+					 (uint64)c.dstAlphaBlendFactor, (uint64)c.alphaBlendOp})
+				mix(made.state, v);
+	}
+	return made;
+}
+#endif
 
 bool PipelineCompiler::Compile(bool forceCompile, bool isRenderThread, bool showInOverlay)
 {
@@ -1011,6 +1075,29 @@ bool PipelineCompiler::Compile(bool forceCompile, bool isRenderThread, bool show
 	VkPipeline pipeline = VK_NULL_HANDLE;
 	VkResult result;
 	uint8 retryCount = 0;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: first only from the caches (the driver answers at once when it would have to compile), so the log
+	// can tell a pipeline read from the driver's disk cache from one compiled
+	const auto ps5Start = std::chrono::steady_clock::now();
+	bool ps5Compiled = false;
+	if (forceCompile && vkRenderer->m_featureControl.deviceExtensions.pipeline_creation_cache_control)
+	{
+		pipelineInfo.flags |= VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT_EXT;
+		std::shared_lock lock(vkRenderer->m_pipeline_cache_save_mutex);
+		result = vkCreateGraphicsPipelines(vkRenderer->m_logicalDevice, vkRenderer->m_pipeline_cache, 1, &pipelineInfo, nullptr, &pipeline);
+		lock.unlock();
+		pipelineInfo.flags &= ~VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT_EXT;
+		if (result == VK_SUCCESS)
+			retryCount = 3; // made
+		else
+		{
+			ps5Compiled = true;
+			pipeline = VK_NULL_HANDLE;
+			if (vkRenderer->m_featureControl.deviceExtensions.pipeline_feedback)
+				creationFeedback = {VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT_EXT, 0};
+		}
+	}
+#endif
 	while (retryCount < 3)
 	{
 		std::shared_lock lock(vkRenderer->m_pipeline_cache_save_mutex);
@@ -1028,6 +1115,12 @@ bool PipelineCompiler::Compile(bool forceCompile, bool isRenderThread, bool show
 	else if (result == VK_SUCCESS)
 	{
 		m_vkrObjPipeline->SetPipeline(pipeline);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		const bool ps5Ready = vkRenderer->m_featureControl.deviceExtensions.pipeline_feedback &&
+			HAS_FLAG(creationFeedback.flags, VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT_EXT);
+		(ps5Compiled ? ps5::cachestats::g_pipelinesCompiled : ps5Ready ? ps5::cachestats::g_pipelinesReady : ps5::cachestats::g_pipelinesRead)
+			.Add(ps5::cachestats::Since(ps5Start));
+#endif
 	}
 	else
 	{
@@ -1044,7 +1137,13 @@ bool PipelineCompiler::Compile(bool forceCompile, bool isRenderThread, bool show
 			bool hasCacheHit = HAS_FLAG(creationFeedback.flags, VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT_EXT);
 			if (!hasCacheHit)
 			{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				// PS5: "compiling" on the screen is what the driver compiled; one read from its disk cache isn't
+				// a hit of the application's cache either, and takes a fraction of a millisecond
+				if (showInOverlay && (ps5Compiled || !vkRenderer->m_featureControl.deviceExtensions.pipeline_creation_cache_control))
+#else
 				if (showInOverlay)
+#endif
 				{
 					if (isRenderThread)
 						g_compiling_pipelines_syncTimeSum += creationFeedback.duration;
@@ -1098,6 +1197,9 @@ static std::vector<std::thread> s_compileThreads;
 static std::atomic_bool s_compileThreadsShutdownSignal{};
 static ConcurrentQueue<PipelineCompiler*> s_pipelineCompileRequests;
 
+#if defined(__PROSPERO__)
+void CemuPS5_RunInBackground(); // platform/ps5/cpu/ThreadLayout.cpp
+#endif
 static void compilePipeline_thread(sint32 threadIndex)
 {
 	SetThreadName("compilePl");
@@ -1106,6 +1208,10 @@ static void compilePipeline_thread(sint32 threadIndex)
 	// except for one thread which we always run at normal priority to prevent the opposite scenario where all compile threads are starved
 	if(threadIndex != 0)
 		SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#elif defined(__PROSPERO__)
+	// PS5: the same rule. They share their processors with the sound and with the driver's own thread
+	if (threadIndex != 0)
+		CemuPS5_RunInBackground();
 #endif
 	while (!s_compileThreadsShutdownSignal)
 	{

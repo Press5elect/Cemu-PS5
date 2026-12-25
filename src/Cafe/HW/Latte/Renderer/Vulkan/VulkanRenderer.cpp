@@ -1,10 +1,24 @@
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanRenderer.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "platform/ps5/vulkan/ScreenLayout.h"
+#include "platform/ps5/vulkan/PadPictureHook.h" // PS5: Phone GamePad
+// PS5: called once a command buffer has run for 10 s (WaitForNextFinishedCommandBuffer), with 10: the
+// frontend writes its boot log out and keeps writing it while the wait lasts; and with 0 when that
+// command buffer has finished after all (the log is kept in memory again)
+void (*g_ps5GpuStallHook)(unsigned seconds) = nullptr;
+// PS5: called when something rare happened that is worth having in the boot log's file at once, whatever
+// comes next: the frontend writes the log out
+void (*g_ps5WriteOutHook)(const char* why) = nullptr;
+#endif
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/LatteTextureVk.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/RendererShaderVk.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanTextureReadback.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/CocoaSurface.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineCompiler.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "platform/ps5/diag/PerfStats.h" // PS5: the boot log's "perf:" lines
+#endif
 
 #include "Cafe/HW/Latte/Core/LatteTextureLoader.h"
 #if BOOST_OS_WINDOWS
@@ -67,6 +81,11 @@ const std::vector<const char*> kRequiredDeviceExtensions =
 	VK_KHR_SAMPLER_MIRROR_CLAMP_TO_EDGE_EXTENSION_NAME
 }; // Intel doesnt support VK_EXT_DEPTH_RANGE_UNRESTRICTED_EXTENSION_NAME
 
+#if defined(__PROSPERO__)
+VkSurfaceKHR CemuPS5_CreateDisplaySurface(VkInstance instance, int32_t width, int32_t height); // PS5: src/platform/ps5/vulkan/Display.cpp
+bool CemuPS5_DriverPipelineCacheFile(); // PS5: src/platform/ps5/vulkan/RadvEnv.cpp
+#endif
+
 VKAPI_ATTR VkBool32 VKAPI_CALL DebugUtilsCallback(VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity, VkDebugUtilsMessageTypeFlagsEXT messageTypes, const VkDebugUtilsMessengerCallbackDataEXT* pCallbackData, void* pUserData)
 {
 #ifdef CEMU_DEBUG_ASSERT
@@ -117,6 +136,10 @@ std::vector<VulkanRenderer::DeviceInfo> VulkanRenderer::GetDevices()
 	requiredExtensions.emplace_back(VK_KHR_SURFACE_EXTENSION_NAME);
 	#if BOOST_OS_WINDOWS
 	requiredExtensions.emplace_back(VK_KHR_WIN32_SURFACE_EXTENSION_NAME);
+	#elif defined(__PROSPERO__)
+	requiredExtensions.emplace_back(VK_KHR_DISPLAY_EXTENSION_NAME); // PS5: the display (src/platform/ps5/vulkan/Display.cpp)
+	#elif defined(CEMU_GUEST_TEST_HOST)
+	requiredExtensions.emplace_back(VK_EXT_HEADLESS_SURFACE_EXTENSION_NAME); // PS5 test host: no window (ps5/tests/guest/host)
 	#elif BOOST_OS_LINUX || BOOST_OS_BSD
 	auto backend = WindowSystem::GetWindowInfo().window_main.backend;
 	if(backend == WindowSystem::WindowHandleInfo::Backend::X11)
@@ -722,6 +745,27 @@ VulkanRenderer::VulkanRenderer() : Renderer(RendererAPI::Vulkan)
 		deviceExtensionFeatures = &cacheControlFeature;
 		cacheControlFeature.pipelineCreationCacheControl = VK_TRUE;
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: queries reset without the GPU, for PS5_BeginGpuTime (Vulkan 1.2)
+	VkPhysicalDeviceHostQueryResetFeatures ps5HostQueryResetFeature{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_QUERY_RESET_FEATURES};
+	{
+		VkPhysicalDeviceProperties ps5Properties{};
+		vkGetPhysicalDeviceProperties(m_physicalDevice, &ps5Properties);
+		VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+		if (ps5Properties.apiVersion >= VK_API_VERSION_1_2 && ps5Properties.limits.timestampComputeAndGraphics)
+		{
+			features.pNext = &ps5HostQueryResetFeature;
+			vkGetPhysicalDeviceFeatures2(m_physicalDevice, &features);
+		}
+		m_ps5HostQueryReset = ps5HostQueryResetFeature.hostQueryReset;
+		m_ps5TimestampNs = ps5Properties.limits.timestampPeriod;
+		if (m_ps5HostQueryReset)
+		{
+			ps5HostQueryResetFeature.pNext = deviceExtensionFeatures;
+			deviceExtensionFeatures = &ps5HostQueryResetFeature;
+		}
+	}
+#endif
 	// enable VK_EXT_custom_border_color
 	VkPhysicalDeviceCustomBorderColorFeaturesEXT customBorderColorFeature{};
 	if (m_featureControl.deviceExtensions.custom_border_color_without_format)
@@ -840,6 +884,46 @@ VulkanRenderer::VulkanRenderer() : Renderer(RendererAPI::Vulkan)
 	// extension info
 	// cemuLog_log(LogType::Force, "VK_KHR_dynamic_rendering: {}", m_featureControl.deviceExtensions.dynamic_rendering?"supported":"not supported");
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the buffers the CPU and the GPU share, each in the first memory type that offers what upstream
+	// asks for, then host-visible and coherent (the PS5's host-visible mapping is cached and coherent both
+	// ways: PS5_Vulkan HARDWARE_FINDINGS.md), then host-visible alone (invalidated or flushed by hand); each
+	// one's type said in the boot log, and a renderer without one stops with an error instead of mapping a
+	// destroyed buffer's memory
+	{
+		constexpr VkMemoryPropertyFlags HV = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, HC = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+										CA = VK_MEMORY_PROPERTY_HOST_CACHED_BIT, DL = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+		auto make = [&](const char* name, VkDeviceSize size, VkBufferUsageFlags usage, std::initializer_list<VkMemoryPropertyFlags> choices,
+						VKRMemoryManager::PS5MappedBuffer& out) {
+			if (!memoryManager->PS5_CreateMappedBuffer(name, size, usage, choices, out))
+				UnrecoverableError(fmt::format("Vulkan: no host-visible memory for the {} ({} bytes)", name, (uint64)size).c_str());
+		};
+		make("uniform ring buffer", UNIFORMVAR_RINGBUFFER_SIZE, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, // the source of Capture Frame's copies
+			{HV | HC | CA, HV | HC | CA | DL, HV | HC, HV | HC | DL, HV}, m_ps5UniformRing);
+		m_uniformVarBuffer = m_ps5UniformRing.buffer;
+		m_uniformVarBufferMemory = m_ps5UniformRing.memory;
+		m_uniformVarBufferPtr = (uint8*)m_ps5UniformRing.ptr;
+		m_uniformVarBufferMemoryIsCoherent = m_ps5UniformRing.Coherent();
+		if (!m_uniformVarBufferMemoryIsCoherent)
+			cemuLog_log(LogType::Force, "[Vulkan-Info] Using non-coherent memory for uniform data");
+
+		make("texture readback buffer", TEXTURE_READBACK_SIZE, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+			{HV | HC | CA, DL | HV | CA, HV | HC, HV}, m_ps5TextureReadback);
+		m_textureReadbackBuffer = m_ps5TextureReadback.buffer;
+		m_textureReadbackBufferMemory = m_ps5TextureReadback.memory;
+		m_textureReadbackBufferPtr = (uint8*)m_ps5TextureReadback.ptr;
+
+		// transform feedback ringbuffer
+		VkBufferUsageFlags xfbRingBufferUsage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+		memoryManager->CreateBuffer(LatteStreamout_GetRingBufferSize(), xfbRingBufferUsage, 0, m_xfbRingBuffer, m_xfbRingBufferMemory);
+
+		make("occlusion query result buffer", OCCLUSION_QUERY_POOL_SIZE * sizeof(uint64), VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+			{HV | HC | CA, DL | HV | CA, HV | HC, HV}, m_ps5QueryResults);
+		m_occlusionQueries.bufferQueryResults = m_ps5QueryResults.buffer;
+		m_occlusionQueries.memoryQueryResults = m_ps5QueryResults.memory;
+		m_occlusionQueries.ptrQueryResults = (uint64*)m_ps5QueryResults.ptr;
+	}
+#else
 	void* bufferPtr;
 	// init ringbuffer for uniform vars
 	m_uniformVarBufferMemoryIsCoherent = false;
@@ -884,6 +968,8 @@ VulkanRenderer::VulkanRenderer() : Renderer(RendererAPI::Vulkan)
 	vkMapMemory(m_logicalDevice, m_occlusionQueries.memoryQueryResults, 0, VK_WHOLE_SIZE, 0, &bufferPtr);
 	m_occlusionQueries.ptrQueryResults = (uint64*)bufferPtr;
 
+#endif
+
 	for (sint32 i = 0; i < OCCLUSION_QUERY_POOL_SIZE; i++)
 		m_occlusionQueries.list_availableQueryIndices.emplace_back(i);
 
@@ -894,16 +980,33 @@ VulkanRenderer::VulkanRenderer() : Renderer(RendererAPI::Vulkan)
 
 VulkanRenderer::~VulkanRenderer()
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: a renderer whose Initialize() never finished has no command buffer to submit or wait for, and
+	// its compile threads (started by the constructor) are stopped here when Shutdown() did not run
+	if (!m_ps5Initialized)
+		m_ps5Faulted = true;
+	if (!m_ps5ShutDown)
+	{
+		RendererShaderVk::Shutdown();
+		PipelineCompiler::CompileThreadPool_Stop();
+	}
+#endif
 	SubmitCommandBuffer();
 	WaitDeviceIdle();
 	WaitCommandBufferFinished(GetCurrentCommandBufferId());
 	// shut down pipeline save thread
 	m_destructionRequested = true;
 	m_pipeline_cache_semaphore.notify();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (m_pipeline_cache_save_thread.joinable()) // PS5: started by Initialize (CreatePipelineCache)
+#endif
 	m_pipeline_cache_save_thread.join();
 
 	vkDestroyPipelineCache(m_logicalDevice, m_pipeline_cache, nullptr);
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	m_backbufferBlitDescriptorSetCache.clear(); // PS5: its sets go with their pools (m_ps5DescriptorPools)
+#endif
 	if(!m_backbufferBlitDescriptorSetCache.empty())
 	{
 		std::vector<VkDescriptorSet> freeVector;
@@ -914,7 +1017,14 @@ VulkanRenderer::~VulkanRenderer()
 		vkFreeDescriptorSets(m_logicalDevice, m_descriptorPool, freeVector.size(), freeVector.data());
 	}
 
+#if !defined(__PROSPERO__) && !defined(CEMU_GUEST_TEST_HOST)
 	vkDestroyDescriptorPool(m_logicalDevice, m_descriptorPool, nullptr);
+#else
+	m_ps5DescriptorPools.Destroy();
+	if (m_ps5ImguiDescriptorPool != VK_NULL_HANDLE)
+		vkDestroyDescriptorPool(m_logicalDevice, m_ps5ImguiDescriptorPool, nullptr);
+	m_ps5ImguiDescriptorPool = VK_NULL_HANDLE;
+#endif
 
 	for(auto& i : m_backbufferBlitPipelineCache)
 	{
@@ -924,10 +1034,17 @@ VulkanRenderer::~VulkanRenderer()
 
 	if(m_occlusionQueries.queryPool != VK_NULL_HANDLE)
 		vkDestroyQueryPool(m_logicalDevice, m_occlusionQueries.queryPool, nullptr);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (m_ps5GpuTimes != VK_NULL_HANDLE)
+		vkDestroyQueryPool(m_logicalDevice, m_ps5GpuTimes, nullptr);
+#endif
 
 	vkDestroyDescriptorSetLayout(m_logicalDevice, m_swapchainDescriptorSetLayout, nullptr);
 
 	// shut down imgui
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (m_ps5ImguiReady) // PS5: else ImGui's backend still holds another renderer's (destroyed) objects
+#endif
 	ImGui_ImplVulkan_Shutdown();
 
 	// delete null objects
@@ -1250,8 +1367,26 @@ void VulkanRenderer::HandleScreenshotRequest(LatteTextureView* texView, bool pad
 
 	VkBuffer buffer = nullptr;
 	VkDeviceMemory bufferMemory = nullptr;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: host-cached first as upstream, then any host-visible type; no dump without a buffer
+	VKRMemoryManager::PS5MappedBuffer dumpBuffer;
+	if (!memoryManager->PS5_CreateMappedBuffer("texture dump buffer", size, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+			{VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
+			 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT}, dumpBuffer))
+	{
+		if (image)
+			vkDestroyImage(m_logicalDevice, image, nullptr);
+		if (imageMemory)
+			vkFreeMemory(m_logicalDevice, imageMemory, nullptr);
+		return;
+	}
+	buffer = dumpBuffer.buffer;
+	bufferMemory = dumpBuffer.memory;
+	bufferPtr = dumpBuffer.ptr;
+#else
 	memoryManager->CreateBuffer(size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT, buffer, bufferMemory);
 	vkMapMemory(m_logicalDevice, bufferMemory, 0, VK_WHOLE_SIZE, 0, &bufferPtr);
+#endif
 
 	// if no blit was necessary a barrier still needs to be inserted and slice may not be zero
 	if (dumpImage == baseImage)
@@ -1268,6 +1403,9 @@ void VulkanRenderer::HandleScreenshotRequest(LatteTextureView* texView, bool pad
 
 	SubmitCommandBuffer();
 	WaitCommandBufferFinished(GetCurrentCommandBufferId());
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	memoryManager->PS5_InvalidateForHostRead(dumpBuffer);
+#endif
 
 	bool formatValid = true;
 
@@ -1376,6 +1514,10 @@ VkDeviceCreateInfo VulkanRenderer::CreateDeviceCreateInfo(const std::vector<VkDe
 		used_extensions.emplace_back(VK_EXT_ATTACHMENT_FEEDBACK_LOOP_LAYOUT_EXTENSION_NAME);
 		used_extensions.emplace_back(VK_EXT_ATTACHMENT_FEEDBACK_LOOP_DYNAMIC_STATE_EXTENSION_NAME);
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (m_featureControl.deviceExtensions.ps5_load_store_op_none)
+		used_extensions.emplace_back(VK_EXT_LOAD_STORE_OP_NONE_EXTENSION_NAME);
+#endif
 
 	VkDeviceCreateInfo createInfo{};
 	createInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
@@ -1476,6 +1618,9 @@ bool VulkanRenderer::CheckDeviceExtensionSupport(const VkPhysicalDevice device, 
 	info.deviceExtensions.vertex_attribute_divisor = isExtensionAvailable(VK_KHR_VERTEX_ATTRIBUTE_DIVISOR_EXTENSION_NAME);
 	info.deviceExtensions.attachment_feedback_loop_layout = isExtensionAvailable(VK_EXT_ATTACHMENT_FEEDBACK_LOOP_LAYOUT_EXTENSION_NAME);
 	info.deviceExtensions.attachment_feedback_loop_dynamic_state = isExtensionAvailable(VK_EXT_ATTACHMENT_FEEDBACK_LOOP_DYNAMIC_STATE_EXTENSION_NAME);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	info.deviceExtensions.ps5_load_store_op_none = isExtensionAvailable(VK_EXT_LOAD_STORE_OP_NONE_EXTENSION_NAME);
+#endif
 	// dynamic rendering doesn't provide any benefits for us right now. Driver implementations are very unoptimized as of Feb 2022
 	info.deviceExtensions.present_wait = isExtensionAvailable(VK_KHR_PRESENT_WAIT_EXTENSION_NAME) && isExtensionAvailable(VK_KHR_PRESENT_ID_EXTENSION_NAME);
 
@@ -1533,6 +1678,10 @@ std::vector<const char*> VulkanRenderer::CheckInstanceExtensionSupport(FeatureCo
 	requiredInstanceExtensions.emplace_back(VK_KHR_SURFACE_EXTENSION_NAME);
 	#if BOOST_OS_WINDOWS
 	requiredInstanceExtensions.emplace_back(VK_KHR_WIN32_SURFACE_EXTENSION_NAME);
+	#elif defined(__PROSPERO__)
+	requiredInstanceExtensions.emplace_back(VK_KHR_DISPLAY_EXTENSION_NAME); // PS5: the display (src/platform/ps5/vulkan/Display.cpp)
+	#elif defined(CEMU_GUEST_TEST_HOST)
+	requiredInstanceExtensions.emplace_back(VK_EXT_HEADLESS_SURFACE_EXTENSION_NAME); // PS5 test host: no window (ps5/tests/guest/host)
 	#elif BOOST_OS_LINUX || BOOST_OS_BSD
 	auto backend = WindowSystem::GetWindowInfo().window_main.backend;
 	if(backend == WindowSystem::WindowHandleInfo::Backend::X11)
@@ -1620,7 +1769,8 @@ VkSurfaceKHR VulkanRenderer::CreateWinSurface(VkInstance instance, HWND hwindow)
 }
 #endif
 
-#if BOOST_OS_LINUX || BOOST_OS_BSD
+// PS5: no Xlib/XCB/Wayland surfaces on the console
+#if (BOOST_OS_LINUX || BOOST_OS_BSD) && !defined(__PROSPERO__)
 VkSurfaceKHR VulkanRenderer::CreateXlibSurface(VkInstance instance, Display* dpy, Window window)
 {
     VkXlibSurfaceCreateInfoKHR sci{};
@@ -1684,6 +1834,20 @@ VkSurfaceKHR VulkanRenderer::CreateFramebufferSurface(VkInstance instance, Windo
 {
 #if BOOST_OS_WINDOWS
 	return CreateWinSurface(instance, static_cast<HWND>(windowInfo.surface));
+#elif defined(__PROSPERO__)
+	// PS5: a VK_KHR_display plane surface on the VideoOut mode of the window system's size
+	sint32 width, height;
+	WindowSystem::GetWindowPhysSize(width, height);
+	return CemuPS5_CreateDisplaySurface(instance, width, height);
+#elif defined(CEMU_GUEST_TEST_HOST)
+	// PS5 test host: the PC driver of the graphics tests (ps5/tests/guest/host) presents to no window; the
+	// frames it compares are Cemu's own screenshots of the TV image
+	VkHeadlessSurfaceCreateInfoEXT sci{};
+	sci.sType = VK_STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO_EXT;
+	VkSurfaceKHR result = VK_NULL_HANDLE;
+	if (!vkCreateHeadlessSurfaceEXT || vkCreateHeadlessSurfaceEXT(instance, &sci, nullptr, &result) != VK_SUCCESS)
+		throw std::runtime_error("Cannot create a headless Vulkan surface");
+	return result;
 #elif BOOST_OS_LINUX || BOOST_OS_BSD
 	if(windowInfo.backend == WindowSystem::WindowHandleInfo::Backend::X11)
 		return CreateXlibSurface(instance, static_cast<Display*>(windowInfo.display), reinterpret_cast<Window>(windowInfo.surface));
@@ -1838,6 +2002,9 @@ void VulkanRenderer::DeleteNullTexture(NullTexture& nullTex)
 	nullTex.view = VK_NULL_HANDLE;
 	vkDestroyImage(m_logicalDevice, nullTex.image, nullptr);
 	nullTex.image = VK_NULL_HANDLE;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (nullTex.allocation) // PS5: none when Initialize did not get to CreateNullObjects
+#endif
 	memoryManager->imageMemoryFree(nullTex.allocation);
 	nullTex.allocation = nullptr;
 }
@@ -1887,11 +2054,18 @@ void VulkanRenderer::ImguiInit()
 	info.QueueFamily = m_indices.presentFamily;
 	info.Queue = m_presentQueue;
 	info.PipelineCache = m_pipeline_cache;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	info.DescriptorPool = m_ps5ImguiDescriptorPool; // PS5: ImGui's own (CreateDescriptorPool)
+#else
 	info.DescriptorPool = m_descriptorPool;
+#endif
 	info.MinImageCount = m_mainSwapchainInfo->m_swapchainImages.size();
 	info.ImageCount = info.MinImageCount;
 
 	ImGui_ImplVulkan_Init(&info, m_imguiRenderPass);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	m_ps5ImguiReady = true;
+#endif
 
 	if (prevRenderPass != VK_NULL_HANDLE)
 		vkDestroyRenderPass(GetLogicalDevice(), prevRenderPass, nullptr);
@@ -1904,12 +2078,30 @@ void VulkanRenderer::Initialize()
 	CreatePipelineCache();
 	ImguiInit();
 	CreateNullObjects();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	m_ps5Initialized = true;
+#endif
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+std::atomic<PS5PadPictureHook*> g_ps5PadPictureHook{nullptr}; // PS5: Phone GamePad
+#endif
 
 void VulkanRenderer::Shutdown()
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	m_ps5ShutDown = true;
+	if (!m_ps5Initialized)
+		m_ps5Faulted = true; // PS5: Initialize stopped part way: nothing to submit or wait for
+	if (g_ps5DrawHook)
+		g_ps5DrawHook->RendererGoes(); // PS5: a frame's capture the title's end cut short
+#endif
 	SubmitCommandBuffer();
 	WaitDeviceIdle();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (auto* hook = g_ps5PadPictureHook.load(std::memory_order_acquire))
+		hook->RendererGoes(); // PS5: Phone GamePad
+#endif
 	// stop compilation threads
 	RendererShaderVk::Shutdown();
 	PipelineCompiler::CompileThreadPool_Stop();
@@ -1928,6 +2120,9 @@ void VulkanRenderer::UnrecoverableError(const char* errMsg) const
 {
 	cemuLog_log(LogType::Force, "Unrecoverable error in Vulkan renderer");
 	cemuLog_log(LogType::Force, "Msg: {}", errMsg);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	m_ps5Faulted = true; // PS5: nothing more is submitted or waited for (see PS5_SetFaulted)
+#endif
 	throw std::runtime_error(errMsg);
 }
 
@@ -2102,6 +2297,7 @@ bool VulkanRenderer::ImguiBegin(bool mainWindow)
 	ImGui_ImplVulkan_CreateFontsTexture(m_state.currentCommandBuffer);
 	ImGui_ImplVulkan_NewFrame(m_state.currentCommandBuffer, chainInfo.m_swapchainFramebuffers[chainInfo.swapchainImageIndex], chainInfo.getExtent());
 	ImGui_UpdateWindowInformation(mainWindow);
+	ImguiUpdateFontAtlas();
 	ImGui::NewFrame();
 	return true;
 }
@@ -2174,6 +2370,50 @@ void VulkanRenderer::DrawEmptyFrame(bool mainWindow)
 	SwapBuffers(mainWindow, !mainWindow);
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void VulkanRenderer::PS5_CreateGpuTimes()
+{
+	if (!m_ps5HostQueryReset)
+		return;
+	VkQueryPoolCreateInfo info{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+	info.queryType = VK_QUERY_TYPE_TIMESTAMP;
+	info.queryCount = kCommandBufferPoolSize * 2;
+	if (vkCreateQueryPool(m_logicalDevice, &info, nullptr, &m_ps5GpuTimes) != VK_SUCCESS)
+		m_ps5GpuTimes = VK_NULL_HANDLE;
+}
+
+// The command buffer was just begun: the GPU is done with its last use, and that was read.
+void VulkanRenderer::PS5_BeginGpuTime()
+{
+	if (m_ps5GpuTimes == VK_NULL_HANDLE)
+		return;
+	const uint32 query = (uint32)m_commandBufferIndex * 2;
+	vkResetQueryPool(m_logicalDevice, m_ps5GpuTimes, query, 2);
+	vkCmdWriteTimestamp(m_state.currentCommandBuffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, m_ps5GpuTimes, query);
+}
+
+void VulkanRenderer::PS5_EndGpuTime()
+{
+	if (m_ps5GpuTimes != VK_NULL_HANDLE)
+		vkCmdWriteTimestamp(m_state.currentCommandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, m_ps5GpuTimes, (uint32)m_commandBufferIndex * 2 + 1);
+}
+
+// The command buffer has finished. They overlap (the next one starts while the last draws of this one run) and finish
+// in order, so what counts of each is its time after the end of the one before.
+void VulkanRenderer::PS5_ReadGpuTime(uint32 commandBufferIndex)
+{
+	uint64 time[2];
+	if (m_ps5GpuTimes == VK_NULL_HANDLE ||
+		vkGetQueryPoolResults(m_logicalDevice, m_ps5GpuTimes, commandBufferIndex * 2, 2, sizeof(time), time, sizeof(uint64), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
+		return;
+	const uint64 from = std::max(time[0], m_ps5GpuBusyUntil);
+	if (time[1] <= from)
+		return;
+	ps5::perf::g_gpuBusyNs.fetch_add((uint64)((double)(time[1] - from) * m_ps5TimestampNs), std::memory_order_relaxed);
+	m_ps5GpuBusyUntil = time[1];
+}
+#endif
+
 void VulkanRenderer::InitFirstCommandBuffer()
 {
 	cemu_assert_debug(m_state.currentCommandBuffer == nullptr);
@@ -2187,6 +2427,10 @@ void VulkanRenderer::InitFirstCommandBuffer()
 	beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
 	beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 	vkBeginCommandBuffer(m_state.currentCommandBuffer, &beginInfo);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	PS5_CreateGpuTimes();
+	PS5_BeginGpuTime();
+#endif
 
 	vkCmdSetViewport(m_state.currentCommandBuffer, 0, 1, &m_state.currentViewport);
 	vkCmdSetScissor(m_state.currentCommandBuffer, 0, 1, &m_state.currentScissorRect);
@@ -2196,12 +2440,19 @@ void VulkanRenderer::InitFirstCommandBuffer()
 
 void VulkanRenderer::ProcessFinishedCommandBuffers()
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (m_ps5Faulted)
+		return; // PS5: no fence is read after a fault
+#endif
 	bool finishedCmdBuffers = false;
 	while (m_commandBufferSyncIndex != m_commandBufferIndex)
 	{
 		VkResult fenceStatus = vkGetFenceStatus(m_logicalDevice, m_cmdBufferFences[m_commandBufferSyncIndex]);
 		if (fenceStatus == VK_SUCCESS)
 		{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			PS5_ReadGpuTime((uint32)m_commandBufferSyncIndex);
+#endif
 			ProcessDestructionQueue();
 			m_uniformVarBufferReadIndex = m_cmdBufferUniformRingbufIndices[m_commandBufferSyncIndex];
 			m_commandBufferSyncIndex = (m_commandBufferSyncIndex + 1) % m_commandBuffers.size();
@@ -2219,6 +2470,10 @@ void VulkanRenderer::ProcessFinishedCommandBuffers()
 	}
 	if (finishedCmdBuffers)
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (auto* hook = g_ps5PadPictureHook.load(std::memory_order_acquire))
+			hook->Finished(); // PS5: Phone GamePad
+#endif
 		LatteTextureReadback_UpdateFinishedTransfers(false);
 	}
 }
@@ -2226,8 +2481,34 @@ void VulkanRenderer::ProcessFinishedCommandBuffers()
 void VulkanRenderer::WaitForNextFinishedCommandBuffer()
 {
 	cemu_assert_debug(m_commandBufferSyncIndex != m_commandBufferIndex);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the wait in one-second steps, never forever. A command buffer still running after two
+	// seconds is said in the boot log, and again at 5, 10, 20, 30 s and every 30 s after; at 10 s the
+	// frontend's hook writes the boot log out (a GPU that never finishes can take the console down
+	// with it, RISKS R08). It keeps waiting: what the GPU still runs must not be destroyed under it.
+	// A lost device ends the wait with an error (UnrecoverableError: the GPU thread stops).
+	if (m_ps5Faulted)
+		return;
+	VkResult result;
+	uint32 waited = 0;
+	ps5::perf::Waiting ps5Waiting(ps5::perf::Wait::Gpu);
+	while ((result = vkWaitForFences(m_logicalDevice, 1, &m_cmdBufferFences[m_commandBufferSyncIndex], true, 1'000'000'000ull)) == VK_TIMEOUT)
+	{
+		++waited;
+		if (waited == 2 || waited == 5 || waited == 10 || waited == 20 || waited % 30 == 0)
+			cemuLog_log(LogType::Force, "GPU: command buffer {} not finished after {} s (still waiting)", m_countCommandBufferFinished, waited);
+		if (waited == 10 && g_ps5GpuStallHook)
+			g_ps5GpuStallHook(waited);
+	}
+	if (waited >= 2)
+		cemuLog_log(LogType::Force, "GPU: command buffer {} finished after {} s: {}", m_countCommandBufferFinished, waited,
+			result == VK_SUCCESS ? "done" : fmt::format("error {}", (sint32)result));
+	if (waited >= 10 && g_ps5GpuStallHook)
+		g_ps5GpuStallHook(0);
+#else
 	// wait on least recently submitted command buffer
 	VkResult result = vkWaitForFences(m_logicalDevice, 1, &m_cmdBufferFences[m_commandBufferSyncIndex], true, UINT64_MAX);
+#endif
 	if (result == VK_TIMEOUT)
 	{
 		cemuLog_log(LogType::Force, "vkWaitForFences: Returned VK_TIMEOUT on infinite fence");
@@ -2238,14 +2519,30 @@ void VulkanRenderer::WaitForNextFinishedCommandBuffer()
 	}
 	// process
 	ProcessFinishedCommandBuffers();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: after a wait for all of its work the GPU has nothing to do until the next command buffer comes, and 300
+	// draws take most of a millisecond to record: the next three go out after 40, 80 and 160
+	if (m_commandBufferSyncIndex == m_commandBufferIndex)
+	{
+		m_ps5AfterIdle = 2;
+		m_submitThreshold = std::min(m_submitThreshold, m_recordedDrawcalls + 40);
+	}
+#endif
 }
 
 void VulkanRenderer::SubmitCommandBuffer(VkSemaphore signalSemaphore, VkSemaphore waitSemaphore)
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (m_ps5Faulted)
+		return; // PS5: nothing is submitted after a fault
+#endif
 	draw_endRenderPass();
 
 	occlusionQuery_notifyEndCommandBuffer();
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	PS5_EndGpuTime();
+#endif
 	vkEndCommandBuffer(m_state.currentCommandBuffer);
 
 	VkSubmitInfo submitInfo = {};
@@ -2284,6 +2581,9 @@ void VulkanRenderer::SubmitCommandBuffer(VkSemaphore signalSemaphore, VkSemaphor
 	if (result != VK_SUCCESS)
 		UnrecoverableError(fmt::format("failed to submit command buffer. Error {}", result).c_str());
 	m_numSubmittedCmdBuffers++;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	ps5::perf::g_submits.fetch_add(1, std::memory_order_relaxed);
+#endif
 
 	// check if any previously submitted command buffers have finished execution
 	ProcessFinishedCommandBuffers();
@@ -2308,6 +2608,9 @@ void VulkanRenderer::SubmitCommandBuffer(VkSemaphore signalSemaphore, VkSemaphor
 	beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
 	beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 	vkBeginCommandBuffer(m_state.currentCommandBuffer, &beginInfo);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	PS5_BeginGpuTime();
+#endif
 
 	// make sure some states are set for this command buffer
 	vkCmdSetViewport(m_state.currentCommandBuffer, 0, 1, &m_state.currentViewport);
@@ -2323,6 +2626,10 @@ void VulkanRenderer::SubmitCommandBuffer(VkSemaphore signalSemaphore, VkSemaphor
 
 	m_recordedDrawcalls = 0;
 	m_submitThreshold = 300;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (m_ps5AfterIdle != 0)
+		m_submitThreshold = m_ps5AfterIdle-- == 2 ? 80 : 160;
+#endif
 	m_submitOnIdle = false;
 }
 
@@ -2331,6 +2638,27 @@ void VulkanRenderer::RequestSubmitSoon()
 {
 	m_submitThreshold = std::min(m_submitThreshold, m_recordedDrawcalls + 10);
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: Cemu sends a command buffer after 300 draws, or at the picture's end. A game that takes its time over them leaves
+// the GPU with nothing to do while they lie here, and pays for that when it waits for the GPU later in the picture
+// (GX2DrawDone, a texture read back). Fewer than 20 draws aren't worth a submission of their own. Only looks at the
+// last fence: what a finished command buffer frees and reads back stays where Cemu does it.
+bool VulkanRenderer::PS5_SubmitIfGpuIsDry()
+{
+	if (m_recordedDrawcalls < 20 || m_ps5Faulted)
+		return false;
+	if (m_commandBufferSyncIndex != m_commandBufferIndex)
+	{
+		const size_t last = (m_commandBufferIndex + m_commandBuffers.size() - 1) % m_commandBuffers.size();
+		if (vkGetFenceStatus(m_logicalDevice, m_cmdBufferFences[last]) != VK_SUCCESS)
+			return false;
+	}
+	ps5::perf::g_submitsToDryGpu.fetch_add(1, std::memory_order_relaxed);
+	SubmitCommandBuffer();
+	return true;
+}
+#endif
 
 // command buffer will be submitted when GPU has no more commands to process or when threshold is reached
 void VulkanRenderer::RequestSubmitOnIdle()
@@ -2345,11 +2673,19 @@ uint64 VulkanRenderer::GetCurrentCommandBufferId() const
 
 bool VulkanRenderer::HasCommandBufferFinished(uint64 commandBufferId) const
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (m_ps5Faulted)
+		return true; // PS5: nothing is waited for after a fault
+#endif
 	return m_countCommandBufferFinished > commandBufferId;
 }
 
 void VulkanRenderer::WaitCommandBufferFinished(uint64 commandBufferId)
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (m_ps5Faulted)
+		return; // PS5: nothing is submitted or waited for after a fault
+#endif
 	if (commandBufferId == m_numSubmittedCmdBuffers)
 		SubmitCommandBuffer();
 	while (HasCommandBufferFinished(commandBufferId) == false)
@@ -2359,6 +2695,19 @@ void VulkanRenderer::WaitCommandBufferFinished(uint64 commandBufferId)
 void VulkanRenderer::PipelineCacheSaveThread(size_t cache_size)
 {
 	SetThreadName("vkDriverPlCache");
+#if defined(__PROSPERO__)
+	// PS5: with no driver pipeline cache file (RADV's disk cache keeps the compiled shaders, and the
+	// console's NVMe is written once, not twice), the thread only waits for the renderer to end
+	if (!CemuPS5_DriverPipelineCacheFile())
+	{
+		while (!m_destructionRequested)
+		{
+			m_pipeline_cache_semaphore.wait();
+			m_pipeline_cache_semaphore.reset();
+		}
+		return;
+	}
+#endif
 	const auto dir = ActiveSettings::GetCachePath("shaderCache/driver/vk");
 	if (!fs::exists(dir))
 	{
@@ -2437,7 +2786,11 @@ void VulkanRenderer::CreatePipelineCache()
 {
 	std::vector<uint8_t> cacheData;
 	const auto dir = ActiveSettings::GetCachePath("shaderCache/driver/vk");
+#if defined(__PROSPERO__)
+	if (CemuPS5_DriverPipelineCacheFile() && fs::exists(dir)) // PS5: RADV's own disk cache keeps the shaders
+#else
 	if (fs::exists(dir))
+#endif
 	{
 		const auto filename = dir / fmt::format("{:016x}.bin", CafeSystem::GetForegroundTitleId());
 		auto file = std::ifstream(filename, std::ios::in | std::ios::binary | std::ios::ate);
@@ -2839,6 +3192,19 @@ void VulkanRenderer::GetTextureFormatInfoVK(Latte::E_GX2SURFFMT format, bool isD
 			cemu_assert_debug(false);
 		}
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: each Wii U format a game uses, said once with the Vulkan format it got: an alternate one is
+	// Cemu's stand-in for a format the driver lacks (D24S8 as D32S8, R4G4 as R4G4B4A4 or RGBA8, ...)
+	{
+		static std::mutex s_ps5Mutex;
+		static std::set<uint32> s_ps5Seen;
+		std::lock_guard lock(s_ps5Mutex);
+		if (s_ps5Seen.insert(((uint32)format << 1) | (isDepth ? 1 : 0)).second)
+			cemuLog_log(LogType::Force, "[format] Wii U {} {:#05x} -> VkFormat {}{}{}", isDepth ? "depth" : "color", (uint32)format,
+				(int)formatInfoOut->vkImageFormat, formatInfoOut->isAlternateFormat ? " (an alternate format: the driver lacks the matching one)" : "",
+				formatInfoOut->isCompressed ? " (compressed)" : "");
+	}
+#endif
 }
 
 VkPipelineShaderStageCreateInfo VulkanRenderer::CreatePipelineShaderStageCreateInfo(VkShaderStageFlagBits stage, VkShaderModule& module, const char* entryName) const
@@ -3064,12 +3430,21 @@ bool VulkanRenderer::UpdateSwapchainProperties(bool mainWindow)
 	return true;
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: called on the GPU thread before each TV image is presented (src/platform/ps5/frontend/GameSession.cpp
+// and ps5/tests/guest/host set it); `drawn` is false when nothing was drawn into it and it goes out black
+void (*g_ps5TvPresentHook)(bool drawn) = nullptr;
+#endif
+
 void VulkanRenderer::SwapBuffer(bool mainWindow)
 {
 	if(!AcquireNextSwapchainImage(mainWindow))
 		return;
 
 	auto& chainInfo = GetChainInfo(mainWindow);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	const bool ps5Drawn = chainInfo.hasDefinedSwapchainImage;
+#endif
 
 	if (!chainInfo.hasDefinedSwapchainImage)
 	{
@@ -3077,6 +3452,12 @@ void VulkanRenderer::SwapBuffer(bool mainWindow)
 		VkClearColorValue clearColor{ 0, 0, 0, 0 };
 		ClearColorImageRaw(chainInfo.m_swapchainImages[chainInfo.swapchainImageIndex], 0, 0, clearColor, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the TV's image as it goes to the display: drawn, or black because nothing was drawn into it
+	// (the game session's screen statistics, the graphics test's look at what the TV shows)
+	if (mainWindow && g_ps5TvPresentHook)
+		g_ps5TvPresentHook(ps5Drawn);
+#endif
 
 	const size_t currentFrameCmdBufferID = GetCurrentCommandBufferId();
 
@@ -3115,12 +3496,21 @@ void VulkanRenderer::SwapBuffer(bool mainWindow)
 		if(chainInfo.m_queueDepth >= chainInfo.m_maxQueued)
 		{
 			uint64 waitFrameId = chainInfo.m_presentId - chainInfo.m_queueDepth;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			ps5::perf::Waiting ps5Waiting(ps5::perf::Wait::Display);
+#endif
 			vkWaitForPresentKHR(m_logicalDevice, chainInfo.m_swapchain, waitFrameId, 40'000'000);
 			chainInfo.m_queueDepth--;
 		}
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	std::optional<ps5::perf::Waiting> ps5Presenting(ps5::perf::Wait::Display); // a full queue of pictures waits in here
+#endif
 	VkResult result = vkQueuePresentKHR(m_presentQueue, &presentInfo);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	ps5Presenting.reset();
+#endif
 	if (result < 0 && result != VK_ERROR_OUT_OF_DATE_KHR)
 	{
 		throw std::runtime_error(fmt::format("Failed to present image: {}", result));
@@ -3151,6 +3541,10 @@ void VulkanRenderer::NotifyLatteCommandProcessorIdle()
 {
 	if (m_submitOnIdle)
 		SubmitCommandBuffer();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	else
+		PS5_SubmitIfGpuIsDry();
+#endif
 }
 
 void VulkanBenchmarkPrintResults();
@@ -3247,6 +3641,10 @@ void VulkanRenderer::ClearColorImage(LatteTextureVk* vkTexture, uint32 sliceInde
 	vkTexture->SetImageLayout(subresourceRange, outputLayout);
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+extern const ps5::screens::Part* g_ps5QuadPart; // PS5: LatteRenderTarget.cpp
+#endif
+
 void VulkanRenderer::DrawBackbufferQuad(LatteTextureView* texView, RendererOutputShader* shader, bool useLinearTexFilter, sint32 imageX, sint32 imageY, sint32 imageWidth, sint32 imageHeight, bool padView, bool clearBackground)
 {
 	if(!AcquireNextSwapchainImage(!padView))
@@ -3305,16 +3703,38 @@ void VulkanRenderer::DrawBackbufferQuad(LatteTextureView* texView, RendererOutpu
 	vkCmdBindPipeline(m_state.currentCommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 	m_state.currentPipeline = pipeline;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	const ps5::screens::Part* part = padView ? nullptr : g_ps5QuadPart; // PS5: one of two screens on the TV
+	auto outputUniforms = shader->FillUniformBlockBuffer(*texView, {imageWidth, imageHeight}, part ? part->gamePad : padView);
+#else
 	auto outputUniforms = shader->FillUniformBlockBuffer(*texView, {imageWidth, imageHeight}, padView);
+#endif
 
 	auto outputUniformOffset = uniformData_uploadUniformDataBufferGetOffset({(uint8*)&outputUniforms, sizeof(decltype(outputUniforms))});
 
 	vkCmdBindDescriptorSets(m_state.currentCommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelineLayout, 0, 1, &descriptSet,
 		1, &outputUniformOffset);
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	for (int i = 0; part && i < part->clips; ++i)
+	{
+		const ps5::screens::Rect& c = part->clip[i];
+		scissor = {{c.x, c.y}, {(uint32)c.w, (uint32)c.h}};
+		vkCmdSetScissor(m_state.currentCommandBuffer, 0, 1, &scissor);
+		vkCmdDraw(m_state.currentCommandBuffer, 6, 1, 0, 0);
+	}
+	if (!part)
+#endif
 	vkCmdDraw(m_state.currentCommandBuffer, 6, 1, 0, 0);
 
 	vkCmdEndRenderPass(m_state.currentCommandBuffer);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (part) // no overlay follows to put the game's scissor back (ImguiEnd)
+	{
+		vkCmdSetScissor(m_state.currentCommandBuffer, 0, 1, &m_state.currentScissorRect);
+		m_state.currentPipeline = VK_NULL_HANDLE;
+	}
+#endif
 
 	// restore viewport
 	vkCmdSetViewport(m_state.currentCommandBuffer, 0, 1, &m_state.currentViewport);
@@ -3322,6 +3742,22 @@ void VulkanRenderer::DrawBackbufferQuad(LatteTextureView* texView, RendererOutpu
 	// mark current swapchain image as well defined
 	chainInfo.hasDefinedSwapchainImage = true;
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+VkResult VulkanRenderer::PS5_AllocateDescriptorSet(VkDescriptorSetLayout layout, VkDescriptorSet& set)
+{
+	const size_t poolsBefore = m_ps5DescriptorPools.Pools();
+	const VkResult result = m_ps5DescriptorPools.Allocate(layout, set);
+	if (m_ps5DescriptorPools.Pools() != poolsBefore)
+	{
+		cemuLog_log(LogType::Force, "[vulkan] descriptor pool {} added: the others are full ({} sets, {} image samplers)",
+			m_ps5DescriptorPools.Pools(), m_ps5DescriptorPools.Sets(), performanceMonitor.vk.numDescriptorSamplerTextures.get());
+		if (g_ps5WriteOutHook)
+			g_ps5WriteOutHook("a descriptor pool was added");
+	}
+	return result;
+}
+#endif
 
 void VulkanRenderer::CreateDescriptorPool()
 {
@@ -3335,6 +3771,25 @@ void VulkanRenderer::CreateDescriptorPool()
 	poolSizes[3].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 	poolSizes[3].descriptorCount = 1024 * 4;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: pools of four times Cemu's size, so that a second one is seldom needed (DescriptorPools.h)
+	for (VkDescriptorPoolSize& size : poolSizes)
+		size.descriptorCount *= 4;
+	if (!m_ps5DescriptorPools.Create(m_logicalDevice, 1024 * 256 * 4, poolSizes))
+		UnrecoverableError("Failed to create descriptor pool!");
+
+	// PS5: ImGui's own pool: its textures (a set each: the fonts, the launcher's pictures; the launcher keeps
+	// about a hundred pictures at a time)
+	const VkDescriptorPoolSize imguiSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2048};
+	VkDescriptorPoolCreateInfo imguiInfo{};
+	imguiInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+	imguiInfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+	imguiInfo.maxSets = imguiSize.descriptorCount;
+	imguiInfo.poolSizeCount = 1;
+	imguiInfo.pPoolSizes = &imguiSize;
+	if (vkCreateDescriptorPool(m_logicalDevice, &imguiInfo, nullptr, &m_ps5ImguiDescriptorPool) != VK_SUCCESS)
+		UnrecoverableError("Failed to create ImGui's descriptor pool!");
+#else
 	VkDescriptorPoolCreateInfo poolInfo = {};
 	poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
 	poolInfo.poolSizeCount = poolSizes.size();
@@ -3344,6 +3799,7 @@ void VulkanRenderer::CreateDescriptorPool()
 
 	if (vkCreateDescriptorPool(m_logicalDevice, &poolInfo, nullptr, &m_descriptorPool) != VK_SUCCESS)
 		UnrecoverableError("Failed to create descriptor pool!");
+#endif
 }
 
 VkDescriptorSet VulkanRenderer::backbufferBlit_createDescriptorSet(VkDescriptorSetLayout descriptor_set_layout, LatteTextureViewVk* texViewVk, bool useLinearTexFilter)
@@ -3365,7 +3821,11 @@ VkDescriptorSet VulkanRenderer::backbufferBlit_createDescriptorSet(VkDescriptorS
 	allocInfo.pSetLayouts = &descriptor_set_layout;
 
 	VkDescriptorSet result;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (PS5_AllocateDescriptorSet(descriptor_set_layout, result) != VK_SUCCESS)
+#else
 	if (vkAllocateDescriptorSets(m_logicalDevice, &allocInfo, &result) != VK_SUCCESS)
+#endif
 		UnrecoverableError("Failed to allocate descriptor sets for backbuffer blit");
 	performanceMonitor.vk.numDescriptorSets.increment();
 
@@ -3709,6 +4169,47 @@ void VulkanRenderer::texture_copyImageSubData(LatteTexture* src, sint32 srcMip, 
 	srcVkObj->flagForCurrentCommandBuffer();
 	dstVkObj->flagForCurrentCommandBuffer();
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	{
+		// PS5: only what both images have is copied (CopyLimits.h). Cemu scales a copy by the source's
+		// graphic-pack resolution, which the destination may not have.
+		auto side = [](const LatteTexture* texture, sint32 mip, sint32 x, sint32 y, sint32 slice) {
+			ps5::vulkan::CopySide image;
+			if (mip >= 0 && mip < texture->mipLevels)
+			{
+				texture->GetEffectiveSize(image.width, image.height, mip);
+				image.layers = texture->Is3DTexture() ? std::max<sint32>(texture->depth >> mip, 1) : (sint32)texture->depth;
+			}
+			image.x = x;
+			image.y = y;
+			image.layer = slice;
+			image.blocks = Latte::IsCompressedFormat(texture->format);
+			return image;
+		};
+		const ps5::vulkan::CopySide source = side(src, srcMip, effectiveSrcX, effectiveSrcY, srcSlice);
+		const ps5::vulkan::CopySide destination = side(dst, dstMip, effectiveDstX, effectiveDstY, dstSlice);
+		const ps5::vulkan::CopyExtent asked{effectiveCopyWidth, effectiveCopyHeight, srcDepth};
+		const ps5::vulkan::CopyExtent fits = ps5::vulkan::FitCopy(source, destination, asked);
+		if (m_ps5CopySeen({srcVk->GetFormat(), dstVk->GetFormat(), srcMip, dstMip, asked.width, asked.height, asked.layers, fits == asked}))
+		{
+			std::string what = fmt::format("[copy] image: VkFormat {} {}x{} mip {} at {},{} slice {} -> VkFormat {} {}x{} mip {} at {},{} slice {}, {}x{} x{} layers",
+				(int)srcVk->GetFormat(), source.width, source.height, srcMip, source.x, source.y, srcSlice,
+				(int)dstVk->GetFormat(), destination.width, destination.height, dstMip, destination.x, destination.y, dstSlice,
+				asked.width, asked.height, asked.layers);
+			if (fits.Nothing())
+				what += "; nothing of it lies in both images: skipped";
+			else if (fits != asked)
+				what += fmt::format("; {}x{} x{} lie in both images: only that is copied", fits.width, fits.height, fits.layers);
+			cemuLog_log(LogType::Force, "{}", what);
+		}
+		if (fits.Nothing())
+			return;
+		effectiveCopyWidth = fits.width;
+		effectiveCopyHeight = fits.height;
+		srcDepth = fits.layers;
+	}
+#endif
+
 	VkImageCopy region{};
 	region.srcOffset.x = effectiveSrcX;
 	region.srcOffset.y = effectiveSrcY;
@@ -3915,6 +4416,9 @@ void VulkanRenderer::bufferCache_init(const sint32 bufferSize)
 		}
 	}
 	*/
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	m_ps5BufferCacheSize = (uint32)bufferSize;
+#endif
 	if(!m_useHostMemoryForCache)
 		memoryManager->CreateBuffer(bufferSize, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, 0, m_bufferCache, m_bufferCacheMemory);
 }
@@ -4260,6 +4764,10 @@ VKRObjectRenderPass::VKRObjectRenderPass(AttachmentInfo_t& attachmentInfo, sint3
 	else
 	{
 		hasDepthStencilAttachment = true;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (useAttachmentFeedbackLoop && attachmentInfo.depthAttachment.ps5Layout != VK_IMAGE_LAYOUT_UNDEFINED)
+			attachmentLayout = attachmentInfo.depthAttachment.ps5Layout; // PS5: the color attachments have theirs already
+#endif
 		depth_stencil_attachments_references.attachment = (uint32)attachments_descriptions.size();
 		depth_stencil_attachments_references.layout = attachmentLayout;
 		m_depthAttachmentFormat = attachmentInfo.depthAttachment.format;
@@ -4279,6 +4787,10 @@ VKRObjectRenderPass::VKRObjectRenderPass(AttachmentInfo_t& attachmentInfo, sint3
 			entry.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
 			entry.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
 		}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (attachmentInfo.depthAttachment.ps5ReadOnly && vkRenderer->PS5_HasStoreOpNone())
+			entry.storeOp = entry.stencilStoreOp = VK_ATTACHMENT_STORE_OP_NONE;
+#endif
 		entry.initialLayout = attachmentLayout;
 		entry.finalLayout = attachmentLayout;
 		attachments_descriptions.emplace_back(entry);
@@ -4423,6 +4935,20 @@ VKRObjectDescriptorSet::VKRObjectDescriptorSet()
 VKRObjectDescriptorSet::~VKRObjectDescriptorSet()
 {
 	auto vkr = VulkanRenderer::GetInstance();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	vkr->PS5_FreeDescriptorSet(descriptorSet);
+#else
 	vkFreeDescriptorSets(vkr->GetLogicalDevice(), vkr->GetDescriptorPool(), 1, &descriptorSet);
+#endif
 	performanceMonitor.vk.numDescriptorSets.decrement();
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: the GPU thread stopped on an error (LatteThread.cpp): the renderer, if it is Cemu's Vulkan
+// renderer, submits and waits for nothing more.
+void CemuPS5_RendererFaulted()
+{
+	if (g_renderer && g_renderer->GetType() == RendererAPI::Vulkan)
+		static_cast<VulkanRenderer*>(g_renderer.get())->PS5_SetFaulted();
+}
+#endif

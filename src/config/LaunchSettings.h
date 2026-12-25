@@ -19,6 +19,11 @@ public:
 	static std::optional<fs::path> GetLoadFile() { return s_load_game_file; }
 	static std::optional<uint64> GetLoadTitleID() {return s_load_title_id;}
 	static std::optional<fs::path> GetMLCPath() { return s_mlc_path; }
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the MLC for this start only, when the Custom MLC path cannot be used (a USB drive that is not
+	// there, a network share): the saved setting is kept for the next start. nullopt ends it.
+	static void PS5SetMLCPathForThisStart(std::optional<fs::path> path) { s_mlc_path = std::move(path); }
+#endif
 
 	static std::optional<bool> RenderUpsideDownEnabled() { return s_render_upside_down; }
 	static std::optional<bool> FullscreenEnabled() { return s_fullscreen; }

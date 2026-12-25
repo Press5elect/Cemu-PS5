@@ -51,10 +51,18 @@ public:
 
 	[[nodiscard]] const VkExtent2D& GetExtend() const { return m_extend;}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void PS5_FollowDepthLayout(); // PS5: a new render pass once the depth texture's layout changed (outside a pass)
+	VKRObjectRenderPass* PS5_GetDepthReadPassObj(); // PS5: the render pass for draws that read the depth buffer and don't write it
+#endif
+
 	struct RendertargetSelfDependencyMask
 	{
 		VkImageAspectFlags aspectMaskFlags{}; // aspect flags which are simultaneously sampled and written
 		bool hasNonPixelSelfDependency{false};
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		bool ps5ReadsDepth{false}; // PS5: a shader reads the depth buffer, which is in the general layout (not in the flags above)
+#endif
 
 		VkImageAspectFlags GetAspectMask() const
 		{
@@ -78,6 +86,9 @@ public:
 private:
 
 	void CreateRenderPass();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	VKRObjectRenderPass* PS5_CreateRenderPass(bool depthReadOnly);
+#endif
 	void CreateFramebuffer();
 
 	void InitDynamicRenderingData();
@@ -90,6 +101,10 @@ private:
 	VKRObjectFramebuffer* m_vkrObjFramebuffer{};
 
 	VkExtent2D m_extend;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	VkImageLayout m_ps5DepthLayout{VK_IMAGE_LAYOUT_UNDEFINED}; // PS5: the render pass's
+	VKRObjectRenderPass* m_ps5DepthReadPass{}; // PS5: made at its first use
+#endif
 
 	// for KHR_dynamic_rendering
 	VkRenderingInfoKHR m_vkRenderingInfo;

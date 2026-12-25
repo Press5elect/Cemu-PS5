@@ -9,6 +9,15 @@
 #include "Common/cpu_features.h"
 #include <boost/container/static_vector.hpp>
 
+#if defined(__PROSPERO__) || defined(CEMU_PS5_ABI_ON_HOST)
+// PS5: the host functions are SysV (no ms_abi on x86_64-sie-ps5): the generated code calls them through a
+// Microsoft-to-SysV thunk, made on first use (src/platform/ps5/cpu/AbiThunks.cpp)
+uint64 CemuPS5_AbiThunk(uint64 target);
+#define PPCREC_HOST_CALL_TARGET(F) CemuPS5_AbiThunk((uint64)(F))
+#else
+#define PPCREC_HOST_CALL_TARGET(F) ((uint64)(F))
+#endif
+
 static x86Assembler64::GPR32 _reg32(IMLReg physReg)
 {
 	cemu_assert_debug(physReg.GetRegFormat() == IMLRegFormat::I32);
@@ -156,11 +165,17 @@ void PPCRecompilerX64Gen_redirectRelativeJump(x64GenContext_t* x64GenContext, si
 void* ATTR_MS_ABI PPCRecompiler_virtualHLE(PPCInterpreter_t* hCPU, uint32 hleFuncId)
 {
 	void* prevRSPTemp = hCPU->rspTemp;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	const PS5LibCallToken ps5Call = PPCInterpreter_ps5LibCallBegin(hCPU);
+#endif
 	if( hleFuncId == 0xFFD0 )
 	{
 		hCPU->remainingCycles -= 500; // let subtract about 500 cycles for each HLE call
 		hCPU->gpr[3] = 0;
 		PPCInterpreter_nextInstruction(hCPU);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		PPCInterpreter_ps5LibCallEnd(ps5Call, hCPU);
+#endif
 		return hCPU;
 	}
 	else
@@ -170,7 +185,13 @@ void* ATTR_MS_ABI PPCRecompiler_virtualHLE(PPCInterpreter_t* hCPU, uint32 hleFun
 		hleCall(hCPU);
 	}
 	hCPU->rspTemp = prevRSPTemp;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	PPCInterpreter_t* const ps5CPU = PPCInterpreter_getCurrentInstance(); // once: a thread_local is a call on the console
+	PPCInterpreter_ps5LibCallEnd(ps5Call, ps5CPU);
+	return ps5CPU;
+#else
 	return PPCInterpreter_getCurrentInstance();
+#endif
 }
 
 bool PPCRecompilerX64Gen_imlInstruction_macro(PPCRecFunction_t* PPCRecFunction, ppcImlGenContext_t* ppcImlGenContext, x64GenContext_t* x64GenContext, IMLInstruction* imlInstruction)
@@ -285,7 +306,7 @@ bool PPCRecompilerX64Gen_imlInstruction_macro(PPCRecFunction_t* PPCRecFunction, 
 		x64Gen_sub_reg64_imm32(x64GenContext, X86_REG_RSP, 8*11); // must be uneven number in order to retain stack 0x10 alignment
 		x64Gen_mov_reg64_imm64(x64GenContext, X86_REG_RBP, 0);
 		// call HLE function
-		x64Gen_mov_reg64_imm64(x64GenContext, X86_REG_RAX, (uint64)PPCRecompiler_virtualHLE);
+		x64Gen_mov_reg64_imm64(x64GenContext, X86_REG_RAX, PPCREC_HOST_CALL_TARGET(PPCRecompiler_virtualHLE)); // PS5: through a thunk
 		x64Gen_call_reg64(x64GenContext, X86_REG_RAX);
 		// restore RSP to hCPU (from RAX, result of PPCRecompiler_virtualHLE)
 		x64Gen_mov_reg64_reg64(x64GenContext, REG_RESV_HCPU, X86_REG_RAX);
@@ -534,7 +555,7 @@ void PPCRecompilerX64Gen_imlInstruction_call_imm(PPCRecFunction_t* PPCRecFunctio
 {
 	// the register allocator takes care of spilling volatile registers and moving parameters to the right registers, so we don't need to do any special handling here
 	x64GenContext->emitter->SUB_qi8(X86_REG_RSP, 0x20); // reserve enough space for any parameters while keeping stack alignment of 16 intact
-	x64GenContext->emitter->MOV_qi64(X86_REG_RAX, imlInstruction->op_call_imm.callAddress);
+	x64GenContext->emitter->MOV_qi64(X86_REG_RAX, PPCREC_HOST_CALL_TARGET(imlInstruction->op_call_imm.callAddress)); // PS5: through a thunk
 	x64GenContext->emitter->CALL_q(X86_REG_RAX);
 	x64GenContext->emitter->ADD_qi8(X86_REG_RSP, 0x20);
 	// a note about the stack pointer:
@@ -1611,6 +1632,11 @@ void PPCRecompilerX64Gen_generateEnterRecompilerCode()
 	x64GenContext_t x64GenContext{};
 
 	// start of recompiler entry function
+#if defined(__PROSPERO__) || defined(CEMU_PS5_ABI_ON_HOST)
+	// PS5: called with the SysV convention: the two arguments arrive in RDI and RSI, the code below wants them in RCX and RDX
+	x64Gen_mov_reg64_reg64(&x64GenContext, X86_REG_RCX, X86_REG_RDI);
+	x64Gen_mov_reg64_reg64(&x64GenContext, X86_REG_RDX, X86_REG_RSI);
+#endif
 	x64Gen_push_reg64(&x64GenContext, X86_REG_RBX);
 	x64Gen_push_reg64(&x64GenContext, X86_REG_RBP);
 	x64Gen_push_reg64(&x64GenContext, X86_REG_RDI);

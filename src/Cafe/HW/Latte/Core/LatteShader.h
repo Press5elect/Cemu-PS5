@@ -30,6 +30,7 @@ struct LatteShaderPSInputTable
 		uint32 semanticId;
 		bool isFlat;
 		bool isNoPerspective;
+		uint8 defaultValue; // PS5: SPI_PS_INPUT_CNTL.DEFAULT_VAL, what the input reads when no export matches it
 	};
 	psImport_t import[GPU7_PS_MAX_INPUTS]{}; // GPR is index
 	sint32 count;
@@ -44,6 +45,24 @@ struct LatteShaderPSInputTable
 		cemu_assert_debug(index >= 0 && index < 32);
 		uint32 vsSemanticId = (contextRegisters[mmSPI_VS_OUT_ID_0 + (index / 4)] >> (8 * (index % 4))) & 0xFF;
 		return (sint32)vsSemanticId;
+	}
+
+	// PS5: true if one of the vertex shader's exports (outputParameterMask) feeds the pixel shader's input
+	bool isExportedByVertexShader(uint32* contextRegisters, uint32 outputParameterMask, sint32 inputIndex) const
+	{
+		for (sint32 i = 0; i < 32; i++)
+		{
+			if ((outputParameterMask & (1u << i)) != 0 && getVertexShaderOutParamSemanticId(contextRegisters, i) == (sint32)this->import[inputIndex].semanticId)
+				return true;
+		}
+		return false;
+	}
+
+	// PS5: the GPU's value for an input no export matches, as GLSL
+	static const char* getDefaultValueGLSL(uint8 defaultValue)
+	{
+		static const char* const s_values[4] = {"vec4(0.0, 0.0, 0.0, 0.0)", "vec4(0.0, 0.0, 0.0, 1.0)", "vec4(1.0, 1.0, 1.0, 0.0)", "vec4(1.0, 1.0, 1.0, 1.0)"};
+		return s_values[defaultValue & 3];
 	}
 
 	bool hasPSImportForSemanticId(sint32 semanticId)
@@ -85,6 +104,7 @@ struct LatteShaderPSInputTable
 	}
 };
 
+void LatteShader_CreatePSInputTable(LatteShaderPSInputTable* psInputTable, uint32* contextRegisters);
 void LatteShader_CreatePSInputTable(LatteShaderPSInputTable* psInputTable, uint32* contextRegisters);
 void LatteShader_UpdatePSInputs(uint32* contextRegisters);
 LatteShaderPSInputTable* LatteSHRC_GetPSInputTable();

@@ -136,6 +136,11 @@ uint64 VulkanRenderer::copySurface_getPipelineStateHash(VkCopySurfaceState_t& st
 	h = std::rotr<uint64>(h, 7);
 	h += state.destinationTexture->isDepth ? 0x1112ull : 0;
 	h = std::rotr<uint64>(h, 7);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the render pass names the destination's layout, which depth buffers differ in
+	if (state.destinationTexture->isDepth && state.destinationTexture->GetDefaultLayout() != VK_IMAGE_LAYOUT_GENERAL)
+		h += 0x1113ull;
+#endif
 
 	return h;
 }
@@ -229,6 +234,9 @@ VKRObjectRenderPass* VulkanRenderer::copySurface_createRenderpass(VkCopySurfaceS
 		attachmentInfo.depthAttachment.viewObj = ((LatteTextureViewVk*)state.destinationTexture->baseView)->GetIdentityView();
 		attachmentInfo.depthAttachment.format = state.destinationTexture->GetFormat();
 		attachmentInfo.depthAttachment.hasStencil = state.destinationTexture->hasStencil;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		attachmentInfo.depthAttachment.ps5Layout = state.destinationTexture->GetDefaultLayout();
+#endif
 	}
 	else
 	{
@@ -521,7 +529,11 @@ VKRObjectDescriptorSet* VulkanRenderer::surfaceCopy_getOrCreateDescriptorSet(VkC
 	allocInfo.descriptorSetCount = 1;
 	allocInfo.pSetLayouts = &pipelineInfo->vkObjPipeline->m_pixelDSL;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (PS5_AllocateDescriptorSet(pipelineInfo->vkObjPipeline->m_pixelDSL, vkObjDescriptorSet->descriptorSet) != VK_SUCCESS)
+#else
 	if (vkAllocateDescriptorSets(m_logicalDevice, &allocInfo, &vkObjDescriptorSet->descriptorSet) != VK_SUCCESS)
+#endif
 	{
 		UnrecoverableError("failed to allocate descriptor set for surface copy operation");
 	}

@@ -10,6 +10,10 @@
 #include "Cafe/HW/Latte/Renderer/Renderer.h"
 #include "Cafe/HW/Latte/Core/LatteRingBuffer.h"
 #include "Cafe/HW/Latte/Core/LatteBufferCache.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include <mutex>
+#include <set>
+#endif
 
 struct
 {
@@ -139,6 +143,43 @@ void LatteStreamout_PrepareDrawcall(uint32 count, uint32 instanceCount)
 
 		g_renderer->streamout_setupXfbBuffer(i, ringBufferOffset, rangeAddr, rangeSize);
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: each streamout shader said once in the boot log (up to 48 lines), and once more when a write of it
+	// is cut short by the guest's buffer or the ring buffer: the stage, buffers, strides, sizes and vertex counts
+	{
+		static std::mutex s_ps5Mutex;
+		static std::set<std::pair<uint64, uint64>> s_ps5Seen;
+		static uint32 s_ps5Lines = 0;
+		LatteDecompilerShader* writer = geometryShader ? geometryShader : vertexShader;
+		const bool rasterizerOn = LatteGPUState.contextNew.PA_CL_CLIP_CNTL.get_DX_RASTERIZATION_KILL() == false;
+		bool cut = false;
+		std::string buffers;
+		for (uint32 i = 0; i < LATTE_NUM_STREAMOUT_BUFFER; i++)
+		{
+			if ((streamoutWriteMask & (1 << i)) == 0)
+				continue;
+			const uint32 stride = LatteGPUState.contextRegister[mmVGT_STRMOUT_VTX_STRIDE_0 + i * 4] << 2;
+			const uint32 wanted = activeStreamoutOperation.vertexCount * activeStreamoutOperation.instanceCount * stride;
+			const uint32 size = LatteStreamout_getBufferWriteRangeSize(i);
+			const uint32 written = activeStreamoutOperation.streamoutBufferWrite[i].rangeSize;
+			if (written < wanted || (sint32)size > LatteStreamout_GetRingBufferSize())
+				cut = true;
+			buffers += fmt::format(" [{}: stride {} at {:08x}, {} of {} bytes{}]", i, stride, activeStreamoutOperation.streamoutBufferWrite[i].rangeAddr,
+				written, wanted, (sint32)size > LatteStreamout_GetRingBufferSize() ? ", LARGER THAN THE RING BUFFER" : "");
+		}
+		std::lock_guard lock(s_ps5Mutex);
+		// once a shader, and once more if one of its writes is cut short
+		const bool first = writer && s_ps5Seen.emplace(writer->baseHash, (writer->auxHash << 1) | (cut ? 1 : 0)).second;
+		if (first && s_ps5Lines < 48)
+		{
+			s_ps5Lines++;
+			cemuLog_log(LogType::Force, "[streamout] {} {:016x}_{:016x}: {}x{} vertices, primitive mode {}, rasterizer {}{}{}",
+				geometryShader ? "GS" : "VS", writer ? writer->baseHash : 0, writer ? writer->auxHash : 0, activeStreamoutOperation.vertexCount,
+				activeStreamoutOperation.instanceCount, (uint32)LatteGPUState.contextNew.VGT_PRIMITIVE_TYPE.get_PRIMITIVE_MODE(),
+				rasterizerOn ? "on" : "off", buffers, cut ? " (CUT SHORT)" : "");
+		}
+	}
+#endif
 	g_renderer->streamout_begin();
 	_transformFeedbackIsActive = true;
 }

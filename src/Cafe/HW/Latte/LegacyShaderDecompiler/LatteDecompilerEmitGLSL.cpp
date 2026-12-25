@@ -4006,6 +4006,18 @@ void LatteDecompiler_emitGLSLShader(LatteDecompilerShaderContext* shaderContext,
 		}
 
 	}
+	// PS5: every input of the pixel shader starts with the GPU's default value, which the exports below replace:
+	// one without an export (or with some components masked in all of them) keeps it
+	if (shader->shaderType == LatteConst::ShaderType::Vertex && !shaderContext->options->usesGeometryShader)
+	{
+		LatteShaderPSInputTable* psInputTable = LatteSHRC_GetPSInputTable();
+		for (sint32 i = 0; i < psInputTable->count; i++)
+		{
+			const auto& import = psInputTable->import[i];
+			if (import.semanticId <= LATTE_ANALYZER_IMPORT_INDEX_PARAM_MAX)
+				src->addFmt("passParameterSem{} = {};" _CRLF, import.semanticId, LatteShaderPSInputTable::getDefaultValueGLSL(import.defaultValue));
+		}
+	}
 	// code to load inputs from previous stage
 	if( shader->shaderType == LatteConst::ShaderType::Vertex )
 	{

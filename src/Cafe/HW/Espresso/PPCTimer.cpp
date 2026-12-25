@@ -31,8 +31,17 @@ uint64 muldiv64(uint64 a, uint64 b, uint64 d)
 	return diva * b + moda * divb + moda * modb / d;
 }
 
+#if defined(__PROSPERO__)
+extern "C" uint64_t cemu_ps5_tsc_frequency(void); // PS5: src/platform/ps5/sys/clock.c
+#endif
+
 uint64 PPCTimer_estimateRDTSCFrequency()
 {
+#if defined(__PROSPERO__)
+	// PS5: the counter's rate as the kernel reports it (sceKernelGetTscFrequency), when believable
+	if (const uint64 reported = cemu_ps5_tsc_frequency(); reported != 0)
+		return reported;
+#endif
     #if defined(ARCH_X86_64)
 	if (!g_CPUFeatures.x86.invariant_tsc)
 		cemuLog_log(LogType::Force, "Invariant TSC not supported");
@@ -123,12 +132,41 @@ void PPCTimer_waitForInit()
 
 FSpinlock sTimerSpinlock;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: the guest's clock stands still while the title is paused (CafeSystem::PauseTitle): the time of
+// the pause is never seen by the title, so its timers, alarms and audio carry on from where they were
+static bool s_ps5TimerFrozen = false;
+
+void PPCTimer_ps5Freeze(bool frozen)
+{
+	if (frozen)
+		PPCTimer_getFromRDTSC(); // the time up to the pause counts
+	sTimerSpinlock.lock();
+	_mm_mfence();
+	const uint64 now = __rdtsc();
+	if (now > _rdtscLastMeasure)
+		_rdtscLastMeasure = now; // the time of the pause does not count
+	s_ps5TimerFrozen = frozen;
+	sTimerSpinlock.unlock();
+}
+#endif
+
 // thread safe
 uint64 PPCTimer_getFromRDTSC()
 {
 	sTimerSpinlock.lock();
 	_mm_mfence();
 	uint64 rdtscCurrentMeasure = __rdtsc();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (s_ps5TimerFrozen)
+	{
+		if (rdtscCurrentMeasure > _rdtscLastMeasure)
+			_rdtscLastMeasure = rdtscCurrentMeasure;
+		const uint64 frozenTicks = _tickSummary;
+		sTimerSpinlock.unlock();
+		return frozenTicks;
+	}
+#endif
 	uint64 rdtscDif = rdtscCurrentMeasure - _rdtscLastMeasure;
 	// optimized max(rdtscDif, 0) without conditionals
 	rdtscDif = rdtscDif & ~(uint64)((sint64)rdtscDif >> 63);

@@ -17,6 +17,10 @@ namespace InputAPI
 		WGIGamepad,
 		WGIRawController,
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		PS5Pad, // PS5: the console's DualSense controllers (input/api/PS5Pad)
+#endif
+
 		MAX
 	};
 
@@ -42,6 +46,10 @@ namespace InputAPI
 			return "WGIRawController";
 		case SDLController:
 			return "SDLController";
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		case PS5Pad:
+			return "PS5Pad";
+#endif
 		default:
 			break;
 		}
@@ -67,6 +75,10 @@ namespace InputAPI
 			return SDLController;
 		else if (str == "DSU") // legacy
 			return DSUClient;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		else if (str == to_string(PS5Pad))
+			return PS5Pad;
+#endif
 		
 		//else if (str == "WGIGamepad")
 		//	return WGIGamepad;

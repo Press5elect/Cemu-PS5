@@ -621,6 +621,12 @@ namespace coreinit
 	void OSSchedulerBegin(sint32 numCPUEmulationThreads);
 	void OSSchedulerEnd();
 	bool OSIsSchedulerActive();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the quick menu's pause (CafeSystem::PauseTitle). Each emulated core stops between two of its
+	// time slices, with no lock held, until the pause ends or the scheduler stops.
+	void OSPS5SetCoresPaused(bool paused);
+	sint32 OSPS5PausedCoreCount(); // cores that are stopped at the pause now
+#endif
 
 	// thread list access (Cemu)
 	std::span<OSThread_t*> OSLockActiveThreadList();

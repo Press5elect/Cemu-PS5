@@ -130,6 +130,21 @@ struct ParsedCosXml
 	}
 };
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: the three folders an extracted title has. Cemu asks for "code", "content" and "meta", and gets them from a PC's
+// storage however they are spelled; the console's tells Code from code. So the title's folder is read once and
+// the three are taken as they are called there.
+struct PS5TitleFolders
+{
+	explicit PS5TitleFolders(const fs::path& title);
+
+	fs::path code, content, meta; // empty: the title's folder has none
+
+	bool Complete() const { return !code.empty() && !content.empty() && !meta.empty(); }
+	const fs::path* Find(std::string_view name) const; // by Cemu's name; null: not one of the three, or not there
+};
+#endif
+
 class TitleInfo
 {
 public:
@@ -249,6 +264,9 @@ public:
 
 	static std::string GetUniqueTempMountingPath();
 	static bool ParseWuaTitleFolderName(std::string_view name, TitleId& titleIdOut, uint16& titleVersionOut);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	std::string PS5WhyNotUsable() const; // PS5: for a title that isn't valid, in words for the library and the log
+#endif
 
 private:
 	void Copy(const TitleInfo& other)

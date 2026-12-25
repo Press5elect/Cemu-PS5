@@ -7,6 +7,11 @@
 #include <string>
 #include <mutex>
 
+#if defined(__PROSPERO__)
+// PS5: src/platform/ps5/storage/SaveFile.cpp (a save renamed into place only when it reached the disk whole)
+bool CemuPS5_FinishSave(FILE* file, bool written, const char* temporary, const char* target);
+#endif
+
 template <typename T>
 concept HasConstCharConstructor = requires { T(std::declval<const char*>()); };
 
@@ -355,6 +360,20 @@ public:
 
 	bool Load(const std::wstring& filename)
 	{
+#if defined(__PROSPERO__)
+		// PS5: a file that cannot be read (missing, cut, not XML) is read from the one the last save
+		// replaced (<file>.bak, storage/SaveFile.h) instead of leaving the defaults to be saved over it
+		if (LoadFile(filename))
+			return true;
+		if (!LoadFile(filename + L".bak"))
+			return false;
+		cemuLog_log(LogType::Force, "XMLConfig::Load > \"{}\" could not be read; its last good copy (.bak) was loaded", boost::nowide::narrow(filename));
+		return true;
+	}
+
+	bool LoadFile(const std::wstring& filename)
+	{
+#endif
 		FileStream* fs = FileStream::openFile(filename.c_str());
 		if (!fs)
 		{
@@ -434,6 +453,11 @@ public:
 		if(error != 0)
 			cemuLog_logDebug(LogType::Force, "XMLConfig::Save > SaveFile {}", error);
 
+#if defined(__PROSPERO__)
+		// PS5: renamed over the file only when every byte reached the disk (stream error, fflush, fsync,
+		// fclose); the file replaced kept as <file>.bak; a failed rename is a failed save
+		return CemuPS5_FinishSave(file, success, boost::nowide::narrow(tmp_name).c_str(), boost::nowide::narrow(filename).c_str());
+#else
 		fflush(file);
 		fclose(file);
 
@@ -445,6 +469,7 @@ public:
 		}
 
 		return success;
+#endif
 	}
 
 	[[nodiscard]] const std::wstring& GetFilename() const { return m_filename; }

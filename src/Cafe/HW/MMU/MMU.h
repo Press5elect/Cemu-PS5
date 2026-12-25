@@ -3,6 +3,9 @@
 void memory_init();
 void memory_mapForCurrentTitle();
 void memory_unmapForCurrentTitle();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+bool memory_ps5MapFailed(); // PS5: a range of the title's memory space could not be mapped
+#endif
 void memory_logModifiedMemoryRanges();
 
 void memory_enableOverlayArena();

@@ -175,6 +175,22 @@ void fsc_init();
 sint32 fsc_mount(std::string_view mountPath, std::string_view targetPath, fscDeviceC* fscDevice, void* ctx, sint32 priority=0);
 bool fsc_unmount(std::string_view mountPath, sint32 priority);
 void fsc_unmountAll();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: every mount and unmount, for the frontend's boot log ("mount:" lines). Null unless the frontend
+// sets it. TitleInfo::Mount names the title data a mount comes from (fsc_ps5SetMountSource) just before
+// it mounts; that note is used by the next fsc_mount on the same thread.
+struct FSCPS5MountEvent
+{
+	std::string_view mountPath;
+	std::string_view target; // the device's path: a host folder, or a path inside a disc image or archive
+	std::string_view source; // the title data ("" when the mount is not a title's)
+	sint32 priority;
+	bool unmount;
+	bool ok;
+};
+extern void (*g_fscPS5MountObserver)(const FSCPS5MountEvent& event);
+void fsc_ps5SetMountSource(std::string source);
+#endif
 
 FSCVirtualFile* fsc_open(const char* path, FSC_ACCESS_FLAG accessFlags, sint32* fscStatus, sint32 maxPriority=FSC_PRIORITY_MAX);
 FSCVirtualFile* fsc_openDirIterator(const char* path, sint32* fscStatus);
@@ -212,4 +228,7 @@ bool FSCDeviceHostFS_Mount(std::string_view mountPath, std::string_view hostTarg
 
 // redirect device
 void fscDeviceRedirect_map();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void fscDeviceRedirect_ps5Clear(); // PS5: the title ended: the files its graphic packs replaced
+#endif
 void fscDeviceRedirect_add(std::string_view virtualSourcePath, size_t fileSize, const fs::path& targetFilePath, sint32 priority);

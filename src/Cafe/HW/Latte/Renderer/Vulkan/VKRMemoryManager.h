@@ -303,6 +303,31 @@ public:
 
 	void DeleteBuffer(VkBuffer& buffer, VkDeviceMemory& deviceMem) const;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: a buffer the CPU reads what the GPU wrote from (texture readbacks, occlusion query results), or
+	// writes for the GPU (the uniform ring), mapped, in the memory type it got
+	struct PS5MappedBuffer
+	{
+		VkBuffer buffer = VK_NULL_HANDLE;
+		VkDeviceMemory memory = VK_NULL_HANDLE;
+		void* ptr = nullptr;
+		uint32 type = 0;
+		VkMemoryPropertyFlags flags = 0;
+		bool Coherent() const { return (flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0; }
+	};
+	// Made with the first of the property sets a memory type offers (each set as upstream Cemu asks, then
+	// host-visible and coherent, then host-visible alone), mapped, and the type it got said in the boot log
+	// ("[memory] NAME: type N flags F heap H"). False, said in the log too, when none was made or mapped:
+	// the caller then has no buffer and no pointer, never a destroyed buffer's handle.
+	bool PS5_CreateMappedBuffer(const char* name, VkDeviceSize size, VkBufferUsageFlags usage, std::initializer_list<VkMemoryPropertyFlags> choices, PS5MappedBuffer& out) const;
+	// What the CPU reads through a mapping that is not host-coherent made current first (nothing to do when coherent)
+	void PS5_InvalidateForHostRead(const PS5MappedBuffer& mapped) const;
+	// A memory type's property flags as Cemu sees them: with CEMU_TEST_HIDE_HOST_CACHED=1 in the
+	// environment (the host test's hook, test hosts only) no type is host-cached, as a driver without
+	// host-cached types would report them
+	static VkMemoryPropertyFlags PS5_TypeFlags(const VkPhysicalDeviceMemoryProperties& properties, uint32 type);
+#endif
+
 	// overlay info
 	void appendOverlayHeapDebugInfo();
 

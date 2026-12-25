@@ -122,6 +122,29 @@ public:
 		return false;
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the crash report's lookup of a range by its data (platform/ps5/diag/GuestCrash.cpp): every
+	// bucket in turn, no allocation, no std::function; the caller holds its owner's lock
+	template<typename TMatch>
+	bool findFirstByData(TMatch&& match, _ADDR& rStart, _ADDR& rEnd, _OBJ& rData) const
+	{
+		for (const auto& bucket : rangeBuckets)
+		{
+			for (const rangeEntry_t* r : bucket.list_ranges)
+			{
+				if (match(r->data))
+				{
+					rStart = r->start;
+					rEnd = r->end;
+					rData = r->data;
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+#endif
+
     void clear()
     {
         for(auto& bucket : rangeBuckets)

@@ -128,6 +128,36 @@ void SetEntryPoint(MPTR entryPoint)
 	_entryPoint = entryPoint;
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: the title's launch thread (CafeSystem::_LaunchTitleThread) is joined by ShutdownTitle, never
+// left running into the next title. ShutdownTitle asks it to stop (it then leaves its wait for the GPU
+// thread's start and starts no scheduler), and an executable that cannot be loaded ends the launch with
+// a reason instead of exit() (the frontend reads it: CemuPS5_LaunchError).
+static std::atomic_bool s_ps5LaunchStop{false};
+static std::mutex s_ps5LaunchErrorLock;
+static std::string s_ps5LaunchError;
+
+static void PS5_LaunchFailed(const std::string& why)
+{
+	cemuLog_log(LogType::Force, "The title could not be launched: {}", why);
+	std::lock_guard lock(s_ps5LaunchErrorLock);
+	s_ps5LaunchError = why;
+}
+
+std::string CemuPS5_LaunchError();
+
+// Whether the next title starts with its installed update; set by the frontend before each start
+bool g_ps5UseTitleUpdate = true;
+
+static bool PS5_LaunchEnded()
+{
+	if (s_ps5LaunchStop.load())
+		return true;
+	std::lock_guard lock(s_ps5LaunchErrorLock);
+	return !s_ps5LaunchError.empty();
+}
+#endif
+
 // load executable into virtual memory and set entrypoint
 void LoadMainExecutable()
 {
@@ -140,6 +170,10 @@ void LoadMainExecutable()
 		// otherwise search for first file with .rpx extension in the code folder
 		if (!ScanForRPX())
 		{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			PS5_LaunchFailed("no RPX executable was found in its code folder"); // PS5: no assert
+			return;
+#endif
 			cemuLog_log(LogType::Force, "Unable to find RPX executable");
 			cemuLog_waitForFlush();
 			cemu_assert(false);
@@ -150,6 +184,10 @@ void LoadMainExecutable()
 	uint8* rpxData = fsc_extractFile(_pathToExecutable.c_str(), &rpxSize);
 	if (rpxData == nullptr)
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		PS5_LaunchFailed(fmt::format("its executable {} could not be read", _pathToExecutable)); // PS5: no assert
+		return;
+#endif
 		cemuLog_log(LogType::Force, "Failed to load \"{}\"", _pathToExecutable);
 		cemuLog_waitForFlush();
 		cemu_assert(false);
@@ -170,6 +208,12 @@ void LoadMainExecutable()
 		applicationRPX = RPLLoader_LoadFromMemory(rpxData, rpxSize, (char*)_pathToExecutable.c_str());
 		if (!applicationRPX)
 		{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			// PS5: no exit; the launch ends and the frontend says why
+			free(rpxData);
+			PS5_LaunchFailed(fmt::format("its executable {} is damaged", _pathToExecutable));
+			return;
+#endif
 			WindowSystem::ShowErrorDialog(_tr("Failed to run this title because the executable is damaged"));
 			cemuLog_createLogFile(false);
 			cemuLog_waitForFlush();
@@ -196,6 +240,11 @@ void LoadMainExecutable()
 fs::path getTitleSavePath()
 {
 	const uint64 titleId = CafeSystem::GetForegroundTitleId();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the folder is made in small letters, and the console's storage tells them from capitals: this said
+	// "(not present)" about saves that were there
+	return ActiveSettings::GetMlcPath("usr/save/{:08x}/{:08x}/user/", (uint32)(titleId >> 32), (uint32)(titleId & 0xFFFFFFFF));
+#endif
 	return ActiveSettings::GetMlcPath("usr/save/{:08X}/{:08X}/user/", (uint32)(titleId >> 32), (uint32)(titleId & 0xFFFFFFFF));
 }
 
@@ -300,8 +349,15 @@ uint32 LoadSharedData()
 	bool hasAllShareddataFiles = true;
 	for (sint32 i = 0; i < sizeof(shareddataDef) / sizeof(shareddataDef[0]); i++)
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: an MLC on a USB drive that was pulled is "not there", not a throw
+		std::error_code ec;
+		bool existsInMLC = fs::exists(ActiveSettings::GetMlcPath(shareddataDef[i].mlcPath), ec);
+		bool existsInResources = fs::exists(ActiveSettings::GetDataPath(shareddataDef[i].resourcePath), ec);
+#else
 		bool existsInMLC = fs::exists(ActiveSettings::GetMlcPath(shareddataDef[i].mlcPath));
 		bool existsInResources = fs::exists(ActiveSettings::GetDataPath(shareddataDef[i].resourcePath));
+#endif
 
 		if (!existsInMLC && !existsInResources)
 		{
@@ -387,6 +443,10 @@ void cemu_initForGame()
 	// coreinit is bootstrapped first and then the main game executable is loaded
 	RPLLoader_LoadCoreinit();
 	LoadMainExecutable();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (!CemuPS5_LaunchError().empty())
+		return; // PS5: no executable; a title being shut down goes on to the wait below (its modules linked)
+#endif
 	// log info for launched title
 	InfoLog_TitleLoaded();
 	// link all modules
@@ -426,7 +486,21 @@ void cemu_initForGame()
 	// everything initialized
 	cemuLog_log(LogType::Force, "------- Run title -------");
 	// wait till GPU thread is initialized
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: ShutdownTitle ends the wait (the title stopped while the GPU thread was still starting, or
+	// after its GPU thread stopped on an error before it finished)
+	while (g_isGPUInitFinished == false)
+	{
+		if (s_ps5LaunchStop.load())
+		{
+			cemuLog_log(LogType::Force, "The title was stopped before its GPU thread finished starting");
+			return;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
+	}
+#else
 	while (g_isGPUInitFinished == false) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+#endif
 	// run coreinit rpl_entry
 	RPLLoader_CallCoreinitEntrypoint();
 	// init AX and start AX I/O thread
@@ -447,6 +521,14 @@ namespace CafeSystem
 
 	bool sSystemRunning = false;
 	TitleId sForegroundTitleId = 0;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: a test program run headless (frontend/GuestRun.cpp: the CPU test) records no play time and
+	// opens no shader cache: nothing is written to storage for it. One title shutdown at a time: the
+	// run's time limit can shut the title down while the program's own exit (OSShutdownThread) does.
+	static std::atomic_bool s_ps5TestProgramRun{false};
+	static std::mutex s_ps5TitleShutdownLock;
+	static std::thread s_ps5LaunchThread; // _LaunchTitleThread, joined by ShutdownTitle
+#endif
 	static TitleCompatibility s_foregroundTitleCompatibility = TitleCompatibility::Default;
 
 	GameInfo2 sGameInfo_ForegroundTitle;
@@ -766,6 +848,14 @@ namespace CafeSystem
 			cemuLog_log(LogType::Force, "Mounting failed: Game meta information is either missing, inaccessible or not valid (missing or invalid .xml files in code and meta folder)");
 			return PREPARE_STATUS_CODE::UNABLE_TO_MOUNT;
 		}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: the game's settings can leave its update out (Game Settings, Use Update)
+		if (!g_ps5UseTitleUpdate && sGameInfo_ForegroundTitle.HasUpdate())
+		{
+			cemuLog_log(LogType::Force, "Update: v{} is installed and not used (Game Settings, Use Update)", sGameInfo_ForegroundTitle.GetUpdate().GetAppTitleVersion());
+			sGameInfo_ForegroundTitle.GetUpdate() = TitleInfo();
+		}
+#endif
 		// check base
 		TitleInfo& titleBase = sGameInfo_ForegroundTitle.GetBase();
 		if (!titleBase.IsValid())
@@ -908,6 +998,10 @@ namespace CafeSystem
 		gameProfile_load();
 		// setup memory space and PPC recompiler
         SetupMemorySpace();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (memory_ps5MapFailed())
+			return PREPARE_STATUS_CODE::PS5_NO_MEMORY; // PS5: taken down by the frontend (CemuPS5_UnprepareForegroundTitle)
+#endif
         PPCRecompiler_init();
 		r = PrepareExecutable(); // load RPX
 		if (r != PREPARE_STATUS_CODE::SUCCESS)
@@ -954,6 +1048,10 @@ namespace CafeSystem
 		cemuLog_log(LogType::Force, "Generated placeholder TitleId: {:016x}", sForegroundTitleId);
 		// setup memory space and ppc recompiler
         SetupMemorySpace();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (memory_ps5MapFailed())
+			return PREPARE_STATUS_CODE::PS5_NO_MEMORY; // PS5: taken down by the frontend (CemuPS5_UnprepareForegroundTitle)
+#endif
         PPCRecompiler_init();
         // load executable
         PrepareExecutable();
@@ -964,9 +1062,19 @@ namespace CafeSystem
 
 	void _LaunchTitleThread()
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		for(auto& module : s_iosuModules)
+			if (!s_ps5TestProgramRun || module != iosu::pdm::GetModule()) // PS5: no play time for a test program
+				module->TitleStart();
+#else
 		for(auto& module : s_iosuModules)
 			module->TitleStart();
+#endif
 		cemu_initForGame();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (PS5_LaunchEnded())
+			return; // PS5: no scheduler for a title that is shut down or could not be launched
+#endif
 		// enter scheduler
 		if ((ActiveSettings::GetCPUMode() == CPUMode::MulticoreRecompiler || LaunchSettings::ForceMultiCoreInterpreter()) && !LaunchSettings::ForceInterpreter())
 			coreinit::OSSchedulerBegin(3);
@@ -980,8 +1088,22 @@ namespace CafeSystem
 		// start system
 		sSystemRunning = true;
 		WindowSystem::NotifyGameLoaded();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: every title waits for its own GPU thread's start (the flag stays set after a title), and
+		// the launch thread is kept for ShutdownTitle to join
+		g_isGPUInitFinished = false;
+		s_ps5LaunchStop = false;
+		{
+			std::lock_guard lock(s_ps5LaunchErrorLock);
+			s_ps5LaunchError.clear();
+		}
+		if (s_ps5LaunchThread.joinable())
+			s_ps5LaunchThread.join();
+		s_ps5LaunchThread = std::thread(_LaunchTitleThread);
+#else
 		std::thread t(_LaunchTitleThread);
 		t.detach();
+#endif
 	}
 
 	bool IsTitleRunning()
@@ -1126,11 +1248,71 @@ namespace CafeSystem
         fsc_unmount("/internal/code/", FSC_PRIORITY_BASE);
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	static std::mutex s_ps5PauseLock;
+	static std::atomic_bool s_ps5Paused{false};
+
+	static void _PS5SetAudioPaused(bool paused)
+	{
+		std::shared_lock lock(g_audioMutex);
+		for (AudioAPIPtr* audio : {&g_tvAudio, &g_padAudio, &g_portalAudio})
+			if (*audio)
+				(*audio)->SetPaused(paused);
+	}
+
+	bool PauseTitle()
+	{
+		std::lock_guard lock(s_ps5PauseLock);
+		if (!sSystemRunning || s_ps5Paused.load())
+			return false;
+		coreinit::OSPS5SetCoresPaused(true);
+		PPCTimer_ps5Freeze(true);
+		_PS5SetAudioPaused(true);
+		s_ps5Paused = true;
+		return true;
+	}
+
+	bool ResumeTitle()
+	{
+		std::lock_guard lock(s_ps5PauseLock);
+		if (!s_ps5Paused.load())
+			return false;
+		_PS5SetAudioPaused(false);
+		PPCTimer_ps5Freeze(false);
+		s_ps5Paused = false;
+		coreinit::OSPS5SetCoresPaused(false);
+		return true;
+	}
+
+	bool IsTitlePaused()
+	{
+		return s_ps5Paused.load(std::memory_order::relaxed);
+	}
+#endif
+
 	void ShutdownTitle()
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		std::lock_guard ps5ShutdownLock(s_ps5TitleShutdownLock); // PS5: one shutdown at a time
+#endif
 		if(!sSystemRunning)
 			return;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: the launch thread first: it ends at its wait for the GPU thread's start, or has already
+		// started the scheduler (OSSchedulerEnd stops that), or ended on an executable it could not load
+		s_ps5LaunchStop = true;
+		if (s_ps5LaunchThread.joinable())
+			s_ps5LaunchThread.join();
+#endif
 		coreinit::OSSchedulerEnd();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		{
+			// PS5: a paused title ends: OSSchedulerEnd let its cores go; the clock and the GPU carry on
+			std::lock_guard lock(s_ps5PauseLock);
+			if (s_ps5Paused.exchange(false))
+				PPCTimer_ps5Freeze(false);
+		}
+#endif
 		Latte_Stop();
 		coreinit::IPCCloseAllHandles();
 		// reset Cafe OS userspace modules
@@ -1140,8 +1322,14 @@ namespace CafeSystem
 		nn::save::ResetToDefaultState();
 		coreinit::__OSDeleteAllActivePPCThreads();
 		RPLLoader_UnloadAll();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		for(auto it = s_iosuModules.rbegin(); it != s_iosuModules.rend(); ++it)
+			if (!s_ps5TestProgramRun || *it != iosu::pdm::GetModule()) // PS5: its TitleStart was not called
+				(*it)->TitleStop();
+#else
 		for(auto it = s_iosuModules.rbegin(); it != s_iosuModules.rend(); ++it)
 			(*it)->TitleStop();
+#endif
 		// reset Cemu subsystems
 		PPCRecompiler_Shutdown();
 		GraphicPack2::Reset();
@@ -1255,8 +1443,17 @@ namespace CafeSystem
 
 	void NotifyPPCProcessExit(sint32 status)
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: after a shutdown that may still be running (the run's time limit), to the implementation of
+		// the moment; none once the headless run gave its own back (a late exit is dropped)
+		std::lock_guard ps5ShutdownLock(s_ps5TitleShutdownLock);
+		s_foregroundReturnStatus = status;
+		if (s_implementation)
+			s_implementation->CafePPCProcessExit();
+#else
 		s_foregroundReturnStatus = status;
 		s_implementation->CafePPCProcessExit();
+#endif
 	}
 
 	void NotifyUSBInputChanged()
@@ -1312,3 +1509,55 @@ namespace CafeSystem
 		}
 	}
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: for frontend/GuestRun.cpp (a test program run headless) and LatteShaderCache.cpp.
+void CemuPS5_SetTestProgramRun(bool on)
+{
+	CafeSystem::s_ps5TestProgramRun = on;
+}
+
+bool CemuPS5_TestProgramRun()
+{
+	return CafeSystem::s_ps5TestProgramRun;
+}
+
+// A title prepared (PrepareForegroundTitle) and never launched, taken down again: ShutdownTitle's steps
+// for what preparing set up (the mounts, the memory space, the recompiler; no thread, scheduler or GPU
+// was started). For the Title Mount Test (frontend/TitleTest.cpp), which mounts a game without running
+// it. False if a title is running (ShutdownTitle is the way then).
+bool CemuPS5_UnprepareForegroundTitle()
+{
+	std::lock_guard lock(CafeSystem::s_ps5TitleShutdownLock);
+	if (CafeSystem::sSystemRunning)
+		return false;
+	PPCRecompiler_Shutdown();
+	GraphicPack2::Reset();
+	CafeSystem::UnmountCurrentTitle();
+	CafeSystem::UnmountExtras();
+	CafeSystem::MlcStorageUnmountAllTitles();
+	CafeSystem::UnmountBaseDirectories();
+	CafeSystem::DestroyMemorySpace();
+	LaunchSettings::ClearCosArgstr();
+	CafeSystem::s_foregroundTitleCompatibility = CafeSystem::TitleCompatibility::Default;
+	return true;
+}
+
+// Why the title's launch thread did not start the title ("" when it did, or is still at it): an executable
+// it could not load (frontend/GuestRun.cpp stops the run and says so).
+std::string CemuPS5_LaunchError()
+{
+	std::lock_guard lock(s_ps5LaunchErrorLock);
+	return s_ps5LaunchError;
+}
+
+// The implementation set, and the one it replaced (under the shutdown's lock: an exit being reported
+// reaches the one of the moment).
+CafeSystem::SystemImplementation* CemuPS5_ExchangeImplementation(CafeSystem::SystemImplementation* impl)
+{
+	std::lock_guard lock(CafeSystem::s_ps5TitleShutdownLock);
+	CafeSystem::SystemImplementation* previous = CafeSystem::s_implementation;
+	CafeSystem::s_implementation = impl;
+	return previous;
+}
+#endif

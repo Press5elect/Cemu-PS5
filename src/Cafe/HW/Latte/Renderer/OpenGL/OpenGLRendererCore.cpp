@@ -753,6 +753,8 @@ RendererShaderGL* rectsEmulationGS_generateShaderGL(LatteDecompilerShader* verte
 		}
 	}
 
+	rectsEmulationGS_defaults(gsSrc, vertexShader, psInputTable, LatteGPUState.contextNew, true);
+
 	// gen function
 	gsSrc.append("vec4 gen4thVertexA(vec4 a, vec4 b, vec4 c)\r\n");
 	gsSrc.append("{\r\n");

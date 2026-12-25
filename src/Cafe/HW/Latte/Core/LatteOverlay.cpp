@@ -68,6 +68,7 @@ struct OverlayList
 const auto kPopupFlags = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
 
 const float kBackgroundAlpha = 0.65f;
+static float s_overlayMargin = 10.0f; // times the display's scale on the PS5 (LatteOverlay_render)
 void LatteOverlay_renderOverlay(ImVec2& position, ImVec2& pivot, sint32 direction, float fontSize, bool pad)
 {
 	auto& config = GetConfig();
@@ -117,7 +118,7 @@ void LatteOverlay_renderOverlay(ImVec2& position, ImVec2& pivot, sint32 directio
 				g_renderer->AppendOverlayDebugInfo();
 			}
 
-			position.y += (ImGui::GetWindowSize().y + 10.0f) * direction;
+			position.y += (ImGui::GetWindowSize().y + s_overlayMargin) * direction;
 		}
 		ImGui::End();
 	}
@@ -164,7 +165,7 @@ void LatteOverlay_RenderNotifications(ImVec2& position, ImVec2& pivot, sint32 di
 					}
 					ImGui::TextUnformatted(s_mii_name.c_str());
 
-					position.y += (ImGui::GetWindowSize().y + 10.0f) * direction;
+					position.y += (ImGui::GetWindowSize().y + s_overlayMargin) * direction;
 				}
 				ImGui::End();
 				
@@ -203,7 +204,7 @@ void LatteOverlay_RenderNotifications(ImVec2& position, ImVec2& pivot, sint32 di
 							ImGui::Text("Player %d: %s", it->first + 1, it->second.c_str());
 						}
 
-						position.y += (ImGui::GetWindowSize().y + 10.0f) * direction;
+						position.y += (ImGui::GetWindowSize().y + s_overlayMargin) * direction;
 					}
 					ImGui::End();
 				}
@@ -248,7 +249,7 @@ void LatteOverlay_RenderNotifications(ImVec2& position, ImVec2& pivot, sint32 di
 						++it;
 				}
 
-				position.y += (ImGui::GetWindowSize().y + 10.0f) * direction;
+				position.y += (ImGui::GetWindowSize().y + s_overlayMargin) * direction;
 			}
 			ImGui::End();
 		}
@@ -298,7 +299,7 @@ void LatteOverlay_RenderNotifications(ImVec2& position, ImVec2& pivot, sint32 di
 					ImGui::Text("Player %d", *it + 1);
 				}
 
-				position.y += (ImGui::GetWindowSize().y + 10.0f) * direction;
+				position.y += (ImGui::GetWindowSize().y + s_overlayMargin) * direction;
 			}
 			ImGui::End();
 		}
@@ -355,7 +356,7 @@ void LatteOverlay_RenderNotifications(ImVec2& position, ImVec2& pivot, sint32 di
 							ImGui::Text("Compiled %d new shader...", s_shader_count);
 					}
 
-					position.y += (ImGui::GetWindowSize().y + 10.0f) * direction;
+					position.y += (ImGui::GetWindowSize().y + s_overlayMargin) * direction;
 				}
 				ImGui::End();
 			}
@@ -427,7 +428,7 @@ void LatteOverlay_RenderNotifications(ImVec2& position, ImVec2& pivot, sint32 di
 							ImGui::Text("Compiled %d new pipeline...", s_pipeline_count);
 					}
 #endif
-					position.y += (ImGui::GetWindowSize().y + 10.0f) * direction;
+					position.y += (ImGui::GetWindowSize().y + s_overlayMargin) * direction;
 				}
 				ImGui::End();
 			}
@@ -468,7 +469,7 @@ void LatteOverlay_RenderNotifications(ImVec2& position, ImVec2& pivot, sint32 di
 		if (ImGui::Begin(fmt::format("Misc notification {}", notification.id % 32).c_str(), nullptr, kPopupFlags))
 		{
 			ImGui::TextUnformatted(notification.text.c_str(), notification.text.c_str() + notification.text.size());
-			position.y += (ImGui::GetWindowSize().y + 10.0f) * direction;
+			position.y += (ImGui::GetWindowSize().y + s_overlayMargin) * direction;
 		}
 		ImGui::End();
 	}
@@ -481,32 +482,32 @@ void LatteOverlay_translateScreenPosition(ScreenPosition pos, const Vector2f& wi
 	switch (pos)
 	{
 	case ScreenPosition::kTopLeft:
-		position = { 10, 10 };
+		position = { s_overlayMargin, s_overlayMargin };
 		pivot = { 0, 0 };
 		direction = 1;
 		break;
 	case ScreenPosition::kTopCenter:
-		position = { window_size.x / 2.0f, 10 };
+		position = { window_size.x / 2.0f, s_overlayMargin };
 		pivot = { 0.5f, 0 };
 		direction = 1;
 		break;
 	case ScreenPosition::kTopRight:
-		position = { window_size.x - 10, 10 };
+		position = { window_size.x - s_overlayMargin, s_overlayMargin };
 		pivot = { 1, 0 };
 		direction = 1;
 		break;
 	case ScreenPosition::kBottomLeft:
-		position = { 10, window_size.y - 10 };
+		position = { s_overlayMargin, window_size.y - s_overlayMargin };
 		pivot = { 0, 1 };
 		direction = -1;
 		break;
 	case ScreenPosition::kBottomCenter:
-		position = { window_size.x / 2.0f, window_size.y - 10 };
+		position = { window_size.x / 2.0f, window_size.y - s_overlayMargin };
 		pivot = { 0.5f, 1 };
 		direction = -1;
 		break;
 	case ScreenPosition::kBottomRight:
-		position = { window_size.x - 10, window_size.y - 10 };
+		position = { window_size.x - s_overlayMargin, window_size.y - s_overlayMargin };
 		pivot = { 1, 1 };
 		direction = -1;
 		break;
@@ -544,6 +545,15 @@ void LatteOverlay_render(bool pad_view)
 	
 	if (!ImGui_GetFont(notificationsFontSize))
 		return;
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// the boxes' borders and gaps grow with the text, as the margin does
+	s_overlayMargin = 10.0f * fontDPIScale;
+	const ImGuiStyle& style = ImGui::GetStyle();
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(style.WindowPadding.x * fontDPIScale, style.WindowPadding.y * fontDPIScale));
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(style.ItemSpacing.x * fontDPIScale, style.ItemSpacing.y * fontDPIScale));
+	stdx::scope_exit restoreStyle([] { ImGui::PopStyleVar(2); });
+#endif
 
 	ImVec2 position{}, pivot{};
 	sint32 direction{};

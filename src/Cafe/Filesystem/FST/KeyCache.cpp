@@ -1,4 +1,7 @@
 #include <mutex>
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include <deque> // PS5: keys added while the list is read (KeyCache_PS5Reload)
+#endif
 
 #include "Cemu/Logging/CemuLogging.h"
 #include "WindowSystem.h"
@@ -6,6 +9,9 @@
 #include "util/crypto/aes128.h"
 #include "Common/FileStream.h"
 #include "util/helpers/StringHelpers.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "CemuVfs.h" // PS5: a keys.txt on a network share
+#endif
 
 std::mutex mtxKeyCache;
 
@@ -14,7 +20,13 @@ struct KeyCacheEntry
 	uint8 aes128key[16];
 };
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: a keys.txt copied in from Settings > Folders takes effect at once (KeyCache_PS5Reload): keys are only
+// added, never removed while the title runs, and a deque keeps the keys already handed out where they are
+std::deque<KeyCacheEntry> g_keyCache;
+#else
 std::vector<KeyCacheEntry> g_keyCache;
+#endif
 
 bool strishex(std::string_view str)
 {
@@ -34,6 +46,9 @@ bool strishex(std::string_view str)
  */
 uint8* KeyCache_GetAES128(sint32 index)
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	std::lock_guard _lock(mtxKeyCache); // PS5: the list may grow on another thread (KeyCache_PS5Reload)
+#endif
 	if( index < 0 || index >= (sint32)g_keyCache.size())
 		return nullptr;
 	KeyCacheEntry* keyCacheEntry = &g_keyCache[index];
@@ -44,6 +59,12 @@ void KeyCache_AddKey128(uint8* key)
 {
 	KeyCacheEntry newEntry = {0};
 	memcpy(newEntry.aes128key, key, 16);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: read again after a reload: a key already known is not added twice
+	for (const KeyCacheEntry& known : g_keyCache)
+		if (memcmp(known.aes128key, key, 16) == 0)
+			return;
+#endif
 	g_keyCache.emplace_back(newEntry);
 }
 
@@ -58,13 +79,31 @@ void KeyCache_Prepare()
 		return;
 	}
 	sKeyCachePrepared = true;
-	g_keyCache.clear();
+#if !(defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST))
+	g_keyCache.clear(); // PS5: kept (KeyCache_PS5Reload only adds)
+#endif
 	// load keys
 	auto keysPath = ActiveSettings::GetUserDataPath("keys.txt");
 	FileStream* fs_keys = FileStream::openFile2(keysPath);
 	if( !fs_keys )
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: Cemu makes the file below when it can't open it, and making it empties one that is there: a
+		// keys.txt copied over FTP, which belongs to another user, would lose its keys. So here it is made only
+		// where there was none ("x"), and never on a network share.
+		FILE* const made = ps5::vfs::IsVirtual(keysPath) ? nullptr : std::fopen(_pathToUtf8(keysPath).c_str(), "wbx");
+		if (!made && (errno == EEXIST || ps5::vfs::IsVirtual(keysPath)))
+		{
+			cemuLog_log(LogType::Force, "keys.txt could not be read, and is left as it is: {}", _pathToUtf8(keysPath));
+			mtxKeyCache.unlock();
+			return;
+		}
+		if (made)
+			std::fclose(made);
+		fs_keys = made ? FileStream::createFile2(keysPath) : nullptr;
+#else
 		fs_keys = FileStream::createFile2(keysPath);
+#endif
 		if(fs_keys)
 		{
 			fs_keys->writeString("# this file contains keys needed for decryption of disc file system data (WUD/WUX)\r\n");
@@ -127,3 +166,15 @@ void KeyCache_Prepare()
 	delete fs_keys;
 	mtxKeyCache.unlock();
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: keys.txt read again (a keys.txt copied in from Settings > Folders): its keys added to those known.
+// A keys.txt that cannot be read is left as it is, as at the start.
+void KeyCache_PS5Reload()
+{
+	mtxKeyCache.lock();
+	sKeyCachePrepared = false;
+	mtxKeyCache.unlock();
+	KeyCache_Prepare();
+}
+#endif

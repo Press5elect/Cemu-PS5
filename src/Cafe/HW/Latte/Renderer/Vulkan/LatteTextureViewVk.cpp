@@ -73,6 +73,14 @@ LatteTextureViewVk::LatteTextureViewVk(VkDevice device, LatteTextureVk* texture,
 	m_uniqueId = VulkanRenderer::GetInstance()->GenUniqueId();
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void LatteTextureViewVk::PS5_DropDescriptorSets()
+{
+	while (!list_descriptorSets.empty())
+		delete list_descriptorSets[0]; // takes itself off the list
+}
+#endif
+
 LatteTextureViewVk::~LatteTextureViewVk()
 {
 	while (!list_descriptorSets.empty())
@@ -125,7 +133,13 @@ VKRObjectTextureView* LatteTextureViewVk::CreateView(VkComponentSwizzle r, VkCom
 	if (vkCreateImageView(m_device, &viewInfo, nullptr, &view) != VK_SUCCESS)
 		throw std::runtime_error("failed to create texture image view!");
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	auto viewObj = new VKRObjectTextureView(GetBaseImage()->GetImageObj(), view);
+	viewObj->m_ps5Info = viewInfo;
+	return viewObj;
+#else
 	return new VKRObjectTextureView(GetBaseImage()->GetImageObj(), view);
+#endif
 }
 
 VKRObjectTextureView* LatteTextureViewVk::GetIdentityView()

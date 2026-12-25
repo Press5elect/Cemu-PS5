@@ -11,6 +11,9 @@
 #include "Cafe/HW/Latte/Core/LatteBufferCache.h"
 #include "Cafe/HW/Latte/Core/LattePM4.h"
 #include "Cafe/HW/Latte/Core/LatteSurfaceCopy.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "platform/ps5/diag/PerfStats.h" // PS5: the boot log's "perf:" lines
+#endif
 
 #include "Cafe/OS/libs/coreinit/coreinit_Time.h"
 #include "Cafe/OS/libs/TCL/TCL.h" // TCL currently handles the GPU command ringbuffer
@@ -167,11 +170,20 @@ void LatteCP_signalEnterWait()
 uint32 LatteCP_readU32Deprc()
 {
 	// no display list active
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	std::optional<ps5::perf::Waiting> ps5Waiting; // PS5: from the first look that found nothing
+#endif
 	while (true)
 	{
 		uint32 cmdWord;
 		if ( TCL::TCLGPUReadRBWord(cmdWord) )
 			return cmdWord;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (!ps5Waiting)
+			ps5Waiting.emplace(ps5::perf::Wait::Commands);
+		else
+			ps5Waiting->Still();
+#endif
 
 		g_renderer->NotifyLatteCommandProcessorIdle(); // let the renderer know in case it wants to flush any commands
 		performanceMonitor.gpuTime_idleTime.beginMeasuring();
@@ -482,6 +494,9 @@ LatteCMDPtr LatteCP_itWaitRegMem(LatteCMDPtr cmd, uint32 nWords)
 	{
 		// wait for memory address
 		performanceMonitor.gpuTime_fenceTime.beginMeasuring();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		std::optional<ps5::perf::Waiting> ps5Waiting; // PS5: only when it is not met at once
+#endif
 		while (true)
 		{
 			uint32 fenceMemValue = _swapEndianU32(*fencePtr);
@@ -531,7 +546,14 @@ LatteCMDPtr LatteCP_itWaitRegMem(LatteCMDPtr cmd, uint32 nWords)
 			{
 				g_renderer->NotifyLatteCommandProcessorIdle();
 				stalls = true;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				ps5Waiting.emplace(ps5::perf::Wait::GameFence);
+#endif
 			}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			else
+				ps5Waiting->Still();
+#endif
 
 			// check if any GPU events happened
 			LatteTiming_HandleTimedVsync();
@@ -724,6 +746,22 @@ LatteCMDPtr LatteCP_itSetPredication(LatteCMDPtr cmd, uint32 nWords)
 	return cmd;
 }
 
+// The time of the current draw in milliseconds, which only a texture's last access is kept as.
+static inline void LatteCP_updateDrawCallTick()
+{
+#if (defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)) && defined(ARCH_X86_64)
+	// PS5: reading the clock is a call into the system, for which every thread that reads it takes turns, and a
+	// frame has thousands of draws. The processor's own counter says when a fifth of a millisecond or so has passed.
+	static uint64 s_nextRead = 0;
+	const uint64 now = __rdtsc();
+	constexpr uint64 between = 400000;
+	if (s_nextRead - now <= between) // false too for a counter that started again (the console's rest mode)
+		return;
+	s_nextRead = now + between;
+#endif
+	LatteGPUState.currentDrawCallTick = GetTickCount();
+}
+
 LatteCMDPtr LatteCP_itDrawIndex2(LatteCMDPtr cmd, uint32 nWords, DrawPassContext& drawPassCtx)
 {
 	cemu_assert_debug(nWords == 5);
@@ -733,7 +771,7 @@ LatteCMDPtr LatteCP_itDrawIndex2(LatteCMDPtr cmd, uint32 nWords, DrawPassContext
 	uint32 count = LatteReadCMD();
 	uint32 ukn3 = LatteReadCMD();
 
-	LatteGPUState.currentDrawCallTick = GetTickCount();
+	LatteCP_updateDrawCallTick();
 	drawPassCtx.executeDraw(count, false, physIndices);
 	return cmd;
 }
@@ -743,7 +781,7 @@ LatteCMDPtr LatteCP_itDrawIndexAuto(LatteCMDPtr cmd, uint32 nWords, DrawPassCont
 	cemu_assert_debug(nWords == 2);
 	uint32 count = LatteReadCMD();
 	uint32 ukn = LatteReadCMD();
-	LatteGPUState.currentDrawCallTick = GetTickCount();
+	LatteCP_updateDrawCallTick();
 	// todo - better way to identify compute drawcalls
 	auto& sqConfig = LatteGPUState.contextNew.SQ_CONFIG;
 	if (sqConfig.get_PS_PRIO() == 0 && sqConfig.get_VS_PRIO() == 1 && sqConfig.get_GS_PRIO() == 2 && sqConfig.get_ES_PRIO() == 3)
@@ -769,7 +807,7 @@ LatteCMDPtr LatteCP_itDrawImmediate(LatteCMDPtr cmd, uint32 nWords, DrawPassCont
 	// reserve array for index data	
 	if (_tempIndexArrayMPTR == MPTR_NULL)
 		_tempIndexArrayMPTR = coreinit_allocFromSysArea(0x4000 * sizeof(uint32), 0x4);
-	LatteGPUState.currentDrawCallTick = GetTickCount();
+	LatteCP_updateDrawCallTick();
 	// calculate size of index data in packet and read indices
 	uint32 numIndexU32s;
 	auto indexType = LatteGPUState.contextNew.VGT_DMA_INDEX_TYPE.get_INDEX_TYPE();

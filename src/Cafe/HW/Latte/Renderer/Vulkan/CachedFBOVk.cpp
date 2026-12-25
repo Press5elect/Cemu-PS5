@@ -4,6 +4,13 @@
 
 void CachedFBOVk::CreateRenderPass()
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	m_vkrObjRenderPass = PS5_CreateRenderPass(false);
+}
+
+VKRObjectRenderPass* CachedFBOVk::PS5_CreateRenderPass(bool depthReadOnly)
+{
+#endif
 	VKRObjectRenderPass::AttachmentInfo_t attachmentInfo;
 
 	for (int i = 0; i < 8; ++i)
@@ -29,6 +36,10 @@ void CachedFBOVk::CreateRenderPass()
 		attachmentInfo.depthAttachment.viewObj = depthBufferViewObj;
 		attachmentInfo.depthAttachment.format = depthTexVk->GetFormat();
 		attachmentInfo.depthAttachment.hasStencil = depthTexVk->baseTexture->hasStencil;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		m_ps5DepthLayout = attachmentInfo.depthAttachment.ps5Layout = depthTexVk->GetBaseImage()->GetDefaultLayout();
+		attachmentInfo.depthAttachment.ps5ReadOnly = depthReadOnly;
+#endif
 	}
 	else
 	{
@@ -36,8 +47,37 @@ void CachedFBOVk::CreateRenderPass()
 		attachmentInfo.depthAttachment.viewObj = nullptr;
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	return new VKRObjectRenderPass(attachmentInfo);
+#else
 	m_vkrObjRenderPass = new VKRObjectRenderPass(attachmentInfo);
+#endif
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void CachedFBOVk::PS5_FollowDepthLayout()
+{
+	if (!depthBuffer.texture || static_cast<LatteTextureVk*>(depthBuffer.texture->baseTexture)->GetDefaultLayout() == m_ps5DepthLayout)
+		return;
+	// the pipelines stay: a render pass that differs in its layouts alone is compatible
+	auto vkr = VulkanRenderer::GetInstance();
+	vkr->ReleaseDestructibleObject(m_vkrObjFramebuffer);
+	vkr->ReleaseDestructibleObject(m_vkrObjRenderPass);
+	if (m_ps5DepthReadPass)
+		vkr->ReleaseDestructibleObject(m_ps5DepthReadPass);
+	m_ps5DepthReadPass = nullptr;
+	CreateRenderPass();
+	CreateFramebuffer();
+	InitDynamicRenderingData();
+}
+
+VKRObjectRenderPass* CachedFBOVk::PS5_GetDepthReadPassObj()
+{
+	if (!m_ps5DepthReadPass)
+		m_ps5DepthReadPass = PS5_CreateRenderPass(true);
+	return m_ps5DepthReadPass;
+}
+#endif
 
 CachedFBOVk::~CachedFBOVk()
 {
@@ -48,6 +88,11 @@ CachedFBOVk::~CachedFBOVk()
 	m_vkrObjFramebuffer = nullptr;
 	vkr->ReleaseDestructibleObject(m_vkrObjRenderPass);
 	m_vkrObjRenderPass = nullptr;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (m_ps5DepthReadPass)
+		vkr->ReleaseDestructibleObject(m_ps5DepthReadPass);
+	m_ps5DepthReadPass = nullptr;
+#endif
 }
 
 VKRObjectTextureView* CachedFBOVk::GetColorBufferImageView(uint32 index)
@@ -234,6 +279,18 @@ CachedFBOVk::RendertargetSelfDependencyMask CachedFBOVk::CheckForSelfDependency(
 	VkImageAspectFlags vertexAspectFlags = getSelfDependencyMask(vsDS);
 	VkImageAspectFlags geometryAspectFlags = getSelfDependencyMask(gsDS);
 	VkImageAspectFlags pixelAspectFlags = getSelfDependencyMask(psDS);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: a depth buffer in the general layout is no feedback loop: no draw reads and writes it at once, and
+	// VulkanRenderer::draw_setRenderPass keeps the draws that do one or the other in passes of their own
+	if (depthBuffer.texture && VulkanRenderer::GetInstance()->UseAttachmentFeedbackLoop() &&
+		static_cast<LatteTextureVk*>(depthBuffer.texture->baseTexture)->GetDefaultLayout() == VK_IMAGE_LAYOUT_GENERAL)
+	{
+		selfDepInfo.ps5ReadsDepth = ((vertexAspectFlags | geometryAspectFlags | pixelAspectFlags) & ~VK_IMAGE_ASPECT_COLOR_BIT) != 0;
+		vertexAspectFlags &= VK_IMAGE_ASPECT_COLOR_BIT;
+		geometryAspectFlags &= VK_IMAGE_ASPECT_COLOR_BIT;
+		pixelAspectFlags &= VK_IMAGE_ASPECT_COLOR_BIT;
+	}
+#endif
 	selfDepInfo.aspectMaskFlags = vertexAspectFlags | geometryAspectFlags | pixelAspectFlags;
 	selfDepInfo.hasNonPixelSelfDependency = (vertexAspectFlags | geometryAspectFlags) != 0;
 	return selfDepInfo;

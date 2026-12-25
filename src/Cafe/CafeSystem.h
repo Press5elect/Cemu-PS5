@@ -36,6 +36,9 @@ namespace CafeSystem
 		SUCCESS,
 		INVALID_RPX,
 		UNABLE_TO_MOUNT, // failed to mount through TitleInfo (most likely caused by an invalid or outdated path)
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		PS5_NO_MEMORY, // PS5: the title's memory space could not be mapped (MMURange::mapMem)
+#endif
 	};
 
 	void Initialize();
@@ -64,6 +67,15 @@ namespace CafeSystem
 	std::optional<sint32> GetForegroundTitleReturnStatus(); // valid once the foreground title exited gracefully via coreinit exit
 
 	void ShutdownTitle();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the quick menu's pause (the names of SSimco's Cemu fork, which suspends the guest's threads;
+	// here the emulated cores stop between two time slices instead, coreinit::OSPS5SetCoresPaused).
+	// The guest's clock stands still and the audio plays silence; the GPU thread shows the last picture
+	// with the frontend's overlay. ShutdownTitle ends a pause. False when nothing changed.
+	bool PauseTitle();
+	bool ResumeTitle();
+	bool IsTitlePaused();
+#endif
 
 	std::string GetMlcStoragePath(TitleId titleId);
 	void MlcStorageMountAllTitles();

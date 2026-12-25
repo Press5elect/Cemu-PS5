@@ -12,6 +12,10 @@
 #include "util/helpers/Semaphore.h"
 #include "util/containers/flat_hash_map.hpp"
 #include "util/containers/robin_hood.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "platform/ps5/vulkan/CopyLimits.h"
+#include "platform/ps5/vulkan/DescriptorPools.h"
+#endif
 
 struct VkSupportedFormatInfo_t
 {
@@ -38,7 +42,50 @@ struct VkDescriptorSetInfo
 	uint8 statsNumSamplerTextures{ 0 };
 	uint8 statsNumDynUniformBuffers{ 0 };
 	uint8 statsNumStorageBuffers{ 0 };
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the sampler and the view each texture binding was written with (Capture Frame records them:
+	// what the GPU was given, not what the registers say now)
+	struct PS5Texture
+	{
+		LatteTextureViewVk* view{}; // null: the null texture was bound (see reason)
+		VKRObjectTextureView* viewObj{};
+		VkSamplerCreateInfo sampler{}; // pNext cleared; a custom border colour is in borderColor
+		float borderColor[4]{};
+		const char* reason{};
+	};
+	std::vector<PS5Texture> ps5Textures; // by relative binding point
+#endif
 };
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: Capture Frame (src/platform/ps5/vulkan/DrawCapture.cpp). Null except while the one frame is captured:
+// a draw costs a test of this pointer and nothing else.
+struct PS5CapturedDraw
+{
+	uint32 baseVertex, baseInstance, instanceCount;
+	uint32 guestCount; // the count after the RECTS fallback
+	uint32 hostIndexCount;
+	Renderer::INDEX_TYPE hostIndexType;
+	const uint8* indices; // as the GPU reads them (the mapped index buffer), null without indices
+	bool isFirst;		  // the first draw of its sequence (every state set anew)
+	const float* uniformVars[3]; // by VulkanRendererConst::SHADER_STAGE_INDEX_*: the CPU's copy of the uploaded variables
+};
+
+class PS5DrawHook
+{
+public:
+	// Outside any copy, before the draw's render pass: uniforms, indices and descriptor sets are ready.
+	// Every stage's bit is set in stageUniformModifiedMask, so the draw binds all its descriptor sets.
+	virtual void BeforeDraw(uint8& stageUniformModifiedMask) = 0;
+	virtual void AfterDraw(const PS5CapturedDraw& draw) = 0;
+	virtual void DrawSkipped(uint32 count, const char* why) = 0;
+	virtual void RendererGoes() = 0; // VulkanRenderer::Shutdown, before the device is idle
+protected:
+	~PS5DrawHook() = default;
+};
+extern PS5DrawHook* g_ps5DrawHook; // the GPU thread's
+#endif
 
 class VkException : public std::runtime_error
 {
@@ -142,6 +189,11 @@ class VulkanRenderer : public Renderer
 	friend class LatteQueryObjectVk;
 	friend class LatteTextureReadbackInfoVk;
 	friend class PipelineCompiler;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	friend class CemuPS5PadCapture; // PS5: Phone GamePad (src/platform/ps5/vulkan/PadCapture.cpp)
+	friend class CemuPS5DrawCapture; // PS5: Capture Frame (src/platform/ps5/vulkan/DrawCapture.cpp)
+	friend class CemuPS5RendererAccess; // PS5: the launcher's frame loop, the capability dump and what the TV is given (src/platform/ps5/vulkan)
+#endif
 
 	using VSync = SwapchainInfoVk::VSync;
 
@@ -212,7 +264,8 @@ public:
 #if BOOST_OS_WINDOWS
 	static VkSurfaceKHR CreateWinSurface(VkInstance instance, HWND hwindow);
 #endif
-#if BOOST_OS_LINUX || BOOST_OS_BSD
+// PS5: no Xlib/XCB/Wayland surfaces on the console
+#if (BOOST_OS_LINUX || BOOST_OS_BSD) && !defined(__PROSPERO__)
 	static VkSurfaceKHR CreateXlibSurface(VkInstance instance, Display* dpy, Window window);
     static VkSurfaceKHR CreateXcbSurface(VkInstance instance, xcb_connection_t* connection, xcb_window_t window);
 	#ifdef HAS_WAYLAND
@@ -230,6 +283,17 @@ public:
 	VkPhysicalDevice GetPhysicalDevice() const { return m_physicalDevice; }
 
 	VkDescriptorPool GetDescriptorPool() const { return m_descriptorPool; }
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: descriptor sets come from as many pools as the game needs (platform/ps5/vulkan/DescriptorPools.h)
+	VkResult PS5_AllocateDescriptorSet(VkDescriptorSetLayout layout, VkDescriptorSet& set);
+	void PS5_FreeDescriptorSet(VkDescriptorSet set) { m_ps5DescriptorPools.Free(set); }
+	// PS5: after an error on the GPU thread (UnrecoverableError, a lost device) the renderer submits
+	// nothing more and waits for no command buffer: its shutdown and destruction then only wait for the
+	// device to go idle (at once when it is lost) and destroy, as Vulkan allows on a lost device.
+	void PS5_SetFaulted() { m_ps5Faulted = true; }
+	bool PS5_Faulted() const { return m_ps5Faulted; }
+	bool PS5_HasStoreOpNone() const { return m_featureControl.deviceExtensions.ps5_load_store_op_none; }
+#endif
 
 	void WaitDeviceIdle() const { vkDeviceWaitIdle(m_logicalDevice); }
 
@@ -252,6 +316,9 @@ public:
 	void SubmitCommandBuffer(VkSemaphore signalSemaphore = VK_NULL_HANDLE, VkSemaphore waitSemaphore = VK_NULL_HANDLE);
 	void RequestSubmitSoon();
 	void RequestSubmitOnIdle();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	bool PS5_SubmitIfGpuIsDry(); // PS5: sends the draws recorded so far when the GPU has finished all it was given
+#endif
 
 	// command buffer synchronization
 	uint64 GetCurrentCommandBufferId() const;
@@ -351,6 +418,9 @@ public:
 	// externally callable
 	void GetTextureFormatInfoVK(Latte::E_GX2SURFFMT format, bool isDepth, Latte::E_DIM dim, sint32 width, sint32 height, FormatInfoVK* formatInfoOut);
 	void unregisterGraphicsPipeline(PipelineInfo* pipelineInfo);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void ps5ForgetPipelines(class RendererShaderVk* shader); // the pipelines made with it are not found any more
+#endif
 
 private:
 	struct VkRendererState
@@ -425,6 +495,9 @@ private:
 
 		// draw sequence
 		bool drawSequenceSkip; // if true, skip draw_execute()
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		bool ps5SequenceSetUp{false}; // PS5: a draw of this sequence has its pipeline and descriptor sets in place
+#endif
 	}m_state;
 
 	std::unique_ptr<SwapchainInfoVk> m_mainSwapchainInfo{}, m_padSwapchainInfo{};
@@ -433,9 +506,32 @@ private:
 
 	VkRenderPass m_imguiRenderPass = VK_NULL_HANDLE;
 
-	VkDescriptorPool m_descriptorPool;
+	VkDescriptorPool m_descriptorPool = VK_NULL_HANDLE;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	ps5::vulkan::DescriptorPools m_ps5DescriptorPools; // PS5: in place of m_descriptorPool
+	ps5::vulkan::FirstOfItsKind m_ps5CopySeen; // PS5: a line in the log for each kind of copy
+	// PS5: ImGui's own pool (its textures: fonts, the launcher's pictures), made at the start with the
+	// first pool, so that a game's sets never take their room
+	VkDescriptorPool m_ps5ImguiDescriptorPool = VK_NULL_HANDLE;
+	mutable std::atomic<bool> m_ps5Faulted{false}; // UnrecoverableError (const) sets it
+	// PS5: Initialize() finished; ImguiInit() ran; Shutdown() ran. A renderer made and destroyed without
+	// them (its surface could not be made, or its title stopped before its GPU thread ran, or Initialize
+	// threw part way) is destroyed without submitting, waiting or joining what never started.
+	bool m_ps5Initialized = false;
+	bool m_ps5ImguiReady = false;
+	bool m_ps5ShutDown = false;
+	// PS5: the shared buffers as they were made (VKRMemoryManager::PS5_CreateMappedBuffer), the memory type each got
+	uint32 m_ps5BufferCacheSize = 0; // m_bufferCache's size (Capture Frame reads inside it)
+	VKRMemoryManager::PS5MappedBuffer m_ps5UniformRing, m_ps5TextureReadback, m_ps5QueryResults;
+#endif
 
   public:
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: what the GPU wrote made visible to the CPU before it reads the readback or query result buffer
+	// (only a memory type without HOST_COHERENT needs it)
+	void PS5_BeforeReadingTextureReadback() const { memoryManager->PS5_InvalidateForHostRead(m_ps5TextureReadback); }
+	void PS5_BeforeReadingQueryResults() const { memoryManager->PS5_InvalidateForHostRead(m_ps5QueryResults); }
+#endif
 	struct QueueFamilyIndices
 	{
 		int32_t graphicsFamily = -1;
@@ -471,6 +567,9 @@ private:
 			bool vertex_attribute_divisor = false; // VK_KHR_vertex_attribute_divisor (with supportsNonZeroFirstInstance, vertexAttributeInstanceRateDivisor and maxVertexAttribDivisor >= 0xFFFF)
 			bool attachment_feedback_loop_layout = false; // VK_EXT_attachment_feedback_loop_layout
 			bool attachment_feedback_loop_dynamic_state = false; // VK_EXT_attachment_feedback_loop_dynamic_state (this is forced to false if VK_EXT_attachment_feedback_loop_layout is not supported)
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			bool ps5_load_store_op_none = false; // PS5: VK_EXT_load_store_op_none (CachedFBOVk::PS5_GetDepthReadPassObj)
+#endif
 		}deviceExtensions;
 
 		struct
@@ -559,6 +658,21 @@ private:
 	void draw_prepareDescriptorSets(PipelineInfo* pipeline_info, VkDescriptorSetInfo*& vertexDS, VkDescriptorSetInfo*& pixelDS, VkDescriptorSetInfo*& geometryDS);
 	void draw_handleSpecialState5();
 	bool draw_handleRECTFallback(uint32& count, MPTR& indexDataMPTR, LatteIndexType& indexType);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	bool PS5_MoveDepthLoop(PipelineInfo* pipelineInfo);
+	bool m_ps5DepthReadPass{false}; // PS5: the draws' render pass was begun as one that only reads its depth buffer
+
+	// PS5: how long the GPU works, for the boot log's "perf:" lines: a timestamp at each command buffer's start and end
+	void PS5_CreateGpuTimes();
+	void PS5_BeginGpuTime();
+	void PS5_EndGpuTime();
+	void PS5_ReadGpuTime(uint32 commandBufferIndex);
+	VkQueryPool m_ps5GpuTimes{VK_NULL_HANDLE};
+	double m_ps5TimestampNs{0.0};
+	uint64 m_ps5GpuBusyUntil{0}; // the last end read, in timestamps
+	bool m_ps5HostQueryReset{false};
+	uint32 m_ps5AfterIdle{0}; // PS5: command buffers still to be submitted early (WaitForNextFinishedCommandBuffer)
+#endif
 
 	// draw synchronization helper
 	void sync_inputTexturesChanged(bool withinFeedbackLoopRenderPass = false);

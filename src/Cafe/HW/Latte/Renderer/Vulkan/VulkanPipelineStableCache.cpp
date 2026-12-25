@@ -12,12 +12,21 @@
 #include "Cafe/HW/Latte/Core/LatteShaderCache.h"
 #include "util/helpers/helpers.h"
 #include <openssl/sha.h>
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/HW/Latte/Core/ShaderCacheStatsPS5.h" // PS5: the boot log's [cache] lines
+#include "Cafe/HW/Latte/Core/FetchShader.h"
+#endif
 
 struct
 {
 	uint32 pipelineLoadIndex;
 	uint32 pipelineMaxFileIndex;
 	
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	uint32 ps5OffsetsLoadIndex; // PS5: the same for m_ps5OffsetsCache
+	uint32 ps5OffsetsMaxFileIndex;
+#endif
+
 	std::atomic_uint32_t pipelinesQueued;
 	std::atomic_uint32_t pipelinesLoaded;
 }g_vkCacheState;
@@ -47,12 +56,19 @@ uint32 VulkanPipelineStableCache::BeginLoading(uint64 cacheTitleId)
 
 	// get core count
 	uint32 cpuCoreCount = GetPhysicalCoreCount();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	m_numCompilationThreads = PS5_StartCompileThreads();
+#else
 	m_numCompilationThreads = std::clamp(cpuCoreCount, 1u, 8u);
+#endif
 	if (VulkanRenderer::GetInstance()->GetDisableMultithreadedCompilation())
 		m_numCompilationThreads = 1;
 
 	for (uint32 i = 0; i < m_numCompilationThreads; i++)
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		m_ps5LiveThreads++;
+#endif
 		std::thread compileThread(&VulkanPipelineStableCache::CompilerThread, this);
 		compileThread.detach();
 	}
@@ -70,6 +86,21 @@ uint32 VulkanPipelineStableCache::BeginLoading(uint64 cacheTitleId)
 		s_cache->UseCompression(false);
 		g_vkCacheState.pipelineMaxFileIndex = s_cache->GetMaximumFileIndex();
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	const auto offsetsFile = ActiveSettings::GetCachePath("shaderCache/transferable/{:016x}_vkpipeline_offsets.bin", cacheTitleId);
+	g_vkCacheState.ps5OffsetsLoadIndex = 0;
+	g_vkCacheState.ps5OffsetsMaxFileIndex = 0;
+	cemu_assert_debug(m_ps5OffsetsCache == nullptr);
+	m_ps5OffsetsCache = FileCache::Open(offsetsFile, true, LatteShaderCache_getPipelineCacheExtraVersion(cacheTitleId));
+	if (m_ps5OffsetsCache)
+	{
+		m_ps5OffsetsCache->UseCompression(false);
+		g_vkCacheState.ps5OffsetsMaxFileIndex = m_ps5OffsetsCache->GetMaximumFileIndex();
+		cemuLog_log(LogType::Force, "[cache] stored pipelines: {}, and {} with other vertex offsets", s_cache->GetFileCount(), m_ps5OffsetsCache->GetFileCount());
+		return s_cache->GetFileCount() + m_ps5OffsetsCache->GetFileCount();
+	}
+	cemuLog_log(LogType::Force, "Failed to open or create {}", _pathToUtf8(offsetsFile));
+#endif
 	return s_cache->GetFileCount();
 }
 
@@ -79,11 +110,21 @@ bool VulkanPipelineStableCache::UpdateLoading(uint32& pipelinesLoadedTotal, uint
 	pipelinesMissingShaders = 0;
 	while (g_vkCacheState.pipelineLoadIndex <= g_vkCacheState.pipelineMaxFileIndex)
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: a pipeline from the driver's cache takes a fraction of a millisecond, so many threads empty 50
+		// entries long before 10 ms are over and then have nothing to do
+		if (m_compilationQueue.size() >= 1000)
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds(2));
+			return true;
+		}
+#else
 		if (m_compilationQueue.size() >= 50)
 		{
 			std::this_thread::sleep_for(std::chrono::milliseconds(10));
 			return true; // queue up to 50 entries at a time
 		}
+#endif
 
 		uint64 fileNameA, fileNameB;
 		std::vector<uint8> fileData;
@@ -97,6 +138,24 @@ bool VulkanPipelineStableCache::UpdateLoading(uint32& pipelinesLoadedTotal, uint
 		}
 		g_vkCacheState.pipelineLoadIndex++;
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	while (m_ps5OffsetsCache && g_vkCacheState.ps5OffsetsLoadIndex <= g_vkCacheState.ps5OffsetsMaxFileIndex)
+	{
+		if (m_compilationQueue.size() >= 1000)
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds(2));
+			return true;
+		}
+		uint64 fileNameA, fileNameB;
+		std::vector<uint8> fileData;
+		if (m_ps5OffsetsCache->GetFileByIndex(g_vkCacheState.ps5OffsetsLoadIndex++, &fileNameA, &fileNameB, fileData))
+		{
+			g_vkCacheState.pipelinesQueued++;
+			m_compilationQueue.push(std::move(fileData));
+			return true;
+		}
+	}
+#endif
 	if (g_vkCacheState.pipelinesLoaded != g_vkCacheState.pipelinesQueued)
 	{
 		std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -114,11 +173,32 @@ void VulkanPipelineStableCache::EndLoading()
 	{
 		m_compilationQueue.push({}); // push empty workload for every thread. Threads then will shutdown after checking for m_numCompilationThreads == 0
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: none is left compiling when the Wii U's cores start, or when a stopped title's renderer goes
+	while (m_ps5LiveThreads != 0)
+	{
+		m_compilationQueue.push({}); // also for a thread an earlier, interrupted load left
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+#endif
 	// keep cache file open for writing of new pipelines
 }
 
 void VulkanPipelineStableCache::Close()
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (m_ps5LiveThreads != 0)
+		EndLoading(); // the GPU thread stopped on an error while it loaded
+	// the next title in this process has its own
+	m_pipelineIsCachedLock.lock();
+	m_pipelineIsCached.clear();
+	m_ps5Loaded.clear();
+	m_pipelineIsCachedLock.unlock();
+#endif
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	delete m_ps5OffsetsCache;
+	m_ps5OffsetsCache = nullptr;
+#endif
     if(s_cache)
     {
         delete s_cache;
@@ -147,7 +227,56 @@ struct CachedPipeline
 	ShaderHash psHash;
 
 	Latte::GPUCompactedRegisterState gpuState;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+
+	// PS5: the vertex attributes' offsets in the order of the fetch shader, empty: as the vertex shader's own fetch shader
+	std::vector<uint32> ps5Offsets;
+
+	void PS5TakeOffsets(const LatteFetchShader& fetchShader)
+	{
+		for (const auto& group : fetchShader.bufferGroups)
+			for (sint32 i = 0; i < group.attribCount; ++i)
+				ps5Offsets.push_back(group.attrib[i].offset);
+	}
+#endif
 };
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: a vertex shader's own fetch shader with other offsets, for one stored pipeline
+class PS5FetchShaderWithOffsets
+{
+public:
+	PS5FetchShaderWithOffsets(const LatteFetchShader& own, const std::vector<uint32>& offsets)
+	{
+		for (const auto& group : own.bufferGroups)
+			m_attributes.insert(m_attributes.end(), group.attrib, group.attrib + group.attribCount);
+		m_fits = m_attributes.size() == offsets.size();
+		if (!m_fits)
+			return;
+		for (size_t i = 0; i < offsets.size(); ++i)
+			m_attributes[i].offset = offsets[i];
+		// not a copy of the object: that one is registered, and unregisters itself when it goes
+		m_fetchShader.bufferGroups = own.bufferGroups;
+		m_fetchShader.key = own.key;
+		m_fetchShader.attributeBufferMask = own.attributeBufferMask;
+		m_fetchShader.stepRateRegMask = own.stepRateRegMask;
+		auto* next = m_attributes.data();
+		for (auto& group : m_fetchShader.bufferGroups)
+		{
+			group.attrib = next;
+			next += group.attribCount;
+		}
+		m_fetchShader.CalculateFetchShaderVkHash();
+	}
+	bool Fits() const { return m_fits; }
+	LatteFetchShader* Get() { return &m_fetchShader; }
+
+private:
+	LatteFetchShader m_fetchShader;
+	std::vector<LatteParsedFetchShaderAttribute> m_attributes;
+	bool m_fits{false};
+};
+#endif
 
 VkFormat __getColorBufferVkFormat(const uint32 index, const LatteContextRegister& lcr)
 {
@@ -197,6 +326,9 @@ VKRObjectRenderPass* __CreateTemporaryRenderPass(const LatteDecompilerShader* pi
 		__getDepthBufferVkFormat(lcr, dbFormat, hasStencil);
 		attachmentInfo.depthAttachment.format = dbFormat;
 		attachmentInfo.depthAttachment.hasStencil = hasStencil;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		attachmentInfo.depthAttachment.ps5Layout = VK_IMAGE_LAYOUT_GENERAL; // PS5: a depth buffer's usual one (LatteTextureVk)
+#endif
 	}
 	else
 	{
@@ -241,6 +373,9 @@ void VulkanPipelineStableCache::LoadPipelineFromCache(std::span<uint8> fileData)
 		if (!vertexShader)
 		{
 			cemuLog_logDebug(LogType::Force, "Vertex shader not found in cache");
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			ps5::cachestats::g_pipelinesWithoutShader++;
+#endif
 			return;
 		}
 	}
@@ -251,6 +386,9 @@ void VulkanPipelineStableCache::LoadPipelineFromCache(std::span<uint8> fileData)
 		if (!geometryShader)
 		{
 			cemuLog_logDebug(LogType::Force, "Geometry shader not found in cache");
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			ps5::cachestats::g_pipelinesWithoutShader++;
+#endif
 			return;
 		}
 	}
@@ -261,6 +399,9 @@ void VulkanPipelineStableCache::LoadPipelineFromCache(std::span<uint8> fileData)
 		if (!pixelShader)
 		{
 			cemuLog_logDebug(LogType::Force, "Pixel shader not found in cache");
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			ps5::cachestats::g_pipelinesWithoutShader++;
+#endif
 			return;
 		}
 	}
@@ -270,11 +411,31 @@ void VulkanPipelineStableCache::LoadPipelineFromCache(std::span<uint8> fileData)
 		cemu_assert_debug(false);
 		return;
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	std::optional<PS5FetchShaderWithOffsets> ps5WithOffsets;
+	if (!cachedPipeline->ps5Offsets.empty())
+	{
+		ps5WithOffsets.emplace(*vertexShader->compatibleFetchShader, cachedPipeline->ps5Offsets);
+		if (!ps5WithOffsets->Fits())
+		{
+			cemuLog_log(LogType::Force, "[cache] a stored pipeline's vertex offsets don't fit its vertex shader");
+			delete lcr;
+			delete cachedPipeline;
+			return;
+		}
+	}
+	LatteFetchShader* const fetchShader = ps5WithOffsets ? ps5WithOffsets->Get() : vertexShader->compatibleFetchShader;
+#else
+	LatteFetchShader* const fetchShader = vertexShader->compatibleFetchShader;
+#endif
 	auto renderPass = __CreateTemporaryRenderPass(pixelShader, *lcr);
 	// create pipeline info
 	m_pipelineIsCachedLock.lock();
-	PipelineInfo* pipelineInfo = new PipelineInfo(0, 0, vertexShader->compatibleFetchShader, vertexShader, pixelShader, geometryShader);
+	PipelineInfo* pipelineInfo = new PipelineInfo(0, 0, fetchShader, vertexShader, pixelShader, geometryShader);
 	m_pipelineIsCachedLock.unlock();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	ps5::cachestats::Made ps5Made;
+#endif
 	// compile
 	{
 		PipelineCompiler pipelineCompiler;
@@ -288,12 +449,18 @@ void VulkanPipelineStableCache::LoadPipelineFromCache(std::span<uint8> fileData)
 			return;
 		}
 		pipelineCompiler.Compile(true, true, false);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		ps5Made = pipelineCompiler.PS5Made(*lcr, vertexShader);
+#endif
 	}
 	// on success, calculate pipeline hash and flag as present in cache
 	uint64 pipelineBaseHash = vertexShader->baseHash;
-	uint64 pipelineStateHash = VulkanRenderer::draw_calculateGraphicsPipelineHash(vertexShader->compatibleFetchShader, vertexShader, geometryShader, pixelShader, renderPass, *lcr);
+	uint64 pipelineStateHash = VulkanRenderer::draw_calculateGraphicsPipelineHash(fetchShader, vertexShader, geometryShader, pixelShader, renderPass, *lcr);
 	m_pipelineIsCachedLock.lock();
 	m_pipelineIsCached.emplace(pipelineBaseHash, pipelineStateHash);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	m_ps5Loaded.emplace(PipelineHash(pipelineBaseHash, pipelineStateHash), ps5Made);
+#endif
 	m_pipelineIsCachedLock.unlock();
 	// clean up
 	s_spinlockSharedInternal.lock();
@@ -303,6 +470,20 @@ void VulkanPipelineStableCache::LoadPipelineFromCache(std::span<uint8> fileData)
 	VulkanRenderer::GetInstance()->ReleaseDestructibleObject(renderPass);
 	s_spinlockSharedInternal.unlock();
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void VulkanPipelineStableCache::PS5NoteAsked(uint64 baseHash, uint64 pipelineStateHash, uint64 ownFetchShaderHash, const ps5::cachestats::Made& made)
+{
+	m_pipelineIsCachedLock.lock();
+	auto it = m_ps5Loaded.find(PipelineHash(baseHash, pipelineStateHash));
+	if (it == m_ps5Loaded.end())
+		it = m_ps5Loaded.find(PipelineHash(baseHash, ownFetchShaderHash));
+	const bool stored = it != m_ps5Loaded.end();
+	const ps5::cachestats::Made as = stored ? it->second : ps5::cachestats::Made{};
+	m_pipelineIsCachedLock.unlock();
+	ps5::cachestats::Asked(stored, as, made);
+}
+#endif
 
 bool VulkanPipelineStableCache::HasPipelineCached(uint64 baseHash, uint64 pipelineStateHash)
 {
@@ -335,6 +516,11 @@ void VulkanPipelineStableCache::AddCurrentStateToCache(uint64 baseHash, uint64 p
 	if (ps)
 		job->psHash.set(ps->baseHash, ps->auxHash);
 	Latte::StoreGPURegisterState(LatteGPUState.contextNew, job->gpuState);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	const LatteFetchShader* fs = LatteSHRC_GetActiveFetchShader();
+	if (vs && fs && fs->getVkPipelineHashFragment() != vs->compatibleFetchShader->getVkPipelineHashFragment())
+		job->PS5TakeOffsets(*fs);
+#endif
 	// queue job
 	g_pipelineCachingQueue.push(job);
 }
@@ -366,6 +552,14 @@ bool VulkanPipelineStableCache::SerializePipeline(MemStreamWriter& memWriter, Ca
 		memWriter.writeBE<uint64>(cachedPipeline.psHash.auxHash);
 	}
 	Latte::SerializeRegisterState(cachedPipeline.gpuState, memWriter);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (!cachedPipeline.ps5Offsets.empty()) // PS5: only in m_ps5OffsetsCache
+	{
+		memWriter.writeBE<uint8>((uint8)cachedPipeline.ps5Offsets.size());
+		for (const uint32 offset : cachedPipeline.ps5Offsets)
+			memWriter.writeBE<uint32>(offset);
+	}
+#endif
 	return true;
 }
 
@@ -402,6 +596,16 @@ bool VulkanPipelineStableCache::DeserializePipeline(MemStreamReader& memReader, 
 	{
 		return false;
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (!memReader.isEndOfStream())
+	{
+		cachedPipeline.ps5Offsets.resize(memReader.readBE<uint8>());
+		for (uint32& offset : cachedPipeline.ps5Offsets)
+			offset = memReader.readBE<uint32>();
+		if (memReader.hasError())
+			return false;
+	}
+#endif
 	cemu_assert_debug(!memReader.hasError());
 	return true;
 }
@@ -417,6 +621,9 @@ int VulkanPipelineStableCache::CompilerThread()
 		LoadPipelineFromCache(pipelineData);
 		++g_vkCacheState.pipelinesLoaded;
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	m_ps5LiveThreads--;
+#endif
 	return 0;
 }
 
@@ -432,6 +639,13 @@ void VulkanPipelineStableCache::WorkerThread()
 			delete job;
 			continue;
 		}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		FileCache* const cache = !job->ps5Offsets.empty() && m_ps5OffsetsCache ? m_ps5OffsetsCache : s_cache;
+		if (cache == s_cache)
+			job->ps5Offsets.clear(); // Cemu's own file, in Cemu's own format
+#else
+		FileCache* const cache = s_cache;
+#endif
 		// serialize
 		MemStreamWriter memWriter(1024 * 4);
 		SerializePipeline(memWriter, *job);
@@ -441,7 +655,7 @@ void VulkanPipelineStableCache::WorkerThread()
 		SHA256(blob.data(), blob.size(), hash);
 		uint64 nameA = *(uint64be*)(hash + 0);
 		uint64 nameB = *(uint64be*)(hash + 8);
-		s_cache->AddFileAsync({ nameA, nameB }, blob.data(), blob.size());
+		cache->AddFileAsync({ nameA, nameB }, blob.data(), blob.size());
 		delete job;
 	}
 }

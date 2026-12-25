@@ -56,6 +56,15 @@ namespace NAPI
 
 	std::vector<uint8> IDBE_RequestRawEncrypted(NetworkService networkService, uint64 titleId)
 	{
+#if defined(__PROSPERO__)
+		// PS5: online is off (ActiveSettings::IsOnlineEnabled): a game's icon request (nn_idbe, NIM) is answered
+		// "not found" here instead of going to a server
+		if (!ActiveSettings::IsOnlineEnabled())
+		{
+			cemuLog_log(LogType::Force, "IDBE: the icon of title {:016x} is not downloaded (online is off)", titleId);
+			return {};
+		}
+#endif
 		CurlRequestHelper req;
 		std::string requestUrl;
 		switch (networkService)

@@ -3,7 +3,7 @@
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
 #include <numeric> // for std::iota
 
-#if BOOST_OS_LINUX || BOOST_OS_MACOS || BOOST_OS_BSD
+#if (BOOST_OS_LINUX || BOOST_OS_MACOS || BOOST_OS_BSD) && !defined(__PROSPERO__) // PS5: no dlopen
 #include <dlfcn.h>
 #endif
 
@@ -131,6 +131,53 @@ bool InitializeDeviceVulkan(VkDevice device)
 	if (hmodule == nullptr)
 		return false;
 
+	#define VKFUNC_DEVICE_INIT
+	#include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
+
+#if VULKAN_API_CPU_BENCHMARK != 0
+	#define VKFUNC_DEFINE_CUSTOM(__func) __func = VkWrapperFuncGenTest(__func, #__func)
+	#include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
+#endif
+
+	return true;
+}
+
+#elif defined(__PROSPERO__)
+
+// PS5: RADV is linked into the title; there is no loader to open. The global commands come from
+// its ICD entry with no instance, the rest from the instance and the device. vkGetDeviceProcAddr
+// and vkEnumerateDeviceExtensionProperties are not global commands: they come from the instance.
+bool InitializeGlobalVulkan()
+{
+	if(g_vulkan_available)
+		return true;
+
+	#define VKFUNC_INIT
+	#include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
+	vkGetInstanceProcAddr = vk_icdGetInstanceProcAddr;
+
+	if(!vkCreateInstance || !vkEnumerateInstanceVersion)
+	{
+		cemuLog_log(LogType::Force, "Vulkan: the driver's global commands are missing");
+		return false;
+	}
+
+	g_vulkan_available = true;
+	return true;
+}
+
+bool InitializeInstanceVulkan(VkInstance instance)
+{
+	#define VKFUNC_INSTANCE_INIT
+	#include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
+	vkGetDeviceProcAddr = (PFN_vkGetDeviceProcAddr)vkGetInstanceProcAddr(instance, "vkGetDeviceProcAddr");
+	vkEnumerateDeviceExtensionProperties = (PFN_vkEnumerateDeviceExtensionProperties)vkGetInstanceProcAddr(instance, "vkEnumerateDeviceExtensionProperties");
+
+	return vkGetDeviceProcAddr != nullptr;
+}
+
+bool InitializeDeviceVulkan(VkDevice device)
+{
 	#define VKFUNC_DEVICE_INIT
 	#include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
 

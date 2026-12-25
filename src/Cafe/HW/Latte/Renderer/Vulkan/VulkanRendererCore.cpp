@@ -1,9 +1,16 @@
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/HW/Latte/Core/ShaderCacheStatsPS5.h" // PS5: the boot log's [cache] lines
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "platform/ps5/diag/PerfStats.h" // PS5: the boot log's "perf:" lines
+#endif
+#endif
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanRenderer.h"
 #include "Cafe/CafeSystem.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/LatteTextureVk.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/RendererShaderVk.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineCompiler.h"
+#include "Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineStableCache.h"
 
 #include "Cafe/HW/Latte/Core/LatteBufferCache.h"
 #include "Cafe/HW/Latte/Core/LattePerformanceMonitor.h"
@@ -15,6 +22,8 @@
 #include "imgui/imgui_impl_vulkan.h"
 #include "Cafe/GameProfile/GameProfile.h"
 #include "util/helpers/helpers.h"
+
+#include <atomic>
 
 extern bool hasValidFramebufferAttached;
 
@@ -194,6 +203,72 @@ void VulkanRenderer::unregisterGraphicsPipeline(PipelineInfo* pipelineInfo)
 	}
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void VulkanRenderer::ps5ForgetPipelines(RendererShaderVk* shader)
+{
+	for (PipelineInfo* pipeline : shader->list_pipelineInfo)
+		unregisterGraphicsPipeline(pipeline);
+}
+
+void PS5_ForgetPipelines(RendererShader* shader)
+{
+	VulkanRenderer::GetInstance()->ps5ForgetPipelines(static_cast<RendererShaderVk*>(shader));
+}
+
+// PS5: the draws skipped while their pipeline compiled (async shader compile): counted for the
+// session, the first 20 described in the boot log (Cemu's log, which the port writes there), and a
+// summary when the title ends (PS5_SkippedDrawsSummary, frontend/GameSession.cpp).
+namespace
+{
+	std::atomic<uint64> s_ps5SkippedDraws{0};
+	uint32 s_ps5SkippedDescribed = 0; // the GPU thread's
+}
+
+static void PS5_NoteSkippedDraw(CachedFBOVk* fbo, uint32 indexCount)
+{
+	const uint64 n = s_ps5SkippedDraws.fetch_add(1) + 1;
+	if (s_ps5SkippedDescribed >= 20)
+		return;
+	++s_ps5SkippedDescribed;
+	const auto extent = fbo->GetExtend();
+	sint32 format = -1;
+	sint32 dim = -1;
+	for (auto& color : fbo->colorBuffer)
+		if (color.texture)
+		{
+			format = (sint32)color.texture->format;
+			dim = (sint32)color.texture->baseTexture->dim;
+			break;
+		}
+	cemuLog_log(LogType::Force, "[pipeline] draw {} skipped while its pipeline compiles: target {}x{}, first color format {:#x} (dim {}){}, stream-out {}, "
+		"{} indices, occlusion query {}{}", n, extent.width, extent.height, format, dim, fbo->hasDepthBuffer() ? ", depth" : "",
+		LatteGPUState.contextRegister[mmVGT_STRMOUT_EN] != 0 ? "on" : "off", indexCount, LatteQuery_IsOcclusionQueryActive() ? "active" : "none",
+		s_ps5SkippedDescribed == 20 ? " (the last one described; the rest are counted)" : "");
+}
+
+// PS5: the new shaders and pipelines since the last line, and where they came from
+void PS5_ShaderCacheSummary(const char* what)
+{
+	ps5::cachestats::Log(what);
+}
+
+void PS5_SkippedDrawsSummary(const char* when)
+{
+	const uint64 n = s_ps5SkippedDraws.exchange(0);
+	s_ps5SkippedDescribed = 0;
+	cemuLog_log(LogType::Force, "[pipeline] {}: {} draw(s) skipped while their pipeline compiled (async shader compile {})", when, n,
+		GetConfig().async_compile ? "on" : "off");
+}
+
+// the rule that keeps the draw being looked at from being skipped (the GPU thread's), for the "[cache]" lines
+static ps5::cachestats::Must s_ps5MustWait = ps5::cachestats::Must::Other;
+static bool PS5_MustWait(ps5::cachestats::Must why)
+{
+	s_ps5MustWait = why;
+	return false;
+}
+#endif
+
 // make a guess if a pipeline is not essential
 // non-essential means that skipping these drawcalls shouldn't lead to permanently corrupted graphics
 bool VulkanRenderer::IsAsyncPipelineAllowed(uint32 numIndices)
@@ -217,13 +292,42 @@ bool VulkanRenderer::IsAsyncPipelineAllowed(uint32 numIndices)
 	if (fboExtend.width == 1600 && fboExtend.height == 1600)
 		return false; // Splatoon ink mechanics use 1600x1600 R8 and R8G8 framebuffers, this resolution is rare enough that we can just blacklist it globally
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: draws that are likely drawn once, for every game. A skipped one is never drawn again and
+	// what it made stays black for good (a texture rendered into a small target and copied into a
+	// compressed texture: an all-zero BC1 block decodes black). These wait for their pipeline as a
+	// synchronous compile does. Rules from Cemu-UWP (PrismFox67), MPL-2.0: its D3D12PipelineCache.cpp
+	// IsLikelyOneOffTarget, ported to Vulkan; upstream's own rules stay below.
+	// an occlusion query counts the draw: skipped, the game reads 0 samples and thinks the object hidden
+	if (LatteQuery_IsOcclusionQueryActive())
+		return PS5_MustWait(ps5::cachestats::Must::OcclusionQuery);
+	// stream-out writes vertex data the game reads back (skinning, particles): upstream applies this to
+	// one game only (above)
+	if (LatteGPUState.contextRegister[mmVGT_STRMOUT_EN] != 0)
+		return PS5_MustWait(ps5::cachestats::Must::StreamOut);
+	// small targets (up to 256x256: probes, portraits, lookup and compression sources)
+	if ((sint64)fboExtend.width * fboExtend.height <= 256 * 256)
+		return PS5_MustWait(ps5::cachestats::Must::SmallTarget);
+	// cube maps, texture arrays and 3D textures (environment maps, layered targets)
+	for (auto& color : currentFBO->colorBuffer)
+	{
+		if (!color.texture)
+			continue;
+		const Latte::E_DIM dim = color.texture->baseTexture->dim;
+		if (dim == Latte::E_DIM::DIM_CUBEMAP || dim == Latte::E_DIM::DIM_2D_ARRAY || dim == Latte::E_DIM::DIM_3D)
+			return PS5_MustWait(ps5::cachestats::Must::LayeredTarget);
+	}
+#endif
+
 	if (currentFBO->hasDepthBuffer())
 		return true; // aggressive filter but seems to work well so far
 
 	// small index count (3,4,5,6) is often associated with full-viewport quads (which are considered essential due to often being used to generate persistent textures)
 	if (numIndices <= 6)
 	{
-
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		PS5_MustWait(ps5::cachestats::Must::Quad);
+#endif
 		return false;
 	}
 
@@ -252,15 +356,26 @@ PipelineInfo* VulkanRenderer::draw_createGraphicsPipeline(uint32 indexCount)
 	auto& cache_map = it.first->second;
 	cache_map.emplace(pipelineHash, pipelineInfo);
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	ps5::perf::Waiting ps5Waiting(ps5::perf::Wait::Pipeline); // PS5: the look for it, or the whole compile when it cannot wait
+#endif
 	// init pipeline compiler
 	PipelineCompiler* pipelineCompiler = new PipelineCompiler();
 
 	bool requiresRobustBufferAccess = PipelineCompiler::CalcRobustBufferAccessRequirement(vertexShader, pixelShader, geometryShader);
 	pipelineCompiler->InitFromCurrentGPUState(pipelineInfo, LatteGPUState.contextNew, vkFBO->GetRenderPassObj(), requiresRobustBufferAccess);
 	pipelineCompiler->TrackAsCached(vsBaseHash, pipelineHash);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	VulkanPipelineStableCache::GetInstance().PS5NoteAsked(vsBaseHash, pipelineHash,
+		draw_calculateGraphicsPipelineHash(vertexShader->compatibleFetchShader, vertexShader, geometryShader, pixelShader, cachedFboVk->GetRenderPassObj(), LatteGPUState.contextNew),
+		pipelineCompiler->PS5Made(LatteGPUState.contextNew, vertexShader));
+#endif
 
 	// use heuristics based on parameter patterns to determine if the current drawcall is essential (non-skipable)
 	bool allowAsyncCompile = false;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	s_ps5MustWait = GetConfig().async_compile ? ps5::cachestats::Must::Other : ps5::cachestats::Must::AsyncOff;
+#endif
 	if (GetConfig().async_compile)
 		allowAsyncCompile = IsAsyncPipelineAllowed(indexCount);
 
@@ -280,7 +395,13 @@ PipelineInfo* VulkanRenderer::draw_createGraphicsPipeline(uint32 indexCount)
 	else
 	{
 		// synchronous compilation
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		const auto ps5Start = std::chrono::steady_clock::now();
+#endif
 		pipelineCompiler->Compile(true, true, true);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		ps5::cachestats::WaitedFor(s_ps5MustWait, ps5::cachestats::Since(ps5Start));
+#endif
 		delete pipelineCompiler;
 	}
 
@@ -643,7 +764,11 @@ VkDescriptorSetInfo* VulkanRenderer::draw_getOrCreateDescriptorSet(PipelineInfo*
 	allocInfo.pSetLayouts = &descriptor_set_layout;
 
 	VkDescriptorSet result;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (PS5_AllocateDescriptorSet(descriptor_set_layout, result) != VK_SUCCESS)
+#else
 	if (vkAllocateDescriptorSets(m_logicalDevice, &allocInfo, &result) != VK_SUCCESS)
+#endif
 	{
 		UnrecoverableError(fmt::format("Failed to allocate descriptor sets. Currently allocated: Descriptors={} TextureSamplers={} DynUniformBuffers={} StorageBuffers={}",
 			performanceMonitor.vk.numDescriptorSets.get(),
@@ -660,6 +785,9 @@ VkDescriptorSetInfo* VulkanRenderer::draw_getOrCreateDescriptorSet(PipelineInfo*
 	std::vector<VkDescriptorImageInfo> textureArray;
 	for (int i = 0; i < textureCount; ++i)
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		dsInfo->ps5Textures.emplace_back().reason = "nothing bound"; // PS5: Capture Frame
+#endif
 		VkDescriptorImageInfo info{};
 		const auto relative_textureUnit = shader->resourceMapping.getRelativeTextureUnitFromRelativeBindingPoint(i);
 		auto hostTextureUnit = relative_textureUnit;
@@ -711,6 +839,9 @@ VkDescriptorSetInfo* VulkanRenderer::draw_getOrCreateDescriptorSet(PipelineInfo*
 			info.imageView = nullTexture1D.view;
 			info.sampler = nullTexture1D.sampler;
 			textureArray.emplace_back(info);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			dsInfo->ps5Textures.back().reason = "the shader reads 1D, another dimension is bound";
+#endif
 			// cemuLog_log(LogType::Force, "Vulkan-Info: Shader 0x{:016x} uses 1D texture but bound texture has mismatching type (dim: 0x{:02x})", shader->baseHash, textureView->gx2Dim);
 			continue;
 		}
@@ -722,6 +853,9 @@ VkDescriptorSetInfo* VulkanRenderer::draw_getOrCreateDescriptorSet(PipelineInfo*
 			info.imageView = nullTexture2D.view;
 			info.sampler = nullTexture2D.sampler;
 			textureArray.emplace_back(info);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			dsInfo->ps5Textures.back().reason = "the shader reads 2D, another dimension is bound";
+#endif
 			// cemuLog_log(LogType::Force, "Vulkan-Info: Shader 0x{:016x} uses 2D texture but bound texture has mismatching type (dim: 0x{:02x})", shader->baseHash, textureView->gx2Dim);
 			continue;
 		}
@@ -904,6 +1038,17 @@ VkDescriptorSetInfo* VulkanRenderer::draw_getOrCreateDescriptorSet(PipelineInfo*
 		VKRObjectSampler* samplerObj = VKRObjectSampler::GetOrCreateSampler(&samplerInfo);
 		vkObjDS->addRef(samplerObj);
 		info.sampler = samplerObj->GetSampler();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		{
+			auto& used = dsInfo->ps5Textures.back();
+			used.view = textureView;
+			used.viewObj = imageViewObj;
+			used.sampler = samplerInfo;
+			used.sampler.pNext = nullptr;
+			memcpy(used.borderColor, samplerCustomBorderColor.customBorderColor.float32, sizeof(used.borderColor));
+			used.reason = nullptr;
+		}
+#endif
 		textureArray.emplace_back(info);
 	}
 
@@ -1114,7 +1259,10 @@ void VulkanRenderer::sync_RenderPassLoadTextures(CachedFBOVk* fboVk)
 		// write-before-write
 		if (texVk->m_vkFlushIndex_write == m_state.currentFlushIndex)
 			readFlushRequired = true;
-
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (texVk->isDepth && m_ps5DepthReadPass)
+			continue; // PS5: only read, by the depth test and the shaders
+#endif
 
 		texVk->m_vkFlushIndex_write = m_state.currentFlushIndex;
 		// todo - also check for write-before-write ?
@@ -1160,6 +1308,13 @@ void VulkanRenderer::sync_RenderPassStoreTextures(CachedFBOVk* fboVk)
 	for (auto& tex : fboVk->GetTextures())
 	{
 		LatteTextureVk* texVk = (LatteTextureVk*)tex;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (texVk->isDepth && m_ps5DepthReadPass)
+		{
+			texVk->m_vkFlushIndex_read = flushIndex; // PS5
+			continue;
+		}
+#endif
 		texVk->m_vkFlushIndex_write = flushIndex;
 	}
 }
@@ -1216,6 +1371,60 @@ void VulkanRenderer::draw_updateDepthBias(bool forceUpdate)
 
 bool s_syncOnNextDraw = false;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: whether a draw with these registers changes the depth or the stencil values (as InitDepthStencilState sets them)
+static bool PS5_WritesDepth(const LatteContextRegister& lcr, bool hasStencil)
+{
+	const auto& control = lcr.DB_DEPTH_CONTROL;
+	if (control.get_Z_ENABLE() && control.get_Z_WRITE_ENABLE())
+		return true;
+	if (!hasStencil || !control.get_STENCIL_ENABLE())
+		return false;
+	constexpr auto KEEP = Latte::LATTE_DB_DEPTH_CONTROL::E_STENCILACTION::KEEP;
+	if (lcr.DB_STENCILREFMASK.get_STENCILWRITEMASK_F() != 0 &&
+		(control.get_STENCIL_FAIL_F() != KEEP || control.get_STENCIL_ZFAIL_F() != KEEP || control.get_STENCIL_ZPASS_F() != KEEP))
+		return true;
+	return control.get_BACK_STENCIL_ENABLE() && lcr.DB_STENCILREFMASK_BF.get_STENCILWRITEMASK_B() != 0 &&
+		(control.get_STENCIL_FAIL_B() != KEEP || control.get_STENCIL_ZFAIL_B() != KEEP || control.get_STENCIL_ZPASS_B() != KEEP);
+}
+
+// PS5: depth buffers are in the general layout, where the driver keeps them compressed (LatteTextureVk). A draw that
+// reads the depth buffer it writes can't have that: the texture moves to the feedback loop layout, for good, and the
+// descriptor sets that name it are made anew. Returns whether the draw's own (m_state) are new ones.
+bool VulkanRenderer::PS5_MoveDepthLoop(PipelineInfo* pipelineInfo)
+{
+	LatteTextureView* const view = m_state.activeFBO->depthBuffer.texture;
+	if (!view || !UseAttachmentFeedbackLoop() || !PS5_WritesDepth(LatteGPUState.contextNew, view->baseTexture->hasStencil))
+		return false;
+	auto* const depth = static_cast<LatteTextureVk*>(view->baseTexture);
+	if (depth->GetDefaultLayout() != VK_IMAGE_LAYOUT_GENERAL)
+		return false;
+	auto reads = [depth](const VkDescriptorSetInfo* ds) {
+		return ds && std::find(ds->list_fboCandidates.begin(), ds->list_fboCandidates.end(), depth) != ds->list_fboCandidates.end();
+	};
+	if (!reads(m_state.activeVertexDS) && !reads(m_state.activeGeometryDS) && !reads(m_state.activePixelDS))
+		return false;
+
+	cemuLog_log(LogType::Force, "[depth] {}x{} (format {}) is read by a draw that writes it: uncompressed from now on", depth->width, depth->height, (uint32)depth->GetFormat());
+	draw_endRenderPass();
+	constexpr uint32 ANY_USE = ANY_TRANSFER | IMAGE_READ | IMAGE_WRITE;
+	for (uint32 mip = 0; mip < depth->PS5_LayoutMips(); ++mip)
+	{
+		for (uint32 layer = 0; layer < depth->PS5_LayoutLayers(); ++layer)
+		{
+			VkImageSubresourceLayers part{depth->GetImageAspect(), mip, layer, 1};
+			barrier_image<ANY_USE, ANY_USE>(depth, part, VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT);
+		}
+	}
+	depth->PS5_SetDefaultLayout(VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT);
+	surfaceCopy_notifyTextureRelease(depth); // its copies' descriptor sets name the old layout too
+	for (auto& it : depth->views)
+		static_cast<LatteTextureViewVk*>(it)->PS5_DropDescriptorSets();
+	draw_prepareDescriptorSets(pipelineInfo, m_state.activeVertexDS, m_state.activePixelDS, m_state.activeGeometryDS);
+	return true;
+}
+#endif
+
 void VulkanRenderer::draw_setRenderPass()
 {
 	CachedFBOVk* fboVk = m_state.activeFBO;
@@ -1227,7 +1436,29 @@ void VulkanRenderer::draw_setRenderPass()
 		currentSelfDependencyInfo = fboVk->CheckForSelfDependency(m_state.activeVertexDS, m_state.activeGeometryDS, m_state.activePixelDS);
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the depth buffer, when it's in the general layout (else a feedback loop as any other). Its readers and its
+	// writers get passes of their own: a barrier inside a pass only orders a pixel with itself, and shaders read
+	// other pixels' depth too
+	LatteTextureVk* ps5Depth = nullptr;
+	const bool ps5ReadsDepth = currentSelfDependencyInfo.ps5ReadsDepth;
+	bool ps5WritesDepth = false;
+	if (fboVk->depthBuffer.texture && UseAttachmentFeedbackLoop())
+	{
+		ps5Depth = static_cast<LatteTextureVk*>(fboVk->depthBuffer.texture->baseTexture);
+		if (ps5Depth->GetDefaultLayout() != VK_IMAGE_LAYOUT_GENERAL)
+			ps5Depth = nullptr;
+		else
+			ps5WritesDepth = PS5_WritesDepth(LatteGPUState.contextNew, ps5Depth->hasStencil);
+	}
+	if (ps5Depth && m_state.activeRenderpassFBO == fboVk && (m_ps5DepthReadPass ? ps5WritesDepth : ps5ReadsDepth))
+		draw_endRenderPass();
+	fboVk->PS5_FollowDepthLayout();
+	const bool ps5ReadPass = ps5Depth && ps5ReadsDepth; // of a pass that begins here
+	auto vkObjRenderPass = ps5ReadPass ? fboVk->PS5_GetDepthReadPassObj() : fboVk->GetRenderPassObj();
+#else
 	auto vkObjRenderPass = fboVk->GetRenderPassObj();
+#endif
 	auto vkObjFramebuffer = fboVk->GetFramebufferObj();
 
 	bool feedbackLoopHandlesSelfDependency = UseAttachmentFeedbackLoop() && currentSelfDependencyInfo.HasSelfDependency() && !currentSelfDependencyInfo.HasVertexOrGeometrySelfDependency();
@@ -1249,6 +1480,9 @@ void VulkanRenderer::draw_setRenderPass()
 	if (m_state.descriptorSetsChanged)
 		sync_inputTexturesChanged();
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	m_ps5DepthReadPass = ps5ReadPass;
+#endif
 	sync_RenderPassLoadTextures(fboVk);
 
 	if (m_featureControl.deviceExtensions.dynamic_rendering)
@@ -1435,6 +1669,9 @@ bool VulkanRenderer::draw_handleRECTFallback(uint32& count, MPTR& indexDataMPTR,
 void VulkanRenderer::draw_beginSequence()
 {
 	m_state.drawSequenceSkip = false;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	m_state.ps5SequenceSetUp = false;
+#endif
 
 	bool streamoutEnable = LatteGPUState.contextRegister[mmVGT_STRMOUT_EN] != 0;
 
@@ -1519,6 +1756,10 @@ bool VulkanRenderer::draw_execute_precheck(uint32 instanceCount, uint32& count, 
 	return m_state.drawSequenceSkip;
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+PS5DrawHook* g_ps5DrawHook = nullptr; // PS5: Capture Frame, while its frame is drawn (VulkanRenderer.h)
+#endif
+
 void VulkanRenderer::draw_execute_first(uint32 baseVertex, uint32 baseInstance, uint32 instanceCount, uint32 count, MPTR indexDataMPTR, Latte::LATTE_VGT_DMA_INDEX_TYPE::E_INDEX_TYPE indexType, const LatteDrawcallContext& drawcallContext)
 {
 	if (draw_execute_precheck(instanceCount, count, indexDataMPTR, indexType))
@@ -1595,6 +1836,11 @@ void VulkanRenderer::draw_execute_first(uint32 baseVertex, uint32 baseInstance, 
 	if (vkObjPipeline->GetPipeline() == VK_NULL_HANDLE)
 	{
 		// invalid/uninitialized pipeline
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		PS5_NoteSkippedDraw(m_state.activeFBO, count);
+		if (g_ps5DrawHook) [[unlikely]]
+			g_ps5DrawHook->DrawSkipped(count, "its pipeline is not compiled");
+#endif
 		m_state.activeVertexDS = nullptr;
 		m_state.drawSequenceSkip = true;
 		return;
@@ -1607,6 +1853,20 @@ void VulkanRenderer::draw_execute_first(uint32 baseVertex, uint32 baseInstance, 
 	m_state.activeGeometryDS = geometryDS;
 	m_state.descriptorSetsChanged = true;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	m_state.ps5SequenceSetUp = true;
+	if (PS5_MoveDepthLoop(pipeline_info)) [[unlikely]]
+	{
+		vertexDS = m_state.activeVertexDS;
+		pixelDS = m_state.activePixelDS;
+		geometryDS = m_state.activeGeometryDS;
+	}
+	if (g_ps5DrawHook) [[unlikely]]
+	{
+		uint8 allStages = 0; // a sequence's first draw binds every set anyway
+		g_ps5DrawHook->BeforeDraw(allStages);
+	}
+#endif
 	draw_setRenderPass();
 
 	if (m_state.currentPipeline != vkObjPipeline->GetPipeline())
@@ -1666,6 +1926,11 @@ void VulkanRenderer::draw_execute_first(uint32 baseVertex, uint32 baseInstance, 
 	else
 		vkCmdDraw(m_state.currentCommandBuffer, count, instanceCount, baseVertex, baseInstance);
 	LatteStreamout_FinishDrawcall(m_useHostMemoryForCache);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (g_ps5DrawHook) [[unlikely]]
+		g_ps5DrawHook->AfterDraw({baseVertex, baseInstance, instanceCount, count, hostIndexCount, hostIndexType,
+			hostIndexType != INDEX_TYPE::NONE ? indexReservation->memPtr : nullptr, true, {s_vkUniformDataVS, s_vkUniformDataPS, s_vkUniformDataGS}});
+#endif
 }
 
 void VulkanRenderer::draw_execute_continued(uint32 baseVertex, uint32 baseInstance, uint32 instanceCount, uint32 count, MPTR indexDataMPTR, Latte::LATTE_VGT_DMA_INDEX_TYPE::E_INDEX_TYPE indexType, const LatteDrawcallContext& drawcallContext)
@@ -1767,10 +2032,19 @@ void VulkanRenderer::draw_execute_continued(uint32 baseVertex, uint32 baseInstan
 	if (vkObjPipeline->GetPipeline() == VK_NULL_HANDLE)
 	{
 		// invalid/uninitialized pipeline
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		PS5_NoteSkippedDraw(m_state.activeFBO, count);
+		if (g_ps5DrawHook) [[unlikely]]
+			g_ps5DrawHook->DrawSkipped(count, "its pipeline is not compiled");
+#endif
 		m_state.drawSequenceSkip = true;
 		return;
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (m_state.descriptorSetsChanged && m_state.activeVertexDS)
+		PS5_MoveDepthLoop(pipeline_info); // the sets are taken from m_state below
+#endif
 	VkDescriptorSetInfo *vertexDS = nullptr, *pixelDS = nullptr, *geometryDS = nullptr;
 	if (m_state.activeVertexDS)
 	{
@@ -1783,6 +2057,10 @@ void VulkanRenderer::draw_execute_continued(uint32 baseVertex, uint32 baseInstan
 		cemu_assert(false); // should never happen unless draw_prepareDescriptorSets can fail?
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (g_ps5DrawHook) [[unlikely]]
+		g_ps5DrawHook->BeforeDraw(stageUniformModifiedMask);
+#endif
 	draw_setRenderPass();
 
 	if (m_state.currentPipeline != vkObjPipeline->GetPipeline())
@@ -1872,11 +2150,23 @@ void VulkanRenderer::draw_execute_continued(uint32 baseVertex, uint32 baseInstan
 		vkCmdDraw(m_state.currentCommandBuffer, count, instanceCount, baseVertex, baseInstance);
 
 	LatteStreamout_FinishDrawcall(m_useHostMemoryForCache);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (g_ps5DrawHook) [[unlikely]]
+		g_ps5DrawHook->AfterDraw({baseVertex, baseInstance, instanceCount, count, hostIndexCount, hostIndexType,
+			hostIndexType != INDEX_TYPE::NONE ? indexReservation->memPtr : nullptr, false, {s_vkUniformDataVS, s_vkUniformDataPS, s_vkUniformDataGS}});
+#endif
 }
 
 void VulkanRenderer::draw_execute(uint32 baseVertex, uint32 baseInstance, uint32 instanceCount, uint32 count, MPTR indexDataMPTR, Latte::LATTE_VGT_DMA_INDEX_TYPE::E_INDEX_TYPE indexType, const LatteDrawcallContext& drawcallContext)
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: when a sequence's first draw was left out (draw_execute_precheck), the next one is the first that
+	// draws: it sets everything up, where Cemu would go on with the descriptor sets of the sequence before, or
+	// stop on an assert when that one had none (its pipeline was still being compiled)
+	if (drawcallContext.isFirst || !m_state.ps5SequenceSetUp)
+#else
 	if (drawcallContext.isFirst)
+#endif
 		draw_execute_first(baseVertex, baseInstance, instanceCount, count, indexDataMPTR, indexType, drawcallContext);
 	else
 		draw_execute_continued(baseVertex, baseInstance, instanceCount, count, indexDataMPTR, indexType, drawcallContext);
@@ -1963,6 +2253,10 @@ void VulkanRenderer::draw_endSequence()
 	{
 		SubmitCommandBuffer();
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	else if (m_recordedDrawcalls % 20 == 0)
+		PS5_SubmitIfGpuIsDry();
+#endif
 }
 
 void VulkanRenderer::debug_genericBarrier()

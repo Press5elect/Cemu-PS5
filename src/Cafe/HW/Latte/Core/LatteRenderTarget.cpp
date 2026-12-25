@@ -1,4 +1,7 @@
 #include "Cafe/HW/Latte/ISA/RegDefines.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "platform/ps5/diag/PerfStats.h" // PS5: the boot log's "perf:" lines
+#endif
 
 #include "Cafe/HW/Latte/Core/Latte.h"
 #include "Cafe/HW/Latte/Core/LatteDraw.h"
@@ -18,6 +21,10 @@
 #include "Cafe/OS/libs/erreula/erreula.h"
 #include "input/InputManager.h"
 #include "Cafe/OS/libs/swkbd/swkbd.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "platform/ps5/vulkan/ScreenLayout.h" // PS5: both screens on the TV
+#include "platform/ps5/vulkan/PadPictureHook.h" // PS5: Phone GamePad
+#endif
 
 uint32 prevScissorX = 0;
 uint32 prevScissorY = 0;
@@ -704,6 +711,14 @@ void LatteRenderTarget_trackUpdates()
 	}
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void LatteRenderTarget_ps5HoldScreen(); // PS5: below
+// PS5: Capture Frame (src/platform/ps5/vulkan/DrawCapture.cpp), null unless one is asked for: called on the
+// GPU thread as the game ends a frame, and with each TV picture before it is drawn on the screen
+std::atomic<void (*)()> g_ps5FrameEndHook{nullptr};
+std::atomic<void (*)(LatteTextureView* textureView)> g_ps5TvPictureHook{nullptr};
+#endif
+
 void LatteRenderTarget_itHLESwapScanBuffer()
 {
 	performanceMonitor.cycle[performanceMonitor.cycleIndex].frameCounter++;
@@ -712,6 +727,11 @@ void LatteRenderTarget_itHLESwapScanBuffer()
 	LattePerformanceMonitor_frameEnd();
 	FrameBenchmarkHelper::FrameEnd();
 	LatteGPUState.frameCounter++;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	LatteRenderTarget_ps5HoldScreen(); // PS5: a frame without a picture for the screen shown keeps the last one
+	if (auto hook = g_ps5FrameEndHook.load(std::memory_order_acquire))
+		hook();
+#endif
 	g_renderer->SwapBuffers(true, true);
 
 	catchOpenGLError();
@@ -891,6 +911,79 @@ void LatteRenderTarget_getScreenImageArea(sint32* x, sint32* y, sint32* width, s
 		*fullHeight = h;
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: the frontend sees each picture as it goes to the screen (the game session's first frame and frame
+// count, the graphics test's capture) and draws its own overlay after Cemu's (the in-game menu);
+// src/platform/ps5/frontend/GameSession.cpp and ps5/tests/guest/host set them
+void (*g_ps5BackbufferHook)(LatteTextureView* textureView, bool isPadView) = nullptr;
+void (*g_ps5OverlayHook)(bool isPadView) = nullptr;
+
+// PS5: the last picture that went to the TV, which the paused title shows again under the quick menu
+// (LatteRenderTarget_ps5RedrawPaused). Only the GPU thread sets, reads and forgets it.
+static LatteTextureView* s_ps5LastTvView = nullptr;
+// and the last scan buffer of each screen, so the screen toggle of the quick menu shows the other one
+// while paused
+static LatteTextureView* s_ps5LastScanView[2] = {nullptr, nullptr}; // TV, GamePad
+// A picture went to the TV in this frame (LatteRenderTarget_ps5HoldScreen), and the one being drawn is
+// a held one (not counted as the game's by the frontend's hook)
+static bool s_ps5TvDrawn = false;
+static bool s_ps5Holding = false;
+// For the boot log (the game session reads them on its thread): the pictures the game sent to each screen
+// (GX2CopyColorBufferToScanBuffer), the TV images that showed a held picture because the game sent none for
+// the screen shown in that frame, and the size of the last GamePad picture
+std::atomic<uint64> g_ps5ScanPictures[2] = {0, 0}; // TV, GamePad
+std::atomic<uint64> g_ps5HeldPictures{0};
+std::atomic<uint32> g_ps5PadPictureSize{0}; // width << 16 | height
+
+// PS5: both of the Wii U's screens on the TV (Graphics > Screen Layout). g_ps5ScreenLayout is what the
+// frontend asks for (ps5::screens::Settings::Pack; 0, the default: one screen, as Cemu). A frame keeps the
+// layout and the main screen it began with. Each picture is drawn in its place as the game sends it (a game
+// may draw its next picture into the same colour buffer), and the frame's end draws the screen the game
+// sent nothing for from its last picture, then Cemu's overlays once over both.
+std::atomic<uint32> g_ps5ScreenLayout{0};
+// Where the GamePad's picture is in the TV image, for the touch cursor (0: it is not shown): x, y, width and
+// height, 16 bits each from the top
+std::atomic<uint64> g_ps5PadPictureRect{0};
+// The part of the TV image the quad being drawn has, null for a quad of Cemu's (VulkanRenderer::DrawBackbufferQuad)
+const ps5::screens::Part* g_ps5QuadPart = nullptr;
+struct PS5Composite
+{
+	bool on = false;
+	int main = 0; // the main screen: 0 TV, 1 GamePad
+	bool drawn[2] = {false, false};
+	ps5::screens::Settings settings;
+};
+static PS5Composite s_ps5Composite;
+static ps5::screens::Size s_ps5ScanSize[2]; // the last pictures' sizes: a view can be deleted between a frame's two
+static bool s_ps5PadOnTv = false; // one screen: the picture being drawn on the TV is the GamePad's
+
+void LatteRenderTarget_ps5ForgetView(LatteTextureView* view)
+{
+	if (s_ps5LastTvView == view)
+		s_ps5LastTvView = nullptr;
+	for (LatteTextureView*& v : s_ps5LastScanView)
+		if (v == view)
+			v = nullptr;
+}
+
+// PS5: Phone GamePad: the GamePad's picture as the game sends it, whatever the TV shows; `again`: its last one,
+// for a phone that has just come and a game that sends none now (paused, or a screen that stands still)
+static void PS5_PhonePicture(LatteTextureView* view, bool again)
+{
+	auto* hook = g_ps5PadPictureHook.load(std::memory_order_acquire);
+	if (!hook || !view || !hook->Wanted(again))
+		return;
+	LatteTexture_UpdateDataToLatest(view->baseTexture);
+	LatteTC_MarkTextureStillInUse(view->baseTexture);
+	hook->Picture(view);
+}
+
+static uint64 PS5_PackRect(sint32 x, sint32 y, sint32 width, sint32 height)
+{
+	return (uint64)(x & 0xFFFF) << 48 | (uint64)(y & 0xFFFF) << 32 | (uint64)(width & 0xFFFF) << 16 | (uint64)(height & 0xFFFF);
+}
+#endif
+
 void LatteRenderTarget_copyToBackbuffer(LatteTextureView* textureView, bool isPadView)
 {
 	// make sure texture is updated to latest data in cache
@@ -912,6 +1005,20 @@ void LatteRenderTarget_copyToBackbuffer(LatteTextureView* textureView, bool isPa
 	bool clearBackground = false;
 	if (imageWidth != fullscreenWidth || imageHeight != fullscreenHeight)
 		clearBackground = true;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	const ps5::screens::Part* part = isPadView ? nullptr : g_ps5QuadPart;
+	if (part) // PS5: this screen's place in the layout
+	{
+		imageX = part->rect.x;
+		imageY = part->rect.y;
+		imageWidth = part->rect.w;
+		imageHeight = part->rect.h;
+		clearBackground = part->clear;
+	}
+	else if (!isPadView)
+		g_ps5PadPictureRect.store(s_ps5PadOnTv ? PS5_PackRect(imageX, imageY, imageWidth, imageHeight) : 0, std::memory_order_relaxed);
+	const bool mainPicture = !part || part->main;
+#endif
 
 	const bool renderUpsideDown = ActiveSettings::RenderUpsideDownEnabled();
 	// force disable bicubic scaling if output resolution is equal/smaller than input resolution
@@ -988,17 +1095,114 @@ void LatteRenderTarget_copyToBackbuffer(LatteTextureView* textureView, bool isPa
 
 			filter = LatteTextureView::MagFilter::kNearestNeighbor;
 		}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		else if (scaling_filter == kPS5Fsr1Filter && !downscaling)
+			shader = RendererOutputShader::ps5GetFsr1Shader(renderUpsideDown); // PS5
+		if (!shader) // PS5: a filter this build does not have (a settings.xml from elsewhere): Cemu's default
+			shader = renderUpsideDown ? RendererOutputShader::s_hermit_shader_ud : RendererOutputShader::s_hermit_shader;
+#endif
 	}
 	cemu_assert(shader);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (!isPadView && mainPicture)
+	{
+		s_ps5LastTvView = textureView;
+		s_ps5TvDrawn = true;
+		auto hook = g_ps5TvPictureHook.load(std::memory_order_acquire);
+		if (hook && !s_ps5Holding)
+			hook(textureView);
+	}
+#endif
 	g_renderer->DrawBackbufferQuad(textureView, shader, filter==LatteTextureView::MagFilter::kLinear, imageX, imageY, imageWidth, imageHeight, isPadView, clearBackground);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (g_ps5BackbufferHook && !s_ps5Holding && mainPicture) // PS5: before the screenshot, so a capture asked for here is of this picture
+		g_ps5BackbufferHook(textureView, isPadView);
+	if (part)
+	{
+		if (mainPicture)
+			g_renderer->HandleScreenshotRequest(textureView, isPadView);
+		return; // the overlays come once, over both screens (PS5_FinishComposite)
+	}
+#endif
 	g_renderer->HandleScreenshotRequest(textureView, isPadView);
 	if (!g_renderer->ImguiBegin(!isPadView))
 		return;
 	swkbd_render(!isPadView);
 	nn::erreula::render(!isPadView);
 	LatteOverlay_render(isPadView);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (g_ps5OverlayHook) // PS5: the frontend's overlay, over Cemu's
+		g_ps5OverlayHook(isPadView);
+#endif
 	g_renderer->ImguiEnd();
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// The first picture of a frame decides how the frame is shown: both screens only when both have a picture
+static void PS5_BeginComposite(bool padMain)
+{
+	PS5Composite& c = s_ps5Composite;
+	if (c.drawn[0] || c.drawn[1])
+		return;
+	c.settings = ps5::screens::Settings::Unpack(g_ps5ScreenLayout.load(std::memory_order_relaxed));
+	c.on = !s_ps5TvDrawn && c.settings.layout != ps5::screens::Layout::OneScreen && s_ps5LastScanView[0] && s_ps5LastScanView[1];
+	c.main = padMain ? 1 : 0;
+}
+
+static void PS5_DrawPart(int screen)
+{
+	PS5Composite& c = s_ps5Composite;
+	ps5::screens::Size output;
+	WindowSystem::GetWindowPhysSize(output.w, output.h);
+	const ps5::screens::Places places = ps5::screens::Place(c.settings, output, s_ps5ScanSize[c.main], s_ps5ScanSize[c.main ^ 1]);
+	ps5::screens::Part part;
+	part.main = screen == c.main;
+	part.gamePad = screen == 1;
+	part.clear = !c.drawn[0] && !c.drawn[1];
+	part.rect = part.main ? places.main : places.second;
+	if (part.main)
+	{
+		part.clips = places.clips;
+		std::copy_n(places.clip, places.clips, part.clip);
+	}
+	else
+	{
+		part.clips = 1;
+		part.clip[0] = places.second;
+	}
+	if (part.gamePad)
+		g_ps5PadPictureRect.store(PS5_PackRect(part.rect.x, part.rect.y, part.rect.w, part.rect.h), std::memory_order_relaxed);
+	g_ps5QuadPart = &part;
+	LatteRenderTarget_copyToBackbuffer(s_ps5LastScanView[screen], false);
+	g_ps5QuadPart = nullptr;
+	c.drawn[screen] = true;
+}
+
+// The frame's end: the screen without a picture in this frame keeps its last one, then the overlays
+static void PS5_FinishComposite(bool paused)
+{
+	PS5Composite& c = s_ps5Composite;
+	s_ps5Holding = !paused; // while paused the hook sees the picture shown again, as with one screen
+	for (const int screen : {c.main, c.main ^ 1})
+	{
+		if (c.drawn[screen] || !s_ps5LastScanView[screen])
+			continue;
+		PS5_DrawPart(screen);
+		if (screen == c.main && !paused)
+			g_ps5HeldPictures.fetch_add(1, std::memory_order_relaxed);
+	}
+	s_ps5Holding = false;
+	c = {};
+	if (!g_renderer->ImguiBegin(true))
+		return;
+	swkbd_render(true);
+	nn::erreula::render(true);
+	LatteOverlay_render(false);
+	if (g_ps5OverlayHook)
+		g_ps5OverlayHook(false);
+	g_renderer->ImguiEnd();
+}
+#endif
 
 void LatteRenderTarget_itHLECopyColorBufferToScanBuffer(MPTR colorBufferPtr, uint32 colorBufferWidth, uint32 colorBufferHeight, uint32 colorBufferSliceIndex, uint32 colorBufferFormat, uint32 colorBufferPitch, Latte::E_HWTILEMODE colorBufferTilemode, uint32 colorBufferSwizzle, uint32 renderTarget)
 {
@@ -1034,14 +1238,119 @@ void LatteRenderTarget_itHLECopyColorBufferToScanBuffer(MPTR colorBufferPtr, uin
 	togglePressedLast = togglePressed;
 
 	bool showDRC = swkbd_hasKeyboardInputHook() == false && (isDRCPrimary ^ altScreenRequested);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	ps5::screens::Size scanSize;
+	texView->baseTexture->GetEffectiveSize(scanSize.w, scanSize.h, 0);
+	if (renderTarget & RENDER_TARGET_TV)
+	{
+		s_ps5LastScanView[0] = texView;
+		s_ps5ScanSize[0] = scanSize;
+		g_ps5ScanPictures[0].fetch_add(1, std::memory_order_relaxed);
+		ps5::perf::Picture();
+	}
+	if (renderTarget & RENDER_TARGET_DRC)
+	{
+		s_ps5LastScanView[1] = texView;
+		s_ps5ScanSize[1] = scanSize;
+		g_ps5ScanPictures[1].fetch_add(1, std::memory_order_relaxed);
+		g_ps5PadPictureSize.store((uint32)(colorBufferWidth & 0xFFFF) << 16 | (colorBufferHeight & 0xFFFF), std::memory_order_relaxed);
+		PS5_PhonePicture(texView, false);
+	}
+#endif
 
 	if ((renderTarget & RENDER_TARGET_DRC) && g_renderer->IsPadWindowActive())
 		LatteRenderTarget_copyToBackbuffer(texView, true);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	PS5_BeginComposite(showDRC);
+	if (s_ps5Composite.on)
+	{
+		if (renderTarget & RENDER_TARGET_TV)
+			PS5_DrawPart(0);
+		if (renderTarget & RENDER_TARGET_DRC)
+			PS5_DrawPart(1);
+		return;
+	}
+	s_ps5PadOnTv = showDRC;
+#endif
 	if (((renderTarget & RENDER_TARGET_TV) && !showDRC) || ((renderTarget & RENDER_TARGET_DRC) && showDRC))
 		LatteRenderTarget_copyToBackbuffer(texView, false);
 }
 
 
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: at the game's swap (GX2SwapScanBuffers), when no picture went to the TV in this frame. Cemu draws
+// the TV only when the game sends a picture for the screen shown on it, and SwapBuffers then presents a
+// cleared, black image. The Wii U's scan buffers keep their last picture; so here the screen shown on the
+// TV keeps its last picture too. That is what makes the In-Game Menu's GamePad screen work with a game that
+// draws its GamePad picture less often than its TV picture (every second frame: a black image every second
+// refresh) or not at all in some scenes (a black screen): the last GamePad picture is held, and while the
+// game has sent none, the TV's picture stays on the TV. Nothing of the guest's state changes.
+void LatteRenderTarget_ps5HoldScreen()
+{
+	PS5_PhonePicture(s_ps5LastScanView[1], true);
+	const bool padShown = LatteGPUState.isDRCPrimary && swkbd_hasKeyboardInputHook() == false;
+	PS5_BeginComposite(padShown);
+	if (s_ps5Composite.on)
+	{
+		PS5_FinishComposite(false);
+		s_ps5TvDrawn = false;
+		return;
+	}
+	if (s_ps5TvDrawn)
+	{
+		s_ps5TvDrawn = false;
+		return;
+	}
+	LatteTextureView* view = s_ps5LastScanView[padShown ? 1 : 0];
+	if (!view)
+		view = s_ps5LastScanView[0]; // no GamePad picture yet: the TV's
+	if (!view)
+		return; // nothing sent yet: black, as before
+	s_ps5Holding = true;
+	s_ps5PadOnTv = padShown && view == s_ps5LastScanView[1];
+	LatteRenderTarget_copyToBackbuffer(view, false);
+	s_ps5Holding = false;
+	s_ps5TvDrawn = false;
+	g_ps5HeldPictures.fetch_add(1, std::memory_order_relaxed);
+}
+
+// PS5: while the title is paused (CafeSystem::PauseTitle) the GPU thread shows the last TV picture again
+// with the frontend's overlay (the quick menu) over it, from LatteTiming_HandleTimedVsync. Nothing of
+// the guest's runs: no frame is counted and no texture is cleaned up.
+void LatteRenderTarget_ps5RedrawPaused()
+{
+	PS5_PhonePicture(s_ps5LastScanView[1], true);
+	const bool padShown = LatteGPUState.isDRCPrimary && swkbd_hasKeyboardInputHook() == false;
+	s_ps5TvDrawn = false;
+	s_ps5Composite = {}; // the layout as it is now: the menu may have changed it
+	PS5_BeginComposite(padShown);
+	// the screen the toggle picked (LatteGPUState.isDRCPrimary), else the last picture on the TV
+	LatteTextureView* view = s_ps5LastScanView[padShown ? 1 : 0];
+	s_ps5PadOnTv = padShown && view;
+	if (!view)
+		view = s_ps5LastTvView;
+	if (s_ps5Composite.on)
+		PS5_FinishComposite(true);
+	else if (view)
+		LatteRenderTarget_copyToBackbuffer(view, false);
+	else
+	{
+		// no picture yet: a black screen with the overlay
+		if (!g_renderer->BeginFrame(true))
+			return;
+		g_renderer->ClearColorbuffer(false);
+		if (g_renderer->ImguiBegin(true))
+		{
+			if (g_ps5OverlayHook)
+				g_ps5OverlayHook(false);
+			g_renderer->ImguiEnd();
+		}
+	}
+	g_renderer->SwapBuffers(true, false);
+	s_ps5TvDrawn = false; // the game's next frame is judged on its own pictures
+}
+#endif
 
 // returns the current size of the virtual viewport (not the same as effective size, which can be influenced by texture rules)
 void LatteRenderTarget_GetCurrentVirtualViewportSize(sint32* viewportWidth, sint32* viewportHeight)
@@ -1114,9 +1423,24 @@ void LatteRenderTarget_updateScissorBox()
 
 void LatteRenderTarget_unloadAll()
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: a title that stopped inside a frame (a GPU error too) leaves nothing half drawn for the next one
+	g_ps5QuadPart = nullptr;
+	s_ps5Composite = {};
+	s_ps5TvDrawn = s_ps5Holding = s_ps5PadOnTv = false;
+	g_ps5PadPictureRect.store(0, std::memory_order_relaxed);
+#endif
 	if (g_emptyFBO)
 	{
 		LatteMRT::DeleteCachedFBO(g_emptyFBO);
 		g_emptyFBO = nullptr;
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the title is ending and its renderer goes with it (LatteThread_Exit). The next title's renderer
+	// is a new one and has no scissor box yet: the remembered one is forgotten, or a second title that
+	// uses the same box as the first never sets it and draws nothing. The attachments named its textures,
+	// which are deleted now.
+	prevScissorX = prevScissorY = prevScissorWidth = prevScissorHeight = 0;
+	sLatteCurrentRendertargets = decltype(sLatteCurrentRendertargets){};
+#endif
 }

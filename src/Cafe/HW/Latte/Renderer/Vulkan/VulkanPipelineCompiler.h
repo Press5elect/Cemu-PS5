@@ -1,9 +1,15 @@
 #pragma once
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanRenderer.h"
 #include "VKRBase.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/HW/Latte/Core/ShaderCacheStatsPS5.h"
+#endif
 
 class PipelineCompiler : public VKRMoveableRefCounter
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	friend class CemuPS5DrawCapture; // PS5: Capture Frame reads a draw's fixed-function state from the Init functions
+#endif
 private:
 	// helper functions
 	VkFormat GetVertexFormat(Latte::E_HWFMT format);
@@ -27,7 +33,7 @@ private:
 	void InitRasterizerState(const LatteContextRegister& latteRegister, VulkanRenderer* vkRenderer, bool isPrimitiveRect, bool& usesDepthBias);
 	void InitBlendState(const LatteContextRegister& latteRegister, PipelineInfo* pipelineInfo, bool& usesBlendConstants, VKRObjectRenderPass* renderPassObj);
 	void InitDescriptorSetLayouts(VulkanRenderer* vkRenderer, PipelineInfo* vkrPipelineInfo, LatteDecompilerShader* vertexShader, LatteDecompilerShader* pixelShader, LatteDecompilerShader* geometryShader);
-	void InitDepthStencilState();
+	void InitDepthStencilState(const LatteContextRegister& latteRegister);
 	void InitDynamicState(PipelineInfo* pipelineInfo, bool usesBlendConstants, bool usesDepthBias);
 
 public:
@@ -44,6 +50,10 @@ public:
 	void TrackAsCached(uint64 baseHash, uint64 pipelineStateHash); // stores pipeline to permanent cache if not yet cached. Must be called synchronously from render thread due to dependency on GPU state
 
 	static bool CalcRobustBufferAccessRequirement(LatteDecompilerShader* vertexShader, LatteDecompilerShader* pixelShader, LatteDecompilerShader* geometryShader);
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	ps5::cachestats::Made PS5Made(const LatteContextRegister& latteRegister, LatteDecompilerShader* vertexShader) const; // after InitFromCurrentGPUState
+#endif
 
 	// API for thread pool
 	static void CompileThreadPool_Start();

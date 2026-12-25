@@ -8,6 +8,13 @@
 #include "input/InputManager.h"
 #include "WindowSystem.h"
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: told of each VPADRead (the channel, whether a controller answered, the buttons held), so the boot
+// log can say once that the game reads the GamePad and once that a press reached it; set by the
+// frontend's game session
+void (*g_ps5VpadReadHook)(sint32 channel, bool controller, uint32 hold) = nullptr;
+#endif
+
 #ifdef PUBLIC_RELASE
 #define vpadbreak() 
 #else
@@ -237,6 +244,10 @@ namespace vpad
 		status->tpProcessed2.validity = VPAD_TP_VALIDITY_INVALID_XY;
 
 		const auto controller = InputManager::instance().get_vpad_controller(channel);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (!controller && g_ps5VpadReadHook)
+			g_ps5VpadReadHook(channel, false, 0); // PS5: the game reads a GamePad no player has
+#endif
 		if (!controller)
 		{
 			// most games expect the Wii U GamePad to be connected, so even if the user has not set it up we should still return empty samples for channel 0
@@ -284,6 +295,10 @@ namespace vpad
 				}
 			}
 			controller->VPADRead(*status, vpad::g_vpad.controller_data[channel].btn_repeat);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			if (g_ps5VpadReadHook)
+				g_ps5VpadReadHook(channel, true, status->hold); // PS5: what the game got
+#endif
 			if (error)
 				*error = VPAD_READ_ERR_NONE;
 			return 1;

@@ -132,6 +132,9 @@ public:
 
 	VkImageView m_textureImageView{ VK_NULL_HANDLE };
 	VkSampler m_textureDefaultSampler[2] = { VK_NULL_HANDLE, VK_NULL_HANDLE }; // relict from LatteTextureViewVk, get rid of it eventually
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	VkImageViewCreateInfo m_ps5Info{}; // PS5: what the view was made with (Capture Frame)
+#endif
 };
 
 
@@ -169,6 +172,10 @@ public:
 		bool isPresent{};
 		VkFormat format; // todo - we dont need to track isPresent or viewObj, we can just compare this with VK_FORMAT_UNDEFINED
 		bool hasStencil;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		VkImageLayout ps5Layout{VK_IMAGE_LAYOUT_UNDEFINED}; // PS5: the depth texture's own (UNDEFINED: as the color attachments)
+		bool ps5ReadOnly{false}; // PS5: the pass doesn't write it (storing counts as a write)
+#endif
 	};
 
 	struct AttachmentInfo_t
@@ -177,14 +184,14 @@ public:
 		AttachmentEntryDepth_t depthAttachment;
 	};
 
-	VkFormat GetColorFormat(size_t index)
+	VkFormat GetColorFormat(size_t index) const
 	{
 		if (index >= Latte::GPU_LIMITS::NUM_COLOR_ATTACHMENTS)
 			return VK_FORMAT_UNDEFINED;
 		return m_colorAttachmentFormat[index];
 	}
 
-	VkFormat GetDepthFormat()
+	VkFormat GetDepthFormat() const
 	{
 		return m_depthAttachmentFormat;
 	}

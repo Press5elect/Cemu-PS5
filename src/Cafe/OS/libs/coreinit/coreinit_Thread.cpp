@@ -1,4 +1,7 @@
 #include "Cafe/OS/common/OSCommon.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "platform/ps5/diag/PerfStats.h" // PS5: the boot log's "perf:" lines
+#endif
 #include "Cafe/HW/Espresso/PPCCallback.h"
 #include "Cafe/OS/RPL/rpl.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Thread.h"
@@ -24,9 +27,21 @@
 #endif
 #endif
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include <condition_variable> // PS5: the quick menu's pause
+#endif
+
+#if defined(__PROSPERO__)
+uint32 CemuPS5_GuestCoreMxcsr(uint32 mxcsr); // PS5: src/platform/ps5/cpu/fp_env.cpp
+void CemuPS5_PlaceCoreThread(int coreIndex); // PS5: src/platform/ps5/cpu/JitState.cpp
+#endif
+
 static void ConfigureHostFloatingPointEnvironment()
 {
-#if defined(ARCH_X86_64)
+#if defined(__PROSPERO__)
+	// PS5: threads start with DAZ set (MXCSR 0x9fe0); a guest core runs with FTZ as on the PC, DAZ cleared
+	_mm_setcsr(CemuPS5_GuestCoreMxcsr(_mm_getcsr()));
+#elif defined(ARCH_X86_64)
 	_mm_setcsr(_mm_getcsr() | 0x8000);
 #elif defined(__arm64__)
 	// enable flush-to-zero and preserve NaN signs and payloads (FZ=1, DN=0)
@@ -1209,15 +1224,58 @@ namespace coreinit
 
 	Fiber* g_idleLoopFiber[3]{};
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the quick menu's pause. A core reaches the gate between two time slices (__OSFiberThreadEntry)
+	// or in its idle loop, never inside an HLE call and never with the scheduler lock held, so every guest
+	// thread stays where it was and the scheduler's state is the one it had. OSSchedulerEnd wakes the
+	// cores, which then leave as at any other end.
+	std::atomic<bool> s_ps5CoresPaused{false};
+	std::mutex s_ps5PauseMtx;
+	std::condition_variable s_ps5PauseCv;
+	sint32 s_ps5PausedCores = 0;
+
+	void __OSPS5PauseGate()
+	{
+		if (!s_ps5CoresPaused.load(std::memory_order::relaxed))
+			return;
+		cemu_assert_debug(!__OSHasSchedulerLock());
+		std::unique_lock lock(s_ps5PauseMtx);
+		s_ps5PausedCores++;
+		s_ps5PauseCv.wait(lock, [] { return !s_ps5CoresPaused.load() || !sSchedulerActive.load(); });
+		s_ps5PausedCores--;
+	}
+
+	void OSPS5SetCoresPaused(bool paused)
+	{
+		{
+			std::lock_guard lock(s_ps5PauseMtx);
+			s_ps5CoresPaused.store(paused);
+		}
+		s_ps5PauseCv.notify_all();
+	}
+
+	sint32 OSPS5PausedCoreCount()
+	{
+		std::lock_guard lock(s_ps5PauseMtx);
+		return s_ps5PausedCores;
+	}
+#endif
+
 	// idle fiber per core if no thread is runnable
 	// this is necessary since we can't block in __OSThreadSwitchToNext() (__OSStoreThread + thread switch must happen inside same scheduler lock)
 	void __OSThreadCoreIdle(void* unusedParam)
 	{
 		bool isMainCore = g_isMulticoreMode == false || t_assignedCoreIndex == 1;
 		sint32 coreIndex = t_assignedCoreIndex;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		ps5::perf::CoreIdle(coreIndex);
+#endif
 		__OSUnlockScheduler();
 		while (true)
 		{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			__OSPS5PauseGate(); // PS5: the quick menu's pause; no system events (audio, alarms) while paused
+#endif
 			if (!g_coreRunQueueThreadCount[coreIndex].isZero()) // avoid hammering the lock on the main core if there is no runable thread
 			{
 				__OSLockScheduler();
@@ -1225,19 +1283,56 @@ namespace coreinit
 				if (nextThread)
 				{
 					cemu_assert_debug(nextThread->state == OSThread_t::THREAD_STATE::STATE_RUNNING);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+					ps5::perf::CoreBusy(t_assignedCoreIndex); // PS5: this fiber is the core's idle time
+#endif
 					__OSSwitchToThreadFiber(nextThread, coreIndex);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+					ps5::perf::CoreIdle(t_assignedCoreIndex);
+#endif
 				}
 				__OSUnlockScheduler();
 			}
 			if (isMainCore)
 			{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				// PS5: a turn of this loop is a fraction of a microsecond, and each took the sound output's locks
+				// and the guest clock's, which the other cores were waiting for. Sound is due every 3 ms and
+				// alarms are checked every 5 us; in between only the run queue is watched.
+				static uint64 s_ps5LastEvents = 0;
+				const uint64 ps5Now = PPCTimer_getRawTsc();
+				if (g_isMulticoreMode && ps5Now - s_ps5LastEvents < PPCTimer_microsecondsToTsc(5))
+					_mm_pause();
+				else
+				{
+					s_ps5LastEvents = ps5Now;
+					__OSCheckSystemEvents();
+				}
+#else
 				__OSCheckSystemEvents();
+#endif
 				if(g_isMulticoreMode == false)
 					coreIndex = (coreIndex + 1) % 3;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				// PS5: the main core leaves at OSSchedulerEnd even when no guest thread is left to run (a program
+				// that calls exit() with every other thread ended; it only left through __OSThreadSwitchToNext)
+				if (!sSchedulerActive.load(std::memory_order::relaxed))
+					Fiber::Switch(*t_schedulerFiber); // switch back to original thread to exit
+#endif
 			}
 			else
 			{
 				// wait for semaphore (only in multicore mode)
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				// PS5: the core has its processors to itself, and games hand work from core to core many times a
+				// picture: it looks for up to 100 us before it sleeps, so most hand-overs cost neither the waker a
+				// system call nor this core the console's wake-up time (Eden's cores on the PS5 do the same).
+				const uint64 ps5Start = PPCTimer_getRawTsc();
+				const uint64 ps5Budget = PPCTimer_microsecondsToTsc(100);
+				while (g_coreRunQueueThreadCount[coreIndex].isZeroNow() && sSchedulerActive.load(std::memory_order::relaxed) &&
+					   !s_ps5CoresPaused.load(std::memory_order::relaxed) && PPCTimer_getRawTsc() - ps5Start < ps5Budget)
+					_mm_pause();
+#endif
 				g_coreRunQueueThreadCount[t_assignedCoreIndex].waitUntilNonZero();
 				if (!sSchedulerActive.load(std::memory_order::relaxed))
 					Fiber::Switch(*t_schedulerFiber); // switch back to original thread to exit
@@ -1332,6 +1427,9 @@ namespace coreinit
 			hCPU->reservedMemAddr = 0;
 			hCPU->reservedMemValue = 0;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			__OSPS5PauseGate(); // PS5: the quick menu's pause, between two time slices
+#endif
 			// reschedule
 			__OSLockScheduler();
 			__OSThreadSwitchToNext();
@@ -1359,6 +1457,9 @@ namespace coreinit
 		t_assignedCoreIndex = (sint32)(uintptr_t)_assignedCoreIndex;
 
 		ConfigureHostFloatingPointEnvironment();
+#if defined(__PROSPERO__)
+		CemuPS5_PlaceCoreThread(t_assignedCoreIndex); // PS5: the core's processors, and its MXCSR for the boot log
+#endif
 
 #if BOOST_OS_LINUX
 		if (g_gdbstub)
@@ -1419,6 +1520,9 @@ namespace coreinit
 	{
 		std::unique_lock _lock(sSchedulerStateMtx);
 		sSchedulerActive.store(false);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		OSPS5SetCoresPaused(false); // PS5: paused cores leave too
+#endif
 		for (size_t i = 0; i < Espresso::CORE_COUNT; i++)
 			g_coreRunQueueThreadCount[i].increment(); // make sure to wake up cores if they are paused and waiting for runnable threads
 		// wait for threads to stop execution

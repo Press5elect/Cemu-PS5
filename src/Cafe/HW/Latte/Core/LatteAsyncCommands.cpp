@@ -52,6 +52,12 @@ typedef struct
 
 std::queue<LatteAsyncCommand_t> LatteAsyncCommandQueue;
 
+#if defined(CEMU_GUEST_TEST_HOST)
+// PS5 test host (ps5/tests/guest/host): called on the GPU thread before each queued texture copy; the
+// graphics test's copy fault throws from it (an error inside the copy a guest core waits for).
+void (*g_ps5AsyncCopyHook)() = nullptr;
+#endif
+
 void LatteAsyncCommands_queueForceTextureReadback(MPTR physAddr, MPTR mipAddr, uint32 swizzle, sint32 format, sint32 width, sint32 height, sint32 depth, uint32 pitch, uint32 slice, sint32 dim, Latte::E_HWTILEMODE tilemode, sint32 aa, sint32 level)
 {
 	LatteAsyncCommand_t asyncCommand = {};
@@ -105,6 +111,23 @@ void LatteAsyncCommand_queueTextureCopy(const LatteSurfaceCopyParam& src, const 
 	swl_gpuAsyncCommands.UnlockWrite();
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: the GPU thread stopped on an error (LatteThread.cpp) runs no queued command any more: they are
+// dropped, so a guest core waiting for one (GX2CopySurface's CPU copy, waitUntilAllProcessed) goes on
+// and the title can be shut down. Returns how many were dropped.
+size_t LatteAsyncCommands_ps5DropAll()
+{
+	if (LatteAsyncCommandQueue.empty())
+		return 0;
+	swl_gpuAsyncCommands.LockWrite();
+	const size_t dropped = LatteAsyncCommandQueue.size();
+	while (!LatteAsyncCommandQueue.empty())
+		LatteAsyncCommandQueue.pop();
+	swl_gpuAsyncCommands.UnlockWrite();
+	return dropped;
+}
+#endif
+
 void LatteAsyncCommands_waitUntilAllProcessed()
 {
 	while (LatteAsyncCommandQueue.empty() == false)
@@ -152,6 +175,10 @@ void LatteAsyncCommands_checkAndExecute()
 		}
 		else if (asyncCommand.type == ASYNC_CMD_TEXTURE_COPY)
 		{
+#if defined(CEMU_GUEST_TEST_HOST)
+			if (g_ps5AsyncCopyHook)
+				g_ps5AsyncCopyHook();
+#endif
 			LatteSurfaceCopy_copySurfaceNew(asyncCommand.textureCopy.src, asyncCommand.textureCopy.dst, asyncCommand.textureCopy.rect);
 		}
 		else

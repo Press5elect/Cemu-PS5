@@ -387,7 +387,11 @@ bool VKRMemoryManager::FindMemoryType(uint32 typeFilter, VkMemoryPropertyFlags p
 
 	for (uint32_t i = 0; i < memProperties.memoryTypeCount; i++)
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (typeFilter & (1 << i) && (PS5_TypeFlags(memProperties, i) & properties) == properties)
+#else
 		if (typeFilter & (1 << i) && (memProperties.memoryTypes[i].propertyFlags & properties) == properties)
+#endif
 		{
 			memoryIndex = i;
 			return true;
@@ -405,7 +409,11 @@ std::vector<uint32> VKRMemoryManager::FindMemoryTypes(uint32_t typeFilter, VkMem
 
 	for (uint32_t i = 0; i < memProperties.memoryTypeCount; i++)
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (typeFilter & (1 << i) && (PS5_TypeFlags(memProperties, i) & properties) == properties)
+#else
 		if (typeFilter & (1 << i) && (memProperties.memoryTypes[i].propertyFlags & properties) == properties)
+#endif
 			memoryTypes.emplace_back(i);
 	}
 
@@ -480,21 +488,100 @@ bool VKRMemoryManager::CreateBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
 	if (!FindMemoryType(memRequirements.memoryTypeBits, properties, allocInfo.memoryTypeIndex))
 	{
 		vkDestroyBuffer(m_vkr->GetLogicalDevice(), buffer, nullptr);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		buffer = VK_NULL_HANDLE; // PS5: no destroyed buffer's handle left for the caller
+#endif
 		return false;
 	}
 	if (vkAllocateMemory(m_vkr->GetLogicalDevice(), &allocInfo, nullptr, &bufferMemory) != VK_SUCCESS)
 	{
 		vkDestroyBuffer(m_vkr->GetLogicalDevice(), buffer, nullptr);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		buffer = VK_NULL_HANDLE;
+		bufferMemory = VK_NULL_HANDLE;
+#endif
 		return false;
 	}
 	if (vkBindBufferMemory(m_vkr->GetLogicalDevice(), buffer, bufferMemory, 0) != VK_SUCCESS)
 	{
 		vkDestroyBuffer(m_vkr->GetLogicalDevice(), buffer, nullptr);
 		cemuLog_log(LogType::Force, "Failed to bind buffer (CreateBuffer)");
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		vkFreeMemory(m_vkr->GetLogicalDevice(), bufferMemory, nullptr); // PS5: the memory is not kept either
+		buffer = VK_NULL_HANDLE;
+		bufferMemory = VK_NULL_HANDLE;
+#endif
 		return false;
 	}
 	return true;
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+VkMemoryPropertyFlags VKRMemoryManager::PS5_TypeFlags(const VkPhysicalDeviceMemoryProperties& properties, uint32 type)
+{
+	VkMemoryPropertyFlags flags = properties.memoryTypes[type].propertyFlags;
+#if defined(CEMU_GUEST_TEST_HOST)
+	static const bool hideHostCached = [] {
+		const char* v = std::getenv("CEMU_TEST_HIDE_HOST_CACHED");
+		return v && v[0] == '1';
+	}();
+	if (hideHostCached)
+		flags &= ~VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+#endif
+	return flags;
+}
+
+bool VKRMemoryManager::PS5_CreateMappedBuffer(const char* name, VkDeviceSize size, VkBufferUsageFlags usage, std::initializer_list<VkMemoryPropertyFlags> choices, PS5MappedBuffer& out) const
+{
+	out = {};
+	VkDevice device = m_vkr->GetLogicalDevice();
+	VkPhysicalDeviceMemoryProperties memProperties{};
+	vkGetPhysicalDeviceMemoryProperties(m_vkr->GetPhysicalDevice(), &memProperties);
+	for (VkMemoryPropertyFlags wanted : choices)
+	{
+		VkBuffer buffer = VK_NULL_HANDLE;
+		VkDeviceMemory memory = VK_NULL_HANDLE;
+		if (!CreateBuffer(size, usage, wanted, buffer, memory))
+			continue;
+		// the type CreateBuffer chose: the first FindMemoryType gives for these flags and this buffer
+		VkMemoryRequirements requirements{};
+		vkGetBufferMemoryRequirements(device, buffer, &requirements);
+		uint32 type = 0;
+		FindMemoryType(requirements.memoryTypeBits, wanted, type);
+		void* ptr = nullptr;
+		const VkResult mapped = vkMapMemory(device, memory, 0, VK_WHOLE_SIZE, 0, &ptr);
+		if (mapped != VK_SUCCESS || !ptr)
+		{
+			cemuLog_log(LogType::Force, "[memory] {}: type {} could not be mapped (VkResult {}): the next choice", name, type, (int)mapped);
+			vkDestroyBuffer(device, buffer, nullptr);
+			vkFreeMemory(device, memory, nullptr);
+			continue;
+		}
+		out.buffer = buffer;
+		out.memory = memory;
+		out.ptr = ptr;
+		out.type = type;
+		out.flags = PS5_TypeFlags(memProperties, type);
+		cemuLog_log(LogType::Force, "[memory] {}: type {} flags {:#x} heap {} ({} bytes; asked for {:#x}){}", name, type, (uint32)out.flags,
+			memProperties.memoryTypes[type].heapIndex, (uint64)size, (uint32)wanted, out.Coherent() ? "" : ", not coherent: invalidated before each read");
+		return true;
+	}
+	cemuLog_log(LogType::Force, "[memory] {}: FAILED: no host-visible memory type could hold {} bytes", name, (uint64)size);
+	return false;
+}
+
+void VKRMemoryManager::PS5_InvalidateForHostRead(const PS5MappedBuffer& mapped) const
+{
+	if (mapped.memory == VK_NULL_HANDLE || mapped.Coherent())
+		return;
+	VkMappedMemoryRange range{};
+	range.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
+	range.memory = mapped.memory;
+	range.offset = 0;
+	range.size = VK_WHOLE_SIZE;
+	vkInvalidateMappedMemoryRanges(m_vkr->GetLogicalDevice(), 1, &range);
+}
+#endif
 
 bool VKRMemoryManager::CreateBufferFromHostMemory(void* hostPointer, VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, VkBuffer& buffer, VkDeviceMemory& bufferMemory) const
 {

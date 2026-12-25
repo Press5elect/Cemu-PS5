@@ -84,6 +84,7 @@ static VkSampler                g_FontSampler = VK_NULL_HANDLE;
 static VkDeviceMemory           g_FontMemory = VK_NULL_HANDLE;
 static VkImage                  g_FontImage = VK_NULL_HANDLE;
 static VkImageView              g_FontView = VK_NULL_HANDLE;
+static ImTextureID              g_FontTexture = nullptr; // the atlas' texture (Dear ImGui 1.92+ keeps it in its ImTextureData)
 static VkDeviceMemory           g_UploadBufferMemory = VK_NULL_HANDLE;
 static VkBuffer                 g_UploadBuffer = VK_NULL_HANDLE;
 
@@ -400,8 +401,8 @@ void ImGui_ImplVulkan_RenderDrawData(ImDrawData* draw_data, VkCommandBuffer comm
 
     // Render command lists
     // (Because we merged all buffers into a single one, we maintain our own offset into them)
-    int vtx_offset  = 0;
-    int idx_offset  = 0;
+    int global_vtx_offset = 0;
+    int global_idx_offset = 0;
     for (int n = 0; n < draw_data->CmdListsCount; n++)
     {
         const ImDrawList* cmd_list = draw_data->CmdLists[n];
@@ -442,19 +443,17 @@ void ImGui_ImplVulkan_RenderDrawData(ImDrawData* draw_data, VkCommandBuffer comm
                     scissor.extent.height = (uint32_t)(clip_rect.w - clip_rect.y);
                     vkCmdSetScissor(command_buffer, 0, 1, &scissor);
 
-                    VkDescriptorSet desc_set[1] = { ((ImGuiTexture*)pcmd->TextureId)->descriptor_set };
+                    VkDescriptorSet desc_set[1] = { ((ImGuiTexture*)pcmd->GetTexID())->descriptor_set };
                     vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, g_PipelineLayout, 0, 1, desc_set, 0, NULL);
 
                     // Draw
-                    //vkCmdDrawIndexed(command_buffer, pcmd->ElemCount, 1, pcmd->IdxOffset + global_idx_offset, pcmd->VtxOffset + global_vtx_offset, 0);
-                    vkCmdDrawIndexed(command_buffer, pcmd->ElemCount, 1, idx_offset, vtx_offset, 0);
+                    // Draw (VtxOffset honoured: a draw list may hold more than 64K vertices with 16-bit indices)
+                    vkCmdDrawIndexed(command_buffer, pcmd->ElemCount, 1, pcmd->IdxOffset + global_idx_offset, pcmd->VtxOffset + global_vtx_offset, 0);
                 }
             }
-			idx_offset += pcmd->ElemCount;
         }
-		vtx_offset += cmd_list->VtxBuffer.Size;
-       // global_idx_offset += cmd_list->IdxBuffer.Size;
-       // global_vtx_offset += cmd_list->VtxBuffer.Size;
+        global_idx_offset += cmd_list->IdxBuffer.Size;
+        global_vtx_offset += cmd_list->VtxBuffer.Size;
     }
 }
 
@@ -467,12 +466,13 @@ void ImGui_ImplVulkan_DestroyFontsTexture()
     if (g_FontMemory)           { vkFreeMemory(v->Device, g_FontMemory, v->Allocator); g_FontMemory = VK_NULL_HANDLE; }
 
 	ImGuiIO& io = ImGui::GetIO();
-	auto texture = io.Fonts->TexID;
+	auto texture = g_FontTexture;
 	if(texture != (ImTextureID)nullptr)
 	{
 		ImGui_ImplVulkan_DeleteTexture(texture);
 		delete (ImGuiTexture*)texture;
-		io.Fonts->TexID = nullptr;
+		g_FontTexture = nullptr;
+		io.Fonts->SetTexID(nullptr);
 	}
 }
 
@@ -480,6 +480,18 @@ bool ImGui_ImplVulkan_CreateFontsTexture(VkCommandBuffer command_buffer)
 {
 	if(g_FontView)
 		return true;
+#if defined(__PROSPERO__)
+	// PS5: ImGui_ImplVulkan_Shutdown (a new swapchain) destroys the image but keeps the record and its
+	// descriptor set; both are freed here before the texture is made again (the device is idle then)
+	if (g_FontTexture != (ImTextureID)nullptr)
+	{
+		ImGuiTexture* stale = (ImGuiTexture*)g_FontTexture;
+		if (stale->descriptor_set)
+			vkFreeDescriptorSets(g_VulkanInitInfo.Device, g_VulkanInitInfo.DescriptorPool, 1, &stale->descriptor_set);
+		delete stale;
+		g_FontTexture = nullptr;
+	}
+#endif
 
     ImGui_ImplVulkan_InitInfo* v = &g_VulkanInitInfo;
     ImGuiIO& io = ImGui::GetIO();
@@ -632,7 +644,8 @@ bool ImGui_ImplVulkan_CreateFontsTexture(VkCommandBuffer command_buffer)
 
 	auto texture = new ImGuiTexture();
     texture->descriptor_set = font_descriptor_set;
-    io.Fonts->TexID = (ImTextureID)texture;
+    g_FontTexture = (ImTextureID)texture;
+    io.Fonts->SetTexID(g_FontTexture);
 	
     return true;
 }
@@ -740,15 +753,15 @@ bool ImGui_ImplVulkan_CreateDeviceObjects()
     attribute_desc[0].location = 0;
     attribute_desc[0].binding = binding_desc[0].binding;
     attribute_desc[0].format = VK_FORMAT_R32G32_SFLOAT;
-    attribute_desc[0].offset = IM_OFFSETOF(ImDrawVert, pos);
+    attribute_desc[0].offset = offsetof(ImDrawVert, pos);
     attribute_desc[1].location = 1;
     attribute_desc[1].binding = binding_desc[0].binding;
     attribute_desc[1].format = VK_FORMAT_R32G32_SFLOAT;
-    attribute_desc[1].offset = IM_OFFSETOF(ImDrawVert, uv);
+    attribute_desc[1].offset = offsetof(ImDrawVert, uv);
     attribute_desc[2].location = 2;
     attribute_desc[2].binding = binding_desc[0].binding;
     attribute_desc[2].format = VK_FORMAT_R8G8B8A8_UNORM;
-    attribute_desc[2].offset = IM_OFFSETOF(ImDrawVert, col);
+    attribute_desc[2].offset = offsetof(ImDrawVert, col);
 
     VkPipelineVertexInputStateCreateInfo vertex_info = {};
     vertex_info.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
@@ -860,7 +873,7 @@ bool    ImGui_ImplVulkan_Init(ImGui_ImplVulkan_InitInfo* info, VkRenderPass rend
     // Setup back-end capabilities flags
     ImGuiIO& io = ImGui::GetIO();
     io.BackendRendererName = "imgui_impl_vulkan";
-   // io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;  // We can honor the ImDrawCmd::VtxOffset field, allowing for large meshes.
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;  // We can honor the ImDrawCmd::VtxOffset field, allowing for large meshes.
 
     IM_ASSERT(info->Instance != VK_NULL_HANDLE);
     IM_ASSERT(info->PhysicalDevice != VK_NULL_HANDLE);
@@ -881,7 +894,7 @@ bool    ImGui_ImplVulkan_Init(ImGui_ImplVulkan_InitInfo* info, VkRenderPass rend
 ImTextureID ImGui_ImplVulkan_AddTexture(VkSampler sampler, VkImageView image_view, VkImageLayout image_layout) {
     VkResult err;
 
-    VkDescriptorSet descriptor_set;
+    VkDescriptorSet descriptor_set = VK_NULL_HANDLE;
     // Create Descriptor Set:
     {
         VkDescriptorSetAllocateInfo alloc_info = {};
@@ -891,6 +904,10 @@ ImTextureID ImGui_ImplVulkan_AddTexture(VkSampler sampler, VkImageView image_vie
         alloc_info.pSetLayouts = &g_DescriptorSetLayout;
         err = vkAllocateDescriptorSets(g_VulkanInitInfo.Device, &alloc_info, &descriptor_set);
         check_vk_result(err);
+#if defined(__PROSPERO__)
+        if (err != VK_SUCCESS)
+            return (ImTextureID)nullptr; // PS5: no set (GenerateTexture refuses the texture)
+#endif
     }
 
     // Update the Descriptor Set:
@@ -1314,6 +1331,14 @@ void ImGui_ImplVulkanH_DestroyWindowRenderBuffers(VkDevice device, ImGui_ImplVul
     buffers->Count = 0;
 }
 
+#if defined(__PROSPERO__)
+// PS5: a step that fails frees what was made and gives nullptr, so the caller can refuse the texture
+// (check_vk_result does nothing without a CheckVkResultFn)
+#define GENERATE_TEXTURE_CHECK(err) do { if ((err) != VK_SUCCESS) { ImGui_ImplVulkan_DeleteTexture((ImTextureID)texture); delete texture; return nullptr; } } while (0)
+#else
+#define GENERATE_TEXTURE_CHECK(err) check_vk_result(err)
+#endif
+
 ImTextureID ImGui_ImplVulkan_GenerateTexture(VkCommandBuffer commandBuffer, const std::vector<uint8>& data, const Vector2i& size)
 {
     try
@@ -1338,7 +1363,7 @@ ImTextureID ImGui_ImplVulkan_GenerateTexture(VkCommandBuffer commandBuffer, cons
             info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
             info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
             err = vkCreateImage(g_VulkanInitInfo.Device, &info, g_VulkanInitInfo.Allocator, &texture->image);
-            check_vk_result(err);
+            GENERATE_TEXTURE_CHECK(err);
             VkMemoryRequirements req;
             vkGetImageMemoryRequirements(g_VulkanInitInfo.Device, texture->image, &req);
             VkMemoryAllocateInfo alloc_info = {};
@@ -1346,9 +1371,9 @@ ImTextureID ImGui_ImplVulkan_GenerateTexture(VkCommandBuffer commandBuffer, cons
             alloc_info.allocationSize = req.size;
             alloc_info.memoryTypeIndex = ImGui_ImplVulkan_MemoryType(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, req.memoryTypeBits);
             err = vkAllocateMemory(g_VulkanInitInfo.Device, &alloc_info, g_VulkanInitInfo.Allocator, &texture->memory);
-            check_vk_result(err);
+            GENERATE_TEXTURE_CHECK(err);
             err = vkBindImageMemory(g_VulkanInitInfo.Device, texture->image, texture->memory, 0);
-            check_vk_result(err);
+            GENERATE_TEXTURE_CHECK(err);
         }
 
         // Create the Image View:
@@ -1362,7 +1387,7 @@ ImTextureID ImGui_ImplVulkan_GenerateTexture(VkCommandBuffer commandBuffer, cons
             info.subresourceRange.levelCount = 1;
             info.subresourceRange.layerCount = 1;
             err = vkCreateImageView(g_VulkanInitInfo.Device, &info, g_VulkanInitInfo.Allocator, &texture->view);
-			check_vk_result(err);
+			GENERATE_TEXTURE_CHECK(err);
         }
 
         // create sampler
@@ -1379,10 +1404,13 @@ ImTextureID ImGui_ImplVulkan_GenerateTexture(VkCommandBuffer commandBuffer, cons
             info.maxLod = 1000;
             info.maxAnisotropy = 1.0f;
             err = vkCreateSampler(g_VulkanInitInfo.Device, &info, g_VulkanInitInfo.Allocator, &texture->sampler);
-            check_vk_result(err);
+            GENERATE_TEXTURE_CHECK(err);
         }
 
        texture->descriptor_set = (VkDescriptorSet)ImGui_ImplVulkan_AddTexture(texture->sampler, texture->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+#if defined(__PROSPERO__)
+       GENERATE_TEXTURE_CHECK(texture->descriptor_set != VK_NULL_HANDLE ? VK_SUCCESS : VK_ERROR_OUT_OF_POOL_MEMORY);
+#endif
 
      
         // Create the Upload Buffer:
@@ -1393,7 +1421,7 @@ ImTextureID ImGui_ImplVulkan_GenerateTexture(VkCommandBuffer commandBuffer, cons
             buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
             buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
             err = vkCreateBuffer(g_VulkanInitInfo.Device, &buffer_info, g_VulkanInitInfo.Allocator, &texture->uploadBuffer);
-            check_vk_result(err);
+            GENERATE_TEXTURE_CHECK(err);
             VkMemoryRequirements req;
             vkGetBufferMemoryRequirements(g_VulkanInitInfo.Device, texture->uploadBuffer, &req);
             VkMemoryAllocateInfo alloc_info = {};
@@ -1401,9 +1429,9 @@ ImTextureID ImGui_ImplVulkan_GenerateTexture(VkCommandBuffer commandBuffer, cons
             alloc_info.allocationSize = req.size;
             alloc_info.memoryTypeIndex = ImGui_ImplVulkan_MemoryType(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, req.memoryTypeBits);
             err = vkAllocateMemory(g_VulkanInitInfo.Device, &alloc_info, g_VulkanInitInfo.Allocator, &texture->uploadBufferMemory);
-            check_vk_result(err);
+            GENERATE_TEXTURE_CHECK(err);
             err = vkBindBufferMemory(g_VulkanInitInfo.Device, texture->uploadBuffer, texture->uploadBufferMemory, 0);
-            check_vk_result(err);
+            GENERATE_TEXTURE_CHECK(err);
         }
 
         // Upload to Buffer:
@@ -1411,14 +1439,14 @@ ImTextureID ImGui_ImplVulkan_GenerateTexture(VkCommandBuffer commandBuffer, cons
             cemu_assert_debug(data.size() != 0);
             char* map = NULL;
             err = vkMapMemory(g_VulkanInitInfo.Device, texture->uploadBufferMemory, 0, data.size(), 0, (void**)(&map));
-            check_vk_result(err);
+            GENERATE_TEXTURE_CHECK(err);
             memcpy(map, data.data(), data.size());
             VkMappedMemoryRange range[1] = {};
             range[0].sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
             range[0].memory = texture->uploadBufferMemory;
             range[0].size = data.size();
             err = vkFlushMappedMemoryRanges(g_VulkanInitInfo.Device, 1, range);
-            check_vk_result(err);
+            GENERATE_TEXTURE_CHECK(err);
             vkUnmapMemory(g_VulkanInitInfo.Device, texture->uploadBufferMemory);
         }
 
@@ -1468,6 +1496,7 @@ ImTextureID ImGui_ImplVulkan_GenerateTexture(VkCommandBuffer commandBuffer, cons
         return nullptr;
     }
 }
+#undef GENERATE_TEXTURE_CHECK
 
 void ImGui_ImplVulkan_DeleteTexture(ImTextureID id)
 {
@@ -1483,3 +1512,26 @@ void ImGui_ImplVulkan_DeleteTexture(ImTextureID id)
 
     *textureInfo = {};
 }
+
+#if defined(__PROSPERO__)
+// PS5: see imgui_impl_vulkan.h
+bool ImGui_ImplVulkan_HasFontTexture()
+{
+    return g_FontView != VK_NULL_HANDLE;
+}
+
+void ImGui_ImplVulkan_FreeTextureUpload(ImTextureID id)
+{
+    auto textureInfo = (ImGuiTexture*)id;
+    vkDestroyBuffer(g_VulkanInitInfo.Device, textureInfo->uploadBuffer, nullptr);
+    vkFreeMemory(g_VulkanInitInfo.Device, textureInfo->uploadBufferMemory, nullptr);
+    textureInfo->uploadBuffer = VK_NULL_HANDLE;
+    textureInfo->uploadBufferMemory = VK_NULL_HANDLE;
+}
+
+void ImGui_ImplVulkan_DestroyTexture(ImTextureID id)
+{
+    ImGui_ImplVulkan_DeleteTexture(id);
+    delete (ImGuiTexture*)id;
+}
+#endif

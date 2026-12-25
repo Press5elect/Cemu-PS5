@@ -395,11 +395,40 @@ void SwkbdCalc(void* controllerInfo)
 }
 
 void swkbd_keyInput(uint32 keyCode);
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: the frontend draws the keyboard itself, on the pad (src/platform/ps5/ui/OnScreenKeyboard.h), and
+// types with swkbd_keyInput as the PC's key events do; Cemu's own ImGui keyboard is then not drawn.
+// The idea of hooks around the software keyboard follows SSimco's Cemu fork (MPL-2.0).
+bool g_ps5SwkbdOwnKeyboard = false;
+
+// The text typed so far (UTF-8; the keyboard types ASCII) and the longest it may be; false when no
+// keyboard is up.
+bool swkbd_ps5State(char* text, size_t size, sint32& maxLength)
+{
+	if (swkbdInternalState == NULL || swkbdInternalState->isActive == false || size == 0)
+		return false;
+	size_t n = 0;
+	for (sint32 i = 0; i < swkbdInternalState->formStringLength && n + 1 < size; i++)
+	{
+		const uint32 c = (uint32)swkbdInternalState->formStringBuffer[i];
+		text[n++] = c < 0x80 ? (char)c : '?';
+	}
+	text[n] = '\0';
+	maxLength = swkbdInternalState->maxTextLength;
+	return true;
+}
+#endif
+
 void swkbd_render(bool mainWindow)
 {
 	// only render if active
 	if( swkbdInternalState == NULL || swkbdInternalState->isActive == false)
 		return;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (g_ps5SwkbdOwnKeyboard)
+		return;
+#endif
 	
 	auto& io = ImGui::GetIO();
 	const auto font = ImGui_GetFont(48.0f);
@@ -423,7 +452,7 @@ void swkbd_render(bool mainWindow)
 	ImVec2 position = { io.DisplaySize.x / 2.0f, io.DisplaySize.y / 3.0f };
 	ImVec2 pivot = { 0.5f, 0.5f };
 
-	const auto button_len = font->GetCharAdvance('W');
+	const auto button_len = font->GetFontBaked(font->LegacySize)->GetCharAdvance('W'); // Dear ImGui 1.92+: glyph metrics per baked size
 	const float len = button_len * std::max(4, std::max(swkbdInternalState->maxTextLength, (sint32)swkbdInternalState->keyboardArg.receiverArg.stringBufSize));
 
 	ImVec2 box_size = { std::min(io.DisplaySize.x * 0.9f, len + 90), 0 };
@@ -534,7 +563,7 @@ void swkbd_render(bool mainWindow)
 	}
 	ImGui::End();
 
-	if (io.NavInputs[ImGuiNavInput_Cancel] > 0)
+	if (ImGui::IsKeyDown(ImGuiKey_GamepadFaceRight)) // Dear ImGui 1.87+: gamepad state as keys (imgui_extension.cpp)
 	{
 		if(!swkbdInternalState->cancelState)
 			swkbd_keyInput(8); // backspace
@@ -543,7 +572,7 @@ void swkbd_render(bool mainWindow)
 	else
 		swkbdInternalState->cancelState = false;
 
-	if (io.NavInputs[ImGuiNavInput_Input] > 0)
+	if (ImGui::IsKeyDown(ImGuiKey_GamepadFaceUp))
 	{
 		if (!swkbdInternalState->returnState)
 			swkbd_keyInput(13); // return

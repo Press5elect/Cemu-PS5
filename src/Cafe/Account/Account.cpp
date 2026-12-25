@@ -9,6 +9,11 @@
 
 #include <random>
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: src/platform/ps5/storage/SaveFile.cpp (as config/XMLConfig.h)
+bool CemuPS5_FinishSave(FILE* file, bool written, const char* temporary, const char* target);
+#endif
+
 std::vector<Account> Account::s_account_list;
 
 Account::Account(uint32 persistent_id)
@@ -187,9 +192,14 @@ std::error_code Account::Save()
 
 	try
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: the text goes to a file beside it, renamed over account.dat only when it reached the disk whole
+		std::ostringstream file;
+#else
 		std::ofstream file;
 		file.exceptions(std::ios::badbit);
 		file.open(path);
+#endif
 	
 		file << "AccountInstance_20120705" << std::endl;
 		file << fmt::format("PersistentId={:08x}", m_persistent_id) << std::endl;
@@ -232,9 +242,19 @@ std::error_code Account::Save()
 			file << fmt::format("{}={}", key, value) << std::endl;
 		}
 		
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (const auto error = CheckValid())
+			return error;
+		const std::string text = file.str(), target = _pathToUtf8(path), temporary = target + ".new";
+		FILE* out = std::fopen(temporary.c_str(), "wb");
+		if (!out || !CemuPS5_FinishSave(out, std::fwrite(text.data(), 1, text.size(), out) == text.size(), temporary.c_str(), target.c_str()))
+			return std::make_error_code(std::errc::io_error);
+		return AccountErrc::NoError;
+#else
 		file.flush();
 		file.close();
 		return CheckValid();
+#endif
 	}
 	catch (const std::system_error& e)
 	{
@@ -298,10 +318,98 @@ void Account::SetMiiName(std::wstring_view name)
 	std::copy(name.data(), name.data() + std::min(name.size(), m_mii_name.size() - 1), m_mii_name.begin());
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void Account::PS5SetProfileName(std::wstring_view name)
+{
+	SetMiiName(name);
+	auto* fflData = (FFLData_t*)m_mii_data.data();
+	const auto mii_name = GetMiiName();
+	memset(fflData->miiName, 0, sizeof(fflData->miiName));
+	std::copy(mii_name.begin(), mii_name.end(), fflData->miiName);
+	// the checksum, big-endian in the last two bytes: with it the CRC over all 96 is 0
+	m_mii_data[94] = m_mii_data[95] = 0;
+	const uint16 crc = FFLCalculateCRC16(m_mii_data.data(), (sint32)m_mii_data.size());
+	m_mii_data[94] = (uint8)(crc >> 8);
+	m_mii_data[95] = (uint8)crc;
+}
+
+bool Account::PS5SetMii(std::span<const uint8> mii)
+{
+	auto data = m_mii_data;
+	if (mii.size() != data.size())
+		return false;
+	std::copy(mii.begin(), mii.end(), data.begin());
+	if (data == decltype(data){} || FFLCalculateCRC16(data.data(), (sint32)data.size()) != 0)
+		return false;
+	m_mii_data = data;
+	const auto* fflData = (const FFLData_t*)data.data();
+	std::wstring name;
+	for (const auto& c : fflData->miiName)
+	{
+		if (c == 0)
+			break;
+		name.push_back((wchar_t)(uint16)c);
+	}
+	if (name.empty())
+		PS5SetProfileName(std::wstring(GetMiiName())); // a Mii without a name keeps the account's
+	else
+		SetMiiName(name);
+	return true;
+}
+#endif
+
 const std::vector<Account>& Account::RefreshAccounts()
 {
 	std::vector<Account> result;
 	const fs::path path = ActiveSettings::GetMlcPath("usr/save/system/act");
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the walk with error codes (an MLC on a USB drive that is not there ends it, it does not throw), and
+	// an account.dat that is there but cannot be read (another user's, copied over FTP; a damaged one) is
+	// never written over: the default account is then kept in memory only, and persisid.dat is left too.
+	bool unreadable = false;
+	std::error_code ec;
+	for (fs::directory_iterator it(path, ec), end; !ec && it != end; it.increment(ec))
+	{
+		std::error_code ecEntry;
+		if (!it->is_directory(ecEntry))
+			continue;
+
+		const auto file_name = it->path().filename().string();
+		if (file_name.size() != 8)
+			continue;
+
+		const auto persistent_id = ConvertString<uint32>(file_name, 16);
+		if (persistent_id < kMinPersistendId)
+			continue;
+
+		// a save that ended between its two renames (SaveFile.cpp): the file before it is put back
+		if (!fs::exists(it->path() / "account.dat", ecEntry) && !ecEntry && fs::exists(it->path() / "account.dat.bak", ecEntry))
+			fs::rename(it->path() / "account.dat.bak", it->path() / "account.dat", ecEntry);
+
+		Account account(persistent_id);
+		const auto error = account.Load();
+		if (!error)
+			result.emplace_back(account);
+		else if (fs::exists(it->path() / "account.dat", ecEntry) || ecEntry)
+		{
+			unreadable = true;
+			cemuLog_log(LogType::Force, "account.dat could not be read, and is left as it is: {}", _pathToUtf8(it->path() / "account.dat"));
+		}
+	}
+
+	// we always force at least one account
+	if (result.empty())
+	{
+		result.emplace_back(kMinPersistendId, L"default");
+		if (!unreadable)
+			result.begin()->Save();
+	}
+
+	s_account_list = result;
+	if (!unreadable)
+		UpdatePersisidDat();
+	return s_account_list;
+#else
 	if (fs::exists(path))
 	{
 		for (const auto& it : fs::directory_iterator(path))
@@ -334,12 +442,25 @@ const std::vector<Account>& Account::RefreshAccounts()
 	s_account_list = result;
 	UpdatePersisidDat();
 	return s_account_list;
+#endif
 }
 
 void Account::UpdatePersisidDat()
 {
 	const auto max_id = std::max(kMinPersistendId, GetNextPersistentId() - 1);
 	const auto file = ActiveSettings::GetMlcPath("usr/save/system/act/persisid.dat");
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the console's internal NVMe: written only when its text changed (the PC writes it whenever
+	// the accounts are read, at every start)
+	{
+		std::ostringstream text;
+		text << "PersistentIdManager_20120607" << std::endl << "PersistentIdHead=" << std::hex << max_id << std::endl << std::endl;
+		const std::string expected = text.str();
+		auto onDisk = FileStream::LoadIntoMemory(file);
+		if (onDisk && onDisk->size() == expected.size() && std::equal(expected.begin(), expected.end(), onDisk->begin()))
+			return;
+	}
+#endif
 	std::ofstream f(file);
 	if(f.is_open())
 	{

@@ -252,6 +252,17 @@ sint32 _getFreeSocketHandle()
 #define SIO_UDP_CONNRESET _WSAIOW(IOC_VENDOR,12)
 #endif // BOOST_OS_WINDOWS
 
+#if defined(__PROSPERO__)
+// PS5: a game that sends to a peer which has closed the connection gets an error on the Wii U. Here it would be a
+// SIGPIPE, which ends the title and leaves no crash report; with this option it is EPIPE.
+static void PS5_NoSigpipe(SOCKET s)
+{
+	const int on = 1;
+	if (s != INVALID_SOCKET && setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on)) != 0)
+		cemuLog_logDebug(LogType::Socket, "SO_NOSIGPIPE could not be set on socket {}: {}", s, errno);
+}
+#endif
+
 WUSOCKET nsysnet_createVirtualSocket(sint32 family, sint32 type, sint32 protocol)
 {
 	sint32 s = _getFreeSocketHandle();
@@ -278,6 +289,9 @@ WUSOCKET nsysnet_createVirtualSocket(sint32 family, sint32 type, sint32 protocol
 		WSAIoctl(vs->s, SIO_UDP_CONNRESET, &bNewBehavior, sizeof bNewBehavior, NULL, 0, &dwBytesReturned, NULL, NULL);
 	}
 	#endif // BOOST_OS_WINDOWS
+#if defined(__PROSPERO__)
+	PS5_NoSigpipe(vs->s);
+#endif
 	return vs->handle;
 }
 
@@ -305,6 +319,16 @@ WUSOCKET nsysnet_createVirtualSocketFromExistingSocket(SOCKET existingSocket, bo
 	vs->family = protocolInfo.iAddressFamily;
 	vs->type = protocolInfo.iSocketType;
 	vs->protocol = protocolInfo.iSocketType;
+#elif defined(__PROSPERO__)
+	// PS5: the branch below asks vs->s, which isn't set yet, and gives getsockopt and getsockname no sizes
+	int socketType = 0;
+	sockaddr_storage ownAddress{};
+	socklen_t typeSize = sizeof(socketType), addressSize = sizeof(ownAddress);
+	if (getsockopt(existingSocket, SOL_SOCKET, SO_TYPE, &socketType, &typeSize) == 0)
+		vs->type = vs->protocol = socketType;
+	if (getsockname(existingSocket, reinterpret_cast<sockaddr*>(&ownAddress), &addressSize) == 0)
+		vs->family = ownAddress.ss_family;
+	PS5_NoSigpipe(existingSocket);
 #else
 	{
 		int type;

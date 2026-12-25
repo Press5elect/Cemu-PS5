@@ -390,6 +390,7 @@ namespace snd_core
 	
 	void AXOut_init();
 	void AXOut_reset();
+	void AXOut_ps5RemakeDevice(bool pad); // PS5: Audio > Device changed while the game runs
 	void AXOut_update();
 
 	COSModule* GetModuleSndCore1();

@@ -197,6 +197,14 @@ void LatteSHRC_RemoveFromCaches(LatteDecompilerShader* shader)
 		LatteSHRC_RemoveShaderStateCacheEntryByKey(shader->m_shaderStateCacheKeys.back());
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: a shader a graphic pack replaces (or no longer does) while the game runs. Its pipelines are found by the
+// shaders' hashes, which stay the same, so they are forgotten with it (upstream draws on with the old ones until
+// the game starts again). Nothing is deleted while a draw or a compile may still use it: UnloadAll does.
+void PS5_ForgetPipelines(RendererShader* shader); // VulkanRendererCore.cpp
+static std::vector<LatteDecompilerShader*> s_ps5RemovedShaders;
+#endif
+
 void LatteSHRC_RemoveFromCacheByHash(uint64 shader_base_hash, uint64 shader_aux_hash, LatteConst::ShaderType type)
 {
 	LatteDecompilerShader* shader = nullptr;
@@ -208,6 +216,14 @@ void LatteSHRC_RemoveFromCacheByHash(uint64 shader_base_hash, uint64 shader_aux_
 		shader = LatteSHRC_FindPixelShader(shader_base_hash, shader_aux_hash);
 	if (shader)
 		LatteSHRC_RemoveFromCaches(shader);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (shader)
+	{
+		if (shader->shader && g_renderer->GetType() == RendererAPI::Vulkan)
+			PS5_ForgetPipelines(shader->shader);
+		s_ps5RemovedShaders.push_back(shader);
+	}
+#endif
 }
 
 void LatteShader_free(LatteDecompilerShader* shader) // todo - make this ~LatteDecompilerShader()
@@ -292,6 +308,7 @@ void LatteShader_CreatePSInputTable(LatteShaderPSInputTable* psInputTable, uint3
 			psInputTable->import[f].semanticId = LATTE_ANALYZER_IMPORT_INDEX_SPIPOSITION;
 			psInputTable->import[f].isFlat = false;
 			psInputTable->import[f].isNoPerspective = false;
+			psInputTable->import[f].defaultValue = 0;
 			key += (uint64)0x33;
 		}
 		else
@@ -307,6 +324,7 @@ void LatteShader_CreatePSInputTable(LatteShaderPSInputTable* psInputTable, uint3
 			psInputTable->import[f].semanticId = psSemanticId;
 			psInputTable->import[f].isFlat = (psInputControl&(1 << 10)) != 0;
 			psInputTable->import[f].isNoPerspective = (psInputControl&(1 << 12)) != 0;
+			psInputTable->import[f].defaultValue = defaultValue;
 		}
 	}
 	psInputTable->key = key;
@@ -459,6 +477,19 @@ void LatteShader_CleanupAfterCompile(LatteDecompilerShader* shader)
 	}
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: a dump that is there already is not written again: a title's start dumps every stored shader, and the
+// console's storage took a write for each at every start
+static bool PS5_DumpIsThere(const fs::path& path, const void* data, size_t size)
+{
+	std::error_code ec;
+	if (fs::file_size(path, ec) != size || ec)
+		return false;
+	const auto had = FileStream::LoadIntoMemory(path);
+	return had && had->size() == size && std::memcmp(had->data(), data, size) == 0;
+}
+#endif
+
 void LatteShader_DumpShader(uint64 baseHash, uint64 auxHash, LatteDecompilerShader* shader)
 {
 	if (!ActiveSettings::DumpShadersEnabled())
@@ -472,6 +503,11 @@ void LatteShader_DumpShader(uint64 baseHash, uint64 auxHash, LatteDecompilerShad
 	else if (shader->shaderType == LatteConst::ShaderType::Pixel)
 		suffix = "ps";
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (shader->strBuf_shaderSource && PS5_DumpIsThere(ActiveSettings::GetUserDataPath("dump/shaders/{:016x}_{:016x}_{}.txt", baseHash, auxHash, suffix),
+		shader->strBuf_shaderSource->c_str(), shader->strBuf_shaderSource->getLen()))
+		return;
+#endif
 	FileStream* fs = FileStream::createFile2(ActiveSettings::GetUserDataPath("dump/shaders/{:016x}_{:016x}_{}.txt", baseHash, auxHash, suffix));
 	if (fs)
 	{
@@ -499,6 +535,10 @@ void LatteShader_DumpRawShader(uint64 baseHash, uint64 auxHash, uint32 type, uin
 	else if (type == SHADER_DUMP_TYPE_COMPUTE)
 		suffix = "compute";
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (PS5_DumpIsThere(ActiveSettings::GetUserDataPath("dump/shaders/{:016x}_{:016x}_{}.bin", baseHash, auxHash, suffix), programCode, programLen))
+		return;
+#endif
 	FileStream* fs = FileStream::createFile2(ActiveSettings::GetUserDataPath("dump/shaders/{:016x}_{:016x}_{}.bin", baseHash, auxHash, suffix));
 	if (fs)
 	{
@@ -792,6 +832,10 @@ LatteDecompilerShader* LatteShader_CreateShaderFromDecompilerOutput(LatteDecompi
 	return shader;
 }
 
+#if defined(__PROSPERO__)
+int CemuPS5_ShaderMultiplication(); // PS5: src/platform/ps5/vulkan/RadvEnv.cpp
+#endif
+
 void LatteShader_GetDecompilerOptions(LatteDecompilerOptions& options, LatteConst::ShaderType shaderType, bool geometryShaderEnabled)
 {
 	options.usesGeometryShader = geometryShaderEnabled;
@@ -803,7 +847,17 @@ void LatteShader_GetDecompilerOptions(LatteDecompilerOptions& options, LatteCons
 		options.spirvInstrinsics.hasRoundingModeRTEFloat32 = VulkanRenderer::GetInstance()->HasSPRIVRoundingModeRTE32();
 	}
 #endif
+#if defined(__PROSPERO__)
+	// PS5: Debug > Shader Multiplication (0 the game profile's, as on the PC; 1 accurate; 2 IEEE), said once
+	const int ps5Mul = CemuPS5_ShaderMultiplication();
+	options.strictMul = ps5Mul == 1 ? true : ps5Mul == 2 ? false : g_current_game_profile->GetAccurateShaderMul() != AccurateShaderMulOption::False;
+	static std::atomic<int> s_ps5MulLogged{-1};
+	if (s_ps5MulLogged.exchange(options.strictMul ? 1 : 0) != (options.strictMul ? 1 : 0))
+		cemuLog_log(LogType::Force, "Shaders: multiplication {} ({})", options.strictMul ? "accurate (0 * anything = 0)" : "IEEE",
+			ps5Mul == 0 ? "the game profile's" : "Debug > Shader Multiplication");
+#else
 	options.strictMul = g_current_game_profile->GetAccurateShaderMul() != AccurateShaderMulOption::False;
+#endif
 }
 
 LatteDecompilerShader* LatteShader_CompileSeparableVertexShader2(uint64 baseHash, uint64& vsAuxHash, uint8* vertexShaderPtr, uint32 vertexShaderSize, bool usesGeometryShader, LatteFetchShader* fetchShader)
@@ -1369,7 +1423,82 @@ void LatteSHRC_UnloadAll()
     while(!sPixelShaders.empty())
         LatteShader_free(sPixelShaders.begin()->second);
     cemu_assert_debug(sPixelShaders.empty());
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	for (LatteDecompilerShader* shader : s_ps5RemovedShaders)
+	{
+		delete shader->shader;
+		delete shader;
+	}
+	s_ps5RemovedShaders.clear();
+#endif
 	cemu_assert_debug(s_shaderStateCache.empty());
 	s_shaderStateCacheKeys.clear();
 	s_shaderStateCacheCleanupIndex = 0;
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: Capture Frame: an active shader's GLSL, decompiled again from its program and the current registers
+// (Cemu frees it once compiled), or the graphic pack's source in its place. False with no such shader or when
+// the decompiler refuses it; sameHash: the shader made again has the active one's auxiliary hash.
+bool PS5_ActiveShaderSource(LatteConst::ShaderType type, std::string& source, bool& custom, bool& sameHash)
+{
+	const uint32* regs = LatteGPUState.contextRegister;
+	auto program = [&](uint32 reg, uint8*& code, uint32& size) {
+		size = regs[reg + 1] << 3;
+		code = size ? (uint8*)memory_getPointerFromPhysicalOffset(regs[reg] << 8) : nullptr;
+		return code != nullptr;
+	};
+	const bool usesGeometryShader = _activeGeometryShader != nullptr;
+	LatteDecompilerShader* active = type == LatteConst::ShaderType::Vertex ? _activeVertexShader : type == LatteConst::ShaderType::Pixel ? _activePixelShader
+																																		 : _activeGeometryShader;
+	if (!active)
+		return false;
+	LatteDecompilerOptions options;
+	LatteShader_GetDecompilerOptions(options, type, usesGeometryShader);
+	LatteDecompilerOutput_t output{};
+	uint8 *code = nullptr, *copyCode = nullptr;
+	uint32 size = 0, copySize = 0;
+	if (type == LatteConst::ShaderType::Vertex)
+	{
+		if (!program(usesGeometryShader ? mmSQ_PGM_START_ES : mmSQ_PGM_START_VS, code, size))
+			return false;
+		LatteDecompiler_DecompileVertexShader(active->baseHash, LatteGPUState.contextRegister, code, size, _activeFetchShader, options, &output);
+	}
+	else if (type == LatteConst::ShaderType::Pixel)
+	{
+		if (!program(mmSQ_PGM_START_PS, code, size))
+			return false;
+		LatteDecompiler_DecompilePixelShader(active->baseHash, LatteGPUState.contextRegister, code, size, options, &output);
+	}
+	else
+	{
+		if (!program(mmSQ_PGM_START_GS, code, size) || !program(mmSQ_PGM_START_VS, copyCode, copySize))
+			return false;
+		LatteDecompiler_DecompileGeometryShader(active->baseHash, LatteGPUState.contextRegister, code, size, copyCode, copySize, _activeVertexShader->ringParameterCount, options, &output);
+	}
+	if (!output.shader)
+		return false;
+	LatteDecompilerShader* shader = LatteShader_CreateShaderFromDecompilerOutput(output, active->baseHash, true, 0, LatteGPUState.contextRegister);
+	sameHash = shader->auxHash == active->auxHash;
+	bool ok = false;
+	custom = active->isCustomShader;
+	if (custom)
+	{
+		const auto packType = type == LatteConst::ShaderType::Vertex ? GraphicPack2::GP_SHADER_TYPE::VERTEX : type == LatteConst::ShaderType::Pixel ? GraphicPack2::GP_SHADER_TYPE::PIXEL
+																																					 : GraphicPack2::GP_SHADER_TYPE::GEOMETRY;
+		if (const std::string* pack = GraphicPack2::FindCustomShaderSource(active->baseHash, active->auxHash, packType, true, false))
+		{
+			source = *pack;
+			ok = true;
+		}
+	}
+	else if (!shader->hasError && shader->strBuf_shaderSource)
+	{
+		source = shader->strBuf_shaderSource->c_str();
+		ok = true;
+	}
+	LatteShader_CleanupAfterCompile(shader);
+	delete shader;
+	return ok;
+}
+#endif

@@ -28,6 +28,10 @@ public:
 	bool save(size_t player_index, std::string_view filename = {});
 
 	bool is_gameprofile_set(size_t player_index) const;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: a game's own controllers (frontend/InputSetup.h, "game-<title id>-controllerN"): no profile the player named
+	static bool ps5_is_game_controllers(std::string_view name) { return name.starts_with("game-") && name.find("-controller") == 21; }
+#endif
 
 	void Shutdown(); 
 	
@@ -55,6 +59,7 @@ public:
 	}
 
 	void apply_game_profile();
+	void reset_game_profile() { m_is_gameprofile_set.fill(false); } // PS5: games run one after another in one process
 	void on_device_changed();
 
 

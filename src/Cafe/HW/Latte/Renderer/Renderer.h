@@ -39,7 +39,9 @@ enum class RendererAPI
 	MAX
 };
 
+#ifndef ImTextureID // Dear ImGui 1.91.4+: set to void* for every target (src/imgui/CMakeLists.txt)
 using ImTextureID = void*;
+#endif
 
 class Renderer
 {
@@ -91,6 +93,9 @@ public:
 	virtual ImTextureID GenerateTexture(const std::vector<uint8>& data, const Vector2i& size) = 0;
 	virtual void DeleteTexture(ImTextureID id) = 0;
 	virtual void DeleteFontTextures() = 0;
+	// Dear ImGui 1.92+: the shared atlas has no owner context, so it is updated once before each ImGui::NewFrame
+	// (after the backend has built the font texture). Called by every backend's ImguiBegin.
+	void ImguiUpdateFontAtlas();
 
 	GfxVendor GetVendor() const { return m_vendor; }
 	virtual bool UseTFViaSSBO() const { return false; }
@@ -197,6 +202,7 @@ protected:
 	ImFontAtlas* imguiFontAtlas{};
 	ImGuiContext* imguiTVContext{};
 	ImGuiContext* imguiPadContext{};
+	int imguiFontAtlasFrame{}; // renderer-wide and only increasing: the TV and pad contexts' frame counts can repeat
 
 #if BOOST_OS_WINDOWS
 	std::unique_ptr<DXGIWrapper> m_dxgi_wrapper{};

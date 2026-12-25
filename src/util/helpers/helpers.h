@@ -43,6 +43,9 @@ template<typename T>
 Vector2<T> rad2deg(const Vector2<T>& v) { return { rad2deg(v.x), rad2deg(v.y) }; }
 
 uint32_t GetPhysicalCoreCount();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+uint32_t PS5_StartCompileThreads(); // PS5: the threads that compile the stored shaders and pipelines at a title's start
+#endif
 
 // Creates a temporary file to test for write access
 bool TestWriteAccess(const fs::path& p);

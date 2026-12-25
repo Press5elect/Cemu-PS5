@@ -1,5 +1,9 @@
 #pragma once
 #include "util/helpers/fspinlock.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/HW/Latte/Core/ShaderCacheStatsPS5.h"
+#include <unordered_map>
+#endif
 
 struct VulkanPipelineHash
 {
@@ -58,9 +62,27 @@ private:
 
 	std::unordered_set<PipelineHash, PipelineHash::HashFunc> m_pipelineIsCached;
 	FSpinlock m_pipelineIsCachedLock;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	std::unordered_map<PipelineHash, ps5::cachestats::Made, PipelineHash::HashFunc> m_ps5Loaded; // PS5: how the stored pipelines were made
+
+public:
+	// PS5: a pipeline the game asks for the first time, under its hash and the one with its vertex shader's own fetch shader
+	void PS5NoteAsked(uint64 baseHash, uint64 pipelineStateHash, uint64 ownFetchShaderHash, const ps5::cachestats::Made& made);
+
+private:
+#endif
 	class FileCache* s_cache;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: beside Cemu's file, the pipelines a game uses with other vertex offsets than the ones Cemu knows the vertex
+	// shader with (it keeps one fetch shader for each). Cemu's file has no room for the offsets, so it makes these with
+	// the wrong ones at a title's start and again when the game draws. An entry is one of Cemu's, then the offsets.
+	class FileCache* m_ps5OffsetsCache{nullptr};
+#endif
 
 	std::atomic_uint32_t m_numCompilationThreads{ 0 };
 	ConcurrentQueue<std::vector<uint8>> m_compilationQueue;
 	std::atomic_uint32_t m_compilationCount;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	std::atomic_uint32_t m_ps5LiveThreads{ 0 }; // PS5: EndLoading waits for them
+#endif
 };

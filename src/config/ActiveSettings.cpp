@@ -30,9 +30,17 @@ void ActiveSettings::SetPaths(bool isPortableMode,
 	for (auto&& path : {userDataPath, configPath, cachePath})
 	{
 		std::error_code ec;
+#if defined(__PROSPERO__)
+		// PS5: the console's internal NVMe: write access (a file made and deleted) is tested at a first start only
+		const bool testWrite = !fs::exists(path, ec) || !fs::exists(configPath / "settings.xml", ec);
+#endif
 		if (!fs::exists(path, ec))
 			fs::create_directories(path, ec);
+#if defined(__PROSPERO__)
+		if (testWrite && !TestWriteAccess(path))
+#else
 		if (!TestWriteAccess(path))
+#endif
 		{
 			cemuLog_log(LogType::Force, "Failed to write to {}", _pathToUtf8(path));
 			failedWriteAccess.insert(path);
@@ -66,7 +74,12 @@ bool ActiveSettings::DisplayDRCEnabled()
 
 CPUMode ActiveSettings::GetCPUMode()
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: without a game profile's mode, the launcher's CPU > Mode (Cemu's cpu_mode key in settings.xml; Auto unless set)
+	auto mode = g_current_game_profile->GetCPUMode().value_or(GetConfig().cpu_mode.GetValue());
+#else
 	auto mode = g_current_game_profile->GetCPUMode().value_or(CPUMode::Auto);
+#endif
 
 	if (mode == CPUMode::Auto)
 	{
@@ -161,6 +174,11 @@ uint32 ActiveSettings::GetPersistentId()
 
 bool ActiveSettings::IsOnlineEnabled()
 {
+#if defined(__PROSPERO__)
+	// PS5: online stays off (the owner's decision, ps5/docs/OPEN-QUESTIONS.md Q11), whatever an account,
+	// otp.bin, seeprom.bin or a settings.xml from a PC says: every game sees the account as offline
+	return false;
+#endif
 	if(!Account::GetAccount(GetPersistentId()).IsValidOnlineAccount())
 		return false;
 	if(!HasRequiredOnlineFiles())
@@ -176,7 +194,13 @@ bool ActiveSettings::HasRequiredOnlineFiles()
 
 NetworkService ActiveSettings::GetNetworkService()
 {
+#if defined(__PROSPERO__)
+	// PS5: online stays off (IsOnlineEnabled), and so does the service a request is sent to: a settings.xml
+	// from a PC that names Pretendo or a custom server is not followed
+	return NetworkService::Offline;
+#else
 	return GetConfig().GetAccountNetworkService(GetPersistentId());
+#endif
 }
 
 bool ActiveSettings::DumpShadersEnabled()
@@ -191,7 +215,11 @@ bool ActiveSettings::DumpTexturesEnabled()
 
 bool ActiveSettings::DumpRecompilerFunctionsEnabled()
 {
+#if defined(__PROSPERO__)
+	return false; // PS5: never dumped to the console's internal NVMe (the PC's Debug > Dump menu has no counterpart)
+#else
 	return s_dump_recompiler_functions;
+#endif
 }
 
 bool ActiveSettings::DumpLibcurlRequestsEnabled()

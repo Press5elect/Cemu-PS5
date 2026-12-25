@@ -21,6 +21,9 @@
 #ifdef HAS_SDL
 #include "input/api/SDL/SDLController.h"
 #endif
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "input/api/PS5Pad/PS5PadController.h"
+#endif
 
 ControllerPtr ControllerFactory::CreateController(InputAPI::Type api, std::string_view uuid,
                                                   std::string_view display_name)
@@ -105,6 +108,15 @@ ControllerPtr ControllerFactory::CreateController(InputAPI::Type api, std::strin
 			return std::make_shared<NativeWiimoteController>(index);
 		}
 #endif
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	case InputAPI::PS5Pad: // PS5: the uuid is the player slot (0 to 3)
+		{
+			const auto slot = ConvertString<int>(uuid);
+			if (slot < 0 || slot >= 4)
+				throw std::invalid_argument(fmt::format("invalid PS5 pad slot: {}", uuid));
+			return std::make_shared<PS5PadController>(slot);
+		}
+#endif
 	default:
 		throw std::invalid_argument(fmt::format("unhandled controller api: {}", api));
 	}
@@ -175,6 +187,10 @@ ControllerProviderPtr ControllerFactory::CreateControllerProvider(InputAPI::Type
 #if HAS_WIIMOTE
 	case InputAPI::Wiimote:
 		return std::make_shared<WiimoteControllerProvider>();
+#endif
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	case InputAPI::PS5Pad:
+		return std::make_shared<PS5PadControllerProvider>();
 #endif
 	default:
 		cemu_assert_debug(false);

@@ -244,6 +244,155 @@ fragment float4 main0(VertexOut in [[stage_in]], texture2d<float> textureSrc [[t
 }
 )";
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: AMD FidelityFX Super Resolution 1.0: its Edge Adaptive Spatial Upsampling (EASU), then its Robust
+// Contrast Adaptive Sharpening (RCAS) at AMD's 0.2 stops, from ffx_fsr1.h (FsrEasuF, FsrRcasF, the 32-bit
+// paths) as ported to GLSL for OGBox (OGBox by Press5elect). Copyright (c) 2021 Advanced Micro Devices, Inc.
+// All rights reserved. MIT (ps5/notices/texts/FidelityFX-FSR-LICENSE.txt).
+// AMD draws them as two passes. RCAS reads the upscaled picture at a pixel and its four neighbours only, so
+// this shader upscales those five itself, with no image between the passes to keep and to wait for; the
+// result is the two passes' without the rounding of that image. Both want colours as the eye sees them: a
+// picture that is still linear (applySRGBEncoding) is read as gamma 2.0 and given back linear.
+const std::string RendererOutputShader::s_ps5Fsr1ShaderSource =
+R"(
+vec3 fsrTexel(ivec2 p)
+{
+	vec3 c = clamp(texelFetch(textureSrc, clamp(p, ivec2(0), ivec2(textureSrcResolution) - 1), 0).rgb, 0.0, 1.0);
+	return applySRGBEncoding ? sqrt(c) : c;
+}
+
+float fsrLuma(vec3 c)
+{
+	return c.b * 0.5 + (c.r * 0.5 + c.g);
+}
+
+void easuSet(inout vec2 dir, inout float len, float w, float lA, float lB, float lC, float lD, float lE)
+{
+	float dc = lD - lC, cb = lC - lB;
+	float lenX = 1.0 / max(max(abs(dc), abs(cb)), 1.0 / 65536.0);
+	float dirX = lD - lB;
+	dir.x += dirX * w;
+	lenX = clamp(abs(dirX) * lenX, 0.0, 1.0);
+	len += lenX * lenX * w;
+	float ec = lE - lC, ca = lC - lA;
+	float lenY = 1.0 / max(max(abs(ec), abs(ca)), 1.0 / 65536.0);
+	float dirY = lE - lA;
+	dir.y += dirY * w;
+	lenY = clamp(abs(dirY) * lenY, 0.0, 1.0);
+	len += lenY * lenY * w;
+}
+
+void easuTap(inout vec3 aC, inout float aW, vec2 off, vec2 dir, vec2 len, float lob, float clp, vec3 c)
+{
+	vec2 v = vec2(off.x * dir.x + off.y * dir.y, off.x * -dir.y + off.y * dir.x) * len;
+	float d2 = min(v.x * v.x + v.y * v.y, clp);
+	float wB = 2.0 / 5.0 * d2 - 1.0;
+	float wA = lob * d2 - 1.0;
+	wB *= wB;
+	wA *= wA;
+	wB = 25.0 / 16.0 * wB - (25.0 / 16.0 - 1.0);
+	float w = wB * wA;
+	aC += c * w;
+	aW += w;
+}
+
+// the upscaled picture at `uv`
+vec3 easu(vec2 uv)
+{
+	vec2 pp = uv * textureSrcResolution - 0.5;
+	// at two or three times the size some pixels are exactly on one of the source's: the same four around each,
+	// whichever way uv was rounded (the four limit the result)
+	vec2 fp = floor(pp + 1.0 / 1024.0);
+	pp -= fp;
+	ivec2 q = ivec2(fp);
+	//    b c
+	//  e f g h
+	//  i j k l
+	//    n o
+	vec3 b = fsrTexel(q + ivec2(0, -1)), c = fsrTexel(q + ivec2(1, -1));
+	vec3 e = fsrTexel(q + ivec2(-1, 0)), f = fsrTexel(q), g = fsrTexel(q + ivec2(1, 0)), h = fsrTexel(q + ivec2(2, 0));
+	vec3 i = fsrTexel(q + ivec2(-1, 1)), j = fsrTexel(q + ivec2(0, 1)), k = fsrTexel(q + ivec2(1, 1)), l = fsrTexel(q + ivec2(2, 1));
+	vec3 n = fsrTexel(q + ivec2(0, 2)), o = fsrTexel(q + ivec2(1, 2));
+	float bL = fsrLuma(b), cL = fsrLuma(c), eL = fsrLuma(e), fL = fsrLuma(f), gL = fsrLuma(g), hL = fsrLuma(h);
+	float iL = fsrLuma(i), jL = fsrLuma(j), kL = fsrLuma(k), lL = fsrLuma(l), nL = fsrLuma(n), oL = fsrLuma(o);
+	vec2 dir = vec2(0.0);
+	float len = 0.0;
+	easuSet(dir, len, (1.0 - pp.x) * (1.0 - pp.y), bL, eL, fL, gL, jL);
+	easuSet(dir, len, pp.x * (1.0 - pp.y), cL, fL, gL, hL, kL);
+	easuSet(dir, len, (1.0 - pp.x) * pp.y, fL, iL, jL, kL, nL);
+	easuSet(dir, len, pp.x * pp.y, gL, jL, kL, lL, oL);
+	float dirR = dir.x * dir.x + dir.y * dir.y;
+	bool zero = dirR < 1.0 / 32768.0;
+	dirR = zero ? 1.0 : inversesqrt(dirR);
+	dir.x = zero ? 1.0 : dir.x;
+	dir *= dirR;
+	len *= 0.5;
+	len *= len;
+	float stretch = (dir.x * dir.x + dir.y * dir.y) / max(max(abs(dir.x), abs(dir.y)), 1.0 / 65536.0);
+	vec2 len2 = vec2(1.0 + (stretch - 1.0) * len, 1.0 - 0.5 * len);
+	float lob = 0.5 + ((1.0 / 4.0 - 0.04) - 0.5) * len;
+	float clp = 1.0 / lob;
+	vec3 aC = vec3(0.0);
+	float aW = 0.0;
+	easuTap(aC, aW, vec2(0.0, -1.0) - pp, dir, len2, lob, clp, b);
+	easuTap(aC, aW, vec2(1.0, -1.0) - pp, dir, len2, lob, clp, c);
+	easuTap(aC, aW, vec2(-1.0, 1.0) - pp, dir, len2, lob, clp, i);
+	easuTap(aC, aW, vec2(0.0, 1.0) - pp, dir, len2, lob, clp, j);
+	easuTap(aC, aW, vec2(0.0, 0.0) - pp, dir, len2, lob, clp, f);
+	easuTap(aC, aW, vec2(-1.0, 0.0) - pp, dir, len2, lob, clp, e);
+	easuTap(aC, aW, vec2(1.0, 1.0) - pp, dir, len2, lob, clp, k);
+	easuTap(aC, aW, vec2(2.0, 1.0) - pp, dir, len2, lob, clp, l);
+	easuTap(aC, aW, vec2(2.0, 0.0) - pp, dir, len2, lob, clp, h);
+	easuTap(aC, aW, vec2(1.0, 0.0) - pp, dir, len2, lob, clp, g);
+	easuTap(aC, aW, vec2(1.0, 2.0) - pp, dir, len2, lob, clp, o);
+	easuTap(aC, aW, vec2(0.0, 2.0) - pp, dir, len2, lob, clp, n);
+	return min(max(max(f, g), max(j, k)), max(min(min(f, g), min(j, k)), aC / aW));
+}
+
+// one channel's lobe; a limit whose divisor is 0 is left out
+float rcasLobe(float mn4, float mx4, float e)
+{
+	float lo = mx4 > 0.0 ? -min(mn4, e) / (4.0 * mx4) : -1.0;
+	float hi = mn4 < 1.0 ? (1.0 - max(mx4, e)) / (4.0 * mn4 - 4.0) : -1.0;
+	return max(lo, hi);
+}
+
+void outputShader()
+{
+	vec2 texel = 1.0 / outputResolution;
+	vec2 first = 0.5 * texel, last = 1.0 - first;
+	//    b
+	//  d e f
+	//    h
+	vec3 b = easu(clamp(passUV - vec2(0.0, texel.y), first, last));
+	vec3 d = easu(clamp(passUV - vec2(texel.x, 0.0), first, last));
+	vec3 e = easu(passUV);
+	vec3 f = easu(clamp(passUV + vec2(texel.x, 0.0), first, last));
+	vec3 h = easu(clamp(passUV + vec2(0.0, texel.y), first, last));
+	vec3 mn4 = min(min(b, d), min(f, h));
+	vec3 mx4 = max(max(b, d), max(f, h));
+	float lobe = max(rcasLobe(mn4.r, mx4.r, e.r), max(rcasLobe(mn4.g, mx4.g, e.g), rcasLobe(mn4.b, mx4.b, e.b)));
+	lobe = max(-(0.25 - 1.0 / 16.0), min(lobe, 0.0)) * exp2(-0.2);
+	vec3 c = clamp((lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0), 0.0, 1.0);
+	colorOut0 = vec4(applySRGBEncoding ? c * c : c, 1.0);
+}
+)";
+
+RendererOutputShader* RendererOutputShader::s_ps5Fsr1Shader = nullptr;
+RendererOutputShader* RendererOutputShader::s_ps5Fsr1Shader_ud = nullptr;
+
+RendererOutputShader* RendererOutputShader::ps5GetFsr1Shader(bool render_upside_down)
+{
+	RendererOutputShader*& shader = render_upside_down ? s_ps5Fsr1Shader_ud : s_ps5Fsr1Shader;
+	if (!shader && g_renderer->GetType() == RendererAPI::Vulkan)
+	{
+		shader = new RendererOutputShader(GetVulkanVertexSource(render_upside_down), s_ps5Fsr1ShaderSource);
+		cemuLog_log(LogType::Force, "Upscale filter: {}", "FSR1"); // the choice's name in Settings
+	}
+	return shader;
+}
+#endif
+
 RendererOutputShader::RendererOutputShader(const std::string& vertex_source, const std::string& fragment_source)
 {
     std::string finalFragmentSrc;
@@ -302,6 +451,11 @@ RendererOutputShader* RendererOutputShader::s_hermit_shader_ud;
 
 std::string RendererOutputShader::GetOpenGlVertexSource(bool render_upside_down)
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: Cemu asks for this one for a graphic pack's output shaders whatever the renderer; Vulkan does not compile it
+	if (g_renderer->GetType() == RendererAPI::Vulkan)
+		return GetVulkanVertexSource(render_upside_down);
+#endif
 	// vertex shader
 	std::ostringstream vertex_source;
 		vertex_source <<
@@ -562,4 +716,13 @@ void RendererOutputShader::ShutdownStatic()
 
 	delete s_hermit_shader;
 	delete s_hermit_shader_ud;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: one process runs many titles; nothing is left to be deleted twice
+	s_copy_shader = s_copy_shader_ud = nullptr;
+	s_bicubic_shader = s_bicubic_shader_ud = nullptr;
+	s_hermit_shader = s_hermit_shader_ud = nullptr;
+	delete s_ps5Fsr1Shader;
+	delete s_ps5Fsr1Shader_ud;
+	s_ps5Fsr1Shader = s_ps5Fsr1Shader_ud = nullptr;
+#endif
 }

@@ -15,6 +15,9 @@
 #if BOOST_OS_WINDOWS
 #include <TlHelp32.h>
 #endif
+#if defined(__PROSPERO__)
+#include <pthread_np.h> // PS5: pthread_set_name_np
+#endif
 
 std::string& ltrim(std::string& str, const std::string& chars)
 {
@@ -113,6 +116,9 @@ typedef struct tagTHREADNAME_INFO
 #pragma pack(pop)
 #endif
 
+#if defined(__PROSPERO__)
+void CemuPS5_ThreadNamed(const char* name);
+#endif
 void SetThreadName(const char* name)
 {
 #if BOOST_OS_WINDOWS
@@ -145,6 +151,10 @@ void SetThreadName(const char* name)
 #endif
 #elif BOOST_OS_MACOS
 	pthread_setname_np(name);
+#elif defined(__PROSPERO__)
+	// PS5: the SDK libc has the FreeBSD pthread_set_name_np (payload SDK target/include/pthread_np.h)
+	pthread_set_name_np(pthread_self(), name);
+	CemuPS5_ThreadNamed(name); // its processors, and the profiler (platform/ps5/cpu/ThreadLayout.cpp)
 #else
 	if(std::strlen(name) > 15)
 		cemuLog_log(LogType::Force, "Truncating thread name {} because it was longer than 15 characters", name);
@@ -266,10 +276,29 @@ uint32_t GetPhysicalCoreCount()
 
 	s_core_count = core_count;
 	return core_count;
+#elif defined(__PROSPERO__)
+	// PS5: not the CPUs the console has but the share the compile pools get. Of the title's 13 CPUs the
+	// 3 guest core threads and the Latte thread take 4 cores (8 CPUs); 4 here gives 3 pipeline compile
+	// threads and, with the 2 shader compile threads, 5 compile threads in all (ARCHITECTURE 4.1).
+	// The CPU mode's Auto stays multi-core (4 or more).
+	return 4;
 #else
 	return std::thread::hardware_concurrency();
 #endif
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+uint32_t PS5_StartCompileThreads()
+{
+#if defined(__PROSPERO__)
+	// The Wii U's cores start only when the stored shaders and pipelines are loaded, so all of the title's 13
+	// CPUs are free but the one of the Latte thread, which reads and decompiles. (The RPCS3 port compiles on 13.)
+	return 12;
+#else
+	return std::max(1u, std::thread::hardware_concurrency());
+#endif
+}
+#endif
 
 bool TestWriteAccess(const fs::path& p)
 {

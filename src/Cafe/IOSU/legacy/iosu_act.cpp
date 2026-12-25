@@ -104,8 +104,14 @@ void FillAccountData(const Account& account, const bool online_enabled, int inde
 
 void iosuAct_loadAccounts()
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the title goes from a game back to the launcher, where the account can be changed: each game's
+	// nn_act reads it anew (the PC's Cemu keeps the first game's until it is closed)
+	_actAccountData[0] = {};
+#else
 	if (_actAccountDataInitialized)
 		return;
+#endif
 
 	const bool online_enabled = ActiveSettings::IsOnlineEnabled();
 	const auto persistent_id = ActiveSettings::GetPersistentId();

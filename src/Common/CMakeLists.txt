@@ -44,8 +44,10 @@ PRIVATE
     unix/platform.h
     unix/FileStream_unix.cpp
     unix/FileStream_unix.h
-    ExceptionHandler/ExceptionHandler_posix.cpp
 )
+if(NOT CEMU_PS5) # PS5: ExceptionHandler_Init is src/platform/ps5/diag/crash.cpp
+	target_sources(CemuCommon PRIVATE ExceptionHandler/ExceptionHandler_posix.cpp)
+endif()
 endif()
 
 if(LINUX)
@@ -63,7 +65,7 @@ target_link_libraries(CemuCommon PRIVATE
 	glm::glm
 )
 
-if (UNIX AND NOT APPLE)
+if (UNIX AND NOT APPLE AND NOT CEMU_PS5) # PS5: no X11
 	target_link_libraries(CemuCommon PRIVATE X11::X11 X11::Xrender X11::Xutil)
 endif()
 
@@ -77,3 +79,9 @@ target_link_libraries(CemuCommon PUBLIC
 	Boost::headers
 	fmt::fmt
 )
+
+if(CEMU_PS5 OR CEMU_GUEST_TEST_HOST)
+	# PS5: the virtual file layer (network shares) FileStream reads through (src/platform/ps5/vfs)
+	add_subdirectory("${CMAKE_SOURCE_DIR}/src/platform/ps5/vfs" "${CMAKE_BINARY_DIR}/ps5-vfs")
+	target_link_libraries(CemuCommon PUBLIC CemuPS5Vfs)
+endif()

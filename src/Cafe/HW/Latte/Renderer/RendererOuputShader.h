@@ -49,6 +49,10 @@ public:
 
 	static RendererOutputShader* s_hermit_shader;
 	static RendererOutputShader* s_hermit_shader_ud;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: AMD FSR 1, made the first time it is asked for (null where the renderer is not Vulkan)
+	static RendererOutputShader* ps5GetFsr1Shader(bool render_upside_down);
+#endif
 
 	static std::string GetOpenGlVertexSource(bool render_upside_down);
 	static std::string GetVulkanVertexSource(bool render_upside_down);
@@ -65,6 +69,11 @@ private:
 	static const std::string s_copy_shader_source;
 	static const std::string s_bicubic_shader_source;
 	static const std::string s_hermite_shader_source;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	static const std::string s_ps5Fsr1ShaderSource;
+	static RendererOutputShader* s_ps5Fsr1Shader;
+	static RendererOutputShader* s_ps5Fsr1Shader_ud;
+#endif
 
 	static const std::string s_bicubic_shader_source_vk;
 	static const std::string s_hermite_shader_source_vk;

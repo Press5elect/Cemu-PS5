@@ -29,6 +29,51 @@ bool WiimoteController::set_default_mapping(const std::shared_ptr<ControllerBase
 	std::vector<std::pair<uint64, uint64>> mapping;
 	switch (controller->api())
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	case InputAPI::PS5Pad:
+	{
+		// PS5: Cemu has a Wiimote default only for a real Wii Remote (below). On the DualSense, after Cemu's
+		// SDL layout where it has one: A is Circle (its A) and B is R2 (the trigger under the finger); 1 is
+		// Square and 2 Cross (the buttons a sideways Wiimote plays with); + and - the touch pad's right and
+		// left halves pressed, as for the GamePad; the Nunchuck's C is L1, its Z L2 and its stick the left
+		// stick (up is SDL's negative Y). The D-pad as the Wiimote is held: upright with the Nunchuck, sideways
+		// (its up is the player's left) without it. Home stays unmapped: the PS button never reaches a title.
+		mapping =
+		{
+			{kButtonId_A, kButton1},
+			{kButtonId_B, kTriggerYP},
+			{kButtonId_1, kButton2},
+			{kButtonId_2, kButton0},
+
+			{kButtonId_Plus, kButton16},
+			{kButtonId_Minus, kButton15},
+
+			{kButtonId_Nunchuck_C, kButton4},
+			{kButtonId_Nunchuck_Z, kTriggerXP},
+
+			{kButtonId_Nunchuck_Up, kAxisYN},
+			{kButtonId_Nunchuck_Down, kAxisYP},
+			{kButtonId_Nunchuck_Left, kAxisXN},
+			{kButtonId_Nunchuck_Right, kAxisXP},
+		};
+		const bool upright = m_device_type == kWAPDevFreestyle || m_device_type == kWAPDevMPLSFreeStyle;
+		if (upright)
+		{
+			mapping.emplace_back(kButtonId_Up, kButton10);
+			mapping.emplace_back(kButtonId_Down, kButton11);
+			mapping.emplace_back(kButtonId_Left, kButton12);
+			mapping.emplace_back(kButtonId_Right, kButton13);
+		}
+		else
+		{
+			mapping.emplace_back(kButtonId_Up, kButton12);	  // the pad's left
+			mapping.emplace_back(kButtonId_Down, kButton13);  // the pad's right
+			mapping.emplace_back(kButtonId_Left, kButton11);  // the pad's down
+			mapping.emplace_back(kButtonId_Right, kButton10); // the pad's up
+		}
+		break;
+	}
+#endif
 	case InputAPI::Wiimote: {
 		const auto sdl_controller = std::static_pointer_cast<NativeWiimoteController>(controller);
 		mapping =

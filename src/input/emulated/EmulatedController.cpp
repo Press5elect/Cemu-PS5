@@ -255,6 +255,23 @@ void EmulatedController::remove_controller(const std::shared_ptr<ControllerBase>
 	}
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void EmulatedController::ps5_replace_controller(const std::shared_ptr<ControllerBase>& old, const std::shared_ptr<ControllerBase>& controller)
+{
+	controller->connect();
+	std::scoped_lock lock(m_mutex);
+	const auto it = std::find(m_controllers.begin(), m_controllers.end(), old);
+	if (it == m_controllers.end())
+		return;
+	for (auto& [mapping, target] : m_mappings)
+	{
+		if (target.controller.lock() == old)
+			target.controller = controller;
+	}
+	*it = controller;
+}
+#endif
+
 void EmulatedController::clear_controllers()
 {
 	std::scoped_lock lock(m_mutex);

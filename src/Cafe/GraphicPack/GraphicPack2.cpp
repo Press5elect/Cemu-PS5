@@ -14,6 +14,9 @@
 #include "Cafe/HW/Latte/Renderer/Renderer.h"
 #include "Cafe/HW/Latte/Renderer/RendererOuputShader.h"
 #include <cinttypes>
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "CemuVfs.h" // PS5: graphic packs in folders on USB drives and network shares
+#endif
 
 std::vector<GraphicPackPtr> GraphicPack2::s_graphic_packs;
 std::vector<GraphicPackPtr> GraphicPack2::s_active_graphic_packs;
@@ -93,10 +96,71 @@ void GraphicPack2::LoadGraphicPack(fs::path graphicPackPath)
 	cemuLog_log(LogType::Force, "{}: Outdated graphic pack", _pathToUtf8(rulesPath));
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: the folders Settings > Folders > Graphic Pack Folders adds (the launcher sets them before
+// LoadAll), each looked through as Cemu looks through graphicPacks/: a folder with a rules.txt is a pack.
+// They may be on a USB drive or a network share, where std::filesystem cannot go, so every folder is
+// listed through the virtual file layer (ps5::vfs::ListFolder, which also never throws), and the walk
+// stops six folders down so a folder full of other things is not walked whole.
+std::vector<fs::path> g_ps5GraphicPackFolders;
+
+static void ps5LoadPacksUnder(const fs::path& folder, int depth)
+{
+	if (ps5::vfs::AnyIsRegularFile(folder / "rules.txt"))
+	{
+		GraphicPack2::LoadGraphicPack(folder);
+		return; // dont recurse deeper in a gfx pack directory
+	}
+	if (depth >= 6)
+		return;
+	std::vector<ps5::vfs::Entry> entries;
+	std::error_code ec;
+	if (!ps5::vfs::ListFolder(folder, entries, ec))
+		return;
+	for (const auto& entry : entries)
+		if (entry.isDirectory && !entry.name.empty() && entry.name[0] != '.') // a folder starting with a dot is skipped (gfxpack/PackInstall.h)
+			ps5LoadPacksUnder(folder / entry.name, depth + 1);
+}
+
+// PS5: a pack folder's files (the shaders, patches and replaced files), listed through the virtual file
+// layer, recursively or not
+static void ps5ListPackFiles(const fs::path& folder, bool recursive, std::vector<std::pair<fs::path, uint64>>& out, int depth = 0)
+{
+	std::vector<ps5::vfs::Entry> entries;
+	std::error_code ec;
+	if (depth > 16 || !ps5::vfs::ListFolder(folder, entries, ec))
+		return;
+	for (const auto& entry : entries)
+	{
+		if (!entry.isDirectory)
+			out.emplace_back(folder / entry.name, entry.size);
+		else if (recursive)
+			ps5ListPackFiles(folder / entry.name, true, out, depth + 1);
+	}
+}
+
+// PS5: a pack's text file (a shader), read through the virtual file layer; false when it cannot be read
+static bool ps5ReadPackText(const fs::path& path, std::string& out)
+{
+	std::vector<uint8_t> data;
+	if (!ps5::vfs::ReadWholeFile(path, data, 64ull * 1024 * 1024))
+		return false;
+	out.assign(data.begin(), data.end());
+	return true;
+}
+#endif
+
 void GraphicPack2::LoadAll()
 {
 	std::error_code ec;
 	fs::path basePath = ActiveSettings::GetUserDataPath("graphicPacks");
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: Cemu's graphicPacks/ in the data folder, then the folders the launcher adds (see above)
+	ps5LoadPacksUnder(basePath, 0);
+	for (const auto& folder : g_ps5GraphicPackFolders)
+		ps5LoadPacksUnder(folder, 0);
+	return;
+#endif
 	for (fs::recursive_directory_iterator it(basePath, ec); it != end(it); ++it)
 	{
 		if (!it->is_directory(ec))
@@ -234,6 +298,13 @@ void GraphicPack2::ActivateForCurrentTitle()
 
 void GraphicPack2::Reset()
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: one process runs many titles. A pack left marked as activated is not activated again (Activate returns
+	// at once): the next title would run without its patches, on the presets of the title before.
+	for (const auto& gp : s_active_graphic_packs)
+		gp->ps5ForgetTitle();
+	fscDeviceRedirect_ps5Clear();
+#endif
 	s_active_graphic_packs.clear();
 	s_isReady = false;
 }
@@ -372,6 +443,10 @@ GraphicPack2::GraphicPack2(fs::path rulesPath, IniParser& rules)
 	// load presets
 	while (rules.NextSection())
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (boost::iequals(rules.GetCurrentSectionName(), "TextureRedefine"))
+			m_ps5TextureRules = true;
+#endif
 		auto currentSectionName = rules.GetCurrentSectionName();
 		if (boost::iequals(currentSectionName, "Default"))
 		{
@@ -580,7 +655,12 @@ bool GraphicPack2::RequiresRestart(bool changeEnableState, bool changePreset)
 {
 	if (!GetTextureRules().empty())
 		return true;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: a pack that is off has no rules loaded, and turning it on said it needed no restart
+	return m_ps5TextureRules;
+#else
 	return false;
+#endif
 }
 
 bool GraphicPack2::Reload()
@@ -740,6 +820,16 @@ bool GraphicPack2::SetActivePreset(std::string_view category, std::string_view n
 void GraphicPack2::LoadShaders()
 {
 	fs::path path = GetRulesPath();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: listed through the virtual file layer (a pack on a USB drive or a network share)
+	std::vector<std::pair<fs::path, uint64>> ps5Files;
+	ps5ListPackFiles(path.remove_filename(), false, ps5Files);
+	for (auto& ps5File : ps5Files)
+	{
+		try
+		{
+			const auto& p = ps5File.first;
+#else
 	for (auto& it : fs::directory_iterator(path.remove_filename()))
 	{
 		if (!is_regular_file(it))
@@ -748,6 +838,7 @@ void GraphicPack2::LoadShaders()
 		try
 		{
 			const auto& p = it.path();
+#endif
 			auto filename = p.filename().wstring();
 			uint64 shader_base_hash = 0;
 			uint64 shader_aux_hash = 0;
@@ -755,6 +846,10 @@ void GraphicPack2::LoadShaders()
 			if (filename.size() < 256 && swscanf(filename.c_str(), L"%" SCNx64 "_%" SCNx64 "_%ls", &shader_base_hash, &shader_aux_hash, shader_type) == 3)
 			{
 			    bool isMetalShader = (shader_type[2] == '_' && shader_type[3] == 'm' && shader_type[4] == 's' && shader_type[5] == 'l');
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				if (isMetalShader)
+					continue; // PS5: a Mac's shader; its presets can be the Mac's too, which the log then complained about
+#endif
 
 				if (shader_type[0] == 'p' && shader_type[1] == 's')
 					m_custom_shaders.emplace_back(LoadShader(p, shader_base_hash, shader_aux_hash, GP_SHADER_TYPE::PIXEL, isMetalShader));
@@ -765,6 +860,10 @@ void GraphicPack2::LoadShaders()
 			}
 			else if (filename == L"output.glsl")
 			{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				if (!ps5ReadPackText(p, m_output_shader_source)) // PS5: through the virtual file layer
+					throw std::runtime_error(fmt::format("can't open graphic pack file: {}", _pathToUtf8(p.filename())));
+#else
 				std::ifstream file(p);
 				if (!file.is_open())
 					throw std::runtime_error(fmt::format("can't open graphic pack file: {}", _pathToUtf8(p.filename())));
@@ -774,10 +873,15 @@ void GraphicPack2::LoadShaders()
 				file.seekg(0, std::ios::beg);
 
 				m_output_shader_source.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+#endif
 				ApplyShaderPresets(m_output_shader_source);
 			}
 			else if (filename == L"upscaling.glsl")
 			{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				if (!ps5ReadPackText(p, m_upscaling_shader_source)) // PS5: through the virtual file layer
+					throw std::runtime_error(fmt::format("can't open graphic pack file: {}", _pathToUtf8(p.filename())));
+#else
 				std::ifstream file(p);
 				if (!file.is_open())
 					throw std::runtime_error(fmt::format("can't open graphic pack file: {}", _pathToUtf8(p.filename())));
@@ -787,10 +891,15 @@ void GraphicPack2::LoadShaders()
 				file.seekg(0, std::ios::beg);
 
 				m_upscaling_shader_source.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+#endif
 				ApplyShaderPresets(m_upscaling_shader_source);
 			}
 			else if (filename == L"downscaling.glsl")
 			{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				if (!ps5ReadPackText(p, m_downscaling_shader_source)) // PS5: through the virtual file layer
+					throw std::runtime_error(fmt::format("can't open graphic pack file: {}", _pathToUtf8(p.filename())));
+#else
 				std::ifstream file(p);
 				if (!file.is_open())
 					throw std::runtime_error(fmt::format("can't open graphic pack file: {}", _pathToUtf8(p.filename())));
@@ -800,6 +909,7 @@ void GraphicPack2::LoadShaders()
 				file.seekg(0, std::ios::beg);
 
 				m_downscaling_shader_source.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+#endif
 				ApplyShaderPresets(m_downscaling_shader_source);
 			}
 		}
@@ -809,6 +919,28 @@ void GraphicPack2::LoadShaders()
 		}
 	}
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: rules of a pack that make its picture wrong. Devil's Third's Resolution pack makes the 322x182 pictures
+// the game's glow is blurred in larger, but the blur's steps are a fixed part of the screen: past 720p they
+// skip pixels and the glow falls apart into stripes and squares (the pack's rules.txt says "Bloom looked
+// broken"). Its vertex shader for the same blur moves one step in four of one version's. Without them the glow
+// is drawn at the game's own size, as without the pack, and the rest of the picture still at the pack's.
+void GraphicPack2::ps5LeaveOutBrokenRules()
+{
+	if (m_virtualPath != "Devil's Third/Graphics/Resolution")
+		return;
+	const auto rules = std::erase_if(m_texture_rules, [](const TextureRule& rule) {
+		const auto& f = rule.filter_settings;
+		return (f.width == 322 && f.height == 182) || (f.width == 352 && f.height == 192);
+	});
+	std::erase_if(m_custom_shaders, [](const CustomShader& shader) {
+		return shader.type == GP_SHADER_TYPE::VERTEX && shader.shader_base_hash == 0x161904c2816b059dull;
+	});
+	if (rules)
+		cemuLog_log(LogType::Force, "graphic pack {}: the glow stays at the game's own size ({} rules left out)", GetVirtualPath(), rules);
+}
+#endif
 
 bool GraphicPack2::SetActivePreset(std::string_view name)
 {
@@ -900,11 +1032,21 @@ void GraphicPack2::_iterateReplacedFiles(const fs::path& currentPath, bool isAOC
 {
 	uint64 currentTitleId = CafeSystem::GetForegroundTitleId();
 	uint64 aocTitleId = (currentTitleId & 0xFFFFFFFFull) | 0x0005000c00000000ull;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: listed through the virtual file layer (a pack on a USB drive or a network share)
+	std::vector<std::pair<fs::path, uint64>> ps5Files;
+	ps5ListPackFiles(currentPath, true, ps5Files);
+	for (auto& ps5File : ps5Files)
+	{
+		{
+			fs::path virtualMountPath = ps5File.first.lexically_relative(currentPath);
+#else
 	for (auto& it : fs::recursive_directory_iterator(currentPath))
 	{
 		if (fs::is_regular_file(it))
 		{
 			fs::path virtualMountPath = fs::relative(it.path(), currentPath);
+#endif
 			if (isAOC)
 			{
 				virtualMountPath = fs::path(fmt::format("/vol/aoc{:016x}/", aocTitleId)) / virtualMountPath;
@@ -913,7 +1055,11 @@ void GraphicPack2::_iterateReplacedFiles(const fs::path& currentPath, bool isAOC
 			{
 				virtualMountPath = fs::path(virtualMountBase) / virtualMountPath;
 			}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			fscDeviceRedirect_add(virtualMountPath.generic_string(), ps5File.second, ps5File.first.generic_string(), m_fs_priority);
+#else
 			fscDeviceRedirect_add(virtualMountPath.generic_string(), it.file_size(), it.path().generic_string(), m_fs_priority);
+#endif
 		}
 	}
 }
@@ -932,7 +1078,11 @@ void GraphicPack2::LoadReplacedFiles()
 	contentPath.append("content");
 
 	std::error_code ec;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (ps5::vfs::AnyIsDirectory(contentPath)) // PS5: through the virtual file layer
+#else
 	if (fs::exists(contentPath, ec))
+#endif
 	{
 		// setup redirections
 		fscDeviceRedirect_map();
@@ -942,7 +1092,11 @@ void GraphicPack2::LoadReplacedFiles()
 	fs::path aocPath(gfxPackPath);
 	aocPath.append("aoc");
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (ps5::vfs::AnyIsDirectory(aocPath)) // PS5: through the virtual file layer
+#else
 	if (fs::exists(aocPath, ec))
+#endif
 	{
 		uint64 aocTitleId = CafeSystem::GetForegroundTitleId();
 		aocTitleId = aocTitleId & 0xFFFFFFFFULL;
@@ -956,7 +1110,11 @@ void GraphicPack2::LoadReplacedFiles()
 	fs::path codePath(gfxPackPath);
 	codePath.append("code");
 	
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (ps5::vfs::AnyIsDirectory(codePath)) // PS5: through the virtual file layer
+#else
 	if (fs::exists(codePath, ec))
+#endif
 	{
 	    // setup redirections
 		fscDeviceRedirect_map();
@@ -1068,6 +1226,9 @@ bool GraphicPack2::Activate()
 
 	// load shaders
 	LoadShaders();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	ps5LeaveOutBrokenRules();
+#endif
 
 	// load patches
 	LoadPatchFiles();
@@ -1127,9 +1288,32 @@ bool GraphicPack2::Deactivate()
 
 		LatteTiming_disableCustomVsyncFrequency();
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: Activate adds to these
+	m_callbacks.clear();
+	m_output_settings = {};
+#endif
 
 	return true;
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: the title ended (its modules and its renderer are gone)
+void GraphicPack2::ps5ForgetTitle()
+{
+	ps5ReleaseCodeCaves();
+	Deactivate();
+	m_patchedFilesLoaded = false;
+}
+
+// PS5: called by the GPU thread before it deletes the renderer the output shaders were made on
+void GraphicPack2::ps5ReleaseOutputShaders()
+{
+	for (const auto& gp : s_active_graphic_packs)
+		for (auto* shader : {&gp->m_output_shader, &gp->m_upscaling_shader, &gp->m_downscaling_shader, &gp->m_output_shader_ud, &gp->m_upscaling_shader_ud, &gp->m_downscaling_shader_ud})
+			shader->reset();
+}
+#endif
 
 const std::string* GraphicPack2::FindCustomShaderSource(uint64 shaderBaseHash, uint64 shaderAuxHash, GP_SHADER_TYPE type, bool isVulkanRenderer, bool isMetalRenderer)
 {
@@ -1314,6 +1498,10 @@ GraphicPack2::CustomShader GraphicPack2::LoadShader(const fs::path& path, uint64
 {
 	CustomShader shader;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (!ps5ReadPackText(path, shader.source)) // PS5: through the virtual file layer
+		throw std::runtime_error("can't open shader file");
+#else
 	std::ifstream file(path);
 	if (!file.is_open())
 		throw std::runtime_error("can't open shader file");
@@ -1323,6 +1511,7 @@ GraphicPack2::CustomShader GraphicPack2::LoadShader(const fs::path& path, uint64
 	file.seekg(0, std::ios::beg);
 
 	shader.source.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+#endif
 	ApplyShaderPresets(shader.source);
 
 	shader.shader_base_hash = shader_base_hash;

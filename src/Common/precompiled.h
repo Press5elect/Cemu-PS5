@@ -579,7 +579,12 @@ std::atomic<T>* _rawPtrToAtomic(T* ptr)
     return reinterpret_cast<std::atomic<T>*>(ptr);
 }
 
-#if defined(__GNUC__)
+#if defined(__PROSPERO__) || defined(CEMU_PS5_ABI_ON_HOST)
+// PS5: x86_64-sie-ps5 rejects ms_abi, so these functions are SysV; the x64 recompiler reaches them
+// through thunks and is entered through a SysV prologue (BackendX64.cpp, src/platform/ps5/cpu/AbiThunks.h).
+// CEMU_PS5_ABI_ON_HOST (the pc-ps5abi preset) builds the same path on a PC.
+#define ATTR_MS_ABI
+#elif defined(__GNUC__)
 #define ATTR_MS_ABI __attribute__((ms_abi))
 #else
 #define ATTR_MS_ABI

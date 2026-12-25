@@ -2,6 +2,7 @@
 #include "erreula.h"
 #include "Cafe/HW/Latte/Renderer/Renderer.h"
 #include "util/helpers/helpers.h"
+#include "WindowSystem.h"
 
 #include <imgui.h>
 #include "imgui/imgui_extension.h"
@@ -369,7 +370,12 @@ namespace erreula
 			text = fmt::format("Error-Code: {:03}-{:04}\n", errorCodeHigh, errorCodeLow);
 		}
 
-		auto font = ImGui_GetFont(32.0f);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		const float scale = (float)WindowSystem::GetWindowDPIScale(); // the TV's picture instead of a 1280x720 window
+#else
+		const float scale = 1.0f;
+#endif
+		auto font = ImGui_GetFont(32.0f * scale);
 		if (!font)
 			return;
 
@@ -409,8 +415,8 @@ namespace erreula
 				// TODO layout based on error code
 				ImGui::TextUnformatted(text.c_str(), text.c_str() + text.size());
 				ImGui::Spacing();
-				ImGui::SetCursorPosX(startx - 50);
-				hasLeftButtonPressed = ImGui::Button("OK", {100, 0});
+				ImGui::SetCursorPosX(startx - 50 * scale);
+				hasLeftButtonPressed = ImGui::Button("OK", {100 * scale, 0});
 				break;
 			}
 			case ErrorDialogType::Text:
@@ -423,8 +429,8 @@ namespace erreula
 				ImGui::TextUnformatted(text.c_str(), text.c_str() + text.size());
 				ImGui::Spacing();
 					
-				ImGui::SetCursorPosX(startx - 50);
-				hasLeftButtonPressed = ImGui::Button("OK", { 100, 0 });
+				ImGui::SetCursorPosX(startx - 50 * scale);
+				hasLeftButtonPressed = ImGui::Button("OK", { 100 * scale, 0 });
 				break;
 			}
 			case ErrorDialogType::TextOneButton:
@@ -441,7 +447,7 @@ namespace erreula
 				if (appearArg.button1Text)
 					button1 = boost::nowide::narrow(GetText(appearArg.button1Text.GetPtr()));
 
-				float width = std::max(100.0f, ImGui::CalcTextSize(button1.c_str()).x + 10.0f);
+				float width = std::max(100.0f * scale, ImGui::CalcTextSize(button1.c_str()).x + 10.0f * scale);
 				ImGui::SetCursorPosX(startx - (width / 2.0f));
 				hasLeftButtonPressed = ImGui::Button(button1.c_str(), { width, 0 });
 				break;
@@ -463,9 +469,9 @@ namespace erreula
 				if (appearArg.button2Text)
 					button2 = boost::nowide::narrow(GetText(appearArg.button2Text.GetPtr()));
 
-				float width1 = std::max(100.0f, ImGui::CalcTextSize(button1.c_str()).x + 10.0f);
-				float width2 = std::max(100.0f, ImGui::CalcTextSize(button2.c_str()).x + 10.0f);
-				ImGui::SetCursorPosX(startx - (width1 / 2.0f) - (width2 / 2.0f) - 10);
+				float width1 = std::max(100.0f * scale, ImGui::CalcTextSize(button1.c_str()).x + 10.0f * scale);
+				float width2 = std::max(100.0f * scale, ImGui::CalcTextSize(button2.c_str()).x + 10.0f * scale);
+				ImGui::SetCursorPosX(startx - (width1 / 2.0f) - (width2 / 2.0f) - 10 * scale);
 					
 				hasLeftButtonPressed = ImGui::Button(button1.c_str(), { width1, 0 });
 				ImGui::SameLine();

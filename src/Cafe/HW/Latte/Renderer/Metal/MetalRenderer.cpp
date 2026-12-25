@@ -333,8 +333,17 @@ void MetalRenderer::Initialize()
 
 void MetalRenderer::Shutdown()
 {
-    // TODO: should shutdown both layers
-    ImGui_ImplMetal_Shutdown();
+    // the backend is set up per ImGui context (EnsureImGuiBackend): shut it down in each that has it
+    ImGuiContext* previousContext = ImGui::GetCurrentContext();
+    for (ImGuiContext* context : {imguiTVContext, imguiPadContext})
+    {
+        if (!context)
+            continue;
+        ImGui::SetCurrentContext(context);
+        if (ImGui::GetIO().BackendRendererUserData)
+            ImGui_ImplMetal_Shutdown();
+    }
+    ImGui::SetCurrentContext(previousContext);
     CommitCommandBuffer();
     Renderer::Shutdown();
     RendererShaderMtl::Shutdown();
@@ -587,6 +596,7 @@ bool MetalRenderer::ImguiBegin(bool mainWindow)
     // New frame
 	ImGui_ImplMetal_NewFrame(renderPassDescriptor);
 	ImGui_UpdateWindowInformation(mainWindow);
+	ImguiUpdateFontAtlas();
 	ImGui::NewFrame();
 
 	if (m_encoderType != MetalEncoderType::Render)

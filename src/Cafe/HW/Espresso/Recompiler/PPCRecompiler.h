@@ -162,6 +162,13 @@ void PPCRecompiler_allocateRange(uint32 startAddress, uint32 size);
 
 void PPCRecompiler_invalidateRange(uint32 startAddr, uint32 endAddr);
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: the crash report's host-to-guest lookup (platform/ps5/diag/GuestCrash.cpp): the recompiled function
+// whose host code holds hostAddress. Never blocks: 1 found, 0 not in any recompiled function, -1 the
+// recompiler's lock is held (nothing was looked up), -2 the recompiler is not running (interpreter mode).
+int PPCRecompiler_ps5FindFunctionByHostAddress(uintptr_t hostAddress, uint32* ppcAddress, uint32* ppcSize, uintptr_t* hostCode, size_t* hostSize);
+#endif
+
 extern void ATTR_MS_ABI (*PPCRecompiler_enterRecompilerCode)(uint64 codeMem, uint64 ppcInterpreterInstance);
 extern void ATTR_MS_ABI (*PPCRecompiler_leaveRecompilerCode_visited)();
 extern void ATTR_MS_ABI (*PPCRecompiler_leaveRecompilerCode_unvisited)();

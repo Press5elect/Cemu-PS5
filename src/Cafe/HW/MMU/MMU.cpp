@@ -81,6 +81,16 @@ MMURange* memory_getMMURangeByAddress(MPTR address)
 	return nullptr;
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: a range MMURange::mapMem could not map since the last memory_mapForCurrentTitle
+static bool s_ps5MapFailed = false;
+
+bool memory_ps5MapFailed()
+{
+	return s_ps5MapFailed;
+}
+#endif
+
 MMURange::MMURange(const uint32 baseAddress, const uint32 size, MMU_MEM_AREA_ID areaId, const std::string_view name, MFLAG flags) : baseAddress(baseAddress), size(size), initSize(size), areaId(areaId), name(name), flags(flags)
 {
 	g_mmuRanges.emplace_back(this);
@@ -91,6 +101,13 @@ void MMURange::mapMem()
 	cemu_assert_debug(!m_isMapped);
 	if (MemMapper::AllocateMemory(memory_base + baseAddress, size, MemMapper::PAGE_PERMISSION::P_RW, true) == nullptr)
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: no exit: the range stays unmapped and the title's preparation fails on it
+		// (memory_ps5MapFailed, CafeSystem::PrepareForegroundTitle), back to the launcher with a message
+		cemuLog_log(LogType::Force, "Unable to allocate {} memory ({:08x}-{:08x})", name, baseAddress, baseAddress + size);
+		s_ps5MapFailed = true;
+		return;
+#endif
 		std::string errorMsg = _tr("Unable to allocate {} memory", name);
 		WindowSystem::ShowErrorDialog(errorMsg, _tr("Error"));
 		#if BOOST_OS_WINDOWS
@@ -147,6 +164,9 @@ void memory_init()
 
 void memory_mapForCurrentTitle()
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	s_ps5MapFailed = false;
+#endif
 	for (auto& itr : g_mmuRanges)
 		if(!itr->isMapped())
 			itr->resetConfig();

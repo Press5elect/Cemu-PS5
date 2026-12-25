@@ -26,6 +26,13 @@ uint64 latestQueryFinishedEventId = 0;
 
 LatteQueryObject* _currentlyActiveRendererQuery = {0};
 
+// PS5: draws counted by the game's occlusion query are not skipped while their pipeline compiles
+// (VulkanRenderer::IsAsyncPipelineAllowed). From Cemu-UWP (PrismFox67), MPL-2.0.
+bool LatteQuery_IsOcclusionQueryActive()
+{
+	return _currentlyActiveRendererQuery != nullptr;
+}
+
 uint64 LatteQuery_getNextEventId()
 {
 	uint64 ev = queryEventCounter;
@@ -114,6 +121,10 @@ void LatteQuery_UpdateFinishedQueriesForceFinishAll()
 		LatteQuery_UpdateFinishedQueries();
 		if (list_queriesInFlight.empty())
 			break;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (Latte_GetStopSignal())
+			LatteThread_Exit(); // PS5: a wait here never keeps the player from leaving the game
+#endif
 	}
 }
 
@@ -210,3 +221,29 @@ void LatteQuery_CancelActiveGPU7Queries()
 void LatteQuery_Init()
 {
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: games run one after another in one process, each on a renderer of its own. A query the game left
+// unfinished belongs to the renderer about to be deleted: kept in these lists, the next game's
+// GX2DrawDone waited for it for ever (or read freed memory). Called on the GPU thread as it ends, before
+// the renderer goes. Returns how many were dropped.
+size_t LatteQuery_ps5DropAll()
+{
+	size_t dropped = 0;
+	// one can be both the current one and in the list (LatteQuery_EndOcclusionQuery)
+	if (_currentlyActiveRendererQuery && std::find(list_queriesInFlight.begin(), list_queriesInFlight.end(), _currentlyActiveRendererQuery) == list_queriesInFlight.end())
+		list_queriesInFlight.emplace_back(_currentlyActiveRendererQuery);
+	_currentlyActiveRendererQuery = nullptr;
+	for (LatteQueryObject* queryObject : list_queriesInFlight)
+	{
+		g_renderer->occlusionQuery_destroy(queryObject);
+		++dropped;
+	}
+	list_queriesInFlight.clear();
+	for (LatteGX2QueryInformation* gx2Query : list_activeGX2Queries2)
+		free(gx2Query);
+	list_activeGX2Queries2.clear();
+	checkQueriesCounter = 0;
+	return dropped;
+}
+#endif

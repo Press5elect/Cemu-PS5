@@ -41,6 +41,9 @@ target_sources(imguiImpl PRIVATE
 )
 
 target_include_directories(imguiImpl PUBLIC "../../dependencies/imgui/")
+# Dear ImGui 1.91.4+ makes ImTextureID an ImU64 by default; Cemu's renderers and backends hand
+# out pointers (Renderer.h), so it stays void* for every target that uses ImGui.
+target_compile_definitions(imguiImpl PUBLIC "ImTextureID=void*")
 
 target_link_libraries(imguiImpl PRIVATE
 	CemuCommon

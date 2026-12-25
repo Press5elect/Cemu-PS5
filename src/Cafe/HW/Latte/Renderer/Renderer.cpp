@@ -5,6 +5,7 @@
 #include "Cafe/HW/Latte/Core/LatteOverlay.h"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 #include "imgui/imgui_extension.h"
 #include <png.h>
 
@@ -70,6 +71,12 @@ void Renderer::Shutdown()
 	ImGui::DestroyContext(imguiPadContext);
     ImGui_ClearFonts();
 	delete imguiFontAtlas;
+}
+
+void Renderer::ImguiUpdateFontAtlas()
+{
+	// the atlas is shared by both contexts and owned by neither (ImGui::NewFrame only updates an atlas its context owns)
+	ImFontAtlasUpdateNewFrame(imguiFontAtlas, ++imguiFontAtlasFrame, false);
 }
 
 bool Renderer::ImguiBegin(bool mainWindow)

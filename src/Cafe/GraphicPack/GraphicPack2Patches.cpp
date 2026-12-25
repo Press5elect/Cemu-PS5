@@ -1,9 +1,13 @@
 #include "Cafe/GraphicPack/GraphicPack2.h"
 #include "Cemu/Logging/CemuLogging.h"
 #include "Common/FileStream.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "CemuVfs.h" // PS5: graphic packs in folders on USB drives and network shares
+#endif
 #include "WindowSystem.h"
 #include "util/helpers/StringParser.h"
 #include "Cemu/PPCAssembler/ppcAssembler.h"
+#include "Cafe/OS/RPL/rpl.h"
 #include "Cafe/OS/RPL/rpl_structs.h"
 #include "boost/algorithm/string.hpp"
 
@@ -73,11 +77,23 @@ bool GraphicPack2::LoadCemuPatches()
 	bool foundPatches = false;
 	fs::path path(m_rulesPath);
 	path.remove_filename();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: listed through the virtual file layer (a pack on a USB drive or a network share)
+	std::vector<ps5::vfs::Entry> ps5Entries;
+	std::error_code ps5Error;
+	ps5::vfs::ListFolder(path, ps5Entries, ps5Error);
+	for (auto& ps5Entry : ps5Entries)
+	{
+		const fs::path path = ps5Entry.path;
+		if (!ps5Entry.isDirectory && path.has_filename())
+		{
+#else
 	for (auto& p : fs::directory_iterator(path))
 	{
 		auto& path = p.path();
 		if (fs::is_regular_file(p.status()) && path.has_filename())
 		{
+#endif
 			// check if filename matches
 			std::string filename = _pathToUtf8(path.filename());
 			if (boost::istarts_with(filename, "patch_") && boost::iends_with(filename, ".asm"))
@@ -154,6 +170,16 @@ void GraphicPack2::UnloadPatches()
 		delete itr;
 	list_patchGroups.clear();
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: only once the title has ended: while it runs, one of its threads may be in a code cave
+void GraphicPack2::ps5ReleaseCodeCaves()
+{
+	for (auto* group : list_patchGroups)
+		if (const MEMPTR<void> cave = group->ps5TakeCodeCave(); cave)
+			RPLLoader_ReleaseCodeCaveMem(cave);
+}
+#endif
 
 bool GraphicPack2::HasPatches()
 {

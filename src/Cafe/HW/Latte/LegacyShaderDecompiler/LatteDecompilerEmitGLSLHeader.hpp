@@ -407,6 +407,21 @@ namespace LatteDecompiler
 			src->add("out");
 			src->addFmt(" vec4 passParameterSem{};" _CRLF, psInputTable->import[psInputIndex].semanticId);
 		}
+		// PS5: the pixel shader's inputs without an export. The GPU gives them a default (SPI_PS_INPUT_CNTL),
+		// where Vulkan leaves an input the previous stage does not write undefined, and RADV makes it NaN.
+		// LatteDecompiler_emitGLSLShader writes the values
+		for (sint32 i = 0; i < psInputTable->count; i++)
+		{
+			const auto& import = psInputTable->import[i];
+			if (import.semanticId > LATTE_ANALYZER_IMPORT_INDEX_PARAM_MAX || psInputTable->isExportedByVertexShader(shaderContext->contextRegisters, parameterMask, i))
+				continue;
+			src->addFmt("layout(location = {}) ", i);
+			if (import.isFlat)
+				src->add("flat ");
+			if (import.isNoPerspective)
+				src->add("noperspective ");
+			src->addFmt("out vec4 passParameterSem{};" _CRLF, import.semanticId);
+		}
 	}
 
 	void _emitPSImports(LatteDecompilerShaderContext* shaderContext)

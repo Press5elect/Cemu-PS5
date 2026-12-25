@@ -295,6 +295,10 @@ XMLConfigParser CemuConfig::Load(XMLConfigParser& parser)
 	return parser;
 }
 
+// PS5: while a game runs with values of its own (Game Settings), settings.xml keeps the values of Settings
+const PS5GlobalValues* g_ps5GlobalValues = nullptr;
+#define PS5_GLOBAL(kept, value) (g_ps5GlobalValues ? g_ps5GlobalValues->kept : (value))
+
 XMLConfigParser CemuConfig::Save(XMLConfigParser& parser)
 {
 	auto config = parser.set("content");
@@ -375,10 +379,10 @@ XMLConfigParser CemuConfig::Save(XMLConfigParser& parser)
 	graphic.set("ForceMeshShaders", force_mesh_shaders);
 #endif
 	//graphic.set("PrecompiledShaders", precompiled_shaders.GetValue());
-	graphic.set("UpscaleFilter", upscale_filter);
+	graphic.set("UpscaleFilter", PS5_GLOBAL(upscaleFilter, upscale_filter.GetValue()));
 	graphic.set("DownscaleFilter", downscale_filter);
 	graphic.set("FullscreenScaling", fullscreen_scaling);
-	graphic.set("AsyncCompile", async_compile.GetValue());
+	graphic.set("AsyncCompile", PS5_GLOBAL(asyncCompile, async_compile.GetValue()));
 	graphic.set("vkAccurateBarriers", vk_accurate_barriers);
 
 	auto overlay_node = graphic.set("Overlay");
@@ -405,16 +409,16 @@ XMLConfigParser CemuConfig::Save(XMLConfigParser& parser)
 	// audio
 	auto audio = config.set("Audio");
 	audio.set("api", audio_api);
-	audio.set("delay", audio_delay);
-	audio.set("TVChannels", tv_channels);
+	audio.set("delay", PS5_GLOBAL(audioDelay, audio_delay));
+	audio.set("TVChannels", PS5_GLOBAL(tvChannels, tv_channels));
 	audio.set("PadChannels", pad_channels);
 	audio.set("InputChannels", input_channels);
-	audio.set("TVVolume", tv_volume);
-	audio.set("PadVolume", pad_volume);
+	audio.set("TVVolume", PS5_GLOBAL(tvVolume, tv_volume));
+	audio.set("PadVolume", PS5_GLOBAL(padVolume, pad_volume));
 	audio.set("InputVolume", input_volume);
 	audio.set("PortalVolume", portal_volume);
-	audio.set("TVDevice", boost::nowide::narrow(tv_device).c_str());
-	audio.set("PadDevice", boost::nowide::narrow(pad_device).c_str());
+	audio.set("TVDevice", boost::nowide::narrow(PS5_GLOBAL(tvDevice, tv_device)).c_str());
+	audio.set("PadDevice", boost::nowide::narrow(PS5_GLOBAL(padDevice, pad_device)).c_str());
 	audio.set("InputDevice", boost::nowide::narrow(input_device).c_str());
 	audio.set("PortalDevice", boost::nowide::narrow(portal_device).c_str());
 

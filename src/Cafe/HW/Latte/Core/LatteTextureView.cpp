@@ -20,8 +20,15 @@ LatteTextureView::LatteTextureView(LatteTexture* texture, sint32 firstMip, sint3
 	}
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void LatteRenderTarget_ps5ForgetView(LatteTextureView* view); // PS5: LatteRenderTarget.cpp
+#endif
+
 LatteTextureView::~LatteTextureView()
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	LatteRenderTarget_ps5ForgetView(this); // PS5: the paused picture is never a deleted view
+#endif
 	// unregister view
 	LatteTextureViewLookupCache::RemoveAll(this);
 	// remove from texture

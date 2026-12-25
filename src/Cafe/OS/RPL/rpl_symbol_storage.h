@@ -21,6 +21,9 @@ void rplSymbolStorage_remove(RPLStoredSymbol* storedSymbol);
 void rplSymbolStorage_removeRange(MPTR address, sint32 length, uint32 type = RPL_STORED_SYMBOL_NONE);
 RPLStoredSymbol* rplSymbolStorage_getByAddress(MPTR address);
 RPLStoredSymbol* rplSymbolStorage_getByClosestAddress(MPTR address);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+RPLStoredSymbol* rplSymbolStorage_ps5TryGetByAddress(MPTR address); // PS5: for the crash report: null too when the lock is held
+#endif
 void rplSymbolStorage_createJumpProxySymbol(MPTR jumpAddress, MPTR destAddress);
 
 std::unordered_map<uint32, RPLStoredSymbol*>& rplSymbolStorage_lockSymbolMap();

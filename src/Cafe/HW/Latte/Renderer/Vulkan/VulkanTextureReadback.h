@@ -14,10 +14,14 @@ public:
 	bool IsFinished() override;
 	void ForceFinish() override;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	uint8* GetData() override; // PS5: the buffer made visible to the CPU first (TextureReadbackVk.cpp)
+#else
 	uint8* GetData() override
 	{
 		return m_buffer_ptr + m_buffer_offset;
 	}
+#endif
 
 	uint32 GetImageSize() const
 	{

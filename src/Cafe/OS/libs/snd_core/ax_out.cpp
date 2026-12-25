@@ -425,6 +425,29 @@ namespace snd_core
 		}
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the TV's or the GamePad's sound on the device the settings name now, as Cemu's settings window does
+	// (GeneralSettings2::UpdateAudioDevice). The channels stay those the game asked for when it started.
+	void AXOut_ps5RemakeDevice(bool pad)
+	{
+		if (!isInitialized())
+			return; // AXOut_init makes it
+		std::unique_lock lock(g_audioMutex);
+		AudioAPIPtr& device = pad ? g_padAudio : g_tvAudio;
+		const sint32 channels = device ? device->GetChannels() : AIGetChannelCount(pad ? AX_DEV_DRC : AX_DEV_TV);
+		(pad ? tempDRCAudioBlockCounter : tempAudioBlockCounter) = 0;
+		device.reset();
+		try
+		{
+			device = IAudioAPI::CreateDeviceFromConfig(pad ? IAudioAPI::AudioType::Gamepad : IAudioAPI::AudioType::TV, 48000, channels, AX_SAMPLES_PER_3MS_48KHZ * AX_FRAMES_PER_GROUP, 16);
+		}
+		catch (const std::exception& ex)
+		{
+			cemuLog_log(LogType::Force, "can't initialize {} audio: {}", pad ? "pad" : "tv", ex.what());
+		}
+	}
+#endif
+
 	void AXOut_reset()
 	{
 		std::unique_lock lock(g_audioMutex);

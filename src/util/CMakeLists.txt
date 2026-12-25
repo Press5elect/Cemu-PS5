@@ -69,7 +69,17 @@ add_library(CemuUtil
   Zir/Passes/ZpIRRegisterAllocator.cpp
 )
 
-if(WIN32)
+if(CEMU_PS5)
+	# PS5: fibers, the memory mapper and system information from src/platform/ps5
+	target_sources(CemuUtil PRIVATE
+		../platform/ps5/fiber/FiberContext.cpp
+		../platform/ps5/fiber/FiberPS5.cpp
+		../platform/ps5/memory/GuestMapper.cpp
+		../platform/ps5/memory/MemMapperPS5.cpp
+		../platform/ps5/sys/SystemInfoPS5.cpp
+	)
+	target_include_directories(CemuUtil PRIVATE ../platform/ps5)
+elseif(WIN32)
 	target_sources(CemuUtil PRIVATE Fiber/FiberWin.cpp)
 	target_sources(CemuUtil PRIVATE MemMapper/MemMapperWin.cpp)
 	target_sources(CemuUtil PRIVATE SystemInfo/SystemInfoWin.cpp)

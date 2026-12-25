@@ -5,6 +5,9 @@
 #include "pugixml.hpp"
 #include "Common/FileStream.h"
 #include <zarchive/zarchivereader.h>
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "CemuVfs.h" // PS5: titles on network shares and USB drives
+#endif
 #include "util/IniParser/IniParser.h"
 #include "util/crypto/crc32.h"
 #include "config/ActiveSettings.h"
@@ -177,10 +180,54 @@ bool TitleInfo::ParseWuaTitleFolderName(std::string_view name, TitleId& titleIdO
 	return true;
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+PS5TitleFolders::PS5TitleFolders(const fs::path& title)
+{
+	std::error_code ec;
+	std::vector<ps5::vfs::Entry> inside; // on a network share too
+	ps5::vfs::ListFolder(title, inside, ec);
+	for (const auto& [name, folder] : {std::pair{"code", &code}, std::pair{"content", &content}, std::pair{"meta", &meta}})
+		for (const ps5::vfs::Entry& entry : inside)
+			if (entry.isDirectory && boost::iequals(entry.name, name) && (folder->empty() || entry.name == name)) // Cemu's own spelling goes first
+				*folder = entry.path;
+}
+
+const fs::path* PS5TitleFolders::Find(std::string_view name) const
+{
+	const fs::path* const found = name == "code" ? &code : name == "content" ? &content : name == "meta" ? &meta : nullptr;
+	return found && !found->empty() ? found : nullptr;
+}
+
+std::string TitleInfo::PS5WhyNotUsable() const
+{
+	if (m_invalidReason == InvalidReason::NO_DISC_KEY)
+		return "keys.txt has no key for this disc";
+	if (m_invalidReason == InvalidReason::MISSING_XML_FILES) // NO_TITLE_TIK is the same number
+		return "a file every title has is missing: title.tik, app.xml, cos.xml or meta.xml";
+	if (ps5::vfs::AnyIsDirectory(m_fullPath))
+	{
+		const PS5TitleFolders folders(m_fullPath);
+		std::string missing;
+		for (const auto& [name, folder] : {std::pair{"code", &folders.code}, std::pair{"content", &folders.content}, std::pair{"meta", &folders.meta}})
+			if (folder->empty())
+				missing += (missing.empty() ? "" : ", ") + std::string(name);
+		if (!missing.empty())
+			return "folders missing from it: " + missing;
+	}
+	if (m_invalidReason == InvalidReason::BAD_PATH_OR_INACCESSIBLE)
+		return "Cemu could not open it";
+	return "Cemu does not know this format";
+}
+#endif
+
 bool TitleInfo::DetectFormat(const fs::path& path, fs::path& pathOut, TitleDataFormat& formatOut)
 {
 	std::error_code ec;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (path.has_extension() && ps5::vfs::AnyIsRegularFile(path)) // PS5: a file on a share too
+#else
 	if (path.has_extension() && fs::is_regular_file(path, ec))
+#endif
 	{
 		std::string filenameStr = _pathToUtf8(path.filename());
 		if (boost::iends_with(filenameStr, ".rpx"))
@@ -192,7 +239,12 @@ bool TitleInfo::DetectFormat(const fs::path& path, fs::path& pathOut, TitleDataF
 				parentPath = parentPath.parent_path();
 				// next to content and meta?
 				std::error_code ec;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				const PS5TitleFolders folders(parentPath);
+				if (!folders.content.empty() && !folders.meta.empty())
+#else
 				if (fs::exists(parentPath / "content", ec) && fs::exists(parentPath / "meta", ec))
+#endif
 				{
 					formatOut = TitleDataFormat::HOST_FS;
 					pathOut = parentPath;
@@ -220,7 +272,12 @@ bool TitleInfo::DetectFormat(const fs::path& path, fs::path& pathOut, TitleDataF
 			pathOut = path;
 			// a Wii U archive file can contain multiple titles but TitleInfo only maps to one
 			// we use the first base title that we find. This is the most intuitive behavior when someone launches "game.wua"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			// PS5: a .wua on a network share is read through the virtual file layer
+			ZArchiveReader* zar = ps5::vfs::IsVirtual(path) ? ps5::vfs::OpenZArchive(path) : ZArchiveReader::OpenFromFile(path);
+#else
 			ZArchiveReader* zar = ZArchiveReader::OpenFromFile(path);
+#endif
 			if (!zar)
 				return false;
 			ZArchiveNodeHandle rootDir = zar->LookUp("", false, true);
@@ -275,7 +332,11 @@ bool TitleInfo::DetectFormat(const fs::path& path, fs::path& pathOut, TitleDataF
 	{
 		// does it point to the root folder of a title?
 		std::error_code ec;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (PS5TitleFolders(path).Complete())
+#else
 		if (fs::exists(path / "content", ec) && fs::exists(path / "meta", ec) && fs::exists(path / "code", ec))
+#endif
 		{
 			formatOut = TitleDataFormat::HOST_FS;
 			pathOut = path;
@@ -355,7 +416,12 @@ ZArchiveReader* _ZArchivePool_AcquireInstance(const fs::path& path)
 	}
 	_lock.unlock();
 	// opening wua files can be expensive, so we do it outside of the lock
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: a .wua on a network share is read through the virtual file layer
+	ZArchiveReader* zar = ps5::vfs::IsVirtual(path) ? ps5::vfs::OpenZArchive(path) : ZArchiveReader::OpenFromFile(path);
+#else
 	ZArchiveReader* zar = ZArchiveReader::OpenFromFile(path);
+#endif
 	if (!zar)
 		return nullptr;
 	_lock.lock();
@@ -393,10 +459,26 @@ bool TitleInfo::Mount(std::string_view virtualPath, std::string_view subfolder, 
 	cemu_assert_debug(subfolder.empty() || (subfolder.front() != '/' || subfolder.front() != '\\')); // only relative subfolder allowed
 
 	cemu_assert(m_isValid);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the title data the next mount comes from, for the mount observer (fsc.h); cleared however this
+	// returns, so a mount that failed before fsc_mount does not leave its note for the next one on this thread
+	if (g_fscPS5MountObserver)
+		fsc_ps5SetMountSource(GetPrintPath());
+	struct PS5ClearMountSource
+	{
+		~PS5ClearMountSource() { fsc_ps5SetMountSource({}); }
+	} ps5ClearMountSource;
+#endif
 	if (m_titleFormat == TitleDataFormat::HOST_FS)
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		const PS5TitleFolders folders(m_fullPath);
+		const fs::path* const named = folders.Find(subfolder);
+		const fs::path hostFSPath = named ? *named : m_fullPath / subfolder;
+#else
 		fs::path hostFSPath = m_fullPath;
 		hostFSPath.append(subfolder);
+#endif
 		bool r = FSCDeviceHostFS_Mount(std::string(virtualPath).c_str(), _pathToUtf8(hostFSPath), mountPriority);
 		cemu_assert_debug(r);
 		if (!r)

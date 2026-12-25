@@ -9,11 +9,17 @@
 #if BOOST_OS_LINUX
 #include <byteswap.h>
 #elif BOOST_OS_BSD
+#if defined(__PROSPERO__) // PS5: its SDK has FreeBSD's <sys/endian.h> only
+#include <sys/endian.h>
+#else
 #include <endian.h>
 #endif
+#endif
+#if !defined(__PROSPERO__) // PS5: no window system, and no X11 headers in its SDK
 #include <X11/Xlib.h>
 #include <X11/extensions/Xrender.h>
 #include <X11/Xutil.h>
+#endif
 #include "Common/unix/platform.h"
 #elif BOOST_OS_MACOS
 #include <libkern/OSByteOrder.h>

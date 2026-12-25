@@ -21,6 +21,11 @@ public:
 	VkFormat GetFormat() const { return vkObjTex->m_format; }
 	VkImageAspectFlags GetImageAspect() const { return vkObjTex->m_imageAspect; }
 	VkImageLayout GetDefaultLayout() const { return m_defaultLayout; }
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void PS5_SetDefaultLayout(VkImageLayout layout) { m_defaultLayout = layout; } // PS5: the caller moves the image there
+	uint32 PS5_LayoutMips() const { return m_layoutsMips; }
+	uint32 PS5_LayoutLayers() const { return Is3DTexture() ? 1 : m_layoutsDepth; }
+#endif
 
 	VkImageLayout GetImageLayout(VkImageSubresource& subresource)
 	{

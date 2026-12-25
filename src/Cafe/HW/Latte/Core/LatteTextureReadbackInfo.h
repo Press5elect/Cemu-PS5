@@ -27,6 +27,9 @@ public:
 	sint32 m_firstSlice{};
 	sint32 m_firstMip{}; // mip level transferred by the backend
 	uint32 m_rowPitch = 0; // bytes between rows in GetData(). Set by the backend
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	uint32 PS5_ImageSize() const { return m_image_size; } // PS5: the bytes GetData() holds (the boot log's readback lines)
+#endif
 
 protected:
 	static uint32 GetReadbackRowPitch(LatteTextureView* textureView, uint32 rowAlignment = 1);

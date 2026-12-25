@@ -6,6 +6,10 @@
 #include "util/helpers/ConcurrentQueue.h"
 #include "Cemu/FileCache/FileCache.h"
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/HW/Latte/Core/ShaderCacheStatsPS5.h" // PS5: the boot log's [cache] lines
+#endif
+
 #include <glslang/Public/ShaderLang.h>
 #include <glslang/SPIRV/GlslangToSpv.h>
 #include "util/helpers/helpers.h"
@@ -135,11 +139,14 @@ public:
 		// create thread pool
 		const uint32 threadCount = 2;
 		for (uint32 i = 0; i < threadCount; ++i)
-			s_threads.emplace_back(&_ShaderVkThreadPool::CompilerThreadFunc, this);
+			s_threads.emplace_back([this]() { CompilerThreadFunc(); });
 	}
 
 	void StopThreads()
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		StopLoadingThreads();
+#endif
 		if (!m_threadsActive.exchange(false))
 			return;
 		for (uint32 i = 0; i < s_threads.size(); ++i)
@@ -154,11 +161,43 @@ public:
 		StopThreads();
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: more threads while the stored shaders are compiled at a title's start
+	void StartLoadingThreads(uint32 count)
+	{
+		m_ps5Loading = true;
+		for (uint32 i = 0; i < count; ++i)
+		{
+			m_ps5LoadingLive++;
+			m_ps5LoadingThreads.emplace_back([this]() { CompilerThreadFunc(&m_ps5Loading); m_ps5LoadingLive--; });
+		}
+	}
+
+	void StopLoadingThreads()
+	{
+		m_ps5Loading = false;
+		while (m_ps5LoadingLive != 0)
+		{
+			s_compilationQueueCount.increment(); // one of the two that stay may take it: again until all have ended
+			std::this_thread::yield();
+		}
+		for (auto& it : m_ps5LoadingThreads)
+			it.join();
+		m_ps5LoadingThreads.clear();
+	}
+
+	void CompilerThreadFunc(const std::atomic<bool>* goOn = nullptr)
+	{
+		SetThreadName("vkShaderComp");
+		while (goOn ? goOn->load() : m_threadsActive.load(std::memory_order::relaxed))
+		{
+#else
 	void CompilerThreadFunc()
 	{
 		SetThreadName("vkShaderComp");
 		while (m_threadsActive.load(std::memory_order::relaxed))
 		{
+#endif
 			s_compilationQueueCount.decrementWithWait();
 			s_compilationQueueMutex.lock();
 			if (s_compilationQueue.empty())
@@ -193,6 +232,11 @@ public:
 
 private:
 	std::atomic<bool> m_threadsActive;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	std::atomic<bool> m_ps5Loading{false};
+	std::atomic<uint32> m_ps5LoadingLive{0};
+	std::vector<std::thread> m_ps5LoadingThreads;
+#endif
 }ShaderVkThreadPool;
 
 RendererShaderVk::RendererShaderVk(ShaderType type, uint64 baseHash, uint64 auxHash, bool isGameShader, bool isGfxPackShader, const std::string& glslCode)
@@ -268,6 +312,9 @@ void RendererShaderVk::CompileInternal(bool isRenderThread)
 {
 	const bool compileWithDebugInfo = ((VulkanRenderer*)g_renderer.get())->IsTracingToolEnabled();
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	const auto ps5Start = std::chrono::steady_clock::now();
+#endif
 	// try to retrieve SPIR-V module from cache
 	if (s_isLoadingShadersVk && (m_isGameShader && !m_isGfxPackShader) && s_spirvCache && !compileWithDebugInfo)
 	{
@@ -280,6 +327,9 @@ void RendererShaderVk::CompileInternal(bool isRenderThread)
 			// generate shader from cached SPIR-V buffer
 			CreateVkShaderModule(std::span<uint32>((uint32*)cacheFileData.data(), cacheFileData.size() / sizeof(uint32)));
 			FinishCompilation();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			ps5::cachestats::g_shadersRead.Add(ps5::cachestats::Since(ps5Start));
+#endif
 			return;
 		}
 	}
@@ -383,6 +433,10 @@ void RendererShaderVk::CompileInternal(bool isRenderThread)
 
 	CreateVkShaderModule(spirvBuffer);
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (m_isGameShader)
+		ps5::cachestats::g_shadersCompiled.Add(ps5::cachestats::Since(ps5Start));
+#endif
 	// count compiled shader
 	if (!s_isLoadingShadersVk)
 	{
@@ -443,12 +497,19 @@ void RendererShaderVk::ShaderCacheLoading_begin(uint64 cacheTitleId)
 	if (s_spirvCache == nullptr)
 		cemuLog_log(LogType::Force, "Unable to open SPIR-V cache {}", cacheFilename);
 	s_isLoadingShadersVk = true;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	ShaderVkThreadPool.StopLoadingThreads();
+	ShaderVkThreadPool.StartLoadingThreads(PS5_StartCompileThreads() - std::min(PS5_StartCompileThreads(), 2u)); // beside the two that stay
+#endif
 }
 
 void RendererShaderVk::ShaderCacheLoading_end()
 {
 	// keep g_spirvCache open since we will write to it while the game is running
 	s_isLoadingShadersVk = false;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	ShaderVkThreadPool.StopLoadingThreads();
+#endif
 }
 
 void RendererShaderVk::ShaderCacheLoading_Close()
@@ -456,3 +517,20 @@ void RendererShaderVk::ShaderCacheLoading_Close()
     delete s_spirvCache;
     s_spirvCache = nullptr;
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: a game shader's SPIR-V as the driver was given it, from the shader cache (Capture Frame). False when
+// the cache has none (no cache open, a graphic pack's shader).
+bool PS5_CachedSpirv(RendererShader::ShaderType type, uint64 baseHash, uint64 auxHash, std::vector<uint8>& spirv)
+{
+	if (!s_spirvCache)
+		return false;
+	struct Name : RendererShader // the name's function is its base's own
+	{
+		using RendererShader::GenerateShaderPrecompiledCacheFilename;
+	};
+	uint64 h1, h2;
+	Name::GenerateShaderPrecompiledCacheFilename(type, baseHash, auxHash, h1, h2);
+	return s_spirvCache->GetFile({ h1, h2 }, spirv) && !spirv.empty();
+}
+#endif

@@ -180,6 +180,7 @@ bool OpenGLRenderer::ImguiBegin(bool mainWindow)
 
 	ImGui_ImplOpenGL3_NewFrame();
 	ImGui_UpdateWindowInformation(mainWindow);
+	ImguiUpdateFontAtlas();
 	ImGui::NewFrame();
 	return true;
 }
