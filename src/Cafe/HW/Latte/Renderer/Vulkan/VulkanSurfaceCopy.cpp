@@ -137,9 +137,11 @@ uint64 VulkanRenderer::copySurface_getPipelineStateHash(VkCopySurfaceState_t& st
 	h += state.destinationTexture->isDepth ? 0x1112ull : 0;
 	h = std::rotr<uint64>(h, 7);
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-	// PS5: the render pass names the destination's layout, which depth buffers differ in
+	// PS5: the render pass names the destination's layout, which textures of a format differ in
 	if (state.destinationTexture->isDepth && state.destinationTexture->GetDefaultLayout() != VK_IMAGE_LAYOUT_GENERAL)
 		h += 0x1113ull;
+	if (!state.destinationTexture->isDepth && state.destinationTexture->GetDefaultLayout() == VK_IMAGE_LAYOUT_GENERAL)
+		h += 0x1114ull;
 #endif
 
 	return h;
@@ -242,6 +244,9 @@ VKRObjectRenderPass* VulkanRenderer::copySurface_createRenderpass(VkCopySurfaceS
 	{
 		attachmentInfo.colorAttachment[0].viewObj = ((LatteTextureViewVk*)state.destinationTexture->baseView)->GetIdentityView();
 		attachmentInfo.colorAttachment[0].format = state.destinationTexture->GetFormat();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		attachmentInfo.colorAttachment[0].ps5Layout = state.destinationTexture->GetDefaultLayout();
+#endif
 	}
 
 	VKRObjectRenderPass* vkObjRenderPass = new VKRObjectRenderPass(attachmentInfo, 1);

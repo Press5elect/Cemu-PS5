@@ -18,15 +18,24 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
-## 2026-12-25 — M9: draws sent when the GPU runs dry (PC-tested; not run on the console yet)
+## 2026-12-25 — M9: compressed color buffers, early submits taken out, and the way into a game (PC-tested; not run on the console yet)
 
-The console test of build 70ebc115, the same game: 59.9 pictures a second at 1920x1080, 53.4 to 56.6 over a minute at 3840x2160 (54.20 before).
-Compressed depth buffers were not enough. At 4K the GPU is busy 68 to 72 % of the time, yet the GPU thread waits for it 10 to 11 %, about 2 ms a
-picture, all in texture readbacks at `GX2DrawDone`. The busiest Wii U core is 96 to 100 % busy at both resolutions, so nothing makes up for it.
+The console test of build e30186db, the same game, FSR1, 120 Hz: 50.9 and 48.3 pictures a second at 3840x2160 where 70ebc115 had 53.4 to
+56.6; at 3200x1800 with FSR1 59.45 to 59.95 over each of five minutes, 0 to 12 late pictures a minute.
 
-- **Changed:** Cemu sends a command buffer after 300 draws. When the game is slow to give it the next ones, the GPU stood still with draws recorded. Now
-  20 draws or more go out as soon as the GPU has finished all it was given. What is drawn stays the same.
-- **Added:** the boot log's `perf:` lines say how many submits a picture were made for that.
+- **Removed:** the early submits of e30186db (draws sent as soon as the GPU had finished all it was given). They made 4K slower: 33 to 40 more
+  submits a picture raised the GPU thread's own work from about 11.5 to 14.7 ms a picture.
+- **Changed:** a color buffer of more than 512x512 pixels is now in a layout the driver compresses (DCC), and names the one format its views have. Cemu
+  keeps every color buffer in the feedback loop layout and names no format, and RADV compresses in neither case. A buffer that a draw both reads
+  and writes goes to the feedback loop layout for good, as a depth buffer does; the boot log names it (`[color] ... uncompressed from now on`).
+  On the PC the command stream of the port's driver has the compression on for 265 of the 334 draws to 1280x720 targets in the 3D test
+  scene (24 pictures), none before; the pictures are the same. The gain at 4K is not known before the console run.
+- **Added:** the boot log says once in 1200 pictures what the GPU did in one: the render passes, their time by size and format, and the time
+  between them (`[gpu] one picture`).
+- **Added:** the way into a game. The Starting screen comes up over the launcher and goes out to black; the loading screen fades in; once all is loaded
+  the game's picture grows to the whole screen and goes over into the game's first picture. With Reduced motion it fades instead of growing.
+  It takes 0.55 s before the game is mounted and 0.85 s after loading. The display is still black for some seconds between the two screens, while the
+  launcher's renderer has ended and the title is mounted.
 
 ## 2026-12-25 — Parts of the port written anew (PC-tested; not run on the console yet)
 

@@ -294,28 +294,14 @@ namespace ps5::ui
 			Pill(c, view.zone == 2 ? 1034.f : 44.f, view.message, std::min(1.f, view.messageTime / 0.3f), view.zone == 2); // a page's: beside its hints
 	}
 
-	void DrawLoadingScreen(ImDrawList* dl, ImFont* text, ImFont* large, float width, float height, const LoadingView& view)
+	// Under the picture: the name, what is being done and how far it is
+	static void LoadingText(const Ctx& c, const LoadingView& view)
 	{
-		GameCtx game(dl, text, large, width, height);
-		game.ctx.time = view.time;
-		game.ctx.reducedMotion = view.reducedMotion;
-		const Ctx& c = game.ctx;
+		constexpr float x0 = 480.f, x1 = 1440.f; // the picture's
 		const Palette& p = c.C();
-		widget::WiiUBackground(c);
-
-		// the game's picture in its glass
-		constexpr float x0 = 480.f, x1 = 1440.f, y0 = 104.f, y1 = 644.f; // 960x540
-		const Rect picture = c.R(x0, y0, x1, y1);
-		look::Raised(dl, p, picture.Expand(c.S(18.f)), c.S(28.f), c.theme->Scale());
+		ImDrawList* dl = c.dl;
 		if (view.picture)
-		{
-			dl->AddImageRounded(view.picture, picture.Min(), picture.Max(), ImVec2(0.f, view.lastLineFirst ? 1.f : 0.f),
-								ImVec2(1.f, view.lastLineFirst ? 0.f : 1.f), IM_COL32_WHITE, c.S(14.f));
 			Centred(c, 960.f, 730.f, 44.f, 1500.f, p.text, view.game);
-		}
-		else
-			widget::Placeholder(c, picture, c.S(14.f), view.game, false, kGameLargeFont); // with the name
-
 		if (!view.doing[0])
 		{
 			Centred(c, 960.f, 800.f, 28.f, 1500.f, p.textSecondary, "Starting\xE2\x80\xA6");
@@ -340,6 +326,50 @@ namespace ps5::ui
 			kit::GradientRect(dl, Rect(track.x0, track.y0, track.x0 + std::max(track.H(), track.W() * part), track.y1), radius, p.accentLight, p.accentDeep);
 		std::snprintf(line, sizeof(line), "Vertex shaders %d     Pixel shaders %d     Geometry shaders %d", view.vertexShaders, view.pixelShaders, view.geometryShaders);
 		Centred(c, 960.f, 926.f, 24.f, 1500.f, p.textSecondary, line);
+	}
+
+	void DrawLoadingScreen(ImDrawList* dl, ImFont* text, ImFont* large, float width, float height, const LoadingView& view)
+	{
+		GameCtx game(dl, text, large, width, height);
+		game.ctx.time = view.time;
+		game.ctx.reducedMotion = view.reducedMotion;
+		const Ctx& c = game.ctx;
+		const Palette& p = c.C();
+		widget::WiiUBackground(c);
+
+		// the game's picture in its glass
+		constexpr float x0 = 480.f, x1 = 1440.f, y0 = 104.f, y1 = 644.f; // 960x540
+		const Rect picture = c.R(x0, y0, x1, y1);
+		look::Raised(dl, p, picture.Expand(c.S(18.f)), c.S(28.f), c.theme->Scale());
+		LoadingText(c, view);
+		if (!view.picture)
+			widget::Placeholder(c, picture, c.S(14.f), view.game, false, kGameLargeFont); // with the name
+
+		// All is loaded: the picture grows over the rest; without movement it comes up over it. Without a picture
+		// the screen goes out.
+		const float t = std::clamp(view.into, 0.f, 1.f), eased = t * t * t * (t * (t * 6.f - 15.f) + 10.f);
+		const auto whole = [&](float alpha) { DrawBootPicture(dl, width, height, view.picture, view.lastLineFirst, alpha); };
+		if (view.picture)
+		{
+			const float grown = view.reducedMotion ? 0.f : eased;
+			const auto edge = [&](float from, float to) { return from + (to - from) * grown; };
+			dl->AddRectFilled(ImVec2(0.f, 0.f), ImVec2(width, height), IM_COL32(0, 0, 0, static_cast<int>(grown * 160.f)));
+			dl->AddImageRounded(view.picture, ImVec2(edge(picture.x0, 0.f), edge(picture.y0, 0.f)), ImVec2(edge(picture.x1, width), edge(picture.y1, height)),
+								ImVec2(0.f, view.lastLineFirst ? 1.f : 0.f), ImVec2(1.f, view.lastLineFirst ? 0.f : 1.f), IM_COL32_WHITE, c.S(14.f) * (1.f - grown));
+		}
+		if (t > 0.f && (!view.picture || view.reducedMotion || t >= 1.f))
+			whole(eased);
+		if (view.shown < 1.f)
+			dl->AddRectFilled(ImVec2(0.f, 0.f), ImVec2(width, height), IM_COL32(0, 0, 0, static_cast<int>((1.f - std::max(view.shown, 0.f)) * 255.f)));
+	}
+
+	void DrawBootPicture(ImDrawList* dl, float width, float height, ImTextureID picture, bool lastLineFirst, float alpha)
+	{
+		const int a = static_cast<int>(std::clamp(alpha, 0.f, 1.f) * 255.f + 0.5f);
+		if (picture)
+			dl->AddImage(picture, ImVec2(0.f, 0.f), ImVec2(width, height), ImVec2(0.f, lastLineFirst ? 1.f : 0.f), ImVec2(1.f, lastLineFirst ? 0.f : 1.f), IM_COL32(255, 255, 255, a));
+		else
+			dl->AddRectFilled(ImVec2(0.f, 0.f), ImVec2(width, height), IM_COL32(0, 0, 0, a));
 	}
 
 	void DrawWiiUInGameMessage(ImDrawList* dl, ImFont* text, float width, float height, const char* message, float left)

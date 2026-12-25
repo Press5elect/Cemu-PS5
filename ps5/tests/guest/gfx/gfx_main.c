@@ -43,6 +43,8 @@
 // gives the default value its register names (scene_defaults below; run-capture-test.py checks the values).
 // "scene=depth" reads its depth buffer as a texture between the draws that write it, and with "loop=1" in one that
 // writes it; one draw has its vertices in another order (scene_depth below; run-gfx-test.py).
+// "target=N" (with any scene) reads the colour buffer as a texture: 1 in a draw that writes it, 2 so and as another
+// format, 3 as its sRGB twin and in a pass of its own (read_target below; run-gfx-test.py).
 // The shaders are written in the GPU's own code (latte_asm.h): homebrew has no shader compiler.
 // This program is a test tool: it is never part of a release.
 
@@ -1018,6 +1020,54 @@ static void scene_depth(const Program* lp, const Program* sp, GX2DepthBuffer* de
 	GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quad);
 }
 
+// The colour buffer's top left, drawn small at the bottom right: at once (a feedback loop), or by way of a second colour
+// buffer of its size.
+static GX2ColorBuffer s_second;
+
+static void texture_of(GX2Texture* t, const GX2ColorBuffer* c, GX2SurfaceFormat format)
+{
+	memset(t, 0, sizeof(*t));
+	t->surface = c->surface;
+	t->surface.format = format;
+	t->viewNumMips = t->viewNumSlices = 1;
+	t->compMap = GX2_COMP_MAP(GX2_SQ_SEL_R, GX2_SQ_SEL_G, GX2_SQ_SEL_B, GX2_SQ_SEL_1);
+	GX2InitTextureRegs(t);
+}
+
+static void read_target_next(GX2Texture* t, const GX2ColorBuffer* c, GX2SurfaceFormat format)
+{
+	GX2Invalidate(GX2_INVALIDATE_MODE_COLOR_BUFFER | GX2_INVALIDATE_MODE_TEXTURE, c->surface.image, c->surface.imageSize);
+	texture_of(t, c, format);
+	GX2SetPixelTexture(t, 0);
+}
+
+static void read_target(const Program* sp, GX2ColorBuffer* colour, int how)
+{
+	static const float white[4] = {1.f, 1.f, 1.f, 1.f}, whole[4] = {1.f, 1.f, 0.f, 0.f}, part[4] = {0.5f, 0.5f, 0.f, 0.f};
+	static GX2Texture texture;
+	GX2SetDepthOnlyControl(FALSE, FALSE, GX2_COMPARE_FUNC_ALWAYS);
+	blend(FALSE);
+	use_program(sp);
+	GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quad);
+	if (how == 3)
+	{
+		if (!s_second.surface.image)
+		{
+			s_second = *colour;
+			s_second.surface.image = galloc(colour->surface.alignment, colour->surface.imageSize);
+		}
+		read_target_next(&texture, colour, GX2_SURFACE_FORMAT_SRGB_R8_G8_B8_A8);
+		GX2SetColorBuffer(&s_second, GX2_RENDER_TARGET_0);
+		sprite(0.f, 0.f, TV_W, TV_H, white, whole);
+		read_target_next(&texture, &s_second, GX2_SURFACE_FORMAT_UNORM_R8_G8_B8_A8);
+		GX2SetColorBuffer(colour, GX2_RENDER_TARGET_0);
+	}
+	else
+		read_target_next(&texture, colour, how == 2 ? GX2_SURFACE_FORMAT_SNORM_R8_G8_B8_A8 : GX2_SURFACE_FORMAT_UNORM_R8_G8_B8_A8);
+	sprite(TV_W - 352.f, TV_H - 228.f, 320.f, 180.f, white, part);
+	GX2SetPixelTexture(&s_texture, 0);
+}
+
 static void controller_connected(WPADChan channel, WPADError status)
 {
 }
@@ -1090,7 +1140,7 @@ static void start_reader(int rate)
 
 int main(int argc, char** argv)
 {
-	int threeD = 0, capture = 0, defaults = 0, depthScene = 0, loop = 0, copy = 0, drc = 0, readback = 0, query = 0, touch = 0, readRate = 0, relaunch = 0;
+	int threeD = 0, capture = 0, defaults = 0, depthScene = 0, loop = 0, target = 0, copy = 0, drc = 0, readback = 0, query = 0, touch = 0, readRate = 0, relaunch = 0;
 	uint32_t frames = 180, draws = 0;
 	for (int i = 1; i < argc; i++)
 	{
@@ -1106,6 +1156,8 @@ int main(int argc, char** argv)
 			depthScene = 1;
 		else if (strcmp(argv[i], "loop=1") == 0)
 			loop = 1;
+		else if (strncmp(argv[i], "target=", 7) == 0)
+			target = atoi(argv[i] + 7);
 		else if (strncmp(argv[i], "draws=", 6) == 0)
 			draws = (uint32_t)strtoul(argv[i] + 6, NULL, 10);
 		else if (strncmp(argv[i], "frames=", 7) == 0)
@@ -1268,6 +1320,8 @@ int main(int argc, char** argv)
 			scene_depth(&lit, &sprites, &depth, frame, loop);
 		else
 			scene_2d(&sprites, frame);
+		if (target)
+			read_target(&sprites, &colour, target);
 		frame_bars(&sprites, frame);
 		if (query)
 		{

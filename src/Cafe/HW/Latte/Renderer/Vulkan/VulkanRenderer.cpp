@@ -1037,6 +1037,8 @@ VulkanRenderer::~VulkanRenderer()
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	if (m_ps5GpuTimes != VK_NULL_HANDLE)
 		vkDestroyQueryPool(m_logicalDevice, m_ps5GpuTimes, nullptr);
+	if (m_ps5PassTimes.pool != VK_NULL_HANDLE)
+		vkDestroyQueryPool(m_logicalDevice, m_ps5PassTimes.pool, nullptr);
 #endif
 
 	vkDestroyDescriptorSetLayout(m_logicalDevice, m_swapchainDescriptorSetLayout, nullptr);
@@ -2412,6 +2414,97 @@ void VulkanRenderer::PS5_ReadGpuTime(uint32 commandBufferIndex)
 	ps5::perf::g_gpuBusyNs.fetch_add((uint64)((double)(time[1] - from) * m_ps5TimestampNs), std::memory_order_relaxed);
 	m_ps5GpuBusyUntil = time[1];
 }
+
+// One picture now and then: a timestamp once the GPU has done all before a render pass, and one once it has done the pass.
+void VulkanRenderer::PS5_TimePass(bool begins)
+{
+	if (m_ps5PassTimes.state != PS5PassTimes::Recording || m_ps5PassTimes.used == PS5PassTimes::kQueries)
+		return;
+	if (begins)
+	{
+		if (m_ps5PassTimes.used + 2 > PS5PassTimes::kQueries)
+			return;
+		const CachedFBOVk* fbo = m_state.activeFBO;
+		PS5PassTimes::Pass pass{fbo->GetExtend()};
+		for (auto& color : fbo->colorBuffer)
+		{
+			if (!color.texture)
+				continue;
+			if (!pass.colors++)
+				pass.format = static_cast<LatteTextureViewVk*>(color.texture)->GetFormat();
+			pass.compressed += static_cast<LatteTextureVk*>(color.texture->baseTexture)->GetDefaultLayout() == VK_IMAGE_LAYOUT_GENERAL;
+		}
+		pass.depth = fbo->depthBuffer.texture != nullptr;
+		m_ps5PassTimes.passes.push_back(pass);
+	}
+	else if (m_ps5PassTimes.used % 2 == 0)
+		return; // its begin was not timed
+	vkCmdWriteTimestamp(m_state.currentCommandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, m_ps5PassTimes.pool, m_ps5PassTimes.used++);
+}
+
+// Between two pictures, with nothing recorded.
+void VulkanRenderer::PS5_NextPictureTimes()
+{
+	auto& times = m_ps5PassTimes;
+	if (m_ps5GpuTimes == VK_NULL_HANDLE)
+		return;
+	if (times.state == PS5PassTimes::Idle && ++times.pictures >= PS5PassTimes::kEvery)
+	{
+		times.pictures = 0;
+		if (times.pool == VK_NULL_HANDLE)
+		{
+			VkQueryPoolCreateInfo info{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+			info.queryType = VK_QUERY_TYPE_TIMESTAMP;
+			info.queryCount = PS5PassTimes::kQueries;
+			if (vkCreateQueryPool(m_logicalDevice, &info, nullptr, &times.pool) != VK_SUCCESS)
+			{
+				times.pool = VK_NULL_HANDLE;
+				return;
+			}
+		}
+		vkResetQueryPool(m_logicalDevice, times.pool, 0, PS5PassTimes::kQueries);
+		times.passes.clear();
+		times.used = 0;
+		times.state = PS5PassTimes::Recording;
+	}
+	else if (times.state == PS5PassTimes::Recording)
+	{
+		times.last = GetCurrentCommandBufferId();
+		times.state = PS5PassTimes::Waiting;
+	}
+	else if (times.state == PS5PassTimes::Waiting && HasCommandBufferFinished(times.last))
+	{
+		times.state = PS5PassTimes::Idle;
+		std::vector<uint64> at(times.used);
+		if (at.size() < 2 || at.size() != times.passes.size() * 2 ||
+			vkGetQueryPoolResults(m_logicalDevice, times.pool, 0, times.used, at.size() * sizeof(uint64), at.data(), sizeof(uint64), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
+			return;
+		struct Kind { PS5PassTimes::Pass pass; double ms; uint32 count; };
+		std::vector<Kind> kinds;
+		double all = 0.0;
+		for (size_t i = 0; i < times.passes.size(); ++i)
+		{
+			const PS5PassTimes::Pass& pass = times.passes[i];
+			const double ms = at[i * 2 + 1] > at[i * 2] ? (double)(at[i * 2 + 1] - at[i * 2]) * m_ps5TimestampNs / 1e6 : 0.0;
+			all += ms;
+			auto it = std::find_if(kinds.begin(), kinds.end(), [&](const Kind& k) { return k.pass == pass; });
+			if (it == kinds.end())
+				it = kinds.insert(kinds.end(), {pass, 0.0, 0});
+			it->ms += ms;
+			++it->count;
+		}
+		std::sort(kinds.begin(), kinds.end(), [](const Kind& a, const Kind& b) { return a.ms > b.ms; });
+		std::string line = fmt::format("[gpu] one picture: {} render passes, {:.2f} ms in them, {:.2f} ms from the first to the last;", times.passes.size(), all,
+			(double)(at.back() - at.front()) * m_ps5TimestampNs / 1e6);
+		for (size_t i = 0; i < std::min<size_t>(kinds.size(), 8); ++i)
+		{
+			const PS5PassTimes::Pass& p = kinds[i].pass;
+			line += fmt::format("{} {:.2f} ms {}x {}x{} ({} color{}, {} compressible{})", i ? "," : "", kinds[i].ms, kinds[i].count, p.size.width, p.size.height, p.colors,
+				p.colors ? fmt::format(", format {}", (uint32)p.format) : "", p.compressed, p.depth ? ", depth" : "");
+		}
+		cemuLog_log(LogType::Force, "{}", line);
+	}
+}
 #endif
 
 void VulkanRenderer::InitFirstCommandBuffer()
@@ -2638,27 +2731,6 @@ void VulkanRenderer::RequestSubmitSoon()
 {
 	m_submitThreshold = std::min(m_submitThreshold, m_recordedDrawcalls + 10);
 }
-
-#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-// PS5: Cemu sends a command buffer after 300 draws, or at the picture's end. A game that takes its time over them leaves
-// the GPU with nothing to do while they lie here, and pays for that when it waits for the GPU later in the picture
-// (GX2DrawDone, a texture read back). Fewer than 20 draws aren't worth a submission of their own. Only looks at the
-// last fence: what a finished command buffer frees and reads back stays where Cemu does it.
-bool VulkanRenderer::PS5_SubmitIfGpuIsDry()
-{
-	if (m_recordedDrawcalls < 20 || m_ps5Faulted)
-		return false;
-	if (m_commandBufferSyncIndex != m_commandBufferIndex)
-	{
-		const size_t last = (m_commandBufferIndex + m_commandBuffers.size() - 1) % m_commandBuffers.size();
-		if (vkGetFenceStatus(m_logicalDevice, m_cmdBufferFences[last]) != VK_SUCCESS)
-			return false;
-	}
-	ps5::perf::g_submitsToDryGpu.fetch_add(1, std::memory_order_relaxed);
-	SubmitCommandBuffer();
-	return true;
-}
-#endif
 
 // command buffer will be submitted when GPU has no more commands to process or when threshold is reached
 void VulkanRenderer::RequestSubmitOnIdle()
@@ -3541,10 +3613,6 @@ void VulkanRenderer::NotifyLatteCommandProcessorIdle()
 {
 	if (m_submitOnIdle)
 		SubmitCommandBuffer();
-#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-	else
-		PS5_SubmitIfGpuIsDry();
-#endif
 }
 
 void VulkanBenchmarkPrintResults();
@@ -3552,6 +3620,10 @@ void VulkanBenchmarkPrintResults();
 void VulkanRenderer::SwapBuffers(bool swapTV, bool swapDRC)
 {
 	SubmitCommandBuffer();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (swapTV)
+		PS5_NextPictureTimes();
+#endif
 
 	if (swapTV && IsSwapchainInfoValid(true))
 		SwapBuffer(true);
@@ -3809,6 +3881,9 @@ VkDescriptorSet VulkanRenderer::backbufferBlit_createDescriptorSet(VkDescriptorS
 	uint64 hash = 0;
 	hash += (uint64)view;
 	hash += (uint64)sampler;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	hash = std::rotl<uint64>(hash, 7) + (uint64)texViewVk->GetBaseImage()->GetDefaultLayout(); // PS5: it can change (PS5_ToLoopLayout)
+#endif
 
 	const auto it = m_backbufferBlitDescriptorSetCache.find(hash);
 	if (it != m_backbufferBlitDescriptorSetCache.cend())
@@ -4738,7 +4813,12 @@ VKRObjectRenderPass::VKRObjectRenderPass(AttachmentInfo_t& attachmentInfo, sint3
 		m_colorAttachmentFormat[i] = attachmentInfo.colorAttachment[i].format;
 
 		color_attachments_references[i].attachment = (uint32)attachments_descriptions.size();
-		color_attachments_references[i].layout = attachmentLayout;
+		VkImageLayout colorLayout = attachmentLayout;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (useAttachmentFeedbackLoop && attachmentInfo.colorAttachment[i].ps5Layout != VK_IMAGE_LAYOUT_UNDEFINED)
+			colorLayout = attachmentInfo.colorAttachment[i].ps5Layout;
+#endif
+		color_attachments_references[i].layout = colorLayout;
 
 		VkAttachmentDescription entry{};
 		entry.format = attachmentInfo.colorAttachment[i].format;
@@ -4747,8 +4827,8 @@ VKRObjectRenderPass::VKRObjectRenderPass(AttachmentInfo_t& attachmentInfo, sint3
 		entry.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 		entry.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
 		entry.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-		entry.initialLayout = attachmentLayout;
-		entry.finalLayout = attachmentLayout;
+		entry.initialLayout = colorLayout;
+		entry.finalLayout = colorLayout;
 		attachments_descriptions.emplace_back(entry);
 
 		numColorAttachments = i + 1;

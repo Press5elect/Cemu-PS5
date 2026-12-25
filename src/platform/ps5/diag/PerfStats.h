@@ -86,7 +86,6 @@ namespace ps5::perf
 	// ---- the counters
 
 	inline std::atomic<uint64_t> g_submits{0};
-	inline std::atomic<uint64_t> g_submitsToDryGpu{0}; // those of them made early, because the GPU had nothing left to do
 	inline std::atomic<uint64_t> g_gpuBusyNs{0}; // the GPU had work, by its own clock (0: it doesn't tell)
 	inline std::atomic<uint64_t> g_audioUnderruns{0};
 
@@ -217,7 +216,7 @@ namespace ps5::perf
 
 	struct Snapshot
 	{
-		uint64_t at = 0, pictures = 0, submits = 0, submitsToDry = 0, underruns = 0, gpuBusy = 0;
+		uint64_t at = 0, pictures = 0, submits = 0, underruns = 0, gpuBusy = 0;
 		std::array<uint64_t, kWaits> waits{};
 		std::array<uint64_t, 3> idle{};
 	};
@@ -227,7 +226,6 @@ namespace ps5::perf
 		s.at = NowNs();
 		s.pictures = g_pictures.load(std::memory_order_relaxed);
 		s.submits = g_submits.load(std::memory_order_relaxed);
-		s.submitsToDry = g_submitsToDryGpu.load(std::memory_order_relaxed);
 		s.gpuBusy = g_gpuBusyNs.load(std::memory_order_relaxed);
 		s.underruns = g_audioUnderruns.load(std::memory_order_relaxed);
 		for (size_t i = 0; i < kWaits; ++i)
@@ -348,11 +346,6 @@ namespace ps5::perf
 		const uint64_t pictures = to.pictures - from.pictures;
 		std::snprintf(text, sizeof(text), "; %.1f submits a picture", pictures ? static_cast<double>(to.submits - from.submits) / static_cast<double>(pictures) : 0.0);
 		out += text;
-		if (pictures && to.submitsToDry > from.submitsToDry)
-		{
-			std::snprintf(text, sizeof(text), "; %.1f of them early, for a GPU that had nothing left", static_cast<double>(to.submitsToDry - from.submitsToDry) / static_cast<double>(pictures));
-			out += text;
-		}
 		std::snprintf(text, sizeof(text), "; the Wii U's cores are busy %.0f / %.0f / %.0f%%", 100.0 - share(from.idle[0], to.idle[0]),
 					  100.0 - share(from.idle[1], to.idle[1]), 100.0 - share(from.idle[2], to.idle[2]));
 		return out + text;

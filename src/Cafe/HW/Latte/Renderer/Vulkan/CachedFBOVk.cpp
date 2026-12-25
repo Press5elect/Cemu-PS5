@@ -26,6 +26,9 @@ VKRObjectRenderPass* CachedFBOVk::PS5_CreateRenderPass(bool depthReadOnly)
 		auto viewObj = textureViewVk->GetIdentityView();
 		attachmentInfo.colorAttachment[i].viewObj = viewObj;
 		attachmentInfo.colorAttachment[i].format = textureViewVk->GetFormat();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		attachmentInfo.colorAttachment[i].ps5Layout = textureViewVk->GetBaseImage()->GetDefaultLayout();
+#endif
 	}
 
 	// setup depth attachment
@@ -37,7 +40,7 @@ VKRObjectRenderPass* CachedFBOVk::PS5_CreateRenderPass(bool depthReadOnly)
 		attachmentInfo.depthAttachment.format = depthTexVk->GetFormat();
 		attachmentInfo.depthAttachment.hasStencil = depthTexVk->baseTexture->hasStencil;
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-		m_ps5DepthLayout = attachmentInfo.depthAttachment.ps5Layout = depthTexVk->GetBaseImage()->GetDefaultLayout();
+		attachmentInfo.depthAttachment.ps5Layout = depthTexVk->GetBaseImage()->GetDefaultLayout();
 		attachmentInfo.depthAttachment.ps5ReadOnly = depthReadOnly;
 #endif
 	}
@@ -48,6 +51,7 @@ VKRObjectRenderPass* CachedFBOVk::PS5_CreateRenderPass(bool depthReadOnly)
 	}
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	m_ps5Layouts = PS5_Layouts();
 	return new VKRObjectRenderPass(attachmentInfo);
 #else
 	m_vkrObjRenderPass = new VKRObjectRenderPass(attachmentInfo);
@@ -55,9 +59,19 @@ VKRObjectRenderPass* CachedFBOVk::PS5_CreateRenderPass(bool depthReadOnly)
 }
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-void CachedFBOVk::PS5_FollowDepthLayout()
+std::array<VkImageLayout, 9> CachedFBOVk::PS5_Layouts() const
 {
-	if (!depthBuffer.texture || static_cast<LatteTextureVk*>(depthBuffer.texture->baseTexture)->GetDefaultLayout() == m_ps5DepthLayout)
+	auto of = [](const LatteTextureView* view) { return view ? static_cast<LatteTextureVk*>(view->baseTexture)->GetDefaultLayout() : VK_IMAGE_LAYOUT_UNDEFINED; };
+	std::array<VkImageLayout, 9> layouts;
+	for (size_t i = 0; i < 8; ++i)
+		layouts[i] = of(colorBuffer[i].texture);
+	layouts[8] = of(depthBuffer.texture);
+	return layouts;
+}
+
+void CachedFBOVk::PS5_FollowLayouts()
+{
+	if (PS5_Layouts() == m_ps5Layouts)
 		return;
 	// the pipelines stay: a render pass that differs in its layouts alone is compatible
 	auto vkr = VulkanRenderer::GetInstance();

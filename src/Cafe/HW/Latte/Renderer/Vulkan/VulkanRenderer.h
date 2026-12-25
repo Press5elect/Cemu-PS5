@@ -293,6 +293,7 @@ public:
 	void PS5_SetFaulted() { m_ps5Faulted = true; }
 	bool PS5_Faulted() const { return m_ps5Faulted; }
 	bool PS5_HasStoreOpNone() const { return m_featureControl.deviceExtensions.ps5_load_store_op_none; }
+	void PS5_ToLoopLayout(class LatteTextureVk* texture, const char* why);
 #endif
 
 	void WaitDeviceIdle() const { vkDeviceWaitIdle(m_logicalDevice); }
@@ -316,9 +317,6 @@ public:
 	void SubmitCommandBuffer(VkSemaphore signalSemaphore = VK_NULL_HANDLE, VkSemaphore waitSemaphore = VK_NULL_HANDLE);
 	void RequestSubmitSoon();
 	void RequestSubmitOnIdle();
-#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-	bool PS5_SubmitIfGpuIsDry(); // PS5: sends the draws recorded so far when the GPU has finished all it was given
-#endif
 
 	// command buffer synchronization
 	uint64 GetCurrentCommandBufferId() const;
@@ -659,7 +657,7 @@ private:
 	void draw_handleSpecialState5();
 	bool draw_handleRECTFallback(uint32& count, MPTR& indexDataMPTR, LatteIndexType& indexType);
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-	bool PS5_MoveDepthLoop(PipelineInfo* pipelineInfo);
+	bool PS5_MoveLoops(PipelineInfo* pipelineInfo);
 	bool m_ps5DepthReadPass{false}; // PS5: the draws' render pass was begun as one that only reads its depth buffer
 
 	// PS5: how long the GPU works, for the boot log's "perf:" lines: a timestamp at each command buffer's start and end
@@ -671,6 +669,26 @@ private:
 	double m_ps5TimestampNs{0.0};
 	uint64 m_ps5GpuBusyUntil{0}; // the last end read, in timestamps
 	bool m_ps5HostQueryReset{false};
+	// PS5: what the GPU's time goes to, for the boot log: one picture in kEvery, a time before and after each render pass
+	struct PS5PassTimes
+	{
+		static constexpr uint32 kQueries = 2048, kEvery = 1200;
+		struct Pass
+		{
+			VkExtent2D size;
+			VkFormat format = VK_FORMAT_UNDEFINED; // the first color buffer's
+			uint32 colors = 0, compressed = 0;
+			bool depth = false;
+			bool operator==(const Pass& o) const { return size.width == o.size.width && size.height == o.size.height && format == o.format && colors == o.colors && compressed == o.compressed && depth == o.depth; }
+		};
+		enum { Idle, Recording, Waiting } state = Idle;
+		VkQueryPool pool = VK_NULL_HANDLE;
+		uint32 pictures = 0, used = 0;
+		uint64 last = 0; // the command buffer the picture ended in
+		std::vector<Pass> passes;
+	} m_ps5PassTimes;
+	void PS5_TimePass(bool begins);
+	void PS5_NextPictureTimes();
 	uint32 m_ps5AfterIdle{0}; // PS5: command buffers still to be submitted early (WaitForNextFinishedCommandBuffer)
 #endif
 

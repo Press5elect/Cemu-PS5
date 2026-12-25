@@ -912,6 +912,7 @@ void LatteRenderTarget_getScreenImageArea(sint32* x, sint32* y, sint32* width, s
 }
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/HW/Latte/Core/LoadingScreenPS5.h"
 // PS5: the frontend sees each picture as it goes to the screen (the game session's first frame and frame
 // count, the graphics test's capture) and draws its own overlay after Cemu's (the in-game menu);
 // src/platform/ps5/frontend/GameSession.cpp and ps5/tests/guest/host set them
@@ -1131,6 +1132,8 @@ void LatteRenderTarget_copyToBackbuffer(LatteTextureView* textureView, bool isPa
 	nn::erreula::render(!isPadView);
 	LatteOverlay_render(isPadView);
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (!isPadView)
+		LatteShaderCache_ps5OverPicture();
 	if (g_ps5OverlayHook) // PS5: the frontend's overlay, over Cemu's
 		g_ps5OverlayHook(isPadView);
 #endif
@@ -1198,6 +1201,7 @@ static void PS5_FinishComposite(bool paused)
 	swkbd_render(true);
 	nn::erreula::render(true);
 	LatteOverlay_render(false);
+	LatteShaderCache_ps5OverPicture();
 	if (g_ps5OverlayHook)
 		g_ps5OverlayHook(false);
 	g_renderer->ImguiEnd();

@@ -68,15 +68,28 @@ LatteTextureVk::LatteTextureVk(class VulkanRenderer* vkRenderer, Latte::E_DIM di
 			imageInfo.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	VkImageFormatListCreateInfo ps5FormatList{VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO};
+#endif
 	if (m_vkr->UseAttachmentFeedbackLoop() && (imageInfo.usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) != 0)
 	{
 		imageInfo.usage |= VK_IMAGE_USAGE_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT;
 		m_defaultLayout = VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 		// PS5: a depth buffer stays in the general layout, where the driver keeps it compressed (the GPU then
-		// also rejects hidden tiles early), until a draw reads what it writes (VulkanRenderer::PS5_MoveDepthLoop)
+		// also rejects hidden tiles early), until a draw reads what it writes (VulkanRenderer::PS5_MoveLoops)
 		if (isDepth)
 			m_defaultLayout = VK_IMAGE_LAYOUT_GENERAL;
+		// So does a color buffer, from the size the driver compresses at. It only does so if it knows the formats of the
+		// views: Cemu's are of the texture's own format (LatteTexture_CanTextureBeRepresentedAsView). A view in
+		// another one would first move the texture to the feedback loop layout (LatteTextureViewVk)
+		else if (dim == Latte::E_DIM::DIM_2D && imageInfo.extent.width * imageInfo.extent.height > 512 * 512)
+		{
+			m_defaultLayout = VK_IMAGE_LAYOUT_GENERAL;
+			ps5FormatList.viewFormatCount = 1;
+			ps5FormatList.pViewFormats = &imageInfo.format;
+			imageInfo.pNext = &ps5FormatList;
+		}
 #endif
 	}
 

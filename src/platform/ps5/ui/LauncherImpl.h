@@ -169,6 +169,7 @@ namespace ps5::ui
 		Tab startedFrom = Tab::Home;
 		char startingName[160] = "";
 		float startingTime = 0.f;
+		float leavingTime = -1.f; // since the title was handed to the host; negative before
 		uint64_t startingTitle = 0;	   // not yet handed to the host: its shader caches are looked for first
 
 		float time = 0.f;
@@ -200,6 +201,7 @@ namespace ps5::ui
 		void DrawToast(float dt);
 		void DrawSplash();
 		void DrawStarting();
+		void DrawStartingScreen();
 		void DrawMessage();
 		void PrepareLogo();
 		void UploadLogo();

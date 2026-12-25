@@ -562,7 +562,16 @@ static bool PlayShots(const Harness& base)
 		h.Press(kDown); // its Play
 		h.Press(kCross);
 		h.Step(0);
+		h.Step(0);
+		h.Step(0, true, "home-starting-in.png"); // it comes up over the launcher
+		for (int i = 0; i < 12; ++i)
+			h.Step(0);
 		h.Step(0, true, "home-starting.png"); // "Starting...", the game's name
+		check(h.launch.requested != 0 && !h.launcher.Left(), "the launcher stays while Starting is shown");
+		int out = 0;
+		for (; out < 60 && !h.launcher.Left(); ++out)
+			h.Step(0);
+		check(out > 5 && out < 30, "Starting goes out, then the launcher can end");
 		played = h.launch.requested;
 		std::vector<LibraryEntry> entries;
 		h.library->Snapshot(entries);
@@ -596,8 +605,10 @@ static bool PlayShots(const Harness& base)
 			c.status.stage = CacheDownloadStage::Downloading;
 			c.status.bytes = 30700789;
 			c.status.progress = 0.4f;
-			h.Step(0);
+			for (int i = 0; i < 14; ++i)
+				h.Step(0);
 			h.Step(0, true, "home-starting-caches.png");
+			check(!h.launcher.Left(), "the launcher stays while the shader caches come");
 			c.status.stage = CacheDownloadStage::Installing;
 			h.Press(kCircle);
 			check(h.launch.requested == 0 && c.cancels == 0, "installing is not cut short");
@@ -765,6 +776,32 @@ static bool PlayShots(const Harness& base)
 		view.picture = boot.id;
 		view.doing = "";
 		shot("loading-done.png");
+		view.into = 0.35f;
+		shot("loading-into-1.png");
+		view.into = 0.55f;
+		shot("loading-into-2.png");
+		view.into = 1.f;
+		shot("loading-into-3.png");
+		view.into = 0.f;
+		view.shown = 0.4f;
+		shot("loading-fades-in.png");
+		// over the game's first picture, and without a boot picture
+		Image gamePicture;
+		std::vector<uint8_t> gameFile;
+		Texture game;
+		if (LoadFile(h.resources + "/ui/game-picture.png", gameFile) && DecodePng(gameFile.data(), gameFile.size(), gamePicture))
+			game = h.textures.Create(gamePicture);
+		for (const bool with : {true, false})
+		{
+			h.custom = [&](ImDrawList* dl) {
+				const float w = static_cast<float>(h.width), y = static_cast<float>(h.height);
+				if (game.Valid())
+					dl->AddImage(game.id, ImVec2(0, 0), ImVec2(w, y));
+				DrawBootPicture(dl, w, y, with ? boot.id : nullptr, false, 0.5f);
+			};
+			h.Step(0);
+			h.Step(0, true, with ? "loading-over-game.png" : "loading-over-game-none.png");
+		}
 		h.Close();
 	}
 	{

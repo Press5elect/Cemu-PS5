@@ -119,6 +119,16 @@ namespace ps5::ui
 		return m->tab;
 	}
 
+	namespace
+	{
+		constexpr float kStartingIn = 0.2f, kStartingStays = 0.35f, kStartingOut = 0.2f; // the Starting screen, in seconds
+	}
+
+	bool Launcher::Left() const
+	{
+		return m->leavingTime >= kStartingOut;
+	}
+
 	bool Launcher::Starting() const
 	{
 		return m->starting;
@@ -319,6 +329,7 @@ namespace ps5::ui
 		startingTitle = entry->titleId;
 		startedFrom = tab;
 		startingTime = 0.f;
+		leavingTime = -1.f;
 		std::snprintf(startingName, sizeof(startingName), "%s", entry->name.c_str());
 		if (!env.shaderCaches || !env.shaderCaches->DownloadBeforeStart(startingTitle))
 			HandToHost();
@@ -332,6 +343,8 @@ namespace ps5::ui
 			starting = false;
 			ShowToast(why);
 		}
+		else
+			leavingTime = std::min(0.f, startingTime - kStartingStays);
 		startingTitle = 0;
 	}
 
@@ -837,15 +850,30 @@ namespace ps5::ui
 	}
 
 	// Play taken: the launcher's last frames, until the host ends it and the game's renderer takes the
-	// display (Cemu's own shader-loading screen follows when the game has a shader cache).
+	// display (the loading screen follows). It comes up over the screen it was asked on, and goes out to the
+	// black between the two.
 	void Launcher::Impl::DrawStarting()
 	{
 		if (!starting)
 			return;
+		const int first = ctx.dl->VtxBuffer.Size;
+		DrawStartingScreen();
+		const float in = std::clamp(startingTime / kStartingIn, 0.f, 1.f);
+		if (in < 1.f)
+			for (int i = first; i < ctx.dl->VtxBuffer.Size; ++i)
+				ctx.dl->VtxBuffer[i].col = Fade(ctx.dl->VtxBuffer[i].col, in);
+		if (!startingTitle)
+			leavingTime += frameDt;
+		if (leavingTime > 0.f)
+			ctx.dl->AddRectFilled(ImVec2(0, 0), ImVec2(theme.OutputW(), theme.OutputH()), Fade(IM_COL32(0, 0, 0, 255), std::min(leavingTime / kStartingOut, 1.f)));
+	}
+
+	void Launcher::Impl::DrawStartingScreen()
+	{
 		startingTime += frameDt;
 		const Palette& p = theme.colours;
 		ImDrawList* dl = ctx.dl;
-		const float a = 1.f; // at once: the host shows two frames of it before the launcher closes
+		const float a = 1.f;
 		dl->AddRectFilled(ImVec2(0, 0), ImVec2(theme.OutputW(), theme.OutputH()), Fade(p.secondary, a));
 		const LibraryEntry* game = Selected();
 		if (game && game->name != startingName)

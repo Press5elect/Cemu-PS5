@@ -9,8 +9,9 @@
 #
 # The graphics test program is made a title with a boot picture (orange above, blue below, a white corner at the top
 # left) and played twice (cemu-guest-host --play, --loading-out): the second start finds stored shaders and pipelines.
-# Each time the last loading screen before the title's first picture must hold the boot picture the right way up, and
-# the title's name in letters under it.
+# Each time a loading screen must hold the boot picture the right way up and the title's name in letters under it; after
+# it the boot picture must fill the whole screen, with sizes between the two on the way; and it must be gone over the
+# title's own pictures, by way of a mixture of both.
 import argparse
 import importlib.util
 import shutil
@@ -42,6 +43,32 @@ def look(path):
     return "" if high - low > 90 else f"no name under the picture ({low} to {high})"
 
 
+def filled(path):
+    """whether the boot picture fills the screen"""
+    picture = Image.open(path).convert("RGB")
+    return all(near(picture.getpixel(at), color) for at, color in (((20, 20), WHITE), ((1900, 20), ORANGE), ((20, 1060), BLUE), ((1900, 1060), BLUE)))
+
+
+def way(shown):
+    """What is wrong with the way into the title, or nothing"""
+    screens = [n for n, path in enumerate(shown) if not look(path)]
+    if not screens:
+        return f"no whole loading screen; the last picture: {look(shown[-1])}"
+    whole = [n for n, path in enumerate(shown) if filled(path)]
+    if not whole or whole[0] < screens[-1]:
+        return "the boot picture never fills the screen after it"
+    corner = lambda n: Image.open(shown[n]).convert("RGB").getpixel((1900, 20))
+    dim = [n for n in range(screens[-1] + 1, whole[0]) if not near(corner(n), corner(screens[-1])) and not near(corner(n), ORANGE)]
+    if not dim:
+        return "it does not grow: nothing between the loading screen and the whole picture"
+    after = [corner(n) for n in range(whole[-1] + 1, len(shown))]
+    if not after or near(after[-1], ORANGE):
+        return "the title's own picture never comes"
+    if near(after[0], after[-1]):
+        return "no mixture of the boot picture and the title's"
+    return ""
+
+
 def main():
     ap = argparse.ArgumentParser(description="Cemu-PS5 loading screen test")
     ap.add_argument("work", type=Path)
@@ -65,10 +92,10 @@ def main():
         log = work / f"{start}.log"
         with open(log, "w") as out:
             code = subprocess.run([a.host.resolve(), "--rpx", a.rpx.resolve(), "--output", "1920x1080", "--games", work / "games",
-                                   "--play", "1", "--work", work / "cemu", "--loading-out", work / start],
+                                   "--play", "6", "--work", work / "cemu", "--loading-out", work / start],
                                   stdout=out, stderr=subprocess.STDOUT, timeout=120).returncode
         shown = sorted(work.glob(f"{start}-*.png"), key=lambda p: int(p.stem.split("-")[-1]))
-        wrong = f"status {code}" if code else look(shown[-1]) if shown else "no loading screen"
+        wrong = f"status {code}" if code else way(shown) if shown else "no loading screen"
         failed += bool(wrong)
         print(f"loading screen: {start} start: {len(shown)} pictures: {wrong + ': FAILED' if wrong else 'passed'} ({log})")
     return 1 if failed else 0

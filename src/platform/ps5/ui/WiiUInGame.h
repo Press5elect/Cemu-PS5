@@ -23,8 +23,12 @@ namespace ps5::ui
 		bool lastLineFirst = false;	   // how the picture's lines are stored
 		float time = 0.f;			   // seconds, for the shapes behind
 		bool reducedMotion = false;
+		float shown = 1.f; // it fades in from black, 0 to 1
+		float into = 0.f;  // all is loaded: the picture grows to the whole screen, 0 to 1
 	};
 	void DrawLoadingScreen(ImDrawList* dl, ImFont* text, ImFont* large, float width, float height, const LoadingView& view);
+	// The last of that screen over the game's first pictures: the picture on the whole screen, or black without one.
+	void DrawBootPicture(ImDrawList* dl, float width, float height, ImTextureID picture, bool lastLineFirst, float alpha);
 
 	void DrawWiiUInGameMenu(ImDrawList* dl, ImFont* text, ImFont* large, float width, float height, const InGameMenu::View& view);
 	void DrawWiiUInGameMessage(ImDrawList* dl, ImFont* text, float width, float height, const char* message, float left);

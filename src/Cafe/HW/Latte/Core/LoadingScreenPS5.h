@@ -15,7 +15,7 @@ struct PS5LoadingScreen
 		LoadingShaders,
 		CompilingShaders,
 		LoadingPipelines,
-		Done, // the last picture before the title's own first one
+		Done, // the pictures before the title's own first one
 	};
 	Stage stage = Stage::Done;
 	uint32 loaded = 0, total = 0;
@@ -26,6 +26,10 @@ struct PS5LoadingScreen
 struct PS5LoadingHook
 {
 	void (*prepare)(int height); // before the ImGui frame, so that its letters are there from the first picture
-	void (*draw)(const PS5LoadingScreen& screen);
+	bool (*draw)(const PS5LoadingScreen& screen); // whether it is moving: soon again, please; when all is loaded, before the title goes on
+	void (*over)(ImTextureID picture); // over the title's first pictures on the TV: the way into them
 };
 extern PS5LoadingHook g_ps5LoadingHook;
+
+// The loading screen's `over`, in the TV's ImGui frame (LatteRenderTarget.cpp).
+void LatteShaderCache_ps5OverPicture();

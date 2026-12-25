@@ -1388,40 +1388,53 @@ static bool PS5_WritesDepth(const LatteContextRegister& lcr, bool hasStencil)
 		(control.get_STENCIL_FAIL_B() != KEEP || control.get_STENCIL_ZFAIL_B() != KEEP || control.get_STENCIL_ZPASS_B() != KEEP);
 }
 
-// PS5: depth buffers are in the general layout, where the driver keeps them compressed (LatteTextureVk). A draw that
-// reads the depth buffer it writes can't have that: the texture moves to the feedback loop layout, for good, and the
-// descriptor sets that name it are made anew. Returns whether the draw's own (m_state) are new ones.
-bool VulkanRenderer::PS5_MoveDepthLoop(PipelineInfo* pipelineInfo)
+// PS5: render targets are in the general layout, where the driver keeps them compressed (LatteTextureVk). What needs them
+// as they are moves the texture to the feedback loop layout for good; the descriptor sets that name it are made anew.
+void VulkanRenderer::PS5_ToLoopLayout(LatteTextureVk* texture, const char* why)
 {
-	LatteTextureView* const view = m_state.activeFBO->depthBuffer.texture;
-	if (!view || !UseAttachmentFeedbackLoop() || !PS5_WritesDepth(LatteGPUState.contextNew, view->baseTexture->hasStencil))
-		return false;
-	auto* const depth = static_cast<LatteTextureVk*>(view->baseTexture);
-	if (depth->GetDefaultLayout() != VK_IMAGE_LAYOUT_GENERAL)
-		return false;
-	auto reads = [depth](const VkDescriptorSetInfo* ds) {
-		return ds && std::find(ds->list_fboCandidates.begin(), ds->list_fboCandidates.end(), depth) != ds->list_fboCandidates.end();
-	};
-	if (!reads(m_state.activeVertexDS) && !reads(m_state.activeGeometryDS) && !reads(m_state.activePixelDS))
-		return false;
-
-	cemuLog_log(LogType::Force, "[depth] {}x{} (format {}) is read by a draw that writes it: uncompressed from now on", depth->width, depth->height, (uint32)depth->GetFormat());
+	if (static int s_told = 0; s_told < 60 && ++s_told)
+		cemuLog_log(LogType::Force, "[{}] {}x{} (format {}) {}: uncompressed from now on", texture->isDepth ? "depth" : "color", texture->width, texture->height, (uint32)texture->GetFormat(), why);
 	draw_endRenderPass();
 	constexpr uint32 ANY_USE = ANY_TRANSFER | IMAGE_READ | IMAGE_WRITE;
-	for (uint32 mip = 0; mip < depth->PS5_LayoutMips(); ++mip)
+	for (uint32 mip = 0; mip < texture->PS5_LayoutMips(); ++mip)
 	{
-		for (uint32 layer = 0; layer < depth->PS5_LayoutLayers(); ++layer)
+		for (uint32 layer = 0; layer < texture->PS5_LayoutLayers(); ++layer)
 		{
-			VkImageSubresourceLayers part{depth->GetImageAspect(), mip, layer, 1};
-			barrier_image<ANY_USE, ANY_USE>(depth, part, VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT);
+			VkImageSubresourceLayers part{texture->GetImageAspect(), mip, layer, 1};
+			barrier_image<ANY_USE, ANY_USE>(texture, part, VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT);
 		}
 	}
-	depth->PS5_SetDefaultLayout(VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT);
-	surfaceCopy_notifyTextureRelease(depth); // its copies' descriptor sets name the old layout too
-	for (auto& it : depth->views)
+	texture->PS5_SetDefaultLayout(VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT);
+	surfaceCopy_notifyTextureRelease(texture); // its copies' descriptor sets name the old layout too
+	for (auto& it : texture->views)
 		static_cast<LatteTextureViewVk*>(it)->PS5_DropDescriptorSets();
-	draw_prepareDescriptorSets(pipelineInfo, m_state.activeVertexDS, m_state.activePixelDS, m_state.activeGeometryDS);
-	return true;
+}
+
+// PS5: a draw that reads a render target it writes can't have it compressed. Returns whether the draw's own sets
+// (m_state) are new ones.
+bool VulkanRenderer::PS5_MoveLoops(PipelineInfo* pipelineInfo)
+{
+	if (!UseAttachmentFeedbackLoop())
+		return false;
+	auto reads = [](const VkDescriptorSetInfo* ds, const LatteTextureVk* texture) {
+		return ds && std::find(ds->list_fboCandidates.begin(), ds->list_fboCandidates.end(), texture) != ds->list_fboCandidates.end();
+	};
+	auto move = [&](LatteTextureView* view) {
+		auto* const texture = view ? static_cast<LatteTextureVk*>(view->baseTexture) : nullptr;
+		if (!texture || texture->GetDefaultLayout() != VK_IMAGE_LAYOUT_GENERAL ||
+			(!reads(m_state.activeVertexDS, texture) && !reads(m_state.activeGeometryDS, texture) && !reads(m_state.activePixelDS, texture)))
+			return false;
+		PS5_ToLoopLayout(texture, "is read by a draw that writes it");
+		draw_prepareDescriptorSets(pipelineInfo, m_state.activeVertexDS, m_state.activePixelDS, m_state.activeGeometryDS);
+		return true;
+	};
+	bool moved = false;
+	for (auto& color : m_state.activeFBO->colorBuffer)
+		moved |= move(color.texture);
+	LatteTextureView* const depth = m_state.activeFBO->depthBuffer.texture;
+	if (depth && PS5_WritesDepth(LatteGPUState.contextNew, depth->baseTexture->hasStencil))
+		moved |= move(depth);
+	return moved;
 }
 #endif
 
@@ -1453,7 +1466,8 @@ void VulkanRenderer::draw_setRenderPass()
 	}
 	if (ps5Depth && m_state.activeRenderpassFBO == fboVk && (m_ps5DepthReadPass ? ps5WritesDepth : ps5ReadsDepth))
 		draw_endRenderPass();
-	fboVk->PS5_FollowDepthLayout();
+	if (m_state.activeRenderpassFBO != fboVk) // a texture that moves ends the pass
+		fboVk->PS5_FollowLayouts();
 	const bool ps5ReadPass = ps5Depth && ps5ReadsDepth; // of a pass that begins here
 	auto vkObjRenderPass = ps5ReadPass ? fboVk->PS5_GetDepthReadPassObj() : fboVk->GetRenderPassObj();
 #else
@@ -1484,6 +1498,9 @@ void VulkanRenderer::draw_setRenderPass()
 	m_ps5DepthReadPass = ps5ReadPass;
 #endif
 	sync_RenderPassLoadTextures(fboVk);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	PS5_TimePass(true);
+#endif
 
 	if (m_featureControl.deviceExtensions.dynamic_rendering)
 	{
@@ -1526,6 +1543,9 @@ void VulkanRenderer::draw_endRenderPass()
 		vkCmdEndRenderingKHR(m_state.currentCommandBuffer);
 	else
 		vkCmdEndRenderPass(m_state.currentCommandBuffer);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	PS5_TimePass(false);
+#endif
 	sync_RenderPassStoreTextures(m_state.activeRenderpassFBO);
 	m_state.activeRenderpassFBO = nullptr;
 }
@@ -1855,7 +1875,7 @@ void VulkanRenderer::draw_execute_first(uint32 baseVertex, uint32 baseInstance, 
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	m_state.ps5SequenceSetUp = true;
-	if (PS5_MoveDepthLoop(pipeline_info)) [[unlikely]]
+	if (PS5_MoveLoops(pipeline_info)) [[unlikely]]
 	{
 		vertexDS = m_state.activeVertexDS;
 		pixelDS = m_state.activePixelDS;
@@ -2043,7 +2063,7 @@ void VulkanRenderer::draw_execute_continued(uint32 baseVertex, uint32 baseInstan
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	if (m_state.descriptorSetsChanged && m_state.activeVertexDS)
-		PS5_MoveDepthLoop(pipeline_info); // the sets are taken from m_state below
+		PS5_MoveLoops(pipeline_info); // the sets are taken from m_state below
 #endif
 	VkDescriptorSetInfo *vertexDS = nullptr, *pixelDS = nullptr, *geometryDS = nullptr;
 	if (m_state.activeVertexDS)
@@ -2253,10 +2273,6 @@ void VulkanRenderer::draw_endSequence()
 	{
 		SubmitCommandBuffer();
 	}
-#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-	else if (m_recordedDrawcalls % 20 == 0)
-		PS5_SubmitIfGpuIsDry();
-#endif
 }
 
 void VulkanRenderer::debug_genericBarrier()

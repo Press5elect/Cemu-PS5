@@ -164,6 +164,9 @@ public:
 		VKRObjectTextureView* viewObj{};
 		bool isPresent{};
 		VkFormat format; // todo - we dont need to track isPresent or viewObj, we can just compare this with VK_FORMAT_UNDEFINED
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		VkImageLayout ps5Layout{VK_IMAGE_LAYOUT_UNDEFINED}; // PS5: the texture's own (UNDEFINED: the feedback loop's)
+#endif
 	};
 
 	struct AttachmentEntryDepth_t

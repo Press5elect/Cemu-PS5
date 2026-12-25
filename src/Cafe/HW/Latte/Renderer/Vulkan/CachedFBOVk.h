@@ -52,7 +52,7 @@ public:
 	[[nodiscard]] const VkExtent2D& GetExtend() const { return m_extend;}
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-	void PS5_FollowDepthLayout(); // PS5: a new render pass once the depth texture's layout changed (outside a pass)
+	void PS5_FollowLayouts(); // PS5: a new render pass once a texture's layout changed (outside a pass)
 	VKRObjectRenderPass* PS5_GetDepthReadPassObj(); // PS5: the render pass for draws that read the depth buffer and don't write it
 #endif
 
@@ -102,7 +102,8 @@ private:
 
 	VkExtent2D m_extend;
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-	VkImageLayout m_ps5DepthLayout{VK_IMAGE_LAYOUT_UNDEFINED}; // PS5: the render pass's
+	std::array<VkImageLayout, 9> PS5_Layouts() const; // the color buffers', then the depth buffer's
+	std::array<VkImageLayout, 9> m_ps5Layouts{}; // those the render pass was made with
 	VKRObjectRenderPass* m_ps5DepthReadPass{}; // PS5: made at its first use
 #endif
 

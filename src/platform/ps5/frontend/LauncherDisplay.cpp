@@ -233,8 +233,8 @@ namespace
 	std::atomic<bool> s_quit{false};
 	int s_width = 3840, s_height = 2160; // the output size PrepareDisplay set
 
-	// Play: the title asked for. The launcher's loop ends a few frames later (the "Starting" screen
-	// shown), and App.cpp runs the game.
+	// Play: the title asked for. The launcher's loop ends once the "Starting" screen has gone out
+	// (Launcher::Left), and App.cpp runs the game.
 	class GameLaunch final : public ps5::ui::ILaunchRequest
 	{
 	public:
@@ -437,13 +437,12 @@ namespace ps5::frontend
 			const double limit = options.seconds > 0 && options.firstShow ? static_cast<double>(options.seconds) : 0.0;
 			bool selfTestPending = options.selfTest && options.firstShow;
 			const bool screenshot = options.screenshot && options.firstShow;
-			int startingFrames = 0; // frames shown since Play was taken (the "Starting" screen)
 			bool captured = false;
 			for (;;)
 			{
 				const auto now = Clock::now();
 				const double seconds = std::chrono::duration<double>(now - start).count();
-				const bool ending = s_quit.load() || (limit > 0 && seconds >= limit) || (launch.Pending() && startingFrames >= 2);
+				const bool ending = s_quit.load() || (limit > 0 && seconds >= limit) || (launch.Pending() && launcher.Left());
 				const double ms = std::chrono::duration<double, std::milli>(now - last).count();
 				last = now;
 				const float dt = static_cast<float>(std::clamp(ms / 1000.0, 0.0, 0.1));
@@ -485,8 +484,6 @@ namespace ps5::frontend
 				launcher.Frame(input, dt, ImGui::GetBackgroundDrawList());
 				CemuPS5RendererAccess::BeginImguiPass(vk);
 				static_cast<Renderer&>(vk).ImguiEnd();
-				if (launch.Pending())
-					++startingFrames;
 				if (ending && screenshot)
 					captured = CemuPS5RendererAccess::CaptureFrame(vk);
 				vk.SwapBuffers(true, false);

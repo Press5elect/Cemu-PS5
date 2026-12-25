@@ -46,7 +46,8 @@
 # Then a depth buffer the scene reads as a texture (scene=depth), and one read by a draw that writes it (loop=1),
 # on every host: expected/gfx-depth.png and gfx-depth-loop.png, made with Cemu's own way (the feedback loop layout
 # for every depth buffer, no compression on the console), with Khronos' validation layer silent when it is installed;
-# only the second may give the compression up. And the stored pipelines: at a second start each is the very one the
+# only the second may give the compression up. The same of the colour buffer (scene=2d with target=1 to 3:
+# expected/gfx-target-N.png). And the stored pipelines: at a second start each is the very one the
 # scene asks for, those with other vertex offsets too.
 #
 # Then the FSR1 upscale filter (needs NumPy): what a larger TV shows against AMD's definition, worked out here.
@@ -295,6 +296,38 @@ def depth_buffers(host, rpx, work, expected):
                   f"{len(messages) if HAVE_LAYER else 'no'} validation {'messages' if HAVE_LAYER else 'layer'}: {'passed' if ok else 'FAILED'} ({log})")
             break
     return failed
+
+
+def color_buffers(host, rpx, work, expected):
+    """scene=2d with target=1 to 3: the colour buffer read as a texture by a draw that writes it, as another format, and
+    as its sRGB twin in a pass of its own. The reference pictures are of Cemu with every texture in the feedback loop
+    layout. Only the first may make a texture leave the layout the driver compresses. Its picture gets three tries,
+    and VUID-vkCmdPipelineBarrier-None-07889 is left out, Cemu's own barrier in a loop (as depth_buffers says)"""
+    work.mkdir(parents=True, exist_ok=True)
+
+    def run(n, left):
+        folder, out, log = work / f"cemu-target-{n}", work / f"target-{n}.ppm", work / f"target-{n}.log"
+        out.unlink(missing_ok=True)
+        env = dict(os.environ, **({"VK_INSTANCE_LAYERS": "VK_LAYER_KHRONOS_validation"} if HAVE_LAYER else {}))
+        with open(log, "w") as f:
+            try:
+                status = subprocess.run([str(host), "--rpx", str(rpx), "--mode", "multicore", "--args", f"scene=2d target={n} frames={FRAMES}", "--capture", str(PICTURE),
+                                         "--capture-out", str(out), "--work", str(folder), "--timeout", "120"], stdout=f, stderr=subprocess.STDOUT, env=env, timeout=180).returncode
+            except subprocess.TimeoutExpired:
+                status = "a HANG (killed at the time limit)"
+        messages = [line for line in log.read_text(errors="replace").splitlines() if "VUID-" in line and "VUID-vkCmdPipelineBarrier-None-07889" not in line]
+        moved = (folder / "log.txt").read_text(errors="replace").count("uncompressed from now on") if (folder / "log.txt").exists() else -1
+        result = difference(load(expected / f"gfx-target-{n}.png"), load(out)) if out.exists() else None
+        rest = status == 0 and result is not None and not messages and moved == (n == 1)
+        if left and rest and result[0] != 0:
+            print(f"gfx: target={n}: {describe(result)}: once more ({left} left)")
+            return run(n, left - 1)
+        ok = rest and result[0] == 0
+        print(f"gfx: target={n}: status {status}, against the reference: {describe(result)}, {moved} colour buffers uncompressed (wanted {int(n == 1)}), "
+              f"{len(messages) if HAVE_LAYER else 'no'} validation {'messages' if HAVE_LAYER else 'layer'}: {'passed' if ok else 'FAILED'} ({log})")
+        return 0 if ok else 1
+
+    return sum(run(n, 2 if n == 1 else 0) for n in (1, 2, 3))
 
 
 def run_stored(host, rpx, work):
@@ -789,6 +822,7 @@ def main():
         failed += 0 if ok else 1
         print(f"gfx: stored pipelines: {text}: {'passed' if ok else 'FAILED'}")
         failed += depth_buffers(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-depth", expected)
+        failed += color_buffers(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-color", expected)
         failed += gamepad_screen(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-gamepad", expected, a.update and i == 0)
         failed += graphic_packs(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-packs", expected, a.update and i == 0)
         failed += between_games(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-packs")

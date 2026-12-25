@@ -360,8 +360,11 @@ void LatteShaderCache_drawBackgroundImage(ImTextureID texture, int width, int he
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 // PS5: one picture of the loading screen, the TV's drawn by the frontend. The GamePad's is Cemu's: the title's own picture.
-static void LatteShaderCache_ps5ShowLoadingScreen(PS5LoadingScreen::Stage stage)
+static ImTextureID s_ps5BootPicture = nullptr; // the TV's, kept for `over` until the title ends
+
+static bool LatteShaderCache_ps5ShowLoadingScreen(PS5LoadingScreen::Stage stage)
 {
+	bool more = false;
 	PS5LoadingScreen screen;
 	screen.stage = stage;
 	if (stage == PS5LoadingScreen::Stage::LoadingPipelines)
@@ -385,7 +388,7 @@ static void LatteShaderCache_ps5ShowLoadingScreen(PS5LoadingScreen::Stage stage)
 	g_renderer->BeginFrame(true);
 	if (g_renderer->ImguiBegin(true))
 	{
-		g_ps5LoadingHook.draw(screen);
+		more = g_ps5LoadingHook.draw(screen);
 		if (stage != PS5LoadingScreen::Stage::Done && g_ps5OverlayHook) // the in-game menu, over it
 			g_ps5OverlayHook(false);
 		g_renderer->ImguiEnd();
@@ -397,6 +400,13 @@ static void LatteShaderCache_ps5ShowLoadingScreen(PS5LoadingScreen::Stage stage)
 		g_renderer->ImguiEnd();
 	}
 	g_renderer->SwapBuffers(true, true);
+	return more;
+}
+
+void LatteShaderCache_ps5OverPicture()
+{
+	if (g_ps5LoadingHook.over)
+		g_ps5LoadingHook.over(s_ps5BootPicture);
 }
 #endif
 
@@ -579,7 +589,15 @@ void LatteShaderCache_Load()
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	if (g_ps5LoadingHook.draw)
-		LatteShaderCache_ps5ShowLoadingScreen(PS5LoadingScreen::Stage::Done);
+	{
+		auto next = std::chrono::steady_clock::now();
+		while (LatteShaderCache_ps5ShowLoadingScreen(PS5LoadingScreen::Stage::Done) && !Latte_GetStopSignal())
+		{
+			next = std::max(next + std::chrono::milliseconds(8), std::chrono::steady_clock::now()); // where the display does not hold it back
+			std::this_thread::sleep_until(next);
+		}
+		std::swap(s_ps5BootPicture, g_shaderCacheLoaderState.textureTVId);
+	}
 	else
 #endif
 	{
@@ -616,6 +634,9 @@ void LatteShaderCache_ShowProgress(const std::function <bool(void)>& loadUpdateF
 	const auto textColor = 0xFF888888;
 
 	auto lastFrameUpdate = tick_cached();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	bool ps5FadingIn = true;
+#endif
 
 	while (true)
 	{
@@ -627,14 +648,20 @@ void LatteShaderCache_ShowProgress(const std::function <bool(void)>& loadUpdateF
 
 		// in order to slightly speed up shader loading, we don't update the display if little time passed
 		// this also avoids delayed loading in case third party software caps the framerate at 30
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: 60 while the screen fades in
+		if ((tick_cached() - lastFrameUpdate) < std::chrono::milliseconds(g_ps5LoadingHook.draw && ps5FadingIn ? 1000 / 60 : 1000 / 20))
+			continue;
+#else
 		if ((tick_cached() - lastFrameUpdate) < std::chrono::milliseconds(1000 / 20)) // -> aim for 20 FPS
 			continue;
+#endif
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 		if (g_ps5LoadingHook.draw)
 		{
 			using Stage = PS5LoadingScreen::Stage;
-			LatteShaderCache_ps5ShowLoadingScreen(isPipelines ? Stage::LoadingPipelines : shaderCacheScreenStats.compiledShaderCount >= 3 ? Stage::CompilingShaders : Stage::LoadingShaders);
+			ps5FadingIn = LatteShaderCache_ps5ShowLoadingScreen(isPipelines ? Stage::LoadingPipelines : shaderCacheScreenStats.compiledShaderCount >= 3 ? Stage::CompilingShaders : Stage::LoadingShaders);
 			lastFrameUpdate = tick_cached();
 			continue;
 		}
@@ -1062,6 +1089,11 @@ bool LatteShaderCache_readSeparableShader(uint8* shaderInfoData, sint32 shaderIn
 
 void LatteShaderCache_Close()
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (s_ps5BootPicture)
+		g_renderer->DeleteTexture(s_ps5BootPicture);
+	s_ps5BootPicture = nullptr;
+#endif
     if(s_shaderCacheGeneric)
     {
         delete s_shaderCacheGeneric;

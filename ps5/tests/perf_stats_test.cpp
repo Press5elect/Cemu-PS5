@@ -101,10 +101,6 @@ int main()
 		from.gpuBusy = 5'000'000'000;
 		to.gpuBusy = 5'870'000'000;
 		Check(Breakdown(from, to).find("; the GPU is busy 87%; ") != std::string::npos, "the GPU's own time");
-		Check(Breakdown(from, to).find("early") == std::string::npos, "no early submits, none mentioned");
-		to.pictures = from.pictures + 10;
-		to.submitsToDry = from.submitsToDry + 25;
-		Check(Breakdown(from, to).find(" submits a picture; 2.5 of them early, for a GPU that had nothing left; the Wii U") != std::string::npos, "the early submits");
 	}
 	{
 		std::vector<std::string> lines;

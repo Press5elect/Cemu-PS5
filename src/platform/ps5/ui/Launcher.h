@@ -121,6 +121,8 @@ namespace ps5::ui
 		bool Idle() const; // no artwork pending, no animation running
 		// Play was asked and taken: the launcher shows "Starting" and takes no input (the host ends it).
 		bool Starting() const;
+		// The title is handed to the host and the Starting screen has gone out: the launcher can end.
+		bool Left() const;
 		// Settings > Controls > Input settings: open, and its focused row.
 		bool ControllersOpen() const;
 		int ControllersFocus() const;

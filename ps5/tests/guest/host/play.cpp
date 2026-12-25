@@ -8,7 +8,7 @@
 // The first 4 s are not measured. Printed at the end (ps5/tests/phone/run-phone-performance.py reads them):
 //   play: MEASURE seconds S cpu C      the measured time and the process's CPU time in it, in seconds
 //   play: perf: ...                    the boot log's own frame rate and frame times (diag/PerfStats.h)
-// --loading-out PREFIX: the loading screen, as the TV was given it before the title's first picture: PREFIX-1.png and on.
+// --loading-out PREFIX: the loading screen and the title's first pictures, as the TV was given them: PREFIX-1.png and on.
 //   phone: ...                         the boot log's own line on the phone (phone/PhoneGamePad.cpp)
 
 #include "play.h"
@@ -75,7 +75,9 @@ namespace ps5::play
 				std::printf("play: loading screen %u %s\n", s_loadingShown, ok ? "written" : "NOT written");
 				std::fflush(stdout);
 			}
-			s_loadingPending = LatteGPUState.frameCounter == 0 && s_loadingShown < 40 && CemuPS5RendererAccess::CaptureFrame(*vk);
+			static bool s_every = false; // every other one: writing them takes longer than showing them
+			s_every = !s_every;
+			s_loadingPending = s_every && LatteGPUState.frameCounter < 40 && s_loadingShown < 80 && CemuPS5RendererAccess::CaptureFrame(*vk);
 		}
 	}
 

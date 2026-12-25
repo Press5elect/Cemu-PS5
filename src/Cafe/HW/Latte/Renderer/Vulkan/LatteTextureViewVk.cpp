@@ -71,6 +71,10 @@ LatteTextureViewVk::LatteTextureViewVk(VkDevice device, LatteTextureVk* texture,
 	else
 		m_format = texture->GetFormat();
 	m_uniqueId = VulkanRenderer::GetInstance()->GenUniqueId();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (texture->GetDefaultLayout() == VK_IMAGE_LAYOUT_GENERAL && m_format != texture->GetFormat())
+		VulkanRenderer::GetInstance()->PS5_ToLoopLayout(texture, "gets a view of another format");
+#endif
 }
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
