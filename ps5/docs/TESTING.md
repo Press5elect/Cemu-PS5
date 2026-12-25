@@ -387,6 +387,7 @@ These follow the `ps5-console` skill:
 | 5.51 | The way into a game | Start a game with stored shaders, one without a boot picture, and one with Reduced motion on. | Starting fades in and out, the loading screen fades in, the picture grows to the whole screen and goes over into the game without a jump. Without a boot picture, and with Reduced motion, it fades only. |
 | 5.52 | The first minutes of a game | Boot Log: Always. A game that took one to two minutes to reach its pace, twice, 3 minutes each. | It reaches its pace sooner than in build 9d11e729. The `[recompiler]` lines show few functions waiting after the first half minute. |
 | 5.53 | Color buffers that return, and switches compiled once | Boot Log: Always. The place of the 4K run of 2026-12-25, 3 minutes at 3840x2160; then a game whose loading dropped to a few pictures a second. | No wrong colors or blocks. `[color] ... is compressed again` names the main buffers, and few of them leave the layout again; more than 50.4 to 54.7 pictures a second at 4K. The `[recompiler]` lines name no address twice and few with nearly the same bytes. |
+| 5.54 | Library functions | Boot Log: Always. The game whose log named `AXFXReverbHiExpInit`, then two others, 3 minutes each. | Sounds in caves and halls have a reverb, and nothing crackles or is too loud. The log names few `Unsupported lib call` lines. `not applied` or `not drawn` lines name what a game asks for. |
 
 ## 6. Performance methodology
 

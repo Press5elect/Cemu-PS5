@@ -216,6 +216,7 @@ add_library(CemuCafe
   OS/common/OSCommon.h
   OS/common/OSUtil.h
   OS/common/PPCConcurrentQueue.h
+  OS/libs/LibraryCallsPS5.cpp
   OS/libs/avm/avm.cpp
   OS/libs/avm/avm.h
   OS/libs/camera/camera.cpp
@@ -456,6 +457,7 @@ add_library(CemuCafe
   OS/libs/snd_core/ax_multivoice.cpp
   OS/libs/snd_core/ax_out.cpp
   OS/libs/snd_core/ax_voice.cpp
+  OS/libs/snd_user/AXFXEffects.h
   OS/libs/snd_user/snd_user.cpp
   OS/libs/snd_user/snd_user.h
   OS/libs/swkbd/swkbd.cpp

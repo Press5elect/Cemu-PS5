@@ -18,6 +18,26 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-25 — Library functions that games call and Cemu lacked (PC-tested; not run on the console yet)
+
+The boot logs name each library function a title calls that Cemu does not have. I counted them over all my console runs: 233 functions. For most of them the
+answer Cemu gave, 0, was right, but each call made a line of text and looked it up behind a lock.
+
+- **Added:** the sound effects `AXFXReverbHi`, `AXFXReverbStd` and `AXFXDelay` with their `Exp` forms, in `snd_user` and `snduser2`. The reverbs were empty functions, the delay was
+  missing: a game that sends sound to them had no echo or reverb. One of my games uses two of them. The code is mine, after the usual design of such effects; the delay lengths,
+  gains and limits were measured by sending clicks and noise through the console's library in the PC test host. Each recorded run gives the same samples for the delays,
+  and at most 1 of 2^31 different for the reverbs.
+- A reverb tail that fades for half a minute ended in numbers so small that a PC took 230 us for each block of 3 ms, not 4. They are zero now; the test checks it.
+- **Added:** about 120 functions with nothing to do in Cemu are known now, so a call costs no more than any other. In the PC test a million such calls take 17 ms, not 48.
+- **Fixed:** the constructors of twelve classes (`nn_olv`, `nn_ec`, `nn_boss`, `nn_nim`) gave 0 back, not their object. `H264DECFlush` gives out the frames still decoding, as
+  `H264DECEnd` does. `GX2GetTVGamma`, `GX2GetDRCGamma`, `OSGetMapVirtAddrRange`, `AXGetDRCVSMode` and `nn::fp::GetBlackList` left their result unset. `GX2RInvalidateMemory` tells the buffer cache that the title changed the memory, as
+  `GX2RInvalidateBuffer` does; before, the GPU could draw with the old content.
+- **Fixed:** the effects that are still missing silence each channel, not the first one alone.
+- **Not done:** wide lines, alpha to mask, tessellation and the volume of a sound device are not applied. The log says so when a title asks for them. The effects for more channels
+  (`AXFXMultiCh*`, `*Dpl2`), chorus and the articulators (`AXART*`) are still missing: none of my games asked for them. `OSGetDataPhysAddrRange` is
+  missing because I have not measured what the console gives. Most of the other functions the logs name were called once, by the Wii U's own system apps.
+- Tests: `ps5/tests/axfx` (clicks through each effect, against the measured answers).
+
 ## 2026-12-25 — M9: functions with switches compiled once, and color buffers that get their compression back (PC-tested; not run on the console yet)
 
 The console test of build 0a092fb3, three games in one session, about 13 minutes: no crash. The game that crashed before ran 220 s at about 30, its pace.

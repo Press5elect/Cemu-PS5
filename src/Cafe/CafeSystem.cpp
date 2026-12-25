@@ -129,6 +129,7 @@ void SetEntryPoint(MPTR entryPoint)
 }
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void PS5LibraryCalls_Register(); // Cafe/OS/libs/LibraryCallsPS5.cpp
 // PS5: the title's launch thread (CafeSystem::_LaunchTitleThread) is joined by ShutdownTitle, never
 // left running into the next title. ShutdownTitle asks it to stop (it then leaves its wait for the GPU
 // thread's start and starts no scheduler), and an executable that cannot be loaded ends the launch with
@@ -440,6 +441,9 @@ void cemu_initForGame()
 	ppcCyclesSince2000 = theTime * (uint64)ESPRESSO_CORE_CLOCK;
 	ppcCyclesSince2000TimerClock = ppcCyclesSince2000 / 20ULL;
 	PPCTimer_start();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	PS5LibraryCalls_Register();
+#endif
 	// coreinit is bootstrapped first and then the main game executable is loaded
 	RPLLoader_LoadCoreinit();
 	LoadMainExecutable();

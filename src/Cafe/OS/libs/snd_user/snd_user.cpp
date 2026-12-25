@@ -1,5 +1,6 @@
 #include "Cafe/OS/common/OSCommon.h"
 #include "Cafe/OS/libs/snd_user/snd_user.h"
+#include "Cafe/OS/libs/snd_user/AXFXEffects.h"
 #include "Cafe/OS/libs/snd_core/ax.h"
 #include "Cafe/OS/libs/coreinit/coreinit_MEM.h"
 #include "Cafe/HW/Espresso/PPCCallback.h"
@@ -1236,43 +1237,434 @@ namespace snd_user
 			if(!clearChannel[channel])
 				continue;
 			sint32be* channelPtr = auxSamples->channelSamples[channel].GetPtr();
-			while (sampleCount)
-			{
-				*channelPtr = 0;
-				channelPtr++;
-				sampleCount--;
-			}
+			std::fill_n(channelPtr, sampleCount, 0);
 		}
 
 	}
 
-	/* AXFXReverbHi */
+	/* AXFXDelay, AXFXReverbHi, AXFXReverbStd: a game's structure starts with room for the effect's own state, then come the settings (offsets checked below) */
 
-	struct AXFXReverbHiData
+	template<size_t ROOM>
+	struct AXFXRoom
 	{
-		// todo - implement
-		uint32be placeholder;
+		template<typename T>
+		T& Get()
+		{
+			static_assert(sizeof(T) + sizeof(MEMPTR<void>) + sizeof(uint32) <= ROOM && alignof(T) <= 4);
+			return *reinterpret_cast<T*>(state);
+		}
+
+		// the lines of the effect, from the allocator the game set. They stay when they are large enough
+		bool Reserve(uint32 size)
+		{
+			if (lines && linesSize >= size)
+				return true;
+			Release();
+			lines = AXFXInternalAlloc(size, false);
+			linesSize = lines ? size : 0;
+			return lines != nullptr;
+		}
+
+		void Release()
+		{
+			if (lines)
+				AXFXInternalFree(lines.GetPtr());
+			lines = nullptr;
+			linesSize = 0;
+		}
+
+		MEMPTR<void> lines;
+		uint32be linesSize;
+		uint8 state[ROOM - 8];
 	};
 
-	void AXFXReverbHiInit(AXFXReverbHiData* param)
+	struct AXFXBus
 	{
-		cemuLog_log(LogType::Force, "AXFXReverbHiInit - stub");
+		MEMPTR<sint32be> channel[axfx::CHANNELS];
+	};
+
+	struct AXFXReverbHiExpData
+	{
+		using Effect = axfx::Reverb<true>;
+		AXFXRoom<0x110> room;
+		/* +0x110 */ uint32be earlyMode;
+		/* +0x114 */ float32be preDelayMax; // seconds
+		/* +0x118 */ float32be preDelay;
+		/* +0x11C */ uint32be lateMode;
+		/* +0x120 */ float32be lateTime;
+		/* +0x124 */ float32be coloration;
+		/* +0x128 */ float32be damping;
+		/* +0x12C */ float32be crosstalk;
+		/* +0x130 */ float32be earlyGain;
+		/* +0x134 */ float32be lateGain;
+		/* +0x138 */ MEMPTR<AXFXBus> busIn;
+		/* +0x13C */ MEMPTR<AXFXBus> busOut;
+		/* +0x140 */ float32be outGain;
+		/* +0x144 */ float32be sendGain;
+
+		axfx::ReverbParams GetParams() const
+		{
+			return {earlyMode, preDelayMax, preDelay, lateMode, lateTime, coloration, damping, crosstalk, earlyGain, lateGain, outGain, sendGain};
+		}
+	};
+	static_assert(offsetof(AXFXReverbHiExpData, sendGain) == 0x144);
+
+	struct AXFXReverbHiData : AXFXReverbHiExpData
+	{
+		/* +0x148 */ float32be simpleColoration;
+		/* +0x14C */ float32be mix;
+		/* +0x150 */ float32be time;
+		/* +0x154 */ float32be simpleDamping;
+		/* +0x158 */ float32be simplePreDelay;
+		/* +0x15C */ float32be simpleCrosstalk;
+
+		void ApplySimple()
+		{
+			earlyMode = 0;
+			preDelayMax = simplePreDelay;
+			preDelay = simplePreDelay;
+			lateMode = 0;
+			lateTime = time;
+			coloration = simpleColoration;
+			damping = simpleDamping;
+			crosstalk = simpleCrosstalk;
+			earlyGain = 0.0f;
+			lateGain = 1.0f;
+			busIn = nullptr;
+			busOut = nullptr;
+			outGain = mix;
+			sendGain = 0.0f;
+		}
+	};
+	static_assert(sizeof(AXFXReverbHiData) == 0x160);
+
+	struct AXFXReverbStdExpData
+	{
+		using Effect = axfx::Reverb<false>;
+		AXFXRoom<0xB4> room;
+		/* +0xB4 */ uint32be earlyMode;
+		/* +0xB8 */ float32be preDelayMax;
+		/* +0xBC */ float32be preDelay;
+		/* +0xC0 */ uint32be lateMode;
+		/* +0xC4 */ float32be lateTime;
+		/* +0xC8 */ float32be coloration;
+		/* +0xCC */ float32be damping;
+		/* +0xD0 */ float32be earlyGain;
+		/* +0xD4 */ float32be lateGain;
+		/* +0xD8 */ MEMPTR<AXFXBus> busIn;
+		/* +0xDC */ MEMPTR<AXFXBus> busOut;
+		/* +0xE0 */ float32be outGain;
+		/* +0xE4 */ float32be sendGain;
+
+		axfx::ReverbParams GetParams() const
+		{
+			return {earlyMode, preDelayMax, preDelay, lateMode, lateTime, coloration, damping, 0.0f, earlyGain, lateGain, outGain, sendGain};
+		}
+	};
+	static_assert(offsetof(AXFXReverbStdExpData, sendGain) == 0xE4);
+
+	struct AXFXReverbStdData : AXFXReverbStdExpData
+	{
+		/* +0xE8 */ float32be simpleColoration;
+		/* +0xEC */ float32be mix;
+		/* +0xF0 */ float32be time;
+		/* +0xF4 */ float32be simpleDamping;
+		/* +0xF8 */ float32be simplePreDelay;
+
+		void ApplySimple()
+		{
+			earlyMode = 0;
+			preDelayMax = simplePreDelay;
+			preDelay = simplePreDelay;
+			lateMode = 0;
+			lateTime = time;
+			coloration = simpleColoration;
+			damping = simpleDamping;
+			earlyGain = 0.0f;
+			lateGain = 1.0f;
+			busIn = nullptr;
+			busOut = nullptr;
+			outGain = mix;
+			sendGain = 0.0f;
+		}
+	};
+	static_assert(sizeof(AXFXReverbStdData) == 0xFC);
+
+	struct AXFXDelayExpData
+	{
+		AXFXRoom<0x38> room;
+		/* +0x38 */ float32be delayMax; // milliseconds
+		/* +0x3C */ float32be delay;
+		/* +0x40 */ float32be feedback;
+		/* +0x44 */ float32be lowPass;
+		/* +0x48 */ MEMPTR<AXFXBus> busIn;
+		/* +0x4C */ MEMPTR<AXFXBus> busOut;
+		/* +0x50 */ float32be outGain;
+		/* +0x54 */ float32be sendGain;
+	};
+	static_assert(sizeof(AXFXDelayExpData) == 0x58);
+
+	struct AXFXDelayData
+	{
+		AXFXRoom<0x40> room;
+		/* +0x40 */ uint32be delay[axfx::CHANNELS];	   // milliseconds
+		/* +0x4C */ uint32be feedback[axfx::CHANNELS]; // percent
+		/* +0x58 */ uint32be outGain[axfx::CHANNELS];  // percent
+	};
+	static_assert(sizeof(AXFXDelayData) == 0x64);
+
+	// a block of the mixer (3 ms) in host byte order
+	constexpr sint32 AXFX_MAX_SAMPLES = 144;
+
+	struct AXFXHostBlock : axfx::Block
+	{
+		AXFXHostBlock()
+		{
+			samples = std::min<sint32>(snd_core::AXGetInputSamplesPerFrame(), AXFX_MAX_SAMPLES);
+			for (sint32 c = 0; c < axfx::CHANNELS; c++)
+				channel[c] = data[c];
+		}
+
+		void Load(const MEMPTR<sint32be>* guest)
+		{
+			for (sint32 c = 0; c < axfx::CHANNELS; c++)
+				for (sint32 i = 0; i < samples; i++)
+					data[c][i] = guest[c] ? (sint32)guest[c][i] : 0;
+		}
+
+		void Store(const MEMPTR<sint32be>* guest) const
+		{
+			for (sint32 c = 0; c < axfx::CHANNELS; c++)
+				for (sint32 i = 0; guest[c] && i < samples; i++)
+					guest[c][i] = data[c][i];
+		}
+
+		sint32 data[axfx::CHANNELS][AXFX_MAX_SAMPLES];
+	};
+
+	template<typename TRun>
+	void AXFXProcess(AUXCBSAMPLEDATA* auxSamples, AXFXBus* busIn, AXFXBus* busOut, TRun run)
+	{
+		AXFXHostBlock block, in, out;
+		block.Load(auxSamples->channelSamples);
+		if (busIn)
+			in.Load(busIn->channel);
+		if (busOut)
+			out.Load(busOut->channel);
+		run(block, busIn ? &in : nullptr, busOut ? &out : nullptr);
+		block.Store(auxSamples->channelSamples);
+		if (busOut)
+			out.Store(busOut->channel);
 	}
 
-	void AXFXReverbHiSettings(AXFXReverbHiData* param)
+	template<typename TData>
+	uint32 AXFXReverbMemSize(TData* data)
 	{
-		cemuLog_log(LogType::Force, "AXFXReverbHiSettings - stub");
+		return TData::Effect::MemSize(data->preDelayMax, snd_core::AXGetInputSamplesPerSec());
 	}
 
-	void AXFXReverbHiShutdown(AXFXReverbHiData* param)
+	template<typename TData>
+	uint32 AXFXReverbSetup(TData* data)
 	{
-		cemuLog_log(LogType::Force, "AXFXReverbHiShutdown - stub");
+		auto& effect = data->room.template Get<typename TData::Effect>();
+		effect.Stop();
+		const axfx::ReverbParams params = data->GetParams();
+		if (!TData::Effect::AreValid(params))
+		{
+			cemuLog_log(LogType::APIErrors, "AXFXReverb: a setting is out of range");
+			return 0;
+		}
+		if (!data->room.Reserve(AXFXReverbMemSize(data)))
+			return 0;
+		effect.Init(params, snd_core::AXGetInputSamplesPerSec());
+		return 1;
 	}
 
-	void AXFXReverbHiCallback(AUXCBSAMPLEDATA* auxSamples, AXFXReverbHiData* reverbHi)
+	template<typename TData>
+	uint32 AXFXReverbInit(TData* data)
 	{
-		// todo - implement me
-		__UnimplementedFXCallback(auxSamples, 96, true, true, true, false, false, false);
+		data->room.lines = nullptr; // a structure from the stack holds anything
+		data->room.linesSize = 0;
+		return AXFXReverbSetup(data);
+	}
+
+	template<typename TData>
+	void AXFXReverbShutdown(TData* data)
+	{
+		data->room.template Get<typename TData::Effect>().Stop();
+		data->room.Release();
+	}
+
+	template<typename TData>
+	void AXFXReverbProcess(AUXCBSAMPLEDATA* auxSamples, TData* data)
+	{
+		AXFXProcess(auxSamples, data->busIn.GetPtr(), data->busOut.GetPtr(), [&](axfx::Block& block, axfx::Block* in, axfx::Block* out) {
+			data->room.template Get<typename TData::Effect>().Process((float*)data->room.lines.GetPtr(), block, in, out);
+		});
+	}
+
+	uint32 AXFXReverbHiExpGetMemSize(AXFXReverbHiExpData* data) { return AXFXReverbMemSize(data); }
+	uint32 AXFXReverbHiExpInit(AXFXReverbHiExpData* data) { return AXFXReverbInit(data); }
+	uint32 AXFXReverbHiExpSettings(AXFXReverbHiExpData* data) { return AXFXReverbSetup(data); }
+	uint32 AXFXReverbHiExpSettingsUpdate(AXFXReverbHiExpData* data) { return AXFXReverbSetup(data); }
+	void AXFXReverbHiExpShutdown(AXFXReverbHiExpData* data) { AXFXReverbShutdown(data); }
+	void AXFXReverbHiExpCallback(AUXCBSAMPLEDATA* auxSamples, AXFXReverbHiExpData* data) { AXFXReverbProcess(auxSamples, data); }
+
+	uint32 AXFXReverbHiGetMemSize(AXFXReverbHiData* data)
+	{
+		return AXFXReverbHiExpData::Effect::MemSize(data->simplePreDelay, snd_core::AXGetInputSamplesPerSec());
+	}
+	uint32 AXFXReverbHiInit(AXFXReverbHiData* data)
+	{
+		data->ApplySimple();
+		return AXFXReverbHiExpInit(data);
+	}
+	uint32 AXFXReverbHiSettings(AXFXReverbHiData* data)
+	{
+		data->ApplySimple();
+		return AXFXReverbHiExpSettings(data);
+	}
+	void AXFXReverbHiShutdown(AXFXReverbHiData* data) { AXFXReverbShutdown<AXFXReverbHiExpData>(data); }
+	void AXFXReverbHiCallback(AUXCBSAMPLEDATA* auxSamples, AXFXReverbHiData* data) { AXFXReverbProcess<AXFXReverbHiExpData>(auxSamples, data); }
+
+	uint32 AXFXReverbStdExpGetMemSize(AXFXReverbStdExpData* data) { return AXFXReverbMemSize(data); }
+	uint32 AXFXReverbStdExpInit(AXFXReverbStdExpData* data) { return AXFXReverbInit(data); }
+	uint32 AXFXReverbStdExpSettings(AXFXReverbStdExpData* data) { return AXFXReverbSetup(data); }
+	uint32 AXFXReverbStdExpSettingsUpdate(AXFXReverbStdExpData* data) { return AXFXReverbSetup(data); }
+	void AXFXReverbStdExpShutdown(AXFXReverbStdExpData* data) { AXFXReverbShutdown(data); }
+	void AXFXReverbStdExpCallback(AUXCBSAMPLEDATA* auxSamples, AXFXReverbStdExpData* data) { AXFXReverbProcess(auxSamples, data); }
+
+	uint32 AXFXReverbStdGetMemSize(AXFXReverbStdData* data)
+	{
+		return AXFXReverbStdExpData::Effect::MemSize(data->simplePreDelay, snd_core::AXGetInputSamplesPerSec());
+	}
+	uint32 AXFXReverbStdInit(AXFXReverbStdData* data)
+	{
+		data->ApplySimple();
+		return AXFXReverbStdExpInit(data);
+	}
+	uint32 AXFXReverbStdSettings(AXFXReverbStdData* data)
+	{
+		data->ApplySimple();
+		return AXFXReverbStdExpSettings(data);
+	}
+	void AXFXReverbStdShutdown(AXFXReverbStdData* data) { AXFXReverbShutdown<AXFXReverbStdExpData>(data); }
+	void AXFXReverbStdCallback(AUXCBSAMPLEDATA* auxSamples, AXFXReverbStdData* data) { AXFXReverbProcess<AXFXReverbStdExpData>(auxSamples, data); }
+
+	uint32 AXFXDelayExpSamples(float milliseconds)
+	{
+		return (uint32)(milliseconds * (float)(snd_core::AXGetInputSamplesPerSec() / 1000));
+	}
+
+	uint32 AXFXDelayExpGetMemSize(AXFXDelayExpData* data)
+	{
+		return AXFXDelayExpSamples(data->delayMax) * sizeof(sint32) * axfx::CHANNELS;
+	}
+	uint32 AXFXDelayExpSettings(AXFXDelayExpData* data)
+	{
+		auto& effect = data->room.Get<axfx::Delay>();
+		effect.Stop();
+		const float feedback = data->feedback, lowPass = data->lowPass, outGain = data->outGain, sendGain = data->sendGain;
+		if (!((float)data->delayMax > 0.0f) || !((float)data->delay >= 0.0f) || !((float)data->delay <= (float)data->delayMax) || !(feedback >= 0.0f && feedback < 1.0f) ||
+			!(lowPass >= 0.0f && lowPass <= 1.0f) || !(outGain >= 0.0f && outGain <= 1.0f) || !(sendGain >= 0.0f && sendGain <= 1.0f))
+		{
+			cemuLog_log(LogType::APIErrors, "AXFXDelayExp: a setting is out of range");
+			return 0;
+		}
+		const uint32 size = AXFXDelayExpGetMemSize(data);
+		if (size == 0 || !data->room.Reserve(size))
+			return 0;
+		const uint32 length = std::max<uint32>(AXFXDelayExpSamples(data->delay), 1);
+		const sint32 f = (sint32)(feedback * 128.0f), g = (sint32)(outGain * 128.0f);
+		effect.Init({length, length, length}, {f, f, f}, {g, g, g}, (sint32)(std::min(1.0f - lowPass, 0.95f) * 128.0f), (sint32)(sendGain * 128.0f));
+		return 1;
+	}
+	uint32 AXFXDelayExpSettingsUpdate(AXFXDelayExpData* data) { return AXFXDelayExpSettings(data); }
+	uint32 AXFXDelayExpInit(AXFXDelayExpData* data)
+	{
+		data->room.lines = nullptr;
+		data->room.linesSize = 0;
+		return AXFXDelayExpSettings(data);
+	}
+	void AXFXDelayExpShutdown(AXFXDelayExpData* data)
+	{
+		data->room.Get<axfx::Delay>().Stop();
+		data->room.Release();
+	}
+	void AXFXDelayExpCallback(AUXCBSAMPLEDATA* auxSamples, AXFXDelayExpData* data)
+	{
+		AXFXProcess(auxSamples, data->busIn.GetPtr(), data->busOut.GetPtr(), [&](axfx::Block& block, axfx::Block* in, axfx::Block* out) {
+			data->room.Get<axfx::Delay>().Process((sint32*)data->room.lines.GetPtr(), AXFXDelayExpSamples(data->delayMax), block, in, out);
+		});
+	}
+
+	uint32 AXFXDelayGetMemSize(AXFXDelayData* data)
+	{
+		const uint32 perMillisecond = snd_core::AXGetInputSamplesPerSec() / 1000;
+		return ((uint32)data->delay[0] + (uint32)data->delay[1] + (uint32)data->delay[2]) * perMillisecond * sizeof(sint32);
+	}
+	uint32 AXFXDelaySettings(AXFXDelayData* data)
+	{
+		auto& effect = data->room.Get<axfx::Delay>();
+		effect.Stop();
+		const uint32 perMillisecond = snd_core::AXGetInputSamplesPerSec() / 1000;
+		uint32 length[axfx::CHANNELS];
+		sint32 feedback[axfx::CHANNELS], outGain[axfx::CHANNELS];
+		for (sint32 c = 0; c < axfx::CHANNELS; c++)
+		{
+			if (data->delay[c] == 0 || data->feedback[c] >= 100 || data->outGain[c] > 100)
+			{
+				cemuLog_log(LogType::APIErrors, "AXFXDelay: a setting is out of range");
+				return 0;
+			}
+			length[c] = data->delay[c] * perMillisecond;
+			feedback[c] = data->feedback[c] * 128 / 100;
+			outGain[c] = data->outGain[c] * 128 / 100;
+		}
+		if (!data->room.Reserve(AXFXDelayGetMemSize(data)))
+			return 0;
+		effect.Init(length, feedback, outGain, 0, 0);
+		return 1;
+	}
+	uint32 AXFXDelayInit(AXFXDelayData* data)
+	{
+		data->room.lines = nullptr;
+		data->room.linesSize = 0;
+		return AXFXDelaySettings(data);
+	}
+	void AXFXDelayShutdown(AXFXDelayData* data)
+	{
+		data->room.Get<axfx::Delay>().Stop();
+		data->room.Release();
+	}
+	void AXFXDelayCallback(AUXCBSAMPLEDATA* auxSamples, AXFXDelayData* data)
+	{
+		AXFXProcess(auxSamples, nullptr, nullptr, [&](axfx::Block& block, axfx::Block* in, axfx::Block* out) {
+			data->room.Get<axfx::Delay>().Process((sint32*)data->room.lines.GetPtr(), 0, block, in, out);
+		});
+	}
+
+	template<bool SNDUSER2>
+	void RegisterEffects()
+	{
+#define AXFX_EXPORT(name) cafeExportRegisterFunc(name, SNDUSER2 ? "snduser2" : "snd_user", #name, LogType::SoundAPI)
+#define AXFX_EXPORT_EFFECT(name) \
+	AXFX_EXPORT(name##GetMemSize); \
+	AXFX_EXPORT(name##Init); \
+	AXFX_EXPORT(name##Settings); \
+	AXFX_EXPORT(name##Shutdown); \
+	AXFX_EXPORT(name##Callback)
+		AXFX_EXPORT_EFFECT(AXFXDelay);
+		AXFX_EXPORT_EFFECT(AXFXDelayExp);
+		AXFX_EXPORT_EFFECT(AXFXReverbHi);
+		AXFX_EXPORT_EFFECT(AXFXReverbHiExp);
+		AXFX_EXPORT_EFFECT(AXFXReverbStd);
+		AXFX_EXPORT_EFFECT(AXFXReverbStdExp);
+		AXFX_EXPORT(AXFXDelayExpSettingsUpdate);
+		AXFX_EXPORT(AXFXReverbHiExpSettingsUpdate);
+		AXFX_EXPORT(AXFXReverbStdExpSettingsUpdate);
+#undef AXFX_EXPORT_EFFECT
+#undef AXFX_EXPORT
 	}
 
 	/* AXFXMultiChReverb */
@@ -1302,34 +1694,6 @@ namespace snd_user
 	{
 		// todo - implement me
 		__UnimplementedFXCallback(auxSamples, auxInfo->numSamples, true, true, true, true, true, true);
-	}
-
-	/* AXFXReverbStd */
-
-	struct AXFXReverbStdData
-	{
-		uint32be placeholder;
-	};
-
-	uint32 AXFXReverbStdExpGetMemSize(AXFXReverbStdData* reverbParam)
-	{
-		return 0xC; // placeholder size
-	}
-
-	bool AXFXReverbStdExpInit(AXFXReverbStdData* reverbParam)
-	{
-		return true;
-	}
-
-	void AXFXReverbStdExpShutdown(AXFXReverbStdData* reverbParam)
-	{
-
-	}
-
-	void AXFXReverbStdExpCallback(AUXCBSAMPLEDATA* auxSamples, AXFXReverbStdData* reverbData)
-	{
-		// todo - implement me
-		__UnimplementedFXCallback(auxSamples, 96, true, true, true, false, false, false);
 	}
 
 	void ResetToDefaultState()
@@ -1379,11 +1743,8 @@ namespace snd_user
 			//cafeExportRegister("snd_user", SPPrepareSound);
 			cafeExportRegister("snd_user", AXFXSetHooks, LogType::SoundAPI);
 			cafeExportRegister("snd_user", AXFXGetHooks, LogType::SoundAPI);
+			RegisterEffects<false>();
 
-			cafeExportRegister("snd_user", AXFXReverbHiInit, LogType::SoundAPI);
-			cafeExportRegister("snd_user", AXFXReverbHiSettings, LogType::SoundAPI);
-			cafeExportRegister("snd_user", AXFXReverbHiShutdown, LogType::SoundAPI);
-			cafeExportRegister("snd_user", AXFXReverbHiCallback, LogType::SoundAPI);
 
 			cafeExportRegister("snd_user", AXFXMultiChReverbInit, LogType::SoundAPI);
 			cafeExportRegister("snd_user", AXFXMultiChReverbSettingsUpdate, LogType::SoundAPI);
@@ -1425,15 +1786,8 @@ namespace snd_user
 
 			cafeExportRegister("snduser2", AXFXSetHooks, LogType::Placeholder);
 			cafeExportRegister("snduser2", AXFXGetHooks, LogType::Placeholder);
-			cafeExportRegister("snduser2", AXFXReverbStdExpGetMemSize, LogType::Placeholder);
-			cafeExportRegister("snduser2", AXFXReverbStdExpInit, LogType::Placeholder);
-			cafeExportRegister("snduser2", AXFXReverbStdExpShutdown, LogType::Placeholder);
-			cafeExportRegister("snduser2", AXFXReverbStdExpCallback, LogType::Placeholder);
+			RegisterEffects<true>();
 
-			cafeExportRegister("snduser2", AXFXReverbHiInit, LogType::SoundAPI);
-			cafeExportRegister("snduser2", AXFXReverbHiSettings, LogType::SoundAPI);
-			cafeExportRegister("snduser2", AXFXReverbHiShutdown, LogType::SoundAPI);
-			cafeExportRegister("snduser2", AXFXReverbHiCallback, LogType::SoundAPI);
 
 			cafeExportRegister("snduser2", AXFXMultiChReverbInit, LogType::SoundAPI);
 			cafeExportRegister("snduser2", AXFXMultiChReverbSettingsUpdate, LogType::SoundAPI);

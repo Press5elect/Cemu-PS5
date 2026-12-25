@@ -208,6 +208,10 @@ echo "== audio"
     "$here/audio_test.cpp" "$port/audio/AudioStream.cpp" -o "$work/audio_test"
 run audio "$work/audio_test"
 
+echo "== sound effects"
+"$CXX" -std=c++20 -O1 "${common[@]}" -fsanitize=address,undefined -fno-sanitize-recover=all "$here/axfx/axfx_test.cpp" -o "$work/axfx_test"
+run "sound effects" "$work/axfx_test"
+
 echo "== input"
 "$CXX" -std=c++20 -O1 "${common[@]}" -fsanitize=address,undefined -fno-sanitize-recover=all \
     "$here/input_test.cpp" "$port/input/PadMath.cpp" "$port/ui/Input.cpp" -o "$work/input_test"

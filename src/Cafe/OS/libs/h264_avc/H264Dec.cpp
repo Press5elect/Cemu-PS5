@@ -445,13 +445,14 @@ namespace H264
 
 	void H264DoFrameOutputCallback(H264Context* ctx, H264DecoderBackend::DecodeResult& decodeResult);
 
-	H264DEC_STATUS H264DECEnd(void* workMemory)
+	// gives out every frame that is still decoding
+	H264DEC_STATUS H264DECFlush(void* workMemory)
 	{
 		H264Context* ctx = (H264Context*)workMemory;
 		H264DecoderBackend* session = _AcquireDecoderSession(ctx->sessionHandle);
 		if (!session)
 		{
-			cemuLog_log(LogType::Force, "H264DECEnd(): Invalid session");
+			cemuLog_log(LogType::Force, "H264DECFlush(): Invalid session");
 			return H264DEC_STATUS::SUCCESS;
 		}
 		coreinit::OSEvent* flushEvt = &session->GetFlushEvent();
@@ -469,8 +470,13 @@ namespace H264
 		}
 		cemu_assert_debug(ctx->decoderState.numFramesInFlight == 0); // no frames should be in flight anymore. Exact behavior is not well understood but we may have to output dummy frames if necessary
 		_ReleaseDecoderSession(session);
-		// does not destroy decoder session, keeps it mostly intact so playback can resume after the next H264DECBegin call (potentially at a different location in the stream)
 		return H264DEC_STATUS::SUCCESS;
+	}
+
+	H264DEC_STATUS H264DECEnd(void* workMemory)
+	{
+		// does not destroy decoder session, keeps it mostly intact so playback can resume after the next H264DECBegin call (potentially at a different location in the stream)
+		return H264DECFlush(workMemory);
 	}
 
 	H264DEC_STATUS H264DECSetParam_FPTR_OUTPUT(H264Context* ctx, void* outputFunc)
@@ -802,6 +808,7 @@ namespace H264
 			cafeExportRegister("h264", H264DECClose, LogType::H264);
 			cafeExportRegister("h264", H264DECBegin, LogType::H264);
 			cafeExportRegister("h264", H264DECEnd, LogType::H264);
+			cafeExportRegister("h264", H264DECFlush, LogType::H264);
 
 			cafeExportRegister("h264", H264DECSetParam_FPTR_OUTPUT, LogType::H264);
 			cafeExportRegister("h264", H264DECSetParam_OUTPUT_PER_FRAME, LogType::H264);
