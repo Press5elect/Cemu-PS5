@@ -8,8 +8,8 @@ the title is built from.
 
 | Folder | Repository and base | Gives |
 | --- | --- | --- |
-| `PS5_Mesa/` | [mihawk-99/PS5_Mesa](https://github.com/mihawk-99/PS5_Mesa) at `75238ae4db32` | tree `7b5468aca9fc` (commit `04bfd6733903` with `build-radv.sh`'s fixed committer; my `22f8c2f9ff6e` holds it as merges): see below |
-| `PS5_Vulkan/` | [mihawk-99/PS5_Vulkan](https://github.com/mihawk-99/PS5_Vulkan) at `7f492b4c6f67` | tree `cb997d2e33a4` (commit `1f4343c56cc3`): its RADV pin moved to the Mesa revision above, the payload SDK pinned at `3345cde` (upstream's v0.45), Mesa's `amd-options`; `0011`: the build id from `PS5_RADV_BUILD_ID`, paths under the checkout mapped out of the archive, a `PROVENANCE.txt` with the trees, the build id and the host compilers and without the fork's path; `0012`: the RADV pin moved to `e88601f6ac91` (the Mesa tree after `0025`); `0013`: moved to `7f4afa4dc0bc` (the Mesa tree after `0026`); `0014`: moved to `529a0a97ab0c` (the Mesa tree after `0028`); `0015`: moved to `9d45310b11d6` (the Mesa tree after `0030`); `0016`: moved to `e0aaab97d92a` (after `0032`); `0017`: moved to `4e3d34461986` (after the new `0005`); `0018`: moved to `22f8c2f9ff6e` (the whole series) |
+| `PS5_Mesa/` | [mihawk-99/PS5_Mesa](https://github.com/mihawk-99/PS5_Mesa) at `75238ae4db32` | tree `53b45d39168a` (commit `6bc59ac92b09` with `build-radv.sh`'s fixed committer; my `77828b1a4cf2` holds it as merges): see below |
+| `PS5_Vulkan/` | [mihawk-99/PS5_Vulkan](https://github.com/mihawk-99/PS5_Vulkan) at `7f492b4c6f67` | tree `23d594cbd662` (commit `694c74c72887`): its RADV pin moved to the Mesa revision above, the payload SDK pinned at `3345cde` (upstream's v0.45), Mesa's `amd-options`; `0011`: the build id from `PS5_RADV_BUILD_ID`, paths under the checkout mapped out of the archive, a `PROVENANCE.txt` with the trees, the build id and the host compilers and without the fork's path; `0012`: the RADV pin moved to `e88601f6ac91` (the Mesa tree after `0025`); `0013`: moved to `7f4afa4dc0bc` (the Mesa tree after `0026`); `0014`: moved to `529a0a97ab0c` (the Mesa tree after `0028`); `0015`: moved to `9d45310b11d6` (the Mesa tree after `0030`); `0016`: moved to `e0aaab97d92a` (after `0032`); `0017`: moved to `4e3d34461986` (after the new `0005`); `0018`: moved to `22f8c2f9ff6e` (the whole series) |
 
 `PS5_PayloadSDK/` is applied by `ps5/tools/setup-sdk.sh` to the pinned revision when it installs the SDK, and its digest is
 in the SDK's stamp. `0001`: the number of the title heap's arenas set at run time (from my RPCS3 port). `0002`:
@@ -62,6 +62,9 @@ the heap's mapped bytes without the count of its blocks that `ps5_heap_stats` ma
   conflict, in how the VRS config file is read.
 - `0033`, my own: with `RADV_PS5_STRAY_READS=1` (the title sets it) the free addresses of the device-memory region
   are the zero block of sparse resources, so a shader's read there does not end the title. Test: `ps5/tests/driver`.
+- `0034`, my own: no address without memory while buffers come and go (`0033` unmapped the zero block before it mapped a
+  buffer there, and a read in between still ended the title); the region's first 6 GiB; buffers of 32 MiB and more are
+  reported with their addresses.
 
 Each folder's `EXPECTED_TREE` is the tree the series gives. Everything compares trees, never
 commit ids: the series give the same trees on every machine. `ps5/tools/build-radv.sh`

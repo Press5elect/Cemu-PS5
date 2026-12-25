@@ -521,7 +521,9 @@ private:
 	bool m_ps5Initialized = false;
 	bool m_ps5ImguiReady = false;
 	bool m_ps5ShutDown = false;
+	static constexpr uint32 PS5_UNIFORM_BLOCK_MAX = 64 * 1024; // LATTE_GLSL_DYNAMIC_UNIFORM_BLOCK_SIZE vec4s
 	// PS5: the shared buffers as they were made (VKRMemoryManager::PS5_CreateMappedBuffer), the memory type each got
+	void PS5_NoteOutOfRange(const char* what, uint32 index, uint32 offset);
 	uint32 m_ps5BufferCacheSize = 0; // m_bufferCache's size (Capture Frame reads inside it)
 	VKRMemoryManager::PS5MappedBuffer m_ps5UniformRing, m_ps5TextureReadback, m_ps5QueryResults;
 #endif

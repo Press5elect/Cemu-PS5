@@ -31,6 +31,8 @@
         "eboot.bin",
         "sce_sys/param.json",
         "sce_sys/icon0.png",
+        "sce_sys/pic0.dds",
+        "sce_sys/pic1.dds",
         "resources/ui/cemu-banner.png",
         "resources/ui/cemu-button.png"
       ],

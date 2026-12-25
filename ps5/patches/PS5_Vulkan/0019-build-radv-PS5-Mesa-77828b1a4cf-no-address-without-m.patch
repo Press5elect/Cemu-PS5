@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Press5elect <noreply@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 23:09:05 +0000
+Subject: [PATCH] build-radv: PS5 Mesa 77828b1a4cf (no address without memory
+ while buffers come and go)
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ tools/build-radv.sh | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/tools/build-radv.sh b/tools/build-radv.sh
+index d7404cdb2c5ac58f11a40b70f0018a03ec5e3db4..2d33d2acc05744b456067cadebef0544a4b8fa7a 100644
+--- a/tools/build-radv.sh
++++ b/tools/build-radv.sh
+@@ -34,7 +34,7 @@ set -euo pipefail
+ 
+ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+ mesa_fork="${PS5_MESA_FORK:-$root/../PS5_Mesa}"
+-mesa_revision=${PS5_MESA_REVISION:-22f8c2f9ff6eb9d6fb7416ae84638e7014031acb}
++mesa_revision=${PS5_MESA_REVISION:-77828b1a4cf28faeb4ab6fcf5b87286211f7ef93}
+ build_id=${PS5_RADV_BUILD_ID:-$mesa_revision}
+ [[ $build_id =~ ^([0-9a-f]{2})+$ ]] || { echo "PS5_RADV_BUILD_ID must be hex digits in pairs: $build_id" >&2; exit 2; }
+ variant=${1:-debug}

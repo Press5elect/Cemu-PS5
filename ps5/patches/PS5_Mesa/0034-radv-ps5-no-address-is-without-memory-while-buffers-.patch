@@ -1,0 +1,289 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Press5elect <noreply@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 23:09:05 +0000
+Subject: [PATCH] radv/ps5: no address is without memory while buffers come and
+ go
+
+With RADV_PS5_STRAY_READS the zero block was unmapped before a buffer was
+mapped in its place, and mapped again only after a buffer that is given back
+was unmapped: for a moment the range had nothing, 128 MiB of it for a large
+one, and the GPU reads on meanwhile. A read there still ended the title. The
+buffer's mapping now replaces the block's, and the block's the buffer's, each
+with a fixed mapping, as sparse binding does.
+
+The block also stands at the region's first 6 GiB where that is more than
+32 MiB past the highest buffer, and buffers of 32 MiB and more are reported
+with their addresses: the console's log names a fault by its address alone.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/amd/vulkan/winsys/ps5/radv_ps5_platform.c | 123 +++++++++++++-----
+ 1 file changed, 93 insertions(+), 30 deletions(-)
+
+diff --git a/src/amd/vulkan/winsys/ps5/radv_ps5_platform.c b/src/amd/vulkan/winsys/ps5/radv_ps5_platform.c
+index 55eb6e5699bee7db45e3f6460406d429a8156850..bcee14166be24d5a0967c0c35ed05afec583d753 100644
+--- a/src/amd/vulkan/winsys/ps5/radv_ps5_platform.c
++++ b/src/amd/vulkan/winsys/ps5/radv_ps5_platform.c
+@@ -157,6 +157,7 @@ radv_ps5_granules_give(struct radv_ps5_granules *g, uint32_t first, uint32_t cou
+  * granules. The GPU reads and writes the whole direct-memory pool there
+  * (PS5_Vulkan R86-R88). */
+ #define RADV_PS5_REGION_BASE UINT64_C(0x4000000000)
++#define RADV_PS5_REPORT_BYTES (UINT64_C(32) << 20) /* a buffer from this size on is reported */
+ #define RADV_PS5_REGION_BYTES (UINT64_C(256) << 30)
+ 
+ static struct radv_ps5_granules radv_ps5_region;
+@@ -444,8 +445,9 @@ radv_ps5_direct_allocate(uint64_t bytes, uint64_t alignment, int64_t *physical)
+ 
+ 
+ static bool radv_ps5_memory_alloc_chunked(uint64_t bytes, uint64_t alignment, struct radv_ps5_memory *out);
+-static void radv_ps5_stray_open(uint32_t first, uint32_t count);
+-static void radv_ps5_stray_tail(uint32_t first, uint32_t count, uint64_t bytes);
++static bool radv_ps5_map_fixed(uint8_t *at, uint64_t bytes, int64_t physical);
++static bool radv_ps5_stray_open(uint32_t first, uint32_t count);
++static void radv_ps5_stray_tail(uint32_t first, uint32_t count, uint64_t bytes, bool there);
+ static void radv_ps5_region_give(uint32_t first, uint32_t count);
+ 
+ bool
+@@ -469,6 +471,7 @@ radv_ps5_memory_alloc(uint64_t bytes, uint64_t alignment, bool window32, struct
+     * the device-memory region, at the address asked for. */
+    void *hint = NULL;
+    uint32_t granule = 0, granules = 0;
++   bool replaces = false;
+    if (!window32) {
+       granules = (uint32_t)DIV_ROUND_UP(bytes, RADV_PS5_LARGE_BYTES);
+       granule = radv_ps5_granules_take(&radv_ps5_region, granules,
+@@ -477,11 +480,16 @@ radv_ps5_memory_alloc(uint64_t bytes, uint64_t alignment, bool window32, struct
+          granules = 0;
+       else
+          hint = (void *)(uintptr_t)(RADV_PS5_REGION_BASE + (uint64_t)granule * RADV_PS5_LARGE_BYTES);
+-      radv_ps5_stray_open(granule, granules);
++      replaces = radv_ps5_stray_open(granule, granules);
+    }
+ 
+    void *address = hint;
+-   int32_t result = sceKernelMapDirectMemory(&address, bytes, RADV_PS5_PROTECTION, 0, physical, alignment);
++   if (replaces && !radv_ps5_map_fixed(hint, bytes, physical)) {
++      sceKernelMunmap(hint, (uint64_t)granules * RADV_PS5_LARGE_BYTES);
++      replaces = false;
++   }
++   int32_t result =
++      replaces ? 0 : sceKernelMapDirectMemory(&address, bytes, RADV_PS5_PROTECTION, 0, physical, alignment);
+    if (result != 0 && hint != NULL) {
+       radv_ps5_region_give(granule, granules);
+       granules = 0;
+@@ -516,11 +524,14 @@ radv_ps5_memory_alloc(uint64_t bytes, uint64_t alignment, bool window32, struct
+       .granule = granule,
+       .granules = granules,
+    };
+-   radv_ps5_stray_tail(granule, granules, bytes);
++   radv_ps5_stray_tail(granule, granules, bytes, replaces);
++   /* The console's log names a fault by its address alone: where the large buffers are. */
++   static uint32_t reported;
++   if (bytes >= RADV_PS5_REPORT_BYTES && p_atomic_inc_return(&reported) <= 64)
++      fprintf(stderr, "radv/ps5: %" PRIu64 " MiB at %p\n", bytes >> 20, address);
+    return true;
+ }
+ 
+-static bool radv_ps5_map_fixed(uint8_t *at, uint64_t bytes, int64_t physical);
+ 
+ /* A replayable window buffer, in the window's replay range: captured from its
+  * top, replayed at the captured address. */
+@@ -621,7 +632,9 @@ radv_ps5_memory_alloc_replayable(uint64_t bytes, uint64_t alignment, bool window
+          return false;
+    }
+ 
+-   radv_ps5_stray_open(granule, granules);
++   if (radv_ps5_stray_open(granule, granules))
++      sceKernelMunmap((void *)(uintptr_t)(RADV_PS5_REGION_BASE + (uint64_t)granule * RADV_PS5_LARGE_BYTES),
++                      (uint64_t)granules * RADV_PS5_LARGE_BYTES);
+ 
+    int64_t physical = -1;
+    if (radv_ps5_direct_allocate(bytes, alignment, &physical) != 0) {
+@@ -727,19 +740,24 @@ radv_ps5_map_free_at(uint8_t *at, uint64_t bytes, int64_t physical)
+ /* ------------------------------------------------------------- stray reads */
+ 
+ /* With RADV_PS5_STRAY_READS=1 the region's addresses that no buffer has are the
+- * shared zero block's, from the region's start to a little past the highest
+- * buffer. A shader that reads past an image or a buffer, or one that was given
+- * back, is a fault the console ends the title for (GPU_FAULT_PAGE_FAULT_ASYNC,
+- * which no handler of the title sees). On Linux amdgpu answers such a read with
++ * shared zero block's, in the region's first 6 GiB, and to a little past the
++ * highest buffer where that is more: an address made of a buffer's and a 32-bit
++ * offset stays inside. It takes no memory but the page tables. A shader that
++ * reads past an image or a buffer, or one that was given back, is a fault the
++ * console ends the title for (GPU_FAULT_PAGE_FAULT_ASYNC, which no handler of
++ * the title sees). On Linux amdgpu answers such a read with
+  * zeroes and drops such a write, and titles made there never learn of it.
+  *
+- * Buffers are mapped as without it: their granules are opened (unmapped) first,
+- * and get the block back when they are given back. A granule below stray_end
++ * A buffer's mapping replaces the block's, and the block's replaces a buffer's
++ * that is given back, each with a fixed mapping: unmapped first, the range
++ * would have nothing until it is mapped, 128 MiB of it for one of Cemu's
++ * texture chunks, and the GPU reads on meanwhile. A granule below stray_end
+  * that is free has its bit in stray_mapped, unless something else is mapped
+  * there. The lock is taken with a granule already the caller's (radv_ps5_region),
+  * and radv_ps5_region's own lock only inside it. */
+ #define RADV_PS5_STRAY_GRANULES 8192u /* 16 GiB: more than the pool */
+ #define RADV_PS5_STRAY_PAST 16u       /* 32 MiB past the highest buffer */
++#define RADV_PS5_STRAY_LEAST 3072u    /* 6 GiB */
+ 
+ static bool radv_ps5_stray_on;
+ static once_flag radv_ps5_stray_once = ONCE_FLAG_INIT;
+@@ -777,23 +795,29 @@ radv_ps5_stray_map(uint32_t granule)
+       sceKernelMunmap(address, RADV_PS5_LARGE_BYTES);
+ }
+ 
+-/* The caller took these granules and will map its memory there. */
+-static void
++/* The caller took these granules and will map its memory there. True: the block
++ * is at all of them, for the caller to replace with a fixed mapping (or to
++ * unmap). False: nothing of the block is there. */
++static bool
+ radv_ps5_stray_open(uint32_t first, uint32_t count)
+ {
+    call_once(&radv_ps5_stray_once, radv_ps5_stray_configure);
+    if (!radv_ps5_stray_on || count == 0 || first >= RADV_PS5_STRAY_GRANULES)
+-      return;
++      return false;
+    simple_mtx_lock(&radv_ps5_stray_lock);
+    const uint32_t end = MIN2(first + count, RADV_PS5_STRAY_GRANULES);
++   bool all = first + count <= RADV_PS5_STRAY_GRANULES;
++   for (uint32_t i = first; i < end; i++)
++      all &= (radv_ps5_stray_mapped[i / 64] >> (i % 64)) & 1;
+    for (uint32_t i = first; i < end; i++) {
+       const uint64_t bit = UINT64_C(1) << (i % 64);
+       if (radv_ps5_stray_mapped[i / 64] & bit) {
+-         sceKernelMunmap(radv_ps5_granule_address(i), RADV_PS5_LARGE_BYTES);
++         if (!all)
++            sceKernelMunmap(radv_ps5_granule_address(i), RADV_PS5_LARGE_BYTES);
+          radv_ps5_stray_mapped[i / 64] &= ~bit;
+       }
+    }
+-   const uint32_t past = MIN2(end + RADV_PS5_STRAY_PAST, RADV_PS5_STRAY_GRANULES);
++   const uint32_t past = MIN2(MAX2(end + RADV_PS5_STRAY_PAST, RADV_PS5_STRAY_LEAST), RADV_PS5_STRAY_GRANULES);
+    for (; radv_ps5_stray_end < past; radv_ps5_stray_end++) {
+       /* One that is taken gets the block when it is given back. */
+       simple_mtx_lock(&radv_ps5_region.lock);
+@@ -803,11 +827,12 @@ radv_ps5_stray_open(uint32_t first, uint32_t count)
+          radv_ps5_stray_map(radv_ps5_stray_end);
+    }
+    simple_mtx_unlock(&radv_ps5_stray_lock);
++   return all;
+ }
+ 
+-/* The rest of a buffer's last granule, until radv_ps5_region_give. */
++/* The rest of a buffer's last granule, until radv_ps5_region_give; there: the block is there already. */
+ static void
+-radv_ps5_stray_tail(uint32_t first, uint32_t count, uint64_t bytes)
++radv_ps5_stray_tail(uint32_t first, uint32_t count, uint64_t bytes, bool there)
+ {
+    const uint64_t span = (uint64_t)count * RADV_PS5_LARGE_BYTES;
+    if (!radv_ps5_stray_on || bytes >= span || first + count > RADV_PS5_STRAY_GRANULES)
+@@ -815,7 +840,7 @@ radv_ps5_stray_tail(uint32_t first, uint32_t count, uint64_t bytes)
+    void *const at = radv_ps5_granule_address(first) + bytes;
+    void *address = at;
+    simple_mtx_lock(&radv_ps5_stray_lock);
+-   if (sceKernelMapDirectMemory(&address, span - bytes, RADV_PS5_PROTECTION, 0, radv_ps5_zero_block(),
++   if (there || sceKernelMapDirectMemory(&address, span - bytes, RADV_PS5_PROTECTION, 0, radv_ps5_zero_block(),
+                                 RADV_PS5_PAGE_BYTES) == 0) {
+       const uint32_t last = first + count - 1;
+       if (address == at)
+@@ -845,6 +870,31 @@ radv_ps5_region_give(uint32_t first, uint32_t count)
+    radv_ps5_granules_give(&radv_ps5_region, first, count);
+ }
+ 
++/* A buffer's granules back to the region, the block's mapping in the place of
++ * the buffer's, which is still there. False: nothing was done. */
++static bool
++radv_ps5_stray_close(uint32_t first, uint32_t count)
++{
++   if (!radv_ps5_stray_on || count == 0)
++      return false;
++   simple_mtx_lock(&radv_ps5_stray_lock);
++   if (first + count > radv_ps5_stray_end) {
++      simple_mtx_unlock(&radv_ps5_stray_lock);
++      return false;
++   }
++   const uint32_t last = first + count - 1;
++   radv_ps5_stray_tails[last / 64] &= ~(UINT64_C(1) << (last % 64));
++   for (uint32_t i = first; i <= last; i++) {
++      if (radv_ps5_map_fixed(radv_ps5_granule_address(i), RADV_PS5_LARGE_BYTES, radv_ps5_zero_block()))
++         radv_ps5_stray_mapped[i / 64] |= UINT64_C(1) << (i % 64);
++      else
++         sceKernelMunmap(radv_ps5_granule_address(i), RADV_PS5_LARGE_BYTES);
++   }
++   simple_mtx_unlock(&radv_ps5_stray_lock);
++   radv_ps5_granules_give(&radv_ps5_region, first, count);
++   return true;
++}
++
+ static void
+ radv_ps5_chunks_release(uint8_t *base, struct radv_ps5_chunk *chunks, uint32_t count)
+ {
+@@ -864,11 +914,13 @@ radv_ps5_memory_alloc_chunked(uint64_t bytes, uint64_t alignment, struct radv_ps
+       radv_ps5_granules_take(&radv_ps5_region, granules, (uint32_t)MAX2(alignment / RADV_PS5_LARGE_BYTES, 1));
+    if (granule == UINT32_MAX)
+       return false;
+-   radv_ps5_stray_open(granule, granules);
++   const bool replaces = radv_ps5_stray_open(granule, granules);
+    uint8_t *const base = (uint8_t *)(uintptr_t)(RADV_PS5_REGION_BASE + (uint64_t)granule * RADV_PS5_LARGE_BYTES);
+    struct radv_ps5_chunk *chunks = calloc(RADV_PS5_MAX_CHUNKS, sizeof(*chunks));
+    if ((uint64_t)(uintptr_t)base + bytes > RADV_PS5_GPU_ADDRESS_LIMIT || !chunks) {
+       free(chunks);
++      if (replaces)
++         sceKernelMunmap(base, bytes);
+       radv_ps5_region_give(granule, granules);
+       return false;
+    }
+@@ -890,7 +942,8 @@ radv_ps5_memory_alloc_chunked(uint64_t bytes, uint64_t alignment, struct radv_ps
+          misses++;
+          continue;
+       }
+-      if (!radv_ps5_map_free_at(base + offset, take, physical)) {
++      if (!(replaces ? radv_ps5_map_fixed(base + offset, take, physical)
++                     : radv_ps5_map_free_at(base + offset, take, physical))) {
+          sceKernelReleaseDirectMemory(physical, take);
+          break;
+       }
+@@ -899,6 +952,8 @@ radv_ps5_memory_alloc_chunked(uint64_t bytes, uint64_t alignment, struct radv_ps
+    }
+    if (offset < bytes) {
+       radv_ps5_chunks_release(base, chunks, count);
++      if (replaces)
++         sceKernelMunmap(base, bytes);
+       radv_ps5_region_give(granule, granules);
+       return false;
+    }
+@@ -1050,16 +1105,24 @@ radv_ps5_memory_free(struct radv_ps5_memory *memory)
+       return;
+    }
+    if (memory->chunks) {
+-      radv_ps5_chunks_release(memory->cpu, memory->chunks, memory->chunk_count);
+-      radv_ps5_region_give(memory->granule, memory->granules);
++      if (radv_ps5_stray_close(memory->granule, memory->granules)) {
++         for (uint32_t i = 0; i < memory->chunk_count; i++)
++            sceKernelReleaseDirectMemory(memory->chunks[i].physical, memory->chunks[i].bytes);
++         free(memory->chunks);
++      } else {
++         radv_ps5_chunks_release(memory->cpu, memory->chunks, memory->chunk_count);
++         radv_ps5_region_give(memory->granule, memory->granules);
++      }
+       *memory = (struct radv_ps5_memory){.physical = -1};
+       return;
+    }
+-   const int32_t unmapped = sceKernelMunmap(memory->cpu, memory->bytes);
+-   if (unmapped != 0)
+-      fprintf(stderr, "radv/ps5: sceKernelMunmap(%p, %" PRIu64 ") failed: 0x%08x\n", (void *)memory->cpu,
+-              memory->bytes, (unsigned)unmapped);
+-   radv_ps5_region_give(memory->granule, memory->granules);
++   if (!radv_ps5_stray_close(memory->granule, memory->granules)) {
++      const int32_t unmapped = sceKernelMunmap(memory->cpu, memory->bytes);
++      if (unmapped != 0)
++         fprintf(stderr, "radv/ps5: sceKernelMunmap(%p, %" PRIu64 ") failed: 0x%08x\n", (void *)memory->cpu,
++                 memory->bytes, (unsigned)unmapped);
++      radv_ps5_region_give(memory->granule, memory->granules);
++   }
+    if (memory->physical >= 0)
+       sceKernelReleaseDirectMemory(memory->physical, memory->bytes);
+    *memory = (struct radv_ps5_memory){.physical = -1};

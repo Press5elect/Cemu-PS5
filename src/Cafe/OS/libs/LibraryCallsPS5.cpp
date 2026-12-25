@@ -246,8 +246,8 @@ namespace ps5calls
 
 	void GX2SetLineWidth(float width)
 	{
-		if (width != 1.0f && width != 0.0f && IsNew(s_lineWidthSeen, std::bit_cast<uint32>(width)))
-			cemuLog_log(LogType::Force, "GX2SetLineWidth({}): lines are drawn 1 pixel wide", width);
+		if (width != 1.0f && width != 0.0f && IsNew(s_lineWidthSeen, 1))
+			cemuLog_log(LogType::Force, "GX2SetLineWidth({}): lines are drawn 1 pixel wide (said once a game)", width);
 	}
 
 	void NoteAlphaToMask(uint32 mode)

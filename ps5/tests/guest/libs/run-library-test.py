@@ -9,7 +9,7 @@ cemu-guest-host must print what they printed when the library was compared with 
 
 NAME.txt is run by the program its first word names (mixer.c, midi.c, ...). expected.json holds a checksum of the lines, or, for the
 sound effects, each block's peak and sum, which may differ by 1 of 1000. A changed output is kept in WORK for comparing."""
-import argparse, hashlib, json, os, re, subprocess, sys
+import argparse, hashlib, json, os, re, shutil, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -73,6 +73,7 @@ def same(now, wanted):
 def run(host, work, script):
     name, program = script.stem, script.stem.split("-")[0]
     folder = work / name
+    shutil.rmtree(folder / "cemu", ignore_errors=True)  # what an earlier run saved would change the answers
     for sub in ("cemu", "cemu/data", "cemu/user"):  # the console's shared fonts, which the quick start pictures use
         (folder / sub / "resources").mkdir(parents=True, exist_ok=True)
         link = folder / sub / "resources/sharedFonts"

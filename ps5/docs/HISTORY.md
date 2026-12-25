@@ -18,6 +18,28 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-25 — The same crash again: a moment without memory (PC-tested; not run on the console yet)
+
+The console tests of build 53c9ca2f: the same game ended the title twice more, 22 s and 11 s into the scene instead of 4 s. The console log of the last one names `0x40e6a01000`.
+
+- **What the addresses say:** the fault before my first change was `0x40dea01000`, exactly 128 MiB lower, and 128 MiB is one of Cemu's texture chunks. The last line before the new
+  fault is a texture in a format the game had not used before.
+- **What was wrong with the first change:** the driver unmapped the readable block and only then mapped a new buffer in its place, and mapped it again only after a buffer that is
+  given back was unmapped. In between, the range had nothing: 128 MiB of it for a texture chunk. A read there still ended the title.
+- **Measured (PC, `ps5/tests/driver`):** two threads read the region's first 2 GiB without a pause while buffers come and go. Before: 218,215 of 16.7 million reads faulted. Now: 0
+  of 19.6 million.
+- **Changed (`ps5/patches/PS5_Mesa/0034`):** each mapping replaces the other in one step. The block also stands at the region's first 6 GiB wherever no buffer is, and buffers of
+  32 MiB and more are in the boot log with their addresses.
+- **Fixed on the way (Cemu):** a uniform block was given to the GPU with the whole buffer's size, counted from where the block starts, so its size check ended past the buffer. It
+  has 64 KiB now, a block's most, and the buffer has room for a block at its end. It is not the crash's cause: 95 of the game's 121 vertex shaders index a block, and all limit the
+  index to -256 to 255.
+- **New in the log:** `[range]`, a vertex buffer or a uniform block that starts past the buffer (its start is used) and a texture view of more than the texture has.
+  `GX2SetLineWidth` is one line a game; it was 120 a second in this one.
+- **Not known yet:** whether that moment was this crash (it fits; the console decides), and which of the game's reads leaves its buffer. Looked at and right: indexed registers (the game has none), the lookup of buffer ranges, the freeing of textures, descriptor sets and
+  driver memory.
+- **The name on the console's home screen** is "Cemu PS5", and the title has the two pictures the console shows: behind it when it is selected (`ps5/sce_sys/pic0.dds`) and while it
+  loads (`pic1.dds`). `ps5/tools/make-title-art.py` draws them in the logo's look; where things stand and the compression are Crux2's, the compression after PS5_RetroArch's.
+
 ## 2026-12-25 — The rest of seven system libraries; the start message; Full sync at GX2DrawDone() (PC-tested; not run on the console yet)
 
 Titles that no log of mine has shown yet may call any function of the libraries they expect, so all of them are there now, not only those I had seen called.

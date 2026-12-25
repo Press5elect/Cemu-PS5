@@ -4460,6 +4460,15 @@ void VulkanRenderer::streamout_rendererFinishDrawcall()
 	m_streamoutState.buffer[3].enabled = false;
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void VulkanRenderer::PS5_NoteOutOfRange(const char* what, uint32 index, uint32 offset)
+{
+	static std::atomic<uint32> s_noted{};
+	if (s_noted.fetch_add(1) < 16)
+		cemuLog_log(LogType::Force, "[range] {} {} starts at 0x{:x}, past the buffer's 0x{:x}: its start is used", what, index, offset, m_ps5BufferCacheSize);
+}
+#endif
+
 void VulkanRenderer::buffer_bindVertexBuffers(std::span<BindBufferParam> bindings)
 {
 	cemu_assert_debug(!m_useHostMemoryForCache);
@@ -4470,6 +4479,14 @@ void VulkanRenderer::buffer_bindVertexBuffers(std::span<BindBufferParam> binding
 			continue;
 		m_state.currentVertexBinding[binding.index].offset = binding.bindOffset;
 		VkDeviceSize bindOffset = binding.bindOffset;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: past its end the driver takes the buffer to be endless, and a read there can end the title
+		if (bindOffset >= m_ps5BufferCacheSize) [[unlikely]]
+		{
+			PS5_NoteOutOfRange("a vertex buffer", binding.index, binding.bindOffset);
+			bindOffset = 0;
+		}
+#endif
 		vkCmdBindVertexBuffers(m_state.currentCommandBuffer, binding.index, 1, &buffer, &bindOffset);
 	}
 }
@@ -4508,6 +4525,13 @@ void VulkanRenderer::buffer_bindUniformBuffer(LatteConst::ShaderType shaderType,
 {
 	cemu_assert_debug(!m_useHostMemoryForCache);
 	cemu_assert_debug(bufferIndex < 16);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (offset >= m_ps5BufferCacheSize) [[unlikely]]
+	{
+		PS5_NoteOutOfRange("a uniform block", bufferIndex, offset);
+		offset = 0;
+	}
+#endif
 	switch (shaderType)
 	{
 	case LatteConst::ShaderType::Vertex:
@@ -4543,9 +4567,12 @@ void VulkanRenderer::bufferCache_init(const sint32 bufferSize)
 	*/
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	m_ps5BufferCacheSize = (uint32)bufferSize;
+	const VkDeviceSize vkBufferSize = (VkDeviceSize)bufferSize + PS5_UNIFORM_BLOCK_MAX; // a block at the end is inside it whole
+#else
+	const VkDeviceSize vkBufferSize = bufferSize;
 #endif
 	if(!m_useHostMemoryForCache)
-		memoryManager->CreateBuffer(bufferSize, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, 0, m_bufferCache, m_bufferCacheMemory);
+		memoryManager->CreateBuffer(vkBufferSize, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, 0, m_bufferCache, m_bufferCacheMemory);
 }
 
 void VulkanRenderer::bufferCache_upload(uint8* buffer, sint32 size, uint32 bufferOffset)

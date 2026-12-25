@@ -1099,6 +1099,12 @@ VkDescriptorSetInfo* VulkanRenderer::draw_getOrCreateDescriptorSet(PipelineInfo*
 	uniformBufferInfo.buffer = m_useHostMemoryForCache ? m_importedMem : m_bufferCache;
 	uniformBufferInfo.offset = 0; // fixed offset is always zero since we only use dynamic offsets
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the whole buffer's size counts from the dynamic offset, so an index the shader computes could reach as far
+	// past the buffer's end as the offset is into it, and the console ends the title for a read of an address without
+	// memory. A uniform block has at most 64 KiB, which is also what the shaders declare; bufferCache_init has the room
+	uniformBufferInfo.range = PS5_UNIFORM_BLOCK_MAX;
+#else
 	if (m_vendor == GfxVendor::AMD)
 	{
 		// on AMD we enable robust buffer access and map the remaining range of the buffer
@@ -1111,6 +1117,7 @@ VkDescriptorSetInfo* VulkanRenderer::draw_getOrCreateDescriptorSet(PipelineInfo*
 		// as a workaround we set the size to the allowed maximum. A proper solution would be to use SSBOs for large uniforms / uniforms with unknown size?
 		uniformBufferInfo.range = 1024 * 16 * 4; // XCX
 	}
+#endif
 
 	for (sint32 i = 0; i < LATTE_NUM_MAX_UNIFORM_BUFFERS; i++)
 	{

@@ -1,3 +1,4 @@
+#include <atomic>
 #include "Cafe/HW/Latte/Renderer/Vulkan/LatteTextureViewVk.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/LatteTextureVk.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
@@ -127,6 +128,25 @@ VKRObjectTextureView* LatteTextureViewVk::CreateView(VkComponentSwizzle r, VkCom
 		viewInfo.subresourceRange.baseArrayLayer = firstSlice;
 		viewInfo.subresourceRange.layerCount = this->numSlice;
 	}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: a view of more than the image has reads what lies behind it, and where nothing does the console ends the title
+	{
+		const LatteTextureVk* base = GetBaseImage();
+		const uint32 levels = (uint32)std::max(base->mipLevels, 1);
+		const uint32 layers = base->Is3DTexture() ? 1u : (uint32)std::max(base->overwriteInfo.hasResolutionOverwrite ? base->overwriteInfo.depth : base->depth, 1);
+		auto& range = viewInfo.subresourceRange;
+		// (a 2D view of a 3D texture's slices counts them as layers)
+		const uint32 most = base->Is3DTexture() && viewInfo.viewType != VK_IMAGE_VIEW_TYPE_3D ? (uint32)std::max(base->depth, 1) : layers;
+		if (range.baseMipLevel + range.levelCount > levels || range.baseArrayLayer + range.layerCount > most) [[unlikely]]
+		{
+			static std::atomic<uint32> s_noted{};
+			if (s_noted.fetch_add(1) < 16)
+				cemuLog_log(LogType::Force, "[range] a view of mips {}+{} and slices {}+{} of a texture with {} and {} ({}x{}, format 0x{:03x}, dim {})", range.baseMipLevel, range.levelCount,
+							range.baseArrayLayer, range.layerCount, levels, most, base->width, base->height, (uint32)base->format, (uint32)base->dim);
+		}
+	}
+#endif
 
 	viewInfo.components = { r, g, b, a };
 
