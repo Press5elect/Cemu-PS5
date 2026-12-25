@@ -51,6 +51,7 @@ namespace
 		config.tv_volume = values.tvVolume;
 		config.pad_device = kDeviceIds[values.padDevice];
 		config.pad_volume = values.padVolume;
+		config.play_boot_sound = values.introSound;
 		ps5::frontend::ApplyScreenLayout(values);
 	}
 

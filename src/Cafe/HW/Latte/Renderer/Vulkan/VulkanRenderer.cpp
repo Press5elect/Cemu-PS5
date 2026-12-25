@@ -985,6 +985,7 @@ VulkanRenderer::~VulkanRenderer()
 	// its compile threads (started by the constructor) are stopped here when Shutdown() did not run
 	if (!m_ps5Initialized)
 		m_ps5Faulted = true;
+	ps5::perf::s_timeline = nullptr;
 	if (!m_ps5ShutDown)
 	{
 		RendererShaderVk::Shutdown();
@@ -2408,6 +2409,8 @@ void VulkanRenderer::PS5_ReadGpuTime(uint32 commandBufferIndex)
 	if (m_ps5GpuTimes == VK_NULL_HANDLE ||
 		vkGetQueryPoolResults(m_logicalDevice, m_ps5GpuTimes, commandBufferIndex * 2, 2, sizeof(time), time, sizeof(uint64), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
 		return;
+	if (m_ps5PassTimes.state != PS5PassTimes::Idle)
+		m_ps5PassTimes.timeline.GpuRan(m_countCommandBufferFinished, (uint64)((double)time[0] * m_ps5TimestampNs), (uint64)((double)time[1] * m_ps5TimestampNs));
 	const uint64 from = std::max(time[0], m_ps5GpuBusyUntil);
 	if (time[1] <= from)
 		return;
@@ -2436,6 +2439,7 @@ void VulkanRenderer::PS5_TimePass(bool begins)
 		}
 		pass.depth = fbo->depthBuffer.texture != nullptr;
 		m_ps5PassTimes.passes.push_back(pass);
+		m_ps5PassTimes.betweens.push_back(std::exchange(m_ps5PassTimes.between, 0));
 	}
 	else if (m_ps5PassTimes.used % 2 == 0)
 		return; // its begin was not timed
@@ -2464,17 +2468,25 @@ void VulkanRenderer::PS5_NextPictureTimes()
 		}
 		vkResetQueryPool(m_logicalDevice, times.pool, 0, PS5PassTimes::kQueries);
 		times.passes.clear();
+		times.betweens.clear();
+		times.between = times.moves = 0;
 		times.used = 0;
 		times.state = PS5PassTimes::Recording;
+		times.timeline.Begin(ps5::perf::NowNs());
+		ps5::perf::s_timeline = &times.timeline;
 	}
 	else if (times.state == PS5PassTimes::Recording)
 	{
 		times.last = GetCurrentCommandBufferId();
+		times.movesTimed = times.moves;
 		times.state = PS5PassTimes::Waiting;
+		times.timeline.to = ps5::perf::NowNs();
+		ps5::perf::s_timeline = nullptr;
 	}
 	else if (times.state == PS5PassTimes::Waiting && HasCommandBufferFinished(times.last))
 	{
 		times.state = PS5PassTimes::Idle;
+		cemuLog_log(LogType::Force, "[gpu] {}", times.timeline.Text());
 		std::vector<uint64> at(times.used);
 		if (at.size() < 2 || at.size() != times.passes.size() * 2 ||
 			vkGetQueryPoolResults(m_logicalDevice, times.pool, 0, times.used, at.size() * sizeof(uint64), at.data(), sizeof(uint64), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
@@ -2502,6 +2514,20 @@ void VulkanRenderer::PS5_NextPictureTimes()
 			line += fmt::format("{} {:.2f} ms {}x {}x{} ({} color{}, {} compressible{})", i ? "," : "", kinds[i].ms, kinds[i].count, p.size.width, p.size.height, p.colors,
 				p.colors ? fmt::format(", format {}", (uint32)p.format) : "", p.compressed, p.depth ? ", depth" : "");
 		}
+		// the time between them, by the first of these that lies there; the rest is barriers and state alone
+		struct { uint32 what; const char* name; double ms; uint32 count; } gaps[] = {{PS5PassTimes::Moved, "a decompression", 0.0, 0}, {PS5PassTimes::Copied, "a copy", 0.0, 0},
+			{PS5PassTimes::Cleared, "a clear", 0.0, 0}, {PS5PassTimes::Submitted, "the next submit", 0.0, 0}, {~0u, "barriers alone", 0.0, 0}};
+		for (size_t i = 1; i < times.passes.size(); ++i)
+		{
+			auto* gap = gaps;
+			while (gap->what != ~0u && !(times.betweens[i] & gap->what))
+				++gap;
+			gap->ms += at[i * 2] > at[i * 2 - 1] ? (double)(at[i * 2] - at[i * 2 - 1]) * m_ps5TimestampNs / 1e6 : 0.0;
+			++gap->count;
+		}
+		line += fmt::format("; between them ({} decompressions):", times.movesTimed);
+		for (const auto& gap : gaps)
+			line += fmt::format("{} {:.2f} ms {}x {}", &gap == gaps ? "" : ",", gap.ms, gap.count, gap.name);
 		cemuLog_log(LogType::Force, "{}", line);
 	}
 }
@@ -2634,6 +2660,7 @@ void VulkanRenderer::SubmitCommandBuffer(VkSemaphore signalSemaphore, VkSemaphor
 	occlusionQuery_notifyEndCommandBuffer();
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	m_ps5PassTimes.between |= PS5PassTimes::Submitted;
 	PS5_EndGpuTime();
 #endif
 	vkEndCommandBuffer(m_state.currentCommandBuffer);
@@ -2675,6 +2702,8 @@ void VulkanRenderer::SubmitCommandBuffer(VkSemaphore signalSemaphore, VkSemaphor
 		UnrecoverableError(fmt::format("failed to submit command buffer. Error {}", result).c_str());
 	m_numSubmittedCmdBuffers++;
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (ps5::perf::s_timeline)
+		ps5::perf::s_timeline->Submitted(ps5::perf::NowNs(), m_recordedDrawcalls, m_numSubmittedCmdBuffers - 1);
 	ps5::perf::g_submits.fetch_add(1, std::memory_order_relaxed);
 #endif
 
@@ -3662,6 +3691,9 @@ void VulkanRenderer::ClearColorImageRaw(VkImage image, uint32 sliceIndex, uint32
 	barrier_image<SYNC_OP::ANY_TRANSFER | SYNC_OP::IMAGE_READ | SYNC_OP::IMAGE_WRITE, SYNC_OP::ANY_TRANSFER>(image, subresourceRange, inputLayout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 
 	vkCmdClearColorImage(m_state.currentCommandBuffer, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &color, 1, &subresourceRange);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	m_ps5PassTimes.between |= PS5PassTimes::Cleared;
+#endif
 
     barrier_image<ANY_TRANSFER, SYNC_OP::ANY_TRANSFER | SYNC_OP::IMAGE_READ | SYNC_OP::IMAGE_WRITE>(image, subresourceRange, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, outputLayout);
 }
@@ -4063,6 +4095,9 @@ void VulkanRenderer::texture_clearSlice(LatteTexture* hostTexture, sint32 sliceI
 	else
 	{
 		cemu_assert_debug(vkTexture->dim != Latte::E_DIM::DIM_3D);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		PS5_ReturnToGeneral(vkTexture);
+#endif
 		ClearColorImage(vkTexture, sliceIndex, mipIndex, { 0,0,0,0 }, vkTexture->GetDefaultLayout());
 	}
 }
@@ -4074,6 +4109,9 @@ void VulkanRenderer::texture_clearColorSlice(LatteTexture* hostTexture, sint32 s
 	{
 		cemu_assert_unimplemented();
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	PS5_ReturnToGeneral(vkTexture);
+#endif
 	ClearColorImage(vkTexture, sliceIndex, mipIndex, {r, g, b, a}, vkTexture->GetDefaultLayout());
 }
 
@@ -4082,6 +4120,10 @@ void VulkanRenderer::texture_clearDepthSlice(LatteTexture* hostTexture, uint32 s
 	draw_endRenderPass(); // vkCmdClearDepthStencilImage must not be inside renderpass
 
 	auto vkTexture = (LatteTextureVk*)hostTexture;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	PS5_ReturnToGeneral(vkTexture);
+	m_ps5PassTimes.between |= PS5PassTimes::Cleared;
+#endif
 
 	VkImageAspectFlags imageAspect = vkTexture->GetImageAspect();
 
@@ -4343,6 +4385,12 @@ void VulkanRenderer::texture_copyImageSubData(LatteTexture* src, sint32 srcMip, 
 			return;
 		}
 	}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	PS5_ReturnToGeneral(srcVk);
+	PS5_ReturnToGeneral(dstVk);
+	m_ps5PassTimes.between |= PS5PassTimes::Copied;
+#endif
 
 	// make sure all write operations to the src image have finished
 	barrier_image<SYNC_OP::IMAGE_WRITE | SYNC_OP::ANY_TRANSFER, SYNC_OP::ANY_TRANSFER>(srcVk, region.srcSubresource, VK_IMAGE_LAYOUT_GENERAL);

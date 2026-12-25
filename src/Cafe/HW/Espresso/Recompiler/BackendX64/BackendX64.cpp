@@ -1362,6 +1362,7 @@ sint32 codeMemoryBlockIndex = 0;
 sint32 codeMemoryBlockSize = 0;
 
 std::mutex mtx_allocExecutableMemory;
+static std::vector<std::pair<uint8*, size_t>> s_codeMemoryBlocks;
 
 uint8* PPCRecompilerX86_allocateExecutableMemory(sint32 size)
 {
@@ -1372,6 +1373,7 @@ uint8* PPCRecompilerX86_allocateExecutableMemory(sint32 size)
 		codeMemoryBlockSize = std::max(1024*1024*4, size+1024); // 4MB (or more if the function is larger than 4MB)
 		codeMemoryBlockIndex = 0;
 		codeMemoryBlock = (uint8*)MemMapper::AllocateMemory(nullptr, codeMemoryBlockSize, MemMapper::PAGE_PERMISSION::P_RWX);
+		s_codeMemoryBlocks.emplace_back(codeMemoryBlock, (size_t)codeMemoryBlockSize);
 	}
 	uint8* codeMem = codeMemoryBlock + codeMemoryBlockIndex;
 	codeMemoryBlockIndex += size;
@@ -1382,6 +1384,18 @@ uint8* PPCRecompilerX86_allocateExecutableMemory(sint32 size)
 		codeMemoryBlockIndex++;
 	}
 	return codeMem;
+}
+
+// at the title's end: all code of its functions, and the entry and exit code, which the next init makes anew
+void PPCRecompilerX64_freeExecutableMemory()
+{
+	std::lock_guard<std::mutex> lck(mtx_allocExecutableMemory);
+	for (auto& [block, size] : s_codeMemoryBlocks)
+		MemMapper::FreeMemory(block, size, false);
+	s_codeMemoryBlocks.clear();
+	codeMemoryBlock = nullptr;
+	codeMemoryBlockIndex = 0;
+	codeMemoryBlockSize = 0;
 }
 
 bool PPCRecompiler_generateX64Code(PPCRecFunction_t* PPCRecFunction, ppcImlGenContext_t* ppcImlGenContext)

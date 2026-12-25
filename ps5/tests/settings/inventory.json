@@ -585,6 +585,21 @@
     "description_origin": "written"
   },
   {
+    "category": "Audio",
+    "section": "Launcher",
+    "key": "intro_sound",
+    "label": "Enable intro sound",
+    "description": "Play bootSound file while compiling shaders/pipelines.",
+    "origin": "exact",
+    "source": "src/gui/wxgui/GeneralSettings2.cpp:254",
+    "default": 1,
+    "next_start": false,
+    "choices": [
+      "Disabled",
+      "Enabled"
+    ]
+  },
+  {
     "category": "Debug",
     "section": "Diagnostics",
     "key": "BootLog",

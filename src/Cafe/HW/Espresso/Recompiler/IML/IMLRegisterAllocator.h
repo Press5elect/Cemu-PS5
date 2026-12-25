@@ -122,4 +122,5 @@ struct IMLRegisterAllocatorParameters
 	std::unordered_map<IMLRegID, IMLName> regIdToName;
 };
 
+void IMLRA_FreeRangePools(); // at the title's end, with no function in work
 void IMLRegisterAllocator_AllocateRegisters(ppcImlGenContext_t* ppcImlGenContext, IMLRegisterAllocatorParameters& raParam);

@@ -102,6 +102,20 @@ public:
 		pushElementOnFreeStack(internalObj);
 	}
 
+	// gives all memory back; no object may be in use
+	void releaseMemory()
+	{
+		for (internalObject_t* block : m_blocks)
+		{
+			for (int i = 0; i < m_allocationGranularity; i++)
+				block[i].v.~T();
+			::operator delete(block);
+		}
+		m_blocks.clear();
+		m_nextFreeObject = nullptr;
+		m_numObjectsAllocated = 0;
+	}
+
 private:
 	void pushElementOnFreeStack(internalObject_t* obj)
 	{
@@ -112,6 +126,7 @@ private:
 	void increasePoolSize()
 	{
 		internalObject_t* newElements = static_cast<internalObject_t*>(::operator new(m_allocationGranularity * sizeof(internalObject_t), std::nothrow));
+		m_blocks.push_back(newElements);
 		m_numObjectsAllocated += m_allocationGranularity;
 		for (int i = 0; i < m_allocationGranularity; i++)
 		{
@@ -123,6 +138,7 @@ private:
 
 private:
 	internalObject_t* m_nextFreeObject;
+	std::vector<internalObject_t*> m_blocks;
 	int m_allocationGranularity;
 	int m_numObjectsAllocated;
 };

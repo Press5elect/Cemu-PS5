@@ -247,6 +247,8 @@ SHOWN_BY = {  # setting: (steps, what shows it, how it is worked out)
 # the same values on the launcher's Settings pages
 SHOWN_BY |= {"Settings > " + ("CPU Mode" if name == "CPU > Mode" else name.split(" > ")[1]): how for name, how in SHOWN_BY.items()
              if name.split(" > ")[0] in ("CPU", "Graphic", "Audio") and name not in ("CPU > Thread quantum", "Graphic > Shader multiplication accuracy")}
+# the title's start-up sound has an output of its own beside the title's (that it is heard: run-loading-test.py)
+SHOWN_BY["Settings > Enable intro sound"] = (1, "start-up sound", lambda v: {"1": "no", "2": "played"}.get(v["opened"], f'{v["opened"]} outputs: WRONG'))
 
 
 def same(a, b):
@@ -287,6 +289,9 @@ def one(host, titles, root, setting, told, shader, quick):
     steps, what, shows = SHOWN_BY[name]
     work = root / f"{number:02d}"
     install(work, titles, shader, on="Shader On" in name)
+    if name.endswith("Enable intro sound"):
+        for folder in ("base", "update"):  # flags, the sample it repeats from, a second of a square wave
+            (work / "games" / folder / "meta/bootSound.btsnd").write_bytes(bytes([0, 0, 0, 2, 0, 0, 0, 0]) + (bytes([32, 0] * 96) + bytes([224, 0] * 96)) * 500)
     log = work / "run.log"
     status = run(host, titles, work, f"{name}={steps}", log, "live")
     seen = {p: shows(v) for p, v in measure(work, log).items()} if quick and status == 0 else {}

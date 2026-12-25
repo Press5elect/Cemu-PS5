@@ -72,18 +72,15 @@ LatteTextureViewVk::LatteTextureViewVk(VkDevice device, LatteTextureVk* texture,
 		m_format = texture->GetFormat();
 	m_uniqueId = VulkanRenderer::GetInstance()->GenUniqueId();
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-	if (texture->GetDefaultLayout() == VK_IMAGE_LAYOUT_GENERAL && m_format != texture->GetFormat())
-		VulkanRenderer::GetInstance()->PS5_ToLoopLayout(texture, "gets a view of another format");
+	m_ps5OtherLayoutId = VulkanRenderer::GetInstance()->GenUniqueId();
+	if (m_format != texture->GetFormat())
+	{
+		if (texture->GetDefaultLayout() == VK_IMAGE_LAYOUT_GENERAL)
+			VulkanRenderer::GetInstance()->PS5_ToLoopLayout(texture, "gets a view of another format");
+		texture->PS5_NeverCompress();
+	}
 #endif
 }
-
-#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-void LatteTextureViewVk::PS5_DropDescriptorSets()
-{
-	while (!list_descriptorSets.empty())
-		delete list_descriptorSets[0]; // takes itself off the list
-}
-#endif
 
 LatteTextureViewVk::~LatteTextureViewVk()
 {

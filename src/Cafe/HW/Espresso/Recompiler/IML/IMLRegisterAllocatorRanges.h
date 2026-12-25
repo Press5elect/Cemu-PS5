@@ -345,6 +345,19 @@ struct raLivenessRange
 	void GetAllowedRegistersExRecursive(raLivenessRange* range, uint32 iterationIndex, IMLPhysRegisterSet& allowedRegs);
 };
 
+// the ranges of one function's register allocation live in the pool it holds
+class IMLRALivenessRangePoolScope
+{
+public:
+	explicit IMLRALivenessRangePoolScope(ppcImlGenContext_t* ppcImlGenContext);
+	~IMLRALivenessRangePoolScope();
+	IMLRALivenessRangePoolScope(const IMLRALivenessRangePoolScope&) = delete;
+	IMLRALivenessRangePoolScope& operator=(const IMLRALivenessRangePoolScope&) = delete;
+
+private:
+	ppcImlGenContext_t* m_context;
+};
+
 raLivenessRange* IMLRA_CreateRange(ppcImlGenContext_t* ppcImlGenContext, IMLSegment* imlSegment, IMLRegID virtualRegister, IMLName name, raInstructionEdge startPosition, raInstructionEdge endPosition);
 void IMLRA_DeleteRange(ppcImlGenContext_t* ppcImlGenContext, raLivenessRange* subrange);
 void IMLRA_DeleteAllRanges(ppcImlGenContext_t* ppcImlGenContext);

@@ -105,6 +105,13 @@ private:
 	std::array<VkImageLayout, 9> PS5_Layouts() const; // the color buffers', then the depth buffer's
 	std::array<VkImageLayout, 9> m_ps5Layouts{}; // those the render pass was made with
 	VKRObjectRenderPass* m_ps5DepthReadPass{}; // PS5: made at its first use
+	struct PS5Passes
+	{
+		std::array<VkImageLayout, 9> layouts;
+		VKRObjectRenderPass* pass;
+		VKRObjectRenderPass* depthReadPass;
+	};
+	std::vector<PS5Passes> m_ps5OtherPasses; // of layouts the textures had before and can have again
 #endif
 
 	// for KHR_dynamic_rendering

@@ -85,16 +85,22 @@ struct CopySurfacePipelineInfo
 		{
 			for(auto& fb : i.second.m_array)
 			{
-				renderer->ReleaseDestructibleObject(fb->vkObjFramebuffer);
+				if (fb)
+					renderer->ReleaseDestructibleObject(fb->vkObjFramebuffer);
 			}
 		}
 
-		for(auto& i : map_descriptors)
+		for (auto& perLayout : map_descriptors)
 		{
-			for(auto& descriptor : i.second.m_array)
+			for(auto& i : perLayout)
 			{
-				renderer->ReleaseDestructibleObject(descriptor->vkObjImageView);
-				renderer->ReleaseDestructibleObject(descriptor->vkObjDescriptorSet);
+				for(auto& descriptor : i.second.m_array)
+				{
+					if (!descriptor)
+						continue;
+					renderer->ReleaseDestructibleObject(descriptor->vkObjImageView);
+					renderer->ReleaseDestructibleObject(descriptor->vkObjDescriptorSet);
+				}
 			}
 		}
 	}
@@ -107,8 +113,8 @@ struct CopySurfacePipelineInfo
 	// map of framebuffers used with this pipeline
 	std::unordered_map<LatteTextureVk*, TexSliceMipMapping<FramebufferValue>> map_framebuffers;
 
-	// map of descriptor sets used with this pipeline
-	std::unordered_map<LatteTextureVk*, TexSliceMipMapping<DescriptorValue>> map_descriptors;
+	// map of descriptor sets used with this pipeline; the second one's name their texture in the general layout (PS5: a texture can move between two)
+	std::unordered_map<LatteTextureVk*, TexSliceMipMapping<DescriptorValue>> map_descriptors[2];
 };
 
 struct VkCopySurfaceState_t
@@ -517,8 +523,9 @@ VKRObjectFramebuffer* VulkanRenderer::surfaceCopy_getOrCreateFramebuffer(VkCopyS
 
 VKRObjectDescriptorSet* VulkanRenderer::surfaceCopy_getOrCreateDescriptorSet(VkCopySurfaceState_t& state, CopySurfacePipelineInfo* pipelineInfo)
 {
-	auto itr = pipelineInfo->map_descriptors.find(state.sourceTexture);
-	if (itr != pipelineInfo->map_descriptors.end())
+	auto& descriptors = pipelineInfo->map_descriptors[state.sourceTexture->GetDefaultLayout() == VK_IMAGE_LAYOUT_GENERAL ? 1 : 0];
+	auto itr = descriptors.find(state.sourceTexture);
+	if (itr != descriptors.end())
 	{
 		auto p = itr->second.get(state.srcSlice, state.srcMip);
 		if (p != nullptr)
@@ -586,7 +593,7 @@ VKRObjectDescriptorSet* VulkanRenderer::surfaceCopy_getOrCreateDescriptorSet(VkC
 	vkUpdateDescriptorSets(m_logicalDevice, 1, &write_descriptor, 0, nullptr);
 
 	// register
-	auto insertResult = pipelineInfo->map_descriptors.try_emplace(state.sourceTexture, state.sourceTexture);
+	auto insertResult = descriptors.try_emplace(state.sourceTexture, state.sourceTexture);
 	CopySurfacePipelineInfo::DescriptorValue* descriptorValue = insertResult.first->second.create(state.srcSlice, state.srcMip);
 	descriptorValue->vkObjDescriptorSet = vkObjDescriptorSet;
 	descriptorValue->vkObjImageView = vkObjImageView;
@@ -844,9 +851,11 @@ void VulkanRenderer::surfaceCopy_notifyTextureRelease(LatteTextureVk* hostTextur
 	{
 		auto& pipelineInfo = itr.second;
 		
-		auto itrDescriptors = pipelineInfo->map_descriptors.find(hostTexture);
-		if (itrDescriptors != pipelineInfo->map_descriptors.end())
+		for (auto& descriptors : pipelineInfo->map_descriptors)
 		{
+			auto itrDescriptors = descriptors.find(hostTexture);
+			if (itrDescriptors == descriptors.end())
+				continue;
 			for (auto p : itrDescriptors->second.m_array)
 			{
 				if (p)
@@ -857,7 +866,7 @@ void VulkanRenderer::surfaceCopy_notifyTextureRelease(LatteTextureVk* hostTextur
 					p->vkObjImageView = nullptr;
 				}
 			}
-			pipelineInfo->map_descriptors.erase(itrDescriptors);
+			descriptors.erase(itrDescriptors);
 		}
 
 		auto itrFramebuffers = pipelineInfo->map_framebuffers.find(hostTexture);

@@ -180,6 +180,16 @@ class BootSoundPlayer
 		m_stopRequested = true;
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: before the title goes, whose file it reads: another one may be started in this process, with its own sound
+	void StopSound()
+	{
+		m_stopRequested = true;
+		if (m_bootSndPlayThread.joinable())
+			m_bootSndPlayThread.join();
+	}
+#endif
+
 	void StartSound()
 	{
 		if (!m_bootSndPlayThread.joinable())
@@ -246,6 +256,9 @@ class BootSoundPlayer
 			cemuLog_log(LogType::Force, "failed to open bootSound.btsnd");
 			return;
 		}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		cemuLog_log(LogType::Force, "audio: the title's start-up sound: {} bytes", fsc_getFileSize(bootSndFileHandle));
+#endif
 
 		constexpr sint32 audioBlockSize = samplesPerBlock * (bitsPerSample/8) * nChannels;
 		BootSoundReader bootSndFileReader(bootSndFileHandle, audioBlockSize);
@@ -441,6 +454,11 @@ void LatteShaderCache_Load()
 		return;
 	}
 #endif
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: from the first moment, as with stored shaders the screen is up for little more than a second
+	if (GetConfig().play_boot_sound)
+		g_bootSndPlayer.StartSound();
+#endif
 	// create directories
 	std::error_code ec;
 	fs::create_directories(ActiveSettings::GetCachePath("shaderCache/transferable"), ec);
@@ -527,8 +545,10 @@ void LatteShaderCache_Load()
 	loadBackgroundTexture(true, g_shaderCacheLoaderState.textureTVId);
 	loadBackgroundTexture(false, g_shaderCacheLoaderState.textureDRCId);
 
+#if !defined(__PROSPERO__) && !defined(CEMU_GUEST_TEST_HOST) // PS5: it has begun already
 	if(GetConfig().play_boot_sound)
 		g_bootSndPlayer.StartSound();
+#endif
 
 	sint32 numLoadedShaders = 0;
 	uint32 loadIndex = 0;
@@ -1090,6 +1110,7 @@ bool LatteShaderCache_readSeparableShader(uint8* shaderInfoData, sint32 shaderIn
 void LatteShaderCache_Close()
 {
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	g_bootSndPlayer.StopSound();
 	if (s_ps5BootPicture)
 		g_renderer->DeleteTexture(s_ps5BootPicture);
 	s_ps5BootPicture = nullptr;

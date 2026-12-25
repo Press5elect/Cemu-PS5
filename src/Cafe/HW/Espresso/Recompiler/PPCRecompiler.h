@@ -40,6 +40,7 @@ IMLInstruction* PPCRecompilerImlGen_generateNewEmptyInstruction(struct ppcImlGen
 struct ppcImlGenContext_t
 {
 	class PPCFunctionBoundaryTracker* boundaryTracker;
+	struct IMLRALivenessRangePool* livenessRangePool; // during register allocation
 	uint32* currentInstruction;
 	uint32  ppcAddressOfCurrentInstruction;
 	IMLSegment* currentOutputSegment;
@@ -163,6 +164,7 @@ void PPCRecompiler_allocateRange(uint32 startAddress, uint32 size);
 void PPCRecompiler_invalidateRange(uint32 startAddr, uint32 endAddr);
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+bool PPCRecompiler_ps5IsBusy(); // PS5: functions wait or are being compiled
 // PS5: the crash report's host-to-guest lookup (platform/ps5/diag/GuestCrash.cpp): the recompiled function
 // whose host code holds hostAddress. Never blocks: 1 found, 0 not in any recompiled function, -1 the
 // recompiler's lock is held (nothing was looked up), -2 the recompiler is not running (interpreter mode).

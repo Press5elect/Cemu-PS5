@@ -15,6 +15,7 @@
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 #include "platform/ps5/vulkan/CopyLimits.h"
 #include "platform/ps5/vulkan/DescriptorPools.h"
+#include "platform/ps5/diag/PerfStats.h"
 #endif
 
 struct VkSupportedFormatInfo_t
@@ -294,6 +295,8 @@ public:
 	bool PS5_Faulted() const { return m_ps5Faulted; }
 	bool PS5_HasStoreOpNone() const { return m_featureControl.deviceExtensions.ps5_load_store_op_none; }
 	void PS5_ToLoopLayout(class LatteTextureVk* texture, const char* why);
+	void PS5_ReturnToGeneral(class LatteTextureVk* texture);
+	void PS5_SetLayout(class LatteTextureVk* texture, VkImageLayout layout);
 #endif
 
 	void WaitDeviceIdle() const { vkDeviceWaitIdle(m_logicalDevice); }
@@ -686,6 +689,11 @@ private:
 		uint32 pictures = 0, used = 0;
 		uint64 last = 0; // the command buffer the picture ended in
 		std::vector<Pass> passes;
+		// what the GPU was given between two passes, and the layout moves (PS5_ToLoopLayout) in the picture
+		enum Between : uint32 { Submitted = 1, Cleared = 2, Copied = 4, Moved = 8 };
+		uint32 between = 0, moves = 0, movesTimed = 0;
+		std::vector<uint32> betweens; // before each pass
+		ps5::perf::Timeline timeline; // of the same picture
 	} m_ps5PassTimes;
 	void PS5_TimePass(bool begins);
 	void PS5_NextPictureTimes();

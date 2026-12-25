@@ -273,7 +273,8 @@ namespace
 		return true;
 	}
 
-	// The program's gt_wait_compiled (ps5/tests/guest/src/report.h): sets its flag once the function is compiled.
+	// The program's gt_wait_compiled (ps5/tests/guest/src/report.h): sets its flag once the function is compiled
+	// and no other waits or is in work (several threads compile, so the last one queued need not be done last).
 	void AnswerCompileWait(const std::string& line)
 	{
 		const size_t at = line.find("compile wait function ");
@@ -284,7 +285,7 @@ namespace
 			while (ppcRecompilerInstanceData)
 			{
 				const auto code = ppcRecompilerInstanceData->ppcRecompilerDirectJumpTable[function / 4];
-				if (code != PPCRecompiler_leaveRecompilerCode_unvisited && code != PPCRecompiler_leaveRecompilerCode_visited)
+				if (code != PPCRecompiler_leaveRecompilerCode_unvisited && code != PPCRecompiler_leaveRecompilerCode_visited && !PPCRecompiler_ps5IsBusy())
 					break;
 				std::this_thread::sleep_for(std::chrono::milliseconds(5));
 			}

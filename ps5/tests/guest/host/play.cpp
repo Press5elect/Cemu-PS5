@@ -13,6 +13,7 @@
 
 #include "play.h"
 
+#include "audio/IAudioAPI.h"
 #include "diag/PerfStats.h"
 #include "frontend/GuestRun.h"
 #include "frontend/InputSetup.h"
@@ -85,6 +86,9 @@ namespace ps5::play
 	{
 		using Clock = std::chrono::steady_clock;
 		GetConfig().notification.shader_compiling = false;
+		GetConfig().play_boot_sound = true; // as the launcher sets it; the title in --games may have none
+		GetConfig().audio_api = IAudioAPI::PS5AudioOut; // the devices as the launcher sets them; the output is live_settings.cpp's
+		GetConfig().tv_device = L"default";
 		LatteOverlay_init();
 		WindowSystem::Create();
 		if (!InitializeGlobalVulkan())

@@ -22,7 +22,9 @@ public:
 	
 	void AddDescriptorSetReference(struct VkDescriptorSetInfo* dsInfo) { if (std::find(list_descriptorSets.begin(), list_descriptorSets.end(), dsInfo) == list_descriptorSets.end()) list_descriptorSets.emplace_back(dsInfo); };
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-	void PS5_DropDescriptorSets(); // PS5: deletes every descriptor set that names this view
+	// PS5: descriptor sets are found by the views' ids and name the texture's layout, of which it can have two (VulkanRenderer::PS5_ToLoopLayout):
+	// a view has an id for each, so the sets of both are kept
+	void PS5_LayoutChanged() { std::swap(m_uniqueId, m_ps5OtherLayoutId); }
 #endif
 	void RemoveDescriptorSetReference(struct VkDescriptorSetInfo* dsInfo) { list_descriptorSets.erase(std::remove(list_descriptorSets.begin(), list_descriptorSets.end(), dsInfo), list_descriptorSets.end()); };
 
@@ -47,4 +49,7 @@ private:
 	std::vector<struct VkDescriptorSetInfo*> list_descriptorSets; // list of descriptors sets referencing this view
 
 	uint64 m_uniqueId;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	uint64 m_ps5OtherLayoutId;
+#endif
 };

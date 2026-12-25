@@ -316,7 +316,7 @@ def color_buffers(host, rpx, work, expected):
             except subprocess.TimeoutExpired:
                 status = "a HANG (killed at the time limit)"
         messages = [line for line in log.read_text(errors="replace").splitlines() if "VUID-" in line and "VUID-vkCmdPipelineBarrier-None-07889" not in line]
-        moved = (folder / "log.txt").read_text(errors="replace").count("uncompressed from now on") if (folder / "log.txt").exists() else -1
+        moved = (folder / "log.txt").read_text(errors="replace").count("uncompressed until its next clear or copy") if (folder / "log.txt").exists() else -1
         result = difference(load(expected / f"gfx-target-{n}.png"), load(out)) if out.exists() else None
         rest = status == 0 and result is not None and not messages and moved == (n == 1)
         if left and rest and result[0] != 0:
@@ -328,6 +328,25 @@ def color_buffers(host, rpx, work, expected):
         return 0 if ok else 1
 
     return sum(run(n, 2 if n == 1 else 0) for n in (1, 2, 3))
+
+
+def volume_copies(host, rpx, work):
+    """volume=1: GX2CopySurface into the slices of a 3D texture and into a 1D one that nothing used before (an assertion of
+    Cemu's stopped it there), then both drawn: five squares, each the color its copy had"""
+    work.mkdir(parents=True, exist_ok=True)
+    out, log = work / "volume.ppm", work / "volume.log"
+    out.unlink(missing_ok=True)
+    with open(log, "w") as f:
+        status = subprocess.run([str(host), "--rpx", str(rpx), "--mode", "multicore", "--args", "scene=2d volume=1 frames=30", "--capture", "20",
+                                 "--capture-out", str(out), "--work", str(work / "cemu-volume"), "--timeout", "60"], stdout=f, stderr=subprocess.STDOUT, timeout=90).returncode
+    wanted = [(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0), (0, 255, 255)]
+    found = []
+    if out.exists():
+        picture = load(out)
+        found = [picture.getpixel((56 + 96 * i, 56)) for i in range(5)]
+    ok = status == 0 and found == wanted
+    print(f"gfx: copies into a 3D and a 1D texture: status {status}, colors {found}: {'passed' if ok else 'FAILED'} ({log})")
+    return 0 if ok else 1
 
 
 def run_stored(host, rpx, work):
@@ -821,6 +840,7 @@ def main():
         ok, text = run_stored(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-stored")
         failed += 0 if ok else 1
         print(f"gfx: stored pipelines: {text}: {'passed' if ok else 'FAILED'}")
+        failed += volume_copies(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-volume")
         failed += depth_buffers(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-depth", expected)
         failed += color_buffers(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-color", expected)
         failed += gamepad_screen(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-gamepad", expected, a.update and i == 0)

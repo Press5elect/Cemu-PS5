@@ -30,9 +30,22 @@ struct ppcInvalidationRange
 {
 	MPTR startAddress;
 	uint32 size;
+	uint64 index; // invalidations are counted: one matters only to a function whose compile began before it
 
-	ppcInvalidationRange(MPTR _startAddress, uint32 _size) : startAddress(_startAddress), size(_size) {};
+	ppcInvalidationRange(MPTR _startAddress, uint32 _size, uint64 _index) : startAddress(_startAddress), size(_size), index(_index) {};
 };
+
+// PS5: a game's first minutes queue thousands of functions, and until one is compiled the interpreter runs it.
+// Each compile works on data of its own, so several threads take from the one queue.
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+constexpr size_t PPCREC_WORKER_COUNT = 3;
+#else
+constexpr size_t PPCREC_WORKER_COUNT = 1;
+#endif
+#if defined(__PROSPERO__)
+void CemuPS5_RunBehindGame(bool behind); // platform/ps5/cpu/ThreadLayout.cpp
+#endif
+constexpr uint64 PPCREC_WORKER_IDLE = ~0ULL;
 
 struct ppcRecompilerFuncRange
 {
@@ -47,11 +60,18 @@ struct
 	std::atomic_bool initialized{false};
 	FSpinlock recompilerSpinlock;
 	std::queue<MPTR> targetQueue;
-	std::vector<ppcInvalidationRange> invalidationRanges;
+	std::vector<ppcInvalidationRange> invalidationRanges; // only those a compile in progress may still have missed
+	uint64 invalidationCount{0};
+	std::array<uint64, PPCREC_WORKER_COUNT> workerBeganAt; // the invalidation count as the worker took its function, or PPCREC_WORKER_IDLE
 	std::atomic_int_fast32_t recompilerEnableCount{0};
-	// recompiler thread
-	std::thread workerThread;
+	// recompiler threads
+	std::array<std::thread, PPCREC_WORKER_COUNT> workerThreads;
 	std::atomic_bool workerThreadStopSignal{false};
+	// what the queue cost since the last report, under recompilerSpinlock
+	uint32 statFunctions{0};
+	uint32 statLongestQueue{0};
+	uint64 statCompileUs{0};
+	uint64 statLongestUs{0};
 	// function storage
 	RangeStore<PPCRecFunction_t*, uint32, 7703, 0x2000> functionStorage;
 }s_ppcRecompilerState;
@@ -66,7 +86,7 @@ PPCRecompilerInstanceData_t* ppcRecompilerInstanceData;
 static std::mutex s_singleRecompilationMutex;
 #endif
 
-void PPCRecompiler_recompileAtAddress(uint32 address);
+void PPCRecompiler_recompileAtAddress(uint32 address, uint64 beganAt, bool behindGame = false);
 
 // this function does never block and can fail if the recompiler lock cannot be acquired immediately
 void PPCRecompiler_visitAddressNoBlock(uint32 enterAddress)
@@ -85,7 +105,7 @@ void PPCRecompiler_visitAddressNoBlock(uint32 enterAddress)
 	s_singleRecompilationMutex.lock();
 	if (ppcRecompilerInstanceData->ppcRecompilerDirectJumpTable[enterAddress / 4] == PPCRecompiler_leaveRecompilerCode_visited)
 	{
-		PPCRecompiler_recompileAtAddress(enterAddress);
+		PPCRecompiler_recompileAtAddress(enterAddress, s_ppcRecompilerState.invalidationCount);
 	}
 	s_singleRecompilationMutex.unlock();
 	return;
@@ -105,6 +125,7 @@ void PPCRecompiler_visitAddressNoBlock(uint32 enterAddress)
 	}
 	// add to recompilation queue and flag as visited
 	s_ppcRecompilerState.targetQueue.emplace(enterAddress);
+	s_ppcRecompilerState.statLongestQueue = std::max(s_ppcRecompilerState.statLongestQueue, (uint32)s_ppcRecompilerState.targetQueue.size());
 	ppcRecompilerInstanceData->ppcRecompilerDirectJumpTable[enterAddress / 4] = PPCRecompiler_leaveRecompilerCode_visited;
 
 	s_ppcRecompilerState.recompilerSpinlock.unlock();
@@ -243,12 +264,14 @@ PPCRecFunction_t* PPCRecompiler_recompileFunction(PPCFunctionBoundaryTracker::PP
 	bool x64GenerationSuccess = PPCRecompiler_generateX64Code(ppcRecFunc, &ppcImlGenContext);
 	if (x64GenerationSuccess == false)
 	{
+		delete ppcRecFunc;
 		return nullptr;
 	}
 #elif defined(__aarch64__)
 	bool aarch64GenerationSuccess = PPCRecompiler_generateAArch64Code(ppcRecFunc, &ppcImlGenContext);
 	if (aarch64GenerationSuccess == false)
 	{
+		delete ppcRecFunc;
 		return nullptr;
 	}
 #endif
@@ -365,23 +388,26 @@ bool PPCRecompiler_ApplyIMLPasses(ppcImlGenContext_t& ppcImlGenContext)
 	return true;
 }
 
-bool PPCRecompiler_makeRecompiledFunctionActive(uint32 initialEntryPoint, PPCFunctionBoundaryTracker::PPCRange_t& range, PPCRecFunction_t* ppcRecFunc, std::vector<std::pair<MPTR, uint32>>& entryPoints)
+// on false the function was not taken and is still the caller's
+bool PPCRecompiler_makeRecompiledFunctionActive(uint32 initialEntryPoint, PPCFunctionBoundaryTracker::PPCRange_t& range, PPCRecFunction_t* ppcRecFunc, std::vector<std::pair<MPTR, uint32>>& entryPoints, uint64 beganAt)
 {
 	// update jump table
 	s_ppcRecompilerState.recompilerSpinlock.lock();
 
-	// check if the initial entrypoint is still flagged for recompilation
-	// its possible that the range has been invalidated during the time it took to translate the function
-	if (ppcRecompilerInstanceData->ppcRecompilerDirectJumpTable[initialEntryPoint / 4] != PPCRecompiler_leaveRecompilerCode_visited)
+	auto& initialEntry = ppcRecompilerInstanceData->ppcRecompilerDirectJumpTable[initialEntryPoint / 4];
+	// the entry point got code in the meantime, from another function it is part of
+	if (initialEntry != PPCRecompiler_leaveRecompilerCode_visited && initialEntry != PPCRecompiler_leaveRecompilerCode_unvisited)
 	{
 		s_ppcRecompilerState.recompilerSpinlock.unlock();
 		return false;
 	}
 
-	// check if the current range got invalidated during the time it took to recompile it
+	// check if the code got invalidated during the time it took to recompile it
 	bool isInvalidated = false;
 	for (auto& invRange : s_ppcRecompilerState.invalidationRanges)
 	{
+		if (invRange.index < beganAt)
+			continue; // before this compile read the code
 		MPTR rStartAddr = invRange.startAddress;
 		MPTR rEndAddr = rStartAddr + invRange.size;
 		for (auto& recFuncRange : ppcRecFunc->list_ranges)
@@ -393,9 +419,10 @@ bool PPCRecompiler_makeRecompiledFunctionActive(uint32 initialEntryPoint, PPCFun
 			}
 		}
 	}
-	s_ppcRecompilerState.invalidationRanges.clear();
 	if (isInvalidated)
 	{
+		// queue it again when it is reached again: left as visited it would stay on the interpreter for good
+		initialEntry = PPCRecompiler_leaveRecompilerCode_unvisited;
 		s_ppcRecompilerState.recompilerSpinlock.unlock();
 		return false;
 	}
@@ -431,10 +458,8 @@ bool PPCRecompiler_makeRecompiledFunctionActive(uint32 initialEntryPoint, PPCFun
 	return true;
 }
 
-void PPCRecompiler_recompileAtAddress(uint32 address)
+void PPCRecompiler_recompileAtAddress(uint32 address, uint64 beganAt, bool behindGame)
 {
-	cemu_assert_debug(ppcRecompilerInstanceData->ppcRecompilerDirectJumpTable[address / 4] == PPCRecompiler_leaveRecompilerCode_visited);
-
 	// get size
 	PPCFunctionBoundaryTracker funcBoundaries;
 	funcBoundaries.trackStartPoint(address);
@@ -448,24 +473,69 @@ void PPCRecompiler_recompileAtAddress(uint32 address)
 	// todo - use info from previously compiled ranges to determine full size of this function (and merge all the entryAddresses)
 
 	// collect all currently known entry points for this range
-	s_ppcRecompilerState.recompilerSpinlock.lock();
 	std::set<uint32> entryAddresses;
 	entryAddresses.emplace(address);
-	s_ppcRecompilerState.recompilerSpinlock.unlock();
 
 	std::vector<std::pair<MPTR, uint32>> functionEntryPoints;
+#if defined(__PROSPERO__)
+	if (behindGame)
+		CemuPS5_RunBehindGame(true);
+#endif
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	const auto compileStart = std::chrono::steady_clock::now();
+#endif
 	PPCRecFunction_t* func = PPCRecompiler_recompileFunction(range, entryAddresses, functionEntryPoints, funcBoundaries);
+#if defined(__PROSPERO__)
+	if (behindGame)
+		CemuPS5_RunBehindGame(false); // before the lock is taken
+#endif
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	const auto compileMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - compileStart).count();
+	if (compileMs >= 200)
+		cemuLog_log(LogType::Force, "[recompiler] the function at {:08x}, {} bytes with {} entry points, took {} ms", range.startAddress, range.length, entryAddresses.size(), compileMs);
+#endif
 	if (!func)
 		return; // recompilation failed
-	PPCRecompiler_makeRecompiledFunctionActive(address, range, func, functionEntryPoints);
+	if (!PPCRecompiler_makeRecompiledFunctionActive(address, range, func, functionEntryPoints, beganAt))
+		delete func;
 }
 
-void PPCRecompiler_thread()
+// drops the invalidations that no compile in progress can have missed; the lock is held
+static void PPCRecompiler_forgetOldInvalidations()
+{
+	const uint64 oldest = *std::min_element(s_ppcRecompilerState.workerBeganAt.begin(), s_ppcRecompilerState.workerBeganAt.end());
+	std::erase_if(s_ppcRecompilerState.invalidationRanges, [oldest](const ppcInvalidationRange& range) { return range.index < oldest; });
+}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: how far the queue is behind the game, every 30 seconds while there is something to say
+static void PPCRecompiler_reportQueue(std::chrono::steady_clock::time_point& lastReport)
+{
+	const auto now = std::chrono::steady_clock::now();
+	const uint32 ms = (uint32)std::chrono::duration_cast<std::chrono::milliseconds>(now - lastReport).count();
+	if (ms < 30000)
+		return;
+	lastReport = now;
+	s_ppcRecompilerState.recompilerSpinlock.lock();
+	const size_t waiting = s_ppcRecompilerState.targetQueue.size();
+	const uint32 longestQueue = std::exchange(s_ppcRecompilerState.statLongestQueue, (uint32)waiting);
+	const uint32 functions = std::exchange(s_ppcRecompilerState.statFunctions, 0);
+	const uint64 compileUs = std::exchange(s_ppcRecompilerState.statCompileUs, 0);
+	const uint64 longestUs = std::exchange(s_ppcRecompilerState.statLongestUs, 0);
+	s_ppcRecompilerState.recompilerSpinlock.unlock();
+	if (functions >= 20)
+		cemuLog_log(LogType::Force, "[recompiler] {} functions in {:.1f} s: {:.1f} s of work on {} threads, longest {:.1f} ms; at most {} waited, {} wait now", functions, ms / 1000.0,
+					compileUs / 1000000.0, PPCREC_WORKER_COUNT, longestUs / 1000.0, longestQueue, waiting);
+}
+#endif
+
+void PPCRecompiler_thread(size_t worker)
 {
 	SetThreadName("PPCRecompiler");
 #if PPCREC_FORCE_SYNCHRONOUS_COMPILATION
 	return;
 #endif
+	auto lastReport = std::chrono::steady_clock::now();
 
 	while (true)
 	{
@@ -478,6 +548,10 @@ void PPCRecompiler_thread()
 		// 3) if yes -> calculate size, gather all entry points, recompile and update jump table
 		while (true)
 		{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			if (worker == 0)
+				PPCRecompiler_reportQueue(lastReport);
+#endif
 			s_ppcRecompilerState.recompilerSpinlock.lock();
 			if (s_ppcRecompilerState.targetQueue.empty())
 			{
@@ -494,9 +568,21 @@ void PPCRecompiler_thread()
 				s_ppcRecompilerState.recompilerSpinlock.unlock();
 				continue;
 			}
+			const uint64 beganAt = s_ppcRecompilerState.invalidationCount;
+			s_ppcRecompilerState.workerBeganAt[worker] = beganAt;
 			s_ppcRecompilerState.recompilerSpinlock.unlock();
 
-			PPCRecompiler_recompileAtAddress(enterAddress);
+			const auto start = std::chrono::steady_clock::now();
+			PPCRecompiler_recompileAtAddress(enterAddress, beganAt, worker != 0);
+			const uint64 us = (uint64)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
+
+			s_ppcRecompilerState.recompilerSpinlock.lock();
+			s_ppcRecompilerState.workerBeganAt[worker] = PPCREC_WORKER_IDLE;
+			PPCRecompiler_forgetOldInvalidations();
+			s_ppcRecompilerState.statFunctions++;
+			s_ppcRecompilerState.statCompileUs += us;
+			s_ppcRecompilerState.statLongestUs = std::max(s_ppcRecompilerState.statLongestUs, us);
+			s_ppcRecompilerState.recompilerSpinlock.unlock();
 			if(s_ppcRecompilerState.workerThreadStopSignal)
 				return;
 		}
@@ -574,6 +660,16 @@ bool PPCRecompiler_findFuncRanges(uint32 addr, ppcRecompilerFuncRange* rangesOut
 }
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: for the CPU test: true while a function waits for its compile or is in one
+bool PPCRecompiler_ps5IsBusy()
+{
+	s_ppcRecompilerState.recompilerSpinlock.lock();
+	const auto& began = s_ppcRecompilerState.workerBeganAt;
+	const bool busy = !s_ppcRecompilerState.targetQueue.empty() || std::any_of(began.begin(), began.end(), [](uint64 at) { return at != PPCREC_WORKER_IDLE; });
+	s_ppcRecompilerState.recompilerSpinlock.unlock();
+	return busy;
+}
+
 // PS5: from a signal handler (the crash report): try_lock only, the storage scanned without allocating
 int PPCRecompiler_ps5FindFunctionByHostAddress(uintptr_t hostAddress, uint32* ppcAddress, uint32* ppcSize, uintptr_t* hostCode, size_t* hostSize)
 {
@@ -626,6 +722,7 @@ void PPCRecompiler_deleteFunction(PPCRecFunction_t* func)
 		r.storedRange = nullptr;
 	}
 	// todo - free x86 code
+	delete func;
 }
 
 void PPCRecompiler_invalidateRange(uint32 startAddr, uint32 endAddr)
@@ -645,7 +742,8 @@ void PPCRecompiler_invalidateRange(uint32 startAddr, uint32 endAddr)
 	while (s_ppcRecompilerState.functionStorage.findFirstRange(startAddr, endAddr, rStart, rEnd, rFunc))
 		PPCRecompiler_deleteFunction(rFunc);
 	// add entry to invalidation queue, this is used to invalidate functions for which recompilation has already started
-	s_ppcRecompilerState.invalidationRanges.emplace_back(startAddr, endAddr-startAddr);
+	s_ppcRecompilerState.invalidationRanges.emplace_back(startAddr, endAddr-startAddr, s_ppcRecompilerState.invalidationCount++);
+	PPCRecompiler_forgetOldInvalidations();
 
 	s_ppcRecompilerState.recompilerSpinlock.unlock();
 }
@@ -739,21 +837,34 @@ void PPCRecompiler_init()
 
 	// launch recompilation thread
     s_ppcRecompilerState.workerThreadStopSignal = false;
-    s_ppcRecompilerState.workerThread = std::thread(PPCRecompiler_thread);
+	s_ppcRecompilerState.workerBeganAt.fill(PPCREC_WORKER_IDLE);
+	for (size_t i = 0; i < PPCREC_WORKER_COUNT; i++)
+		s_ppcRecompilerState.workerThreads[i] = std::thread(PPCRecompiler_thread, i);
 }
 
 void PPCRecompiler_Shutdown()
 {
-    // shut down recompiler thread
+    // shut down recompiler threads
     s_ppcRecompilerState.workerThreadStopSignal = true;
-    if(s_ppcRecompilerState.workerThread.joinable())
-        s_ppcRecompilerState.workerThread.join();
+	for (auto& workerThread : s_ppcRecompilerState.workerThreads)
+		if (workerThread.joinable())
+			workerThread.join();
     // clean up queues
     while(!s_ppcRecompilerState.targetQueue.empty())
         s_ppcRecompilerState.targetQueue.pop();
     s_ppcRecompilerState.invalidationRanges.clear();
     // clean range store
+	std::vector<PPCRecFunction_t*> functions;
+	s_ppcRecompilerState.functionStorage.findRanges(0, PPC_REC_CODE_AREA_SIZE, [&functions](uint32, uint32, PPCRecFunction_t* func) { functions.push_back(func); });
     s_ppcRecompilerState.functionStorage.clear();
+	std::sort(functions.begin(), functions.end()); // one with several ranges is there once for each
+	functions.erase(std::unique(functions.begin(), functions.end()), functions.end());
+	for (PPCRecFunction_t* func : functions)
+		delete func;
+	IMLRA_FreeRangePools();
+#if defined(ARCH_X86_64)
+	PPCRecompilerX64_freeExecutableMemory();
+#endif
     // clean up memory
     uint32 numBlocks = PPCRecompiler_GetNumAddressSpaceBlocks();
     for(uint32 i=0; i<numBlocks; i++)

@@ -23,6 +23,10 @@ public:
 	VkImageLayout GetDefaultLayout() const { return m_defaultLayout; }
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	void PS5_SetDefaultLayout(VkImageLayout layout) { m_defaultLayout = layout; } // PS5: the caller moves the image there
+	void PS5_SetCompressible() { m_ps5Compressible = true; } // PS5: the general layout is one the driver compresses it in
+	void PS5_NeverCompress() { m_ps5Compressible = false; }
+	bool PS5_CanReturnToGeneral() const { return m_ps5Compressible && m_defaultLayout != VK_IMAGE_LAYOUT_GENERAL && m_layoutsMips == 1 && PS5_LayoutLayers() == 1; }
+	bool m_ps5ToldLoop{false};
 	uint32 PS5_LayoutMips() const { return m_layoutsMips; }
 	uint32 PS5_LayoutLayers() const { return Is3DTexture() ? 1 : m_layoutsDepth; }
 #endif
@@ -98,6 +102,9 @@ private:
 
 	VKRObjectTexture* vkObjTex{};
 	VkImageLayout m_defaultLayout{ VK_IMAGE_LAYOUT_GENERAL }; // the targetted long term layout of the texture. Can be either VK_IMAGE_LAYOUT_GENERAL or VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT for potential rendertargets if supported
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	bool m_ps5Compressible{false};
+#endif
 	std::vector<VkImageLayout> m_layouts;
 	uint32 m_layoutsMips;
 	uint32 m_layoutsDepth;

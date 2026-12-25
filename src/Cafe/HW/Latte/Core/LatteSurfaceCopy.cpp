@@ -111,7 +111,11 @@ void LatteSurfaceCopy_copySurfaceNew(const LatteSurfaceCopyParam& src, const Lat
 			dstSurfaceHeight *= 4;
 		}
 		auto dimBase = dst.dim;
-		if (dst.dim == Latte::E_DIM::DIM_CUBEMAP)
+		if (dst.dim == Latte::E_DIM::DIM_2D_ARRAY_MSAA)
+			dimBase = Latte::E_DIM::DIM_2D_MSAA;
+		// the same goes for 1D and 3D targets: the 2D view of the slice, asked for below, can't be of a texture of these kinds. A game's own
+		// 1D or 3D texture of the same memory takes the slices over once it is used (LatteTexture_UpdateTextureFromDynamicChanges)
+		else if (!Latte::IsMSAA(dst.dim))
 			dimBase = dst.sliceIndex > 0 ? Latte::E_DIM::DIM_2D_ARRAY : Latte::E_DIM::DIM_2D; // cubemaps need to have a depth that is a multiple of 6, so instead we create the target as 2D/2D_ARRAY
 		destinationView = LatteTexture_CreateMapping(dst.physDataAddr, MPTR_NULL, dstSurfaceWidth, dstSurfaceHeight, dst.sliceIndex + 1, dst.pitch, Latte::MakeHWTileMode(dst.tilemode), dst.swizzle, 0, 1, dst.sliceIndex, 1, dst.surfaceFormat, dimBase, Latte::IsMSAA(dst.dim) ? Latte::E_DIM::DIM_2D_MSAA : Latte::E_DIM::DIM_2D, false);
 		destinationTexture = destinationView->baseTexture;

@@ -82,6 +82,7 @@ namespace
 	};
 	std::mutex s_portLock;
 	Port s_ports[8];
+	int s_tvOpened = 0; // main outputs opened since the title started: its own, and its start-up sound's
 }
 
 extern "C"
@@ -96,6 +97,7 @@ extern "C"
 				s_ports[i] = {};
 				s_ports[i].open = true;
 				s_ports[i].type = type;
+				s_tvOpened += type == 0;
 				s_ports[i].channels = format == 0 ? 1 : 2;
 				s_ports[i].due = Clock::now();
 				return i + 1;
@@ -105,6 +107,9 @@ extern "C"
 	int sceAudioOutClose(int handle)
 	{
 		std::lock_guard lock(s_portLock);
+		const Port& p = s_ports[handle - 1];
+		std::printf("host: audio port %d closed: %llu frames, %llu waves\n", handle, (unsigned long long)p.frames, (unsigned long long)p.rises);
+		std::fflush(stdout);
 		s_ports[handle - 1].open = false;
 		return 0;
 	}
@@ -254,6 +259,7 @@ namespace ps5::live
 			std::string sound;
 			{
 				std::lock_guard lock(s_portLock);
+				sound = fmt::format(" opened={}", s_tvOpened);
 				for (const Port& p : s_ports)
 					if (p.open && p.frames)
 						sound += fmt::format(" port{}={:.0f}/{:.0f}@{:.0f}Hz", p.type, std::sqrt(p.square[0] / p.frames), std::sqrt(p.square[1] / p.frames),
@@ -410,6 +416,10 @@ namespace ps5::live
 			menu.SetRunning(true);
 			menu.Open(titleId);
 
+			{
+				std::lock_guard lock(s_portLock);
+				s_tvOpened = 0;
+			}
 			GuestRunOptions options;
 			options.titleId = titleId;
 			options.testProgram = false;

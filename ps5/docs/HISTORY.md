@@ -18,6 +18,46 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-25 — M9: a crash in copies to 3D textures, functions that took seconds to compile, start-up sounds (PC-tested; not run on the console yet)
+
+The console test of build 0261c61f, one session of several games, then one start more: one game stopped Cemu 31 s after its start, both times. The demanding game
+of the entries below: 52.5 to 53.6 pictures a second at 3840x2160, as before. The compiled functions' queue empties sooner there (none waiting 58 s after its start), but another game had 1714 waiting two minutes after its start: single functions took up to 12 s, and in
+one half minute the three threads finished 96 functions.
+
+- **Fixed:** `GX2CopySurface` into a 3D or 1D texture that the game had not used yet stopped Cemu (an assertion: the copy's target was made as a 3D texture,
+  and the 2D view of a slice can't be of one). The target is a 2D texture now, as upstream makes it for cube maps, and the game's 3D texture takes the slices over
+  when it is used. That the crash was of this kind is inferred from the crash report's functions; the same copy crashes the build before on the PC in the same place.
+- **Fixed:** functions with thousands of branches took the recompiler seconds. In that half minute 81 % of the time was one step of its register allocator, which went over all
+  the segments before a function's common exit again for each branch to it, and over the whole rest of a function from each entry point. It now leaves out what can't
+  change anything. Three made-up functions of 24, 95 and 239 KB on the PC: 0.74, 5.2 and 35.8 s before; the longest 0.55 to 0.64 s now, the others below 0.2 s
+  (1.4 and 0.6 s with two more runs beside it). The live ranges it finds are the
+  same for every function compared (these three, and the CPU test's and the system's), and the program with
+  the three prints the same result as before and as in the interpreter.
+- **Added:** the title's own start-up sound (`meta/bootSound.btsnd`) plays while the game loads and fades out as it begins: Settings > Audio > Enable intro
+  sound, on by default (off in Cemu). It stops with the title, so the next one in the same session has its own.
+- **Added:** the boot log names a function that takes 0.2 s or more to compile, and says once in 1200 pictures in which order a picture was made: the GPU thread's waits
+  and how busy the Wii U's cores were in them, each submission, and when the GPU ran it (`[gpu] one picture's ...`). At 4K the GPU has nothing to do for about 5 of 19 ms; this says where.
+- Tests: `volume=1` in the graphics test (five copies into a 3D and a 1D texture, then drawn), the start-up sound in the loading test and its setting in the live settings test.
+
+## 2026-12-25 — M9: the first minutes of a game, and color buffers that stay compressed (PC-tested; not run on the console yet)
+
+The console test of build 9d11e729, nine starts of seven games in one session, FSR1, 120 Hz: no crash, every game returned to the library. The demanding game of
+the entries below: 52 to 54 pictures a second at 3840x2160, so compressed color buffers gained nothing there; 58.5, then 59.7 at 3200x1800 with FSR1. Its
+main color buffers lost their compression: a draw reads what it writes, and they stayed in the feedback loop layout for good. The GPU's picture there: about 300 render
+passes, 10 to 11 ms in them, 17.7 to 19.5 ms from the first to the last. Four other games held 59.7 to 59.9, two of them only after one to two minutes.
+
+- **Found:** in those first minutes the recompiler's one thread worked 64 to 100 % of the time, while the interpreter ran what was not compiled yet.
+- **Changed:** the recompiler compiles on three threads. The two more run behind the game's own. What functions of the register allocator shared is now
+  each compile's own. The boot log says every 30 s what was compiled and how many functions waited (`[recompiler]`).
+- **Fixed:** a function whose code was changed while it was compiled stayed on the interpreter for the rest of the game. It is compiled again.
+- **Fixed:** the records and the code of compiled functions were never freed; now they are at the end of a game. The heap keeps 1.4 GiB mapped after nine starts with 0.3 GiB
+  in use; it is used again by the next game (never more than 1.7 GiB in the session), so that stays as it is.
+- **Changed:** a buffer in the feedback loop layout goes back to the compressed one at its next clear or copy, until a draw reads and writes it again. Before, each clear and
+  copy was followed by a decompression. In the test scene of that kind (1280x720, 30 pictures) 391 draws have the compression on, 14 before; the pictures are the same.
+- **Changed:** descriptor sets and render passes of both layouts are kept, not made anew at each change.
+- **Added:** `[gpu] one picture` also says what the time between the passes went to: decompressions, copies, clears, submits, or barriers alone.
+- Tests: the CPU test 12 times in the two recompiler modes, 87 of 87 results each time; the color and depth buffer tests with the validation layer.
+
 ## 2026-12-25 — M9: compressed color buffers, early submits taken out, and the way into a game (PC-tested; not run on the console yet)
 
 The console test of build e30186db, the same game, FSR1, 120 Hz: 50.9 and 48.3 pictures a second at 3840x2160 where 70ebc115 had 53.4 to

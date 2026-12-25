@@ -45,6 +45,8 @@
 // writes it; one draw has its vertices in another order (scene_depth below; run-gfx-test.py).
 // "target=N" (with any scene) reads the colour buffer as a texture: 1 in a draw that writes it, 2 so and as another
 // format, 3 as its sRGB twin and in a pass of its own (read_target below; run-gfx-test.py).
+// "volume=1" (with any scene) copies four cleared color buffers into the four slices of a 3D texture and one into a
+// 1D texture (GX2CopySurface), none of them used before, and draws them (volume_* below; run-gfx-test.py).
 // The shaders are written in the GPU's own code (latte_asm.h): homebrew has no shader compiler.
 // This program is a test tool: it is never part of a release.
 
@@ -1138,9 +1140,88 @@ static void start_reader(int rate)
 	OSResumeThread(&s_reader);
 }
 
+// "volume=1": copies whose target is a 3D and a 1D texture that no draw has used yet, as games make their color tables.
+// Five sprites of 80x80 at the top left: the 3D texture's slices, then the 1D texture.
+static const float kVolumeColors[5][4] = {{1.f, 0.f, 0.f, 1.f}, {0.f, 1.f, 0.f, 1.f}, {0.f, 0.f, 1.f, 1.f}, {1.f, 1.f, 0.f, 1.f}, {0.f, 1.f, 1.f, 1.f}};
+static Program s_volumeProgram;
+static GX2Texture s_volume, s_line;
+
+static void volume_texture(GX2Texture* t, GX2SurfaceDim dim, uint32_t height, uint32_t depth)
+{
+	memset(t, 0, sizeof(*t));
+	t->surface.dim = dim;
+	t->surface.width = 16;
+	t->surface.height = height;
+	t->surface.depth = depth;
+	t->surface.mipLevels = 1;
+	t->surface.format = GX2_SURFACE_FORMAT_UNORM_R8_G8_B8_A8;
+	t->surface.aa = GX2_AA_MODE1X;
+	t->surface.use = GX2_SURFACE_USE_TEXTURE;
+	t->surface.tileMode = GX2_TILE_MODE_DEFAULT;
+	t->viewNumMips = 1;
+	t->viewNumSlices = depth;
+	t->compMap = GX2_COMP_MAP(GX2_SQ_SEL_R, GX2_SQ_SEL_G, GX2_SQ_SEL_B, GX2_SQ_SEL_A);
+	GX2CalcSurfaceSizeAndAlignment(&t->surface);
+	GX2InitTextureRegs(t);
+	t->surface.image = galloc(t->surface.alignment, t->surface.imageSize);
+	to_gpu(t->surface.image, t->surface.imageSize, GX2_INVALIDATE_MODE_CPU_TEXTURE);
+}
+
+static void volume_copies(const Program* sprites, GX2ContextState* context)
+{
+	s_volumeProgram = *sprites;
+	LaProgram p = {program_words(16), 0};
+	la_cf_alu(&p, 0, 4, 1);
+	la_cf_tex(&p, 1, 8, 1);
+	la_cf_export(&p, 2, 1, 1, LA_EXP_PIXEL, 0, 2);
+	la_op2(&p, 4, LA_OP2_MOV, 0, LA_Z, 1, la_src(LA_GPR(1), LA_X), la_src(LA_ZERO, LA_X), 1); // the slice: the tint's red
+	la_tex_sample_face(&p, 8, 2, 0, 0, 0, 1);
+	p.words[8 * 2 + 1] |= la_word(0xFu << 28); // all four coordinates normalized
+	finish_ps(&s_volumeProgram.ps, &p, 3, 2);
+
+	volume_texture(&s_volume, GX2_SURFACE_DIM_TEXTURE_3D, 16, 4);
+	volume_texture(&s_line, GX2_SURFACE_DIM_TEXTURE_1D, 1, 1);
+	for (uint32_t i = 0; i < 5; ++i)
+	{
+		GX2ColorBuffer from;
+		memset(&from, 0, sizeof(from));
+		from.surface = s_volume.surface;
+		from.surface.dim = GX2_SURFACE_DIM_TEXTURE_2D;
+		from.surface.height = i < 4 ? 16 : 1;
+		from.surface.depth = 1;
+		from.surface.use = GX2_SURFACE_USE_TEXTURE_COLOR_BUFFER_TV;
+		from.surface.tileMode = GX2_TILE_MODE_DEFAULT;
+		from.viewNumSlices = 1;
+		GX2CalcSurfaceSizeAndAlignment(&from.surface);
+		GX2InitColorBufferRegs(&from);
+		from.surface.image = galloc(from.surface.alignment, from.surface.imageSize);
+		to_gpu(from.surface.image, from.surface.imageSize, GX2_INVALIDATE_MODE_COLOR_BUFFER);
+		GX2ClearColor(&from, kVolumeColors[i][0], kVolumeColors[i][1], kVolumeColors[i][2], kVolumeColors[i][3]);
+		GX2SetContextState(context);
+		GX2CopySurface(&from.surface, 0, 0, i < 4 ? &s_volume.surface : &s_line.surface, 0, i < 4 ? i : 0);
+	}
+	GX2DrawDone();
+	OSReport("gfx: volume: five copies made (tile modes %u and %u)\n", (unsigned)s_volume.surface.tileMode, (unsigned)s_line.surface.tileMode);
+}
+
+static void volume_draw(void)
+{
+	static const float whole[4] = {1.f, 1.f, 0.f, 0.f};
+	blend(FALSE);
+	use_program(&s_volumeProgram);
+	GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quad);
+	for (uint32_t i = 0; i < 5; ++i)
+	{
+		const float slice[4] = {i < 4 ? (i + 0.5f) / 4.f : 0.f, 0.f, 0.f, 0.f};
+		GX2SetPixelTexture(i < 4 ? &s_volume : &s_line, 0);
+		sprite(16.f + 96.f * i, 16.f, 80.f, 80.f, slice, whole);
+	}
+	GX2SetPixelTexture(&s_texture, 0);
+}
+
 int main(int argc, char** argv)
 {
-	int threeD = 0, capture = 0, defaults = 0, depthScene = 0, loop = 0, target = 0, copy = 0, drc = 0, readback = 0, query = 0, touch = 0, readRate = 0, relaunch = 0;
+	int threeD = 0, capture = 0, defaults = 0, depthScene = 0, loop = 0, target = 0, copy = 0, drc = 0, readback = 0, query = 0, touch = 0, readRate = 0, relaunch = 0, volume = 0;
 	uint32_t frames = 180, draws = 0;
 	for (int i = 1; i < argc; i++)
 	{
@@ -1158,6 +1239,8 @@ int main(int argc, char** argv)
 			loop = 1;
 		else if (strncmp(argv[i], "target=", 7) == 0)
 			target = atoi(argv[i] + 7);
+		else if (strcmp(argv[i], "volume=1") == 0)
+			volume = 1;
 		else if (strncmp(argv[i], "draws=", 6) == 0)
 			draws = (uint32_t)strtoul(argv[i] + 6, NULL, 10);
 		else if (strncmp(argv[i], "frames=", 7) == 0)
@@ -1292,6 +1375,8 @@ int main(int argc, char** argv)
 	{
 		if (readback && frame == 2) // once Cemu's renderer is drawing
 			readback_check(context);
+		if (volume && frame == 2)
+			volume_copies(&sprites, context);
 		if (threeD)
 			GX2ClearColor(&colour, 0.06f, 0.07f, 0.09f, 1.f);
 		else
@@ -1322,6 +1407,8 @@ int main(int argc, char** argv)
 			scene_2d(&sprites, frame);
 		if (target)
 			read_target(&sprites, &colour, target);
+		if (volume && frame >= 2)
+			volume_draw();
 		frame_bars(&sprites, frame);
 		if (query)
 		{

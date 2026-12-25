@@ -11,10 +11,13 @@
 # left) and played twice (cemu-guest-host --play, --loading-out): the second start finds stored shaders and pipelines.
 # Each time a loading screen must hold the boot picture the right way up and the title's name in letters under it; after
 # it the boot picture must fill the whole screen, with sizes between the two on the way; and it must be gone over the
-# title's own pictures, by way of a mixture of both.
+# title's own pictures, by way of a mixture of both. The title's start-up sound must be heard meanwhile.
 import argparse
 import importlib.util
+import math
+import re
 import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -87,6 +90,9 @@ def main():
     boot.paste(ORANGE, (0, 0, 1280, 240))
     boot.paste(WHITE, (0, 0, 200, 120))
     boot.save(game / "meta/bootTvTex.tga")  # Pillow stores the last line first, as the console's files do
+    # its start-up sound: a second of 500 Hz, big-endian, after four bytes of flags and the sample it repeats from
+    tone = b"".join(struct.pack(">hh", *(2 * (int(12000 * math.sin(2 * math.pi * 500 * i / 48000)),))) for i in range(48000))
+    (game / "meta/bootSound.btsnd").write_bytes(struct.pack(">II", 2, 0) + tone)
     failed = 0
     for start in ("first", "second"):
         log = work / f"{start}.log"
@@ -97,6 +103,12 @@ def main():
         shown = sorted(work.glob(f"{start}-*.png"), key=lambda p: int(p.stem.split("-")[-1]))
         wrong = f"status {code}" if code else way(shown) if shown else "no loading screen"
         failed += bool(wrong)
+        ports = [tuple(map(int, m)) for m in re.findall(r"audio port \d+ closed: (\d+) frames, (\d+) waves", log.read_text(errors="replace"))]
+        # the first to close is the start-up sound's (the other is the title's own): heard until two seconds after the
+        # screen, 500 waves for each second of it
+        heard = len(ports) == 2 and ports[0][0] > 96000 and 0.9 < ports[0][1] / (ports[0][0] / 48000 * 500) < 1.05
+        failed += not heard
+        print(f"loading screen: {start} start's sound: {ports}: {'passed' if heard else 'FAILED'}")
         print(f"loading screen: {start} start: {len(shown)} pictures: {wrong + ': FAILED' if wrong else 'passed'} ({log})")
     return 1 if failed else 0
 

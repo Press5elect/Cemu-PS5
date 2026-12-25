@@ -1388,12 +1388,18 @@ static bool PS5_WritesDepth(const LatteContextRegister& lcr, bool hasStencil)
 		(control.get_STENCIL_FAIL_B() != KEEP || control.get_STENCIL_ZFAIL_B() != KEEP || control.get_STENCIL_ZPASS_B() != KEEP);
 }
 
-// PS5: render targets are in the general layout, where the driver keeps them compressed (LatteTextureVk). What needs them
-// as they are moves the texture to the feedback loop layout for good; the descriptor sets that name it are made anew.
+// PS5: render targets are in the general layout, where the driver keeps them compressed (LatteTextureVk). A draw that
+// reads what it writes needs them as they are: the texture moves to the feedback loop layout, which decompresses it.
+// Every way back to that layout does so too, after a clear or a copy as well (they need another one), whereas
+// the way to the general layout costs nothing: so there it stays from the next clear or copy on, until a draw needs the move again.
 void VulkanRenderer::PS5_ToLoopLayout(LatteTextureVk* texture, const char* why)
 {
-	if (static int s_told = 0; s_told < 60 && ++s_told)
-		cemuLog_log(LogType::Force, "[{}] {}x{} (format {}) {}: uncompressed from now on", texture->isDepth ? "depth" : "color", texture->width, texture->height, (uint32)texture->GetFormat(), why);
+	if (static int s_told = 0; !texture->m_ps5ToldLoop && s_told < 60)
+	{
+		++s_told;
+		texture->m_ps5ToldLoop = true;
+		cemuLog_log(LogType::Force, "[{}] {}x{} (format {}) {}: uncompressed until its next clear or copy", texture->isDepth ? "depth" : "color", texture->width, texture->height, (uint32)texture->GetFormat(), why);
+	}
 	draw_endRenderPass();
 	constexpr uint32 ANY_USE = ANY_TRANSFER | IMAGE_READ | IMAGE_WRITE;
 	for (uint32 mip = 0; mip < texture->PS5_LayoutMips(); ++mip)
@@ -1404,10 +1410,23 @@ void VulkanRenderer::PS5_ToLoopLayout(LatteTextureVk* texture, const char* why)
 			barrier_image<ANY_USE, ANY_USE>(texture, part, VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT);
 		}
 	}
-	texture->PS5_SetDefaultLayout(VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT);
-	surfaceCopy_notifyTextureRelease(texture); // its copies' descriptor sets name the old layout too
+	PS5_SetLayout(texture, VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT);
+	m_ps5PassTimes.between |= PS5PassTimes::Moved;
+	++m_ps5PassTimes.moves;
+}
+
+void VulkanRenderer::PS5_SetLayout(LatteTextureVk* texture, VkImageLayout layout)
+{
+	texture->PS5_SetDefaultLayout(layout);
 	for (auto& it : texture->views)
-		static_cast<LatteTextureViewVk*>(it)->PS5_DropDescriptorSets();
+		static_cast<LatteTextureViewVk*>(it)->PS5_LayoutChanged();
+}
+
+// PS5: before a clear or copy, whose own barriers then leave the texture in the general layout
+void VulkanRenderer::PS5_ReturnToGeneral(LatteTextureVk* texture)
+{
+	if (texture->PS5_CanReturnToGeneral())
+		PS5_SetLayout(texture, VK_IMAGE_LAYOUT_GENERAL);
 }
 
 // PS5: a draw that reads a render target it writes can't have it compressed. Returns whether the draw's own sets

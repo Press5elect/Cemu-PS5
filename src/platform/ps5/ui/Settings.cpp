@@ -170,6 +170,9 @@ namespace ps5::ui
 			 "Gamepad", "src/audio/PS5AudioAPI.cpp", true},
 			{SettingId::PadVolume, "Audio", "Audio", "PadVolume", "Volume", "Sets the volume of the GamePad sound.", kVolumeChoices, 101, 0,
 			 TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:625", false, nullptr, "Gamepad", nullptr, true, true},
+			// Cemu's "Enable intro sound", in its words. Off in Cemu; on here, as the Wii U plays it.
+			{SettingId::IntroSound, "Audio", "Launcher", "intro_sound", "Enable intro sound", "Play bootSound file while compiling shaders/pipelines.",
+			 kSwitchChoices, Count(kSwitchChoices), 1, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:254", false},
 			{SettingId::BootLog, "Debug", "Diagnostics", "BootLog", "Boot Log",
 			 "Determines when the boot log is written to the title folder. When Needed writes it only after a crash or an error; "
 			 "Always writes it every time Cemu runs, as each line is logged, which adds writes to the system storage.",
@@ -293,6 +296,7 @@ namespace ps5::ui
 		case SettingId::TvVolume: return tvVolume;
 		case SettingId::PadDevice: return padDevice;
 		case SettingId::PadVolume: return padVolume;
+		case SettingId::IntroSound: return introSound ? 1 : 0;
 		case SettingId::CpuTestProgram: return cpuTestProgram ? 1 : 0;
 		case SettingId::TitleMountTest: return titleMountTest ? 1 : 0;
 		case SettingId::GraphicsTestProgram: return graphicsTestProgram ? 1 : 0;
@@ -337,6 +341,7 @@ namespace ps5::ui
 		case SettingId::TvVolume: tvVolume = value; break;
 		case SettingId::PadDevice: padDevice = value; break;
 		case SettingId::PadVolume: padVolume = value; break;
+		case SettingId::IntroSound: introSound = value != 0; break;
 		case SettingId::CpuTestProgram: cpuTestProgram = value != 0; break;
 		case SettingId::TitleMountTest: titleMountTest = value != 0; break;
 		case SettingId::GraphicsTestProgram: graphicsTestProgram = value != 0; break;

@@ -200,12 +200,49 @@ void PPCRecRARange_removeLink_allSegmentRanges(raLivenessRange** root, raLivenes
 #endif
 }
 
-MemoryPoolPermanentObjects<raLivenessRange> memPool_livenessSubrange(4096);
+// functions are compiled on several threads: each register allocation takes a pool for itself. They are kept, as
+// their objects hold the memory of earlier ranges' lists.
+struct IMLRALivenessRangePool
+{
+	MemoryPoolPermanentObjects<raLivenessRange> objects{4096};
+};
+static std::mutex s_freeRangePoolsMutex;
+static std::vector<IMLRALivenessRangePool*> s_freeRangePools;
+
+IMLRALivenessRangePoolScope::IMLRALivenessRangePoolScope(ppcImlGenContext_t* ppcImlGenContext) : m_context(ppcImlGenContext)
+{
+	std::lock_guard lock(s_freeRangePoolsMutex);
+	if (s_freeRangePools.empty())
+		m_context->livenessRangePool = new IMLRALivenessRangePool();
+	else
+	{
+		m_context->livenessRangePool = s_freeRangePools.back();
+		s_freeRangePools.pop_back();
+	}
+}
+
+IMLRALivenessRangePoolScope::~IMLRALivenessRangePoolScope()
+{
+	std::lock_guard lock(s_freeRangePoolsMutex);
+	s_freeRangePools.push_back(m_context->livenessRangePool);
+	m_context->livenessRangePool = nullptr;
+}
+
+void IMLRA_FreeRangePools()
+{
+	std::lock_guard lock(s_freeRangePoolsMutex);
+	for (IMLRALivenessRangePool* pool : s_freeRangePools)
+	{
+		pool->objects.releaseMemory();
+		delete pool;
+	}
+	s_freeRangePools.clear();
+}
 
 // startPosition and endPosition are inclusive
 raLivenessRange* IMLRA_CreateRange(ppcImlGenContext_t* ppcImlGenContext, IMLSegment* imlSegment, IMLRegID virtualRegister, IMLName name, raInstructionEdge startPosition, raInstructionEdge endPosition)
 {
-	raLivenessRange* range = memPool_livenessSubrange.acquireObj();
+	raLivenessRange* range = ppcImlGenContext->livenessRangePool->objects.acquireObj();
 	range->previousRanges.clear();
 	range->list_accessLocations.clear();
 	range->list_fixedRegRequirements.clear();
@@ -261,7 +298,7 @@ void IMLRA_DeleteRange(ppcImlGenContext_t* ppcImlGenContext, raLivenessRange* ra
 	_unlinkSubrange(range);
 	range->list_accessLocations.clear();
 	range->list_fixedRegRequirements.clear();
-	memPool_livenessSubrange.releaseObj(range);
+	ppcImlGenContext->livenessRangePool->objects.releaseObj(range);
 }
 
 void IMLRA_DeleteRangeCluster(ppcImlGenContext_t* ppcImlGenContext, raLivenessRange* range)

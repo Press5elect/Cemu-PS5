@@ -137,3 +137,14 @@ void CemuPS5_RunInBackground()
 	if (error != 0 || !said.exchange(true))
 		ps5::bootlog::Line("cpu: a pipeline compile thread's priority %d -> 730%s", before, error == 0 ? "" : ": REFUSED");
 }
+
+// The recompiler's second and third thread compile before the pipeline compiles and behind sound and the game's own work.
+// Only the compile itself: the recompiler's lock is one the game's cores spin on, so whoever holds it must not wait for them.
+void CemuPS5_RunBehindGame(bool behind)
+{
+	int before = 0;
+	const int error = SetPriority(behind ? 720 : 700, before);
+	static std::atomic<bool> said{false};
+	if (error != 0 ? !said.exchange(true) : behind && !said.exchange(true))
+		ps5::bootlog::Line("cpu: the recompiler's further threads compile at priority %d -> 720%s", before, error == 0 ? "" : ": REFUSED");
+}

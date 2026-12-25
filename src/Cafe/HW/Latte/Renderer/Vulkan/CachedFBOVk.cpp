@@ -71,17 +71,24 @@ std::array<VkImageLayout, 9> CachedFBOVk::PS5_Layouts() const
 
 void CachedFBOVk::PS5_FollowLayouts()
 {
-	if (PS5_Layouts() == m_ps5Layouts)
+	const auto layouts = PS5_Layouts();
+	if (layouts == m_ps5Layouts)
 		return;
-	// the pipelines stay: a render pass that differs in its layouts alone is compatible
-	auto vkr = VulkanRenderer::GetInstance();
-	vkr->ReleaseDestructibleObject(m_vkrObjFramebuffer);
-	vkr->ReleaseDestructibleObject(m_vkrObjRenderPass);
-	if (m_ps5DepthReadPass)
-		vkr->ReleaseDestructibleObject(m_ps5DepthReadPass);
-	m_ps5DepthReadPass = nullptr;
-	CreateRenderPass();
-	CreateFramebuffer();
+	// the pipelines and the framebuffer stay: a render pass that differs in its layouts alone is compatible
+	m_ps5OtherPasses.push_back({m_ps5Layouts, m_vkrObjRenderPass, m_ps5DepthReadPass});
+	const auto it = std::find_if(m_ps5OtherPasses.begin(), m_ps5OtherPasses.end(), [&](const PS5Passes& p) { return p.layouts == layouts; });
+	if (it != m_ps5OtherPasses.end())
+	{
+		m_ps5Layouts = layouts;
+		m_vkrObjRenderPass = it->pass;
+		m_ps5DepthReadPass = it->depthReadPass;
+		m_ps5OtherPasses.erase(it);
+	}
+	else
+	{
+		m_ps5DepthReadPass = nullptr;
+		CreateRenderPass();
+	}
 	InitDynamicRenderingData();
 }
 
@@ -106,6 +113,13 @@ CachedFBOVk::~CachedFBOVk()
 	if (m_ps5DepthReadPass)
 		vkr->ReleaseDestructibleObject(m_ps5DepthReadPass);
 	m_ps5DepthReadPass = nullptr;
+	for (PS5Passes& other : m_ps5OtherPasses)
+	{
+		vkr->ReleaseDestructibleObject(other.pass);
+		if (other.depthReadPass)
+			vkr->ReleaseDestructibleObject(other.depthReadPass);
+	}
+	m_ps5OtherPasses.clear();
 #endif
 }
 

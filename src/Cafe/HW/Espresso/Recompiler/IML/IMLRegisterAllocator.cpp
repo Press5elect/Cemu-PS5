@@ -44,6 +44,22 @@ struct IMLRegisterAllocatorContext
 	// first pass
 	std::vector<std::unordered_map<IMLRegID, IMLRARegAbstractLiveness>> perSegmentAbstractRanges;
 
+	// Close ranges are merged by going over all segments after each entry point, and a large function has thousands of entry points (one after
+	// each call): nearly always a segment is gone over again with nothing changed in it or in the segments it looks at. These find that out
+	struct MergeState
+	{
+		uint64 changedAt{0};			// number of the last change to a range of this segment
+		uint64 nothingToMergeAt{0};		// number of the last change when this segment had nothing to merge, 0 if it is to be gone over
+		std::vector<uint32> inReach;	// the segments a merge looks at, known from the second time on
+	};
+	std::vector<MergeState> perSegmentMergeState;
+	uint64 rangeChanges{1};
+
+	void RangeChanged(IMLSegment* imlSegment)
+	{
+		perSegmentMergeState[imlSegment->momentaryIndex].changedAt = ++rangeChanges;
+	}
+
 	// helper methods
 	inline std::unordered_map<IMLRegID, IMLRARegAbstractLiveness>& GetSegmentAbstractRangeMap(IMLSegment* imlSegment)
 	{
@@ -196,9 +212,9 @@ static void GetInstructionFixedRegisters(IMLInstruction* instruction, IMLFixedRe
 
 uint32 IMLRA_GetNextIterationIndex()
 {
-	static uint32 recRACurrentIterationIndex = 0;
-	recRACurrentIterationIndex++;
-	return recRACurrentIterationIndex;
+	// functions are compiled on several threads: an index only has to be new to its own function's segments
+	static std::atomic<uint32> recRACurrentIterationIndex{0};
+	return recRACurrentIterationIndex.fetch_add(1, std::memory_order_relaxed) + 1;
 }
 
 bool _detectLoop(IMLSegment* currentSegment, sint32 depth, uint32 iterationIndex, IMLSegment* imlSegmentLoopBase)
@@ -798,7 +814,7 @@ class RASpillStrategy_LocalRangeHoleCutting : public RASpillStrategy
 
 		if (collisionRange->interval.start < holeStartPosition)
 		{
-			collisionRange = IMLRA_SplitRange(nullptr, collisionRange, holeStartPosition, true);
+			collisionRange = IMLRA_SplitRange(ctx, collisionRange, holeStartPosition, true);
 			cemu_assert_debug(!collisionRange || collisionRange->interval.start >= holeStartPosition); // verify if splitting worked at all, tail must be on or after the split point
 			cemu_assert_debug(!collisionRange || collisionRange->interval.start >= holeEndPosition);	// also verify that the trimmed hole is actually big enough
 		}
@@ -809,7 +825,7 @@ class RASpillStrategy_LocalRangeHoleCutting : public RASpillStrategy
 		// we may also have to cut the current range to fit partially into the hole
 		if (requiredSize2 > localRangeHoleCutting.distance)
 		{
-			raLivenessRange* tailRange = IMLRA_SplitRange(nullptr, currentRange, currentRangeStart + localRangeHoleCutting.distance, true);
+			raLivenessRange* tailRange = IMLRA_SplitRange(ctx, currentRange, currentRangeStart + localRangeHoleCutting.distance, true);
 			if (tailRange)
 			{
 				cemu_assert_debug(tailRange->list_fixedRegRequirements.empty()); // we are not allowed to unassign fixed registers
@@ -894,7 +910,7 @@ class RASpillStrategy_AvailableRegisterHole : public RASpillStrategy
 		cemu_assert_debug(strategyCost != INT_MAX);
 		raInstructionEdge currentRangeStart = currentRange->interval.start;
 		// use available register
-		raLivenessRange* tailRange = IMLRA_SplitRange(nullptr, currentRange, currentRangeStart + availableRegisterHole.distance, true);
+		raLivenessRange* tailRange = IMLRA_SplitRange(ctx, currentRange, currentRangeStart + availableRegisterHole.distance, true);
 		if (tailRange)
 		{
 			cemu_assert_debug(tailRange->list_fixedRegRequirements.empty()); // we are not allowed to unassign fixed registers
@@ -970,11 +986,11 @@ class RASpillStrategy_ExplodeRange : public RASpillStrategy
 			currentRangeStart.Set(0, true);
 		sint32 requiredSize2 = currentRange->interval.GetPreciseDistance();
 		// explode range
-		IMLRA_ExplodeRangeCluster(nullptr, explodeRange.range);
+		IMLRA_ExplodeRangeCluster(ctx, explodeRange.range);
 		// split current subrange if necessary
 		if (requiredSize2 > explodeRange.distance)
 		{
-			raLivenessRange* tailRange = IMLRA_SplitRange(nullptr, currentRange, currentRangeStart + explodeRange.distance, true);
+			raLivenessRange* tailRange = IMLRA_SplitRange(ctx, currentRange, currentRangeStart + explodeRange.distance, true);
 			if (tailRange)
 			{
 				cemu_assert_debug(tailRange->list_fixedRegRequirements.empty()); // we are not allowed to unassign fixed registers
@@ -1541,9 +1557,11 @@ void IMLRA_extendAbstractRangeToEndOfSegment(IMLRegisterAllocatorContext& ctx, I
 		else
 			startIndex = RA_INTER_RANGE_END;
 		segDistMap.try_emplace((IMLRegID)regId, IMLRegFormat::INVALID_FORMAT, startIndex, RA_INTER_RANGE_END);
+		ctx.RangeChanged(imlSegment);
 	}
-	else
+	else if (it->second.usageEnd != RA_INTER_RANGE_END)
 	{
+		ctx.RangeChanged(imlSegment);
 		it->second.usageEnd = RA_INTER_RANGE_END;
 	}
 }
@@ -1558,8 +1576,13 @@ void IMLRA_extendAbstractRangeToBeginningOfSegment(IMLRegisterAllocatorContext& 
 	}
 	else
 	{
+		// only this function sets this start, and nothing takes back what it did: the segments before this one already carry the register to
+		// their end. A function's common exit can have thousands of them, and is reached here once for each
+		if (it->second.usageStart == RA_INTER_RANGE_START)
+			return;
 		it->second.usageStart = RA_INTER_RANGE_START;
 	}
+	ctx.RangeChanged(imlSegment);
 	// propagate backwards
 	for (auto& it : imlSegment->list_prevSegments)
 	{
@@ -1584,6 +1607,8 @@ void IMLRA_connectAbstractRanges(IMLRegisterAllocatorContext& ctx, IMLRegID regI
 	// extend the final segment towards the beginning
 	IMLRA_extendAbstractRangeToBeginningOfSegment(ctx, route[routeDepth - 1], regId);
 }
+
+constexpr sint32 MERGE_SCAN_DISTANCE = 45; // ranges at most this many instructions apart are merged
 
 void _IMLRA_checkAndTryExtendRange(IMLRegisterAllocatorContext& ctx, IMLSegment* currentSegment, IMLRegID regID, sint32 distanceLeft, IMLSegment** route, sint32 routeDepth)
 {
@@ -1634,7 +1659,7 @@ void PPCRecRA_checkAndTryExtendRange(IMLRegisterAllocatorContext& ctx, IMLSegmen
 	else
 		instructionsUntilEndOfSeg = (sint32)currentSegment->imlList.size() - range->usageEnd;
 	cemu_assert_debug(instructionsUntilEndOfSeg >= 0);
-	sint32 remainingScanDist = 45 - instructionsUntilEndOfSeg;
+	sint32 remainingScanDist = MERGE_SCAN_DISTANCE - instructionsUntilEndOfSeg;
 	if (remainingScanDist <= 0)
 		return; // can't reach end
 
@@ -1646,13 +1671,53 @@ void PPCRecRA_checkAndTryExtendRange(IMLRegisterAllocatorContext& ctx, IMLSegmen
 		_IMLRA_checkAndTryExtendRange(ctx, currentSegment->nextSegmentBranchTaken, regID, remainingScanDist, route, 1);
 }
 
+// every segment that _IMLRA_checkAndTryExtendRange can come to from this one, whatever the register
+static void IMLRA_FindSegmentsInReach(IMLSegment* imlSegment, std::vector<uint32>& inReach)
+{
+	boost::container::small_vector<std::pair<IMLSegment*, sint32>, 64> found; // with the most distance left at its start
+	std::vector<std::pair<IMLSegment*, sint32>> toFollow{{imlSegment, MERGE_SCAN_DISTANCE}}; // with the distance left at its end
+	while (!toFollow.empty())
+	{
+		const auto [segment, distanceLeft] = toFollow.back();
+		toFollow.pop_back();
+		for (IMLSegment* next : {segment->nextSegmentBranchNotTaken, segment->nextSegmentBranchTaken})
+		{
+			if (!next || distanceLeft <= 0)
+				continue;
+			auto it = std::find_if(found.begin(), found.end(), [next](const auto& entry) { return entry.first == next; });
+			if (it == found.end())
+				found.emplace_back(next, distanceLeft);
+			else if (it->second < distanceLeft)
+				it->second = distanceLeft;
+			else
+				continue;
+			toFollow.emplace_back(next, distanceLeft - (sint32)next->imlList.size());
+		}
+	}
+	inReach.reserve(found.size() + 1);
+	inReach.push_back((uint32)imlSegment->momentaryIndex);
+	for (const auto& [segment, distanceLeft] : found)
+		inReach.push_back((uint32)segment->momentaryIndex);
+}
+
 void PPCRecRA_mergeCloseRangesForSegmentV2(IMLRegisterAllocatorContext& ctx, IMLSegment* imlSegment)
 {
+	auto& state = ctx.perSegmentMergeState[imlSegment->momentaryIndex];
+	if (state.nothingToMergeAt != 0)
+	{
+		if (state.inReach.empty())
+			IMLRA_FindSegmentsInReach(imlSegment, state.inReach);
+		const bool changed = std::any_of(state.inReach.begin(), state.inReach.end(), [&](uint32 index) { return ctx.perSegmentMergeState[index].changedAt > state.nothingToMergeAt; });
+		if (!changed)
+			return;
+	}
+	const uint64 changesBefore = ctx.rangeChanges;
 	auto& segMap = ctx.GetSegmentAbstractRangeMap(imlSegment);
 	for (auto& it : segMap)
 	{
 		PPCRecRA_checkAndTryExtendRange(ctx, imlSegment, &(it.second), it.first);
 	}
+	state.nothingToMergeAt = changesBefore == ctx.rangeChanges ? changesBefore : 0;
 #ifdef CEMU_DEBUG_ASSERT
 	if (imlSegment->list_prevSegments.empty() == false && imlSegment->isEnterable)
 		assert_dbg();
@@ -2186,6 +2251,7 @@ static void DbgVerifyAllRanges(IMLRegisterAllocatorContext& ctx)
 
 void IMLRegisterAllocator_AllocateRegisters(ppcImlGenContext_t* ppcImlGenContext, IMLRegisterAllocatorParameters& raParam)
 {
+	IMLRALivenessRangePoolScope rangePool(ppcImlGenContext);
 	IMLRegisterAllocatorContext ctx;
 	ctx.raParam = &raParam;
 	ctx.deprGenContext = ppcImlGenContext;
@@ -2193,6 +2259,7 @@ void IMLRegisterAllocator_AllocateRegisters(ppcImlGenContext_t* ppcImlGenContext
 	IMLRA_ReshapeForRegisterAllocation(ppcImlGenContext);
 	ppcImlGenContext->UpdateSegmentIndices(); // update momentaryIndex of each segment
 	ctx.perSegmentAbstractRanges.resize(ppcImlGenContext->segmentList2.size());
+	ctx.perSegmentMergeState.resize(ppcImlGenContext->segmentList2.size());
 	IMLRA_CalculateLivenessRanges(ctx);
 	IMLRA_ProcessFlowAndCalculateLivenessRanges(ctx);
 	IMLRA_AssignRegisters(ctx, ppcImlGenContext);

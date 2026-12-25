@@ -204,6 +204,37 @@ int main()
 		run(18, 0, 0);
 		Check(told == 4, "the time in the menu does not count");
 	}
+	{
+		// the order of one picture: the GPU's clock is far off, and its second run waited for the first
+		constexpr uint64_t kMs = 1'000'000, kGpu = 900'000 * kMs;
+		Timeline line;
+		line.Begin(5 * kMs);
+		line.Submitted(6 * kMs, 10, 1);
+		line.entries.push_back({static_cast<int>(Wait::Commands), 7 * kMs, 11 * kMs, {0, 4 * kMs, 1 * kMs}, 0, 0, 0, 0});
+		line.Submitted(12 * kMs, 3, 2);
+		line.Submitted(13 * kMs, 0, 3); // not finished: no time of the GPU's
+		line.GpuRan(1, kGpu + 6 * kMs, kGpu + 14 * kMs);
+		line.GpuRan(2, kGpu + 14 * kMs, kGpu + 15 * kMs);
+		line.to = 21 * kMs;
+		const std::string expected = std::string("one picture's 16.0 ms, from its start: 1.0 sent 10 draws, run 1.0-9.0; 2.0-6.0 waited for ") +
+									 kWaitNames[static_cast<size_t>(Wait::Commands)] + " (Wii U cores 100/0/75% busy); 7.0 sent 3 draws, run 9.0-10.0; 8.0 sent 0 draws;";
+		Check(line.Text() == expected, "one picture's order, the GPU's clock brought to the GPU thread's");
+		line.Begin(100 * kMs);
+		s_timeline = &line;
+		{
+			Waiting shortOne(Wait::Commands);
+		}
+		{
+			Waiting longOne(Wait::Commands);
+			std::this_thread::sleep_for(std::chrono::milliseconds(2));
+		}
+		s_timeline = nullptr;
+		{
+			Waiting after(Wait::Commands);
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		Check(line.entries.size() == 1 && line.entries[0].to - line.entries[0].from >= 2 * kMs, "waits of 0.1 ms and more are written down, while a picture is");
+	}
 	std::printf("perf: %s\n", g_failed ? "FAILED" : "all passed");
 	return g_failed;
 }

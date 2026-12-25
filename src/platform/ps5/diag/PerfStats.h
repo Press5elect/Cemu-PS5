@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <iterator>
 #include <string>
+#include <vector>
 
 namespace ps5::perf
 {
@@ -46,6 +47,81 @@ namespace ps5::perf
 
 	inline std::atomic<uint64_t> g_waitNs[kWaits];
 
+	// A core's idle time: in its idle loop, whatever that loop does there. Idle() at its start, Busy() before a guest thread.
+	inline std::atomic<uint64_t> g_coreIdleNs[3];
+	inline std::atomic<uint64_t> g_coreIdleSince[3]; // 0: running a guest thread
+	inline void CoreIdle(int core) { g_coreIdleSince[core].store(NowNs(), std::memory_order_relaxed); }
+	inline void CoreBusy(int core)
+	{
+		if (const uint64_t since = g_coreIdleSince[core].exchange(0, std::memory_order_relaxed))
+			g_coreIdleNs[core].fetch_add(NowNs() - since, std::memory_order_relaxed);
+	}
+	inline uint64_t CoreIdleTotal(int core, uint64_t now)
+	{
+		const uint64_t since = g_coreIdleSince[core].load(std::memory_order_relaxed);
+		return g_coreIdleNs[core].load(std::memory_order_relaxed) + (since && now > since ? now - since : 0);
+	}
+
+	// ---- the order of things within one picture, now and then: the GPU thread's waits, the submissions and when the GPU ran them
+
+	struct Timeline
+	{
+		static constexpr uint64_t kShortestNs = 100'000; // a wait shorter than this is work
+		struct Entry
+		{
+			int wait; // -1: a submission
+			uint64_t from, to;
+			uint64_t coreIdleNs[3]; // of a wait: how long each Wii U core was idle in it
+			uint32_t draws;		   // of a submission
+			uint64_t id, gpuFrom, gpuTo;
+		};
+		std::vector<Entry> entries;
+		uint64_t from = 0, to = 0;
+
+		void Begin(uint64_t now)
+		{
+			entries.clear();
+			from = now;
+			to = 0;
+		}
+		void Submitted(uint64_t now, uint32_t draws, uint64_t id) { entries.push_back({-1, now, now, {}, draws, id, 0, 0}); }
+		void GpuRan(uint64_t id, uint64_t gpuFrom, uint64_t gpuTo)
+		{
+			for (Entry& e : entries)
+				if (e.wait < 0 && e.id == id)
+					e.gpuFrom = gpuFrom, e.gpuTo = gpuTo;
+		}
+		// The GPU's clock is another one. It starts nothing before it was submitted, and some submission of a picture finds it idle: the
+		// smallest difference between the two clocks is that one's.
+		std::string Text() const
+		{
+			int64_t clock = INT64_MAX;
+			for (const Entry& e : entries)
+				if (e.wait < 0 && e.gpuTo)
+					clock = std::min(clock, static_cast<int64_t>(e.gpuFrom - e.from));
+			const auto ms = [this](uint64_t at) { return static_cast<double>(static_cast<int64_t>(at - from)) / 1e6; };
+			char text[200];
+			std::snprintf(text, sizeof(text), "one picture's %.1f ms, from its start:", ms(to));
+			std::string line = text;
+			for (const Entry& e : entries)
+			{
+				if (e.wait >= 0)
+				{
+					const double all = static_cast<double>(std::max<uint64_t>(e.to - e.from, 1));
+					const auto busy = [&](int core) { return 100 - static_cast<int>(100.0 * std::min(1.0, static_cast<double>(e.coreIdleNs[core]) / all) + 0.5); };
+					std::snprintf(text, sizeof(text), " %.1f-%.1f waited for %s (Wii U cores %d/%d/%d%% busy);", ms(e.from), ms(e.to), kWaitNames[e.wait], busy(0), busy(1), busy(2));
+				}
+				else if (e.gpuTo)
+					std::snprintf(text, sizeof(text), " %.1f sent %u draws, run %.1f-%.1f;", ms(e.from), e.draws, ms(e.gpuFrom - static_cast<uint64_t>(clock)), ms(e.gpuTo - static_cast<uint64_t>(clock)));
+				else
+					std::snprintf(text, sizeof(text), " %.1f sent %u draws;", ms(e.from), e.draws);
+				line += text;
+			}
+			return line;
+		}
+	};
+	inline thread_local Timeline* s_timeline = nullptr; // the GPU thread's, while a picture is written down
+
 	// Counts from its construction to its end. One inside another takes its time out of the outer one, so the kinds add up.
 	class Waiting
 	{
@@ -55,11 +131,19 @@ namespace ps5::perf
 			if (m_outer)
 				m_outer->Charge(m_from);
 			s_current = this;
+			if (s_timeline)
+			{
+				m_begin = m_from;
+				for (int core = 0; core < 3; ++core)
+					m_idle[core] = CoreIdleTotal(core, m_begin);
+			}
 		}
 		~Waiting()
 		{
 			const uint64_t now = NowNs();
 			Charge(now);
+			if (s_timeline && m_begin && now - m_begin >= Timeline::kShortestNs)
+				s_timeline->entries.push_back({static_cast<int>(m_kind), m_begin, now, {CoreIdleTotal(0, now) - m_idle[0], CoreIdleTotal(1, now) - m_idle[1], CoreIdleTotal(2, now) - m_idle[2]}, 0, 0, 0, 0});
 			if (m_outer)
 				m_outer->m_from = now;
 			s_current = m_outer;
@@ -81,6 +165,8 @@ namespace ps5::perf
 		Wait m_kind;
 		Waiting* m_outer;
 		uint64_t m_from;
+		uint64_t m_begin = 0; // for the timeline
+		uint64_t m_idle[3] = {};
 	};
 
 	// ---- the counters
@@ -88,21 +174,6 @@ namespace ps5::perf
 	inline std::atomic<uint64_t> g_submits{0};
 	inline std::atomic<uint64_t> g_gpuBusyNs{0}; // the GPU had work, by its own clock (0: it doesn't tell)
 	inline std::atomic<uint64_t> g_audioUnderruns{0};
-
-	// A core's idle time: in its idle loop, whatever that loop does there. Idle() at its start, Busy() before a guest thread.
-	inline std::atomic<uint64_t> g_coreIdleNs[3];
-	inline std::atomic<uint64_t> g_coreIdleSince[3]; // 0: running a guest thread
-	inline void CoreIdle(int core) { g_coreIdleSince[core].store(NowNs(), std::memory_order_relaxed); }
-	inline void CoreBusy(int core)
-	{
-		if (const uint64_t since = g_coreIdleSince[core].exchange(0, std::memory_order_relaxed))
-			g_coreIdleNs[core].fetch_add(NowNs() - since, std::memory_order_relaxed);
-	}
-	inline uint64_t CoreIdleTotal(int core, uint64_t now)
-	{
-		const uint64_t since = g_coreIdleSince[core].load(std::memory_order_relaxed);
-		return g_coreIdleNs[core].load(std::memory_order_relaxed) + (since && now > since ? now - since : 0);
-	}
 
 	// ---- the time between pictures
 
