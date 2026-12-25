@@ -152,6 +152,18 @@ void PPCInterpreter_TLBSYNC(PPCInterpreter_t* hCPU, uint32 Opcode)
 
 // branch instructions
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// After a branch inside a function: go on in the recompiled code if there is some by now. Without it a loop without calls
+// stays on the interpreter until it ends, however long ago its function was compiled
+static inline void PPCInterpreter_enterRecompiledCode(PPCInterpreter_t* hCPU)
+{
+	if (hCPU->remainingCycles > 0)
+		PPCRecompiler_attemptEnterWithoutRecompile(hCPU, hCPU->instructionPointer);
+}
+#else
+#define PPCInterpreter_enterRecompiledCode(hCPU)
+#endif
+
 void PPCInterpreter_BX(PPCInterpreter_t* hCPU, uint32 Opcode)
 {
 	uint32 li;
@@ -168,6 +180,7 @@ void PPCInterpreter_BX(PPCInterpreter_t* hCPU, uint32 Opcode)
 		return;
 	}
 	PPCInterpreter_jumpToInstruction(hCPU, li);
+	PPCInterpreter_enterRecompiledCode(hCPU);
 }
 
 
@@ -198,6 +211,7 @@ void PPCInterpreter_BCX(PPCInterpreter_t* hCPU, uint32 Opcode)
 	}
 	else
 		PPCInterpreter_nextInstruction(hCPU);
+	PPCInterpreter_enterRecompiledCode(hCPU);
 }
 
 void PPCInterpreter_BCLRX(PPCInterpreter_t* hCPU, uint32 Opcode)

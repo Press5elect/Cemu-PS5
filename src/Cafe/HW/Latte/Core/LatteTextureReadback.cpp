@@ -2,6 +2,9 @@
 #include "Cafe/HW/Latte/Core/LattePerformanceMonitor.h"
 #include "Cafe/HW/Latte/Renderer/Renderer.h"
 #include "Cafe/HW/Latte/Core/LatteTexture.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "platform/ps5/diag/PerfStats.h"
+#endif
 
 #define LOG_READBACK_TIME
 
@@ -45,6 +48,10 @@ bool LatteTextureReadback_Update(bool forceStart)
 #ifdef LOG_READBACK_TIME
 			double elapsedSecondsSinceInitiate = HighResolutionTimer::getTimeDiff(entry.initiateTime, HighResolutionTimer().now().getTick());
 			cemuLog_log(LogType::TextureReadback, "[TextureReadback-Update] Starting transfer for {:08x} after {} elapsed drawcalls. Time since initiate: {:.4} Force-start: {}", entry.textureView->baseTexture->physAddress, numElapsedDrawcalls, elapsedSecondsSinceInitiate, forceStart?"yes":"no");
+#endif
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			if (ps5::perf::s_timeline) // PS5: the boot log's "[gpu] one picture's"
+				ps5::perf::s_timeline->ReadBack(entry.textureView->baseTexture->width, entry.textureView->baseTexture->height, (uint32)entry.textureView->baseTexture->format, numElapsedDrawcalls);
 #endif
 			LatteTextureReadback_StartTransfer(entry.textureView);
 			// remove element

@@ -1,4 +1,7 @@
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanRenderer.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "platform/ps5/diag/PerfStats.h"
+#endif
 
 class LatteQueryObjectVk : public LatteQueryObject
 {
@@ -137,6 +140,10 @@ void LatteQueryObjectVk::end()
 	m_hasActiveQuery = false;
 	m_finishCommandBuffer = m_rendererVk->GetCurrentCommandBufferId();
 	m_rendererVk->m_occlusionQueries.m_lastCommandBuffer = m_finishCommandBuffer;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (ps5::perf::s_timeline)
+		ps5::perf::s_timeline->queries++;
+#endif
 	m_rendererVk->RequestSubmitSoon(); // make sure the current command buffer gets submitted soon
 	m_rendererVk->RequestSubmitOnIdle();
 }

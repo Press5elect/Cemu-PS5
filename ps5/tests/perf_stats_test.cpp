@@ -210,7 +210,7 @@ int main()
 		Timeline line;
 		line.Begin(5 * kMs);
 		line.Submitted(6 * kMs, 10, 1);
-		line.entries.push_back({static_cast<int>(Wait::Commands), 7 * kMs, 11 * kMs, {0, 4 * kMs, 1 * kMs}, 0, 0, 0, 0});
+		line.entries.push_back({static_cast<int>(Wait::Commands), 7 * kMs, 11 * kMs, {0, 4 * kMs, 1 * kMs}, 0, 0, 0, 0, {}});
 		line.Submitted(12 * kMs, 3, 2);
 		line.Submitted(13 * kMs, 0, 3); // not finished: no time of the GPU's
 		line.GpuRan(1, kGpu + 6 * kMs, kGpu + 14 * kMs);
@@ -219,6 +219,14 @@ int main()
 		const std::string expected = std::string("one picture's 16.0 ms, from its start: 1.0 sent 10 draws, run 1.0-9.0; 2.0-6.0 waited for ") +
 									 kWaitNames[static_cast<size_t>(Wait::Commands)] + " (Wii U cores 100/0/75% busy); 7.0 sent 3 draws, run 9.0-10.0; 8.0 sent 0 draws;";
 		Check(line.Text() == expected, "one picture's order, the GPU's clock brought to the GPU thread's");
+		Timeline results;
+		results.Begin(0);
+		results.ReadBack(64, 1, 0x823, 6);
+		results.queries = 2;
+		results.Submitted(1'000'000, 17, 1);
+		results.Submitted(2'000'000, 5, 2);
+		results.to = 3'000'000;
+		Check(results.Text() == "one picture's 3.0 ms, from its start: 1.0 sent 17 draws [64x1 (0x823) read back, 6 draws later, 2 queries]; 2.0 sent 5 draws;", "what the game may wait for is named at its submission, once");
 		line.Begin(100 * kMs);
 		s_timeline = &line;
 		{

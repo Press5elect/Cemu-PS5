@@ -18,6 +18,20 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-25 — M9: tasks that had their function compiled again and again (PC-tested; not run on the console yet)
+
+The console test of build a9e6af67, three games in one session of 11 minutes: no crash. The demanding game at 3840x2160: 54.8, 52.2 and 55.6 pictures a second over three
+minutes (54.7, 53.3 and 50.4 before); its largest function took one compile, not three. The game with the long loading: 53.2 in its first 52 s (43.0 before), 20 s
+of them slow (28 before). But two of its functions were still compiled about 25 times each, from places a few instructions apart.
+
+- **Fixed:** a function that the system calls for the game (a task of a task queue, a callback) runs on the interpreter until it is compiled. Each of its time slices began with an
+  order to compile it from the instruction the last slice had ended at: the whole function again, for an entry point nobody reaches twice. Only its start is ordered now.
+- **Changed:** the interpreter goes on in the recompiled code after a branch inside a function, once there is some. A loop without calls stayed on the interpreter until it ended.
+- On the PC, a task with one large loop: three compiles and 3.1 s of compiling before, one and 0.4 s now; the task took 1.6 s, not 3.0, with the same result. That the console's
+  two functions are such tasks is inferred from the places they were compiled from.
+- **Added:** `[gpu] one picture's` names the read-backs and queries in each submission. In the demanding game the GPU thread waits about 2.5 ms a picture for the GPU's last
+  submission in `GX2DrawDone`, and it is not known yet for which result.
+
 ## 2026-12-25 — Library functions that games call and Cemu lacked (PC-tested; not run on the console yet)
 
 The boot logs name each library function a title calls that Cemu does not have. I counted them over all my console runs: 233 functions. For most of them the

@@ -72,6 +72,9 @@ PPCInterpreter_t* PPCCore_executeCallbackInternal(uint32 functionMPTR)
 	hCPU->spr.LR = PPCInterpreter_makeCallableExportDepr(_PPCCore_callbackExit);
 	// set instruction pointer
 	hCPU->instructionPointer = functionMPTR;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	bool isStart = true;
+#endif
 	// execute code until we return from the function
 	while (true)
 	{
@@ -80,7 +83,17 @@ PPCInterpreter_t* PPCCore_executeCallbackInternal(uint32 functionMPTR)
 		if (hCPU->remainingCycles > 0)
 		{
 			// try to enter recompiler immediately
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			// only the function's start is worth a compile. A later time slice begins wherever the interpreter stopped, and each such
+			// place had the whole function compiled again, for an entry point that is not reached a second time
+			if (!isStart)
+				PPCRecompiler_attemptEnterWithoutRecompile(hCPU, hCPU->instructionPointer);
+			else
+				PPCRecompiler_attemptEnter(hCPU, hCPU->instructionPointer);
+			isStart = false;
+#else
 			PPCRecompiler_attemptEnter(hCPU, hCPU->instructionPointer);
+#endif
 			// execute any remaining instructions in interpreter
 			while ((--hCPU->remainingCycles) >= 0)
 			{

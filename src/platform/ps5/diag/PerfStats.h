@@ -74,17 +74,36 @@ namespace ps5::perf
 			uint64_t coreIdleNs[3]; // of a wait: how long each Wii U core was idle in it
 			uint32_t draws;		   // of a submission
 			uint64_t id, gpuFrom, gpuTo;
+			std::string with; // the results in it that the game may wait for
 		};
 		std::vector<Entry> entries;
+		std::string with; // of the next submission
+		uint32_t queries = 0;
 		uint64_t from = 0, to = 0;
 
 		void Begin(uint64_t now)
 		{
 			entries.clear();
+			with.clear();
+			queries = 0;
 			from = now;
 			to = 0;
 		}
-		void Submitted(uint64_t now, uint32_t draws, uint64_t id) { entries.push_back({-1, now, now, {}, draws, id, 0, 0}); }
+		void Submitted(uint64_t now, uint32_t draws, uint64_t id)
+		{
+			if (queries)
+				with += (with.empty() ? "" : ", ") + std::to_string(queries) + (queries == 1 ? " query" : " queries");
+			entries.push_back({-1, now, now, {}, draws, id, 0, 0, std::move(with)});
+			with.clear();
+			queries = 0;
+		}
+		// A texture the game's CPU gets back. `drawsAgo`: how many draws were recorded since the last one into it
+		void ReadBack(uint32_t width, uint32_t height, uint32_t format, uint32_t drawsAgo)
+		{
+			char text[80];
+			std::snprintf(text, sizeof(text), "%s%ux%u (0x%x) read back, %u draws later", with.empty() ? "" : ", ", width, height, format, drawsAgo);
+			with += text;
+		}
 		void GpuRan(uint64_t id, uint64_t gpuFrom, uint64_t gpuTo)
 		{
 			for (Entry& e : entries)
@@ -112,10 +131,12 @@ namespace ps5::perf
 					std::snprintf(text, sizeof(text), " %.1f-%.1f waited for %s (Wii U cores %d/%d/%d%% busy);", ms(e.from), ms(e.to), kWaitNames[e.wait], busy(0), busy(1), busy(2));
 				}
 				else if (e.gpuTo)
-					std::snprintf(text, sizeof(text), " %.1f sent %u draws, run %.1f-%.1f;", ms(e.from), e.draws, ms(e.gpuFrom - static_cast<uint64_t>(clock)), ms(e.gpuTo - static_cast<uint64_t>(clock)));
+					std::snprintf(text, sizeof(text), " %.1f sent %u draws, run %.1f-%.1f", ms(e.from), e.draws, ms(e.gpuFrom - static_cast<uint64_t>(clock)), ms(e.gpuTo - static_cast<uint64_t>(clock)));
 				else
-					std::snprintf(text, sizeof(text), " %.1f sent %u draws;", ms(e.from), e.draws);
+					std::snprintf(text, sizeof(text), " %.1f sent %u draws", ms(e.from), e.draws);
 				line += text;
+				if (e.wait < 0)
+					line += e.with.empty() ? ";" : " [" + e.with + "];";
 			}
 			return line;
 		}
@@ -143,7 +164,7 @@ namespace ps5::perf
 			const uint64_t now = NowNs();
 			Charge(now);
 			if (s_timeline && m_begin && now - m_begin >= Timeline::kShortestNs)
-				s_timeline->entries.push_back({static_cast<int>(m_kind), m_begin, now, {CoreIdleTotal(0, now) - m_idle[0], CoreIdleTotal(1, now) - m_idle[1], CoreIdleTotal(2, now) - m_idle[2]}, 0, 0, 0, 0});
+				s_timeline->entries.push_back({static_cast<int>(m_kind), m_begin, now, {CoreIdleTotal(0, now) - m_idle[0], CoreIdleTotal(1, now) - m_idle[1], CoreIdleTotal(2, now) - m_idle[2]}, 0, 0, 0, 0, {}});
 			if (m_outer)
 				m_outer->m_from = now;
 			s_current = m_outer;
