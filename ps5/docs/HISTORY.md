@@ -1,0 +1,1901 @@
+# Cemu-PS5: history
+
+Newest entry first. Every milestone, upstream merge, pin change and console run gets an entry.
+
+## How to resume
+
+1. Read `FEASIBILITY.md` §1 for the verdict, `ARCHITECTURE.md` §1–§2 for the shape, and `ROADMAP.md` for
+   the current milestone and its acceptance criteria.
+2. Check `OPEN-QUESTIONS.md` §A for answered and unanswered owner decisions.
+3. Run `ps5/tools/bootstrap.sh` (is the machine ready) and `ps5/tools/check-sources.sh` (is every pin in
+   `ps5/deps.lock` the newest), and take newer revisions before building. That means upstream Cemu `main`,
+   PS5_PayloadSDK, PS5_Vulkan, PS5_Mesa, PS5_VulkanTemplate and the library releases. Then
+   `ps5/tools/build.sh` makes `dist/PPSA99250/`.
+4. Continue at the first unchecked task of the current milestone (the console acceptance of M2, M3 and
+   M4, TESTING §5.1a, §5.1b with its 120 Hz step 6, and §5.5; then M5's §5.5a and §5.5b, M6's §5.8a, M7's §5.9,
+   and §5.9a and §5.15, M8's §5.16, §5.28, §5.29, §5.23 to §5.27, and M9's §5.30, §5.31, §5.34 to §5.36). `ps5/tools/build-radv.sh check` first:
+   the PS5_Vulkan checkout must be at the series' tree (bug hunt round 2).
+5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
+   here.
+
+## 2026-12-25 — M9: draws sent when the GPU runs dry (PC-tested; not run on the console yet)
+
+The console test of build 70ebc115, the same game: 59.9 pictures a second at 1920x1080, 53.4 to 56.6 over a minute at 3840x2160 (54.20 before).
+Compressed depth buffers were not enough. At 4K the GPU is busy 68 to 72 % of the time, yet the GPU thread waits for it 10 to 11 %, about 2 ms a
+picture, all in texture readbacks at `GX2DrawDone`. The busiest Wii U core is 96 to 100 % busy at both resolutions, so nothing makes up for it.
+
+- **Changed:** Cemu sends a command buffer after 300 draws. When the game is slow to give it the next ones, the GPU stood still with draws recorded. Now
+  20 draws or more go out as soon as the GPU has finished all it was given. What is drawn stays the same.
+- **Added:** the boot log's `perf:` lines say how many submits a picture were made for that.
+
+## 2026-12-25 — Parts of the port written anew (PC-tested; not run on the console yet)
+
+- **Changed:** these parts are written anew: the fiber switch, the memory mapper (each unit of 64 KiB keeps the state of its four pages), the
+  thunks from the recompiler to the host, the sound output, the DualSense for Cemu's input, the check of stored fetch shaders, the limits
+  of copies and readbacks, the descriptor pools, the reasons a title is not in the library, the folders of a title in any case, a
+  socket without SIGPIPE and a keys.txt that is never replaced. They do what they did. A fiber switch takes 21 ns, as before.
+- **Changed:** the first draw of a sequence that is left out: the next one sets the state up as the first does, where Cemu's assertion
+  had been taken away before.
+- **Changed:** the wait for the GPU is one patch (`PS5_Mesa/0005`). The driver's source is the same to the byte (tree `85f7c5e266a9`).
+- **Changed:** `build-radv.sh` keeps the shader cache key by a checksum of the sources shaders come out of (`ps5/patches/SHADER_SOURCES`), which any
+  machine can compute, no longer by a comparison with an older tree.
+- Tests: copies against a count of the texels, the descriptor pools against a Vulkan that counts, stored fetch shaders with every cut
+  (`copy_limits_test`, `descriptor_pools_test`, `stored_shader_test`).
+
+## 2026-12-25 — M9: 4K, pipelines that came back, a new shader-loading screen (PC-tested; not run on the console yet)
+
+A run of build a55e9cf5 on the console, one game twice in one session: 54.20 pictures a second over 30 s at 3840x2160 (community
+patch; the pace is 59.94), 59.88 at 1920x1080. At 4K the GPU thread waited for the GPU 16 % of the time, all of it in `GX2DrawDone`,
+3.0 ms a picture; at 1080p not at all. In the game 69 pipelines were compiled in the first run and 12 in the second. The build before
+this one is in the entry below; that run is its console test: it starts, returns to the library and starts the game again.
+
+- **Changed:** depth buffers are compressed on the GPU again. With `VK_EXT_attachment_feedback_loop_layout` Cemu keeps every texture in the
+  feedback loop layout, where RADV turns depth compression off. A depth buffer is now in the general layout, where RADV keeps it compressed.
+  Draws that read it in a shader and don't write it get render passes of their own (`VK_EXT_load_store_op_none`: not stored). A draw that reads
+  the depth buffer it writes moves that texture to the feedback loop layout for good; the log says so (`[depth] ... uncompressed from now on`).
+  Measured on the PC, Cemu's renderer on the driver's PS5 code, from the words it gives the GPU (`scene=depth`, `scene=3d`, 40 pictures):
+  every draw with a depth buffer had compression off before (161 of 162 and 121 of 122), none has it now. The gain is the console's to say.
+- **Changed:** a wait for the GPU ends sooner after the GPU does (`PS5_Mesa/0005`). After 1.5 ms it slept a millisecond at a
+  time; now each sleep is a sixteenth of the time waited so far, less what the system's sleeps last too long. Simulated on the PC with
+  sleeps that last up to 1 ms too long: a 3 ms wait ends about 0.1 ms late.
+- **Changed:** after a wait for all of the GPU's work, the next three command buffers go out after 40, 80 and 160 draws, not 300.
+- **Fixed:** pipelines a game uses with other vertex offsets were never prepared. Cemu stores one vertex layout for each vertex shader, so they were
+  compiled in the game again after every driver change (33 of the 69 above). They are in a second file now (`*_vkpipeline_offsets.bin`), and the
+  start prepares them too. A game has to be played once with this build before they are there.
+- **Fixed:** the "compiling pipelines" message counted pipelines that were only read from the driver's own cache (0.08 ms each).
+- **Changed:** the driver's shader cache key is kept while a driver change can't change a shader (`ps5/patches/SHADER_BUILD_ID`,
+  checked by `ps5/tools/build-radv.sh`), so this build doesn't compile every stored pipeline again.
+- **Added:** the shader-loading screen in the Wii U Menu's look, in all eight colors (`frontend/LoadingScreen.cpp`, FRONTEND.md).
+- **Added:** the boot log's `perf:` lines say how busy the GPU is.
+- Tests: a depth scene in the graphics test, whose reference pictures were made with the build before this one: 0 of 921600 pixels
+  differ, on both PC hosts, with and without a draw that reads what it writes; Khronos' synchronization validation is silent. The stored
+  pipelines with other vertex offsets, and the loading screen in the running emulator (`ps5/tests/guest/run-loading-test.py`).
+
+## 2026-12-25 — M9: what the console's profile showed
+
+A run of build cd6ea8c6 with the CPU Profiler on, a large open-world game with its 60 FPS patch: 57.97 pictures a second over a
+minute at 1920x1080, 52.09 at 3840x2160. The busiest Wii U core was 99 to 100 % busy, the GPU thread 83 to 88 % (1080p).
+
+- **Changed:** submissions to the GPU are handed over by a thread of the driver's own (`PS5_Mesa/0031`). The call held the GPU
+  thread for 27 to 31 % of its samples at 1080p and 7 to 15 % at 4K. The profiler has the thread as "driver submit".
+  On the PC, Cemu's renderer on the driver's PS5 code, whose submissions were made to take 3 ms (600 draws, 150 pictures, 3 runs each
+  in turn): the GPU thread 87 to 91 % busy without the thread, 59 to 60 % with it; every scene of the graphics test ends well both ways,
+  and a check in the model that submissions keep their order never failed. No picture: nothing executes them there.
+- **Changed:** a core that finds the scheduler lock taken watches it for up to 10 us before it sleeps in the kernel. The lock was
+  10 to 12 % of the busiest core. On the PC, three threads that hold it for 0.3 us between 1.0 to 1.6 us of work: 825,000 rounds a second
+  before, 1,357,000 after (3 runs of 3 s each, within 1 %), 1.8 s of system time before, under 0.1 s after.
+- **Changed:** core 1's idle loop looks at the sound output and the alarms every 5 us instead of at every turn; each look took the guest clock's
+  lock, whose spinning was most of `PPCTimer_getFromRDTSC` (4 % of core 2, 6 % of core 1).
+- **Changed:** cores 0 and 2 look for new work for up to 100 us before they sleep.
+- **Changed:** two thread_local reads fewer at each scheduler lock, one fewer at each library call (each is a call on the console).
+- **Changed:** Mesa main 80b500ce9667 merged (`0032`).
+- **Fixed:** the boot log said a game's saves were "(not present)" when they were there; it says which session (date and build) the
+  one before was; a community patch's shaders for the Mac are not read, whose presets it complained about.
+- The game's timing is the same: no setting, cycle count or clock changed. The console's figures decide what stays (TESTING 5.46).
+
+## 2026-12-24 — One look, eight colors (PC-tested; not run on the console yet)
+
+- **Changed:** the Wii U Menu's look is the only one. General › Theme picks its color: White (the default), Dark, Blue, Green,
+  Orange, Red, Pink or Purple, on every screen, the In-Game Menu and both keyboards.
+- **Removed:** the Cemu, Acrylic and Pill themes with the header, tabs, Home, Settings and In-Game Menu only they used, and
+  Nunito, their font. A `settings.xml` that names one of them gives White; Wii U Menu Dark is Dark, as chosen.
+- **Fixed:** Animated Logo did nothing in the Wii U Menu's look: Home's logo has the glow now.
+- **Fixed:** the line over the game's name in the In-Game Menu was too faint on the light background.
+- **Changed:** the banner on About and the splash is in the style of Home's logo: the dark tile, the blue outline, white letters.
+- **Test:** the preview's walk through every screen in all eight; what older settings give.
+
+## 2026-12-24 — Settings without lone and dead rows (PC-tested; not run on the console yet)
+
+- **Changed:** Settings has six categories instead of ten: General, Graphics, Audio, Controls, Folders, Debug. CPU (one setting),
+  Account (one row to open) and the community patches' download are in General; In-Game Menu Button is in Controls.
+- **Removed:** the rows that could not be changed (System, Emulation, the lists of buttons in Controls, the counts in Account), and
+  "Look for games again" from a single game's options: it is in the main menu. Nothing that can be set is gone, and no key changed.
+- **Changed:** a row is shown only while it does something, in Settings, Game Settings and the In-Game Menu alike (FRONTEND,
+  "The categories"). Input settings in Game Settings comes with Own Controllers.
+- **Changed:** removing a game path, a share or a community patch folder asks for a second press of Square.
+- **Fixed:** Folders' rows repeated buttons the hint bar shows, and the hint bar offered Remove and Choose on rows without either; a
+  message of one page was still shown on the next; the file browser had a row that did nothing.
+- **Test:** the preview's walk through all of it, in every theme.
+
+## 2026-12-24 — The corner's Back and the hint bar (PC-tested; not run on the console yet)
+
+- **Changed:** the dark corner at the lower left shows an arrow to the left beside the Circle button. The cross it had read as the
+  pad's Cross button. In Settings it says "Back" on the row of categories too, not "Quit".
+- **Removed:** "Menu (In Game)" and "GamePad Touch (In Game)" from the launcher's hint bar, in every theme: neither does anything
+  there.
+
+## 2026-12-24 — Signs and other scripts in the games' names (PC-tested; not run on the console yet)
+
+- **Fixed:** the trade mark sign in a game's name was shown as "?". The interface's fonts were made with the European letters and
+  punctuation only; they have the trade mark sign, superscripts and currencies now, in every theme and in the In-Game Menu.
+- Any other character of the library's names and publishers (a Japanese name) is added when the launcher starts, from Cemu's own
+  stand-in for the Wii U's font (`resources/sharedFonts/CafeStd.ttf`) where the interface's has none. A game found for the first
+  time with a character no other name has shows it from the next time the launcher starts.
+- The font texture stays 4096x8192 at 2160p. **Test:** the preview's two names with such characters, looked up in every font.
+
+## 2026-12-24 — A title started by another title (PC-tested; not run on the console yet)
+
+- **Console run of build `330e81d0`:** a game started from inside the Wii U Menu stopped Cemu (a null pointer at the GPU thread's
+  start). Cemu starts the second title in place and its window makes a new renderer; here nothing made one.
+- **Fixed:** the session ends as at Return to Library and the title asked for starts as every game does, with its own settings,
+  patches and renderer (`CemuPS5_TitleStartsTitle`, `GuestRun`). A game that starts itself again goes the same way.
+- A game started so without arguments keeps those of its own `cos.xml`; Cemu starts it with none.
+- **Test:** `run-gfx-test.py`, a first run ending by `starts-title`: the 3D scene asks to be started again with its arguments, and the
+  next run gives the reference picture. The build before crashes there.
+- The same run shows the original fonts and the libraries of `cafeLibs` loaded, and the driver's recorder at priority 690.
+
+## 2026-12-24 — M9: the graphics driver on a thread of its own (PC-measured; not run on the console yet)
+
+- **Fixed:** a game that lists a folder gets the names in order, as the Wii U gives them. From a network share or a folder
+  the port gave them in the order of the server or the disk, and a game that took the first entry crashed at its start.
+- **RADV's threaded recording is on** (`RADV_THREADED_RECORDING=1`, PS5_Mesa's `radv_threaded_layer.c`, Crux2's default): the
+  GPU thread, busy 75 to 98 % in the console's logs, queues Vulkan commands and the driver's recorder writes them. The
+  recorder runs on processors 8 to 12 at priority 690, before the compiles, never on the GPU thread's core, and is in
+  the CPU Profiler as "graphics driver". Debug > Graphics Driver Test > No Threaded Recording turns it off for a comparison.
+- **The same commands reach the GPU:** `ps5/tests/guest/driver-recording.py check` compares the command streams of four scenes
+  (up to 6346 draws), off against on: only the memory addresses of shaders differ, each the same way everywhere.
+- **Measured on the PC** (`driver-recording.py time`: 9000 draws a picture, RADV without a GPU, Clang with the console's flags, the
+  GPU thread alone on a core, three runs each, interleaved): 29.59 ms of the GPU thread a picture off (29.3 to 32.0), 28.51 ms on
+  (28.1 to 30.1). The gain is 4 % and the runs overlap, so the console decides (TESTING §5.44). The driver's part of the GPU
+  thread's time falls from about 30 % to 17 %.
+- **The clock** is read less often for a draw (textures' last use, in ms, needs no exact one). No gain measured on the PC; on the PS5
+  a read is a call that threads compete for (Crux2's profile).
+- **Tried and not kept,** no gain beyond the spread on the same scene: another index buffer allocator (29.29 ms against
+  29.71) and profile-guided optimization (29.72 against 29.71, trained on the other test scenes).
+
+## 2026-12-24 — Phone GamePad (PC-tested; works on the console)
+
+- **New:** the GamePad's screen in a phone's browser, the phone's touch screen as the GamePad's (FRONTEND, Phone GamePad). Settings,
+  Controls and the In-Game Menu; off by default. The console steps are TESTING §5.43.
+- **Measured on the PC** (lavapipe, a 3D scene with a GamePad picture, the title streaming 20 MiB/s of its files; 8 s each):
+
+  | | Frames a second | 99 % of frames within |
+  |---|---|---|
+  | alone | 60.18 | 16.8 ms |
+  | phone | 60.05 | 19.1 ms |
+  | from a network share | 60.24 | 16.9 ms |
+  | phone and share | 60.16 | 17.8 ms |
+
+  The phone got 60 pictures a second of 32 KiB, 15.5 Mbit/s, shown after 1 to 2 ms; the GPU thread was busy 75 % of the time
+  instead of 69 %. With both on one line of 200 Mbit/s and 2 ms: 60.09 a second, pictures shown after 15 ms (7 without the share),
+  the share limited by the line to 15 MiB/s.
+- **Console run of build `87938f18`, 2026-12-24:** the phone's picture and touch work. A game loaded from a network share, with the
+  phone, held 59.94 pictures a second in three minutes in a row of play (99 % within 17.1 ms, the longest 35 ms). The phone got
+  59.9 pictures a second of 80 to 93 KiB, 39 to 45 Mbit/s, compressed in 1.4 ms and shown after 13 ms (30 at worst). The GamePad's
+  motion works too. No run without the phone was made in the same place, so the cost itself is not measured there yet.
+- **Open:** a title without its update stops at its start on a null pointer, twice at the same instruction with the same registers,
+  in the interpreter and in the recompiler alike. Cemu's wiki and issue 1823 report it playable without the update on a PC.
+- **New libraries:** libjpeg-turbo 3.2.2 and Nayuki's QR Code generator `9a217d44`.
+- **libsmb2** `cd6862afd091` → `994bc1537889`: an ECHO is sent and answered outside the session.
+
+## 2026-12-23 — Which settings need a restart, measured (PC-tested; console run pending)
+
+- **The test** (`ps5/tests/guest/run-settings-live.py`, in the host tests): a Wii U program of mine runs as an installed title
+  and each of 40 settings is changed through the In-Game Menu's own code while it runs, or on the Settings pages between two
+  games. The picture, the sound at the console's audio port, the thread turns and the draws left out are compared before, after,
+  after the game's restart and after Cemu's. No setting of a game needs a restart of Cemu.
+- **Latency** of a game's own was never used, not even after a restart of Cemu, and a change on the Settings page waited for
+  Cemu's restart: Cemu reads it once, when it starts. It is read for every block of sound now.
+- **Used at once now:** Thread quantum, Async shader compile, Latency, the TV's and the GamePad's Device.
+- **Community patches that replace a shader** said they applied at once and did not: Cemu keeps the old shader's pipelines under
+  the same hashes. They are forgotten with it now, for turning on, turning off and presets.
+- **Community patches that change a resolution** said they applied at once when turned on, as Cemu knows a pack's texture rules only
+  while it is active. They ask for the game's restart now and wait for it whole, instead of applying in part.
+- **The patches' message** says to restart the game; it said Cemu.
+- **Still read at the game's start:** Load shared libraries, Launch with gamepad view, Use Update, CPU Mode, Shader multiplication
+  accuracy (changed live, old and new shaders multiply differently) and the TV's Channels (live, the sound plays at a wrong pitch).
+- Not measured, as the PC has no console display or driver: Display Resolution, Refresh Rate, VRR, the Debug page and Search USB
+  Drives, which say they need Cemu's restart.
+
+## 2026-12-23 — The Wii U Menu look on every page and in the game (PC-tested; console run pending)
+
+- **Pages.** Game Settings, Community Patches, Input settings, Account, Folders and the keyboard stand in one glass frame
+  with the page's button and title over a line, rows as in Settings, and what Circle does in the dark corner.
+- **Library and About** have no header in the two Wii U Menu themes; Circle goes back to Home's dock. The clock is on them.
+- **Questions and downloads** are dialogs with the title strip and dark bars. The patches' download stands over Home.
+- **In-Game Menu** (`ui/WiiUInGame.cpp`): the light over the paused game, tiles with buttons, glass panels, the pages in the
+  launcher's frame. What it holds and its buttons did not change. The software keyboard and the messages follow.
+- **Letters in the game** are the launcher's (M PLUS 1, or Nunito in the other themes) at the picture's own size, where Cemu's
+  32 px font was stretched. `ImGui_GetInterfaceFont` in `imgui_extension` makes them, with Cemu's font when the file is missing.
+
+## 2026-12-23 — The Wii U Menu look measured on the original (PC-tested; console run pending)
+
+- **References.** A screenshot of the console's menu, the parts Theme Café's documentation names, and the System Settings
+  picture in Nintendo's operations manual (page 19). WII-W, a recompilation of the menu, runs the console's own files and
+  holds no layout to go by. Nothing of the console's is copied: shapes, icons and colours are drawn here.
+- **Home.** Rows, dock and page marks at the measured places; tiles of clear glass; "Start" and corners around what is chosen;
+  the name in a large translucent bubble (under the tile in the top row, where the original's place is not known to me);
+  arrows hollow behind; each dock button a shape of its own. No clock on Home, as on the console.
+- **Settings.** A category fills the screen: its tile, its settings, all categories in a row below, the dark corner with
+  Quit. Left and Right turn categories, Down or Cross goes in. The description, on the console's TV, is under the settings.
+- **Dialogs** have a title strip, glossy rows and the dark Close bar; a game starting shows its picture.
+- **Letters.** M PLUS 1 (SIL OFL 1.1) in the two Wii U Menu themes, the nearest free font I found. The other themes keep Nunito.
+
+## 2026-12-23 — A game's second run was slow and kept old settings; a stutter once a second; one look (PC-tested; console run pending)
+
+- **Seen on the console.** A game held 60 pictures a second the first time and under 30 from the second start on, until the
+  app was closed. A resolution chosen between two runs did nothing: the log had the new preset and the old `rendered at`.
+- **Cause.** `GraphicPack2::Reset()` empties the list of active packs at a title's end and leaves each one marked as
+  activated, so the next title's `Activate()` returns at once: no FPS patch, and the texture rules of the first run. On a PC
+  a game usually ends with the process.
+- **Fix.** At a title's end each active pack is deactivated for good: patches, code caves, callbacks, texture rules, output
+  settings, refresh rate and replaced files (with their redirections) go, and are made anew at the next start. Its output
+  shaders go with the renderer they were made on. Unloaded modules leave the packs' list of modules, which Cemu never told.
+- **A pack's own output shader on Vulkan.** Cemu gives it the OpenGL vertex shader, which Vulkan does not compile; the
+  GPU thread stopped with it. It gets the Vulkan one now.
+- **The stutter.** With Cemu's overlay on, `LatteOverlay_updateStats` asked for the memory in use once a second on the GPU
+  thread, and `ps5_heap_stats` counts every block of the heap with its arenas locked: 200 ms for 1.5 GiB on a PC, about 25 ms
+  late a second in the log. The figure is mapped memory, which needs no count: `ps5_heap_mapped` (SDK patch `0002`).
+- **The heap between games.** It is trimmed when a game ends, and what is still in use is logged, to tell a leak from
+  fragmentation (1.3 to 1.8 GiB stayed mapped after a game).
+- **Upscale filter** changes at once from the In-Game Menu, as Cemu reads it for every picture; Settings' own value is kept
+  apart from a game's in `settings.xml`.
+- **Theme.** The Wii U Menu look on every screen, not Home alone, and a dark one: Wii U Menu Dark.
+- **Test.** `run-gfx-test.py`, `between_games`: three games in one process with a pack that has presets, a code patch, an
+  output shader and a replaced file, and another preset after the first. With the packs left as Cemu leaves them, all
+  three are rendered at the first size.
+
+## 2026-12-23 — The second game of a session froze or crashed (PC-tested; console run pending)
+
+- **Two console logs, the same end.** The first game ran well (373 s and 168 s), the second one stopped: once at its first
+  `GX2DrawDone`, once after 509 pictures. The GPU thread was busy 100% on one command, submitted nothing and did not wait
+  for the GPU: the driver, which says a GPU that stops within 10 s, said nothing.
+- **Cause.** Cemu keeps the game's occlusion queries in global lists (`LatteQuery.cpp`) and never clears them: on a PC a game
+  usually ends with the process. Here games run one after another in one process. A game left with a query open handed it to the
+  next one, whose first query ended it through the deleted renderer. Then `GX2DrawDone` waited for it for ever, or the
+  freed memory it used made Cemu crash. Which of the two depends on what that memory holds by then.
+- **Fix.** As a game's GPU thread ends it drops the queries, the texture readbacks (the same kind of list) and the queued
+  commands the game left, before its textures and renderer go, and says how many in the boot log. The wait in
+  `GX2DrawDone` also ends when the player leaves the game. A texture with two queued readbacks left the second one
+  pointing at freed memory when it was deleted; both go now.
+- **Test.** The graphics test program has `query=1`: a query every frame and one left open at the end. Three runs in one process:
+  the build before this one crashed in the second run (`LatteQueryObjectVk::end`), this one gives three times the
+  reference picture.
+- Not proven to be the cause of the console going down at a start: that start came after a session closed from the
+  PS5's menu while a game was frozen like this.
+
+## 2026-12-23 — FSR1, and a glow that fell apart above 720p (PC-tested; console run pending)
+
+- **Settings › Graphics › Upscale filter**, also in Game Settings: Cemu's own setting with its label, tooltip, choices
+  and default (Hermite), and **FSR1**, AMD's FidelityFX Super Resolution 1.0. It is used when a game draws fewer pixels
+  than its picture has on the TV, and changes nothing otherwise. A patch that brings an upscaling shader still wins.
+- FSR1 is both of AMD's passes, EASU and RCAS (0.2 stops), in one output shader, so no picture is kept between them.
+  The picture test works AMD's definition out on its own and compares: at 1080p and 2160p within 1.5 of 255, but for a pixel right at a cutoff of the definition. Its cost
+  on the console is not measured.
+- **One title's glow was stripes and squares with its Resolution patch above 720p.** The patch enlarges the small
+  pictures the glow is blurred in, but the blur's steps are a fixed part of the screen and then skip pixels. Those
+  pictures now stay at the title's own size (`GraphicPack2::ps5LeaveOutBrokenRules`); the rest is still drawn at the
+  patch's. The boot log says so ("the glow stays at the game's own size").
+- **A console that went down as the TV switched to 120 Hz at the start** (once; every start in the logs I have took the
+  switch in about 1.9 s). Not explained yet. The sandbox helper is done more than a second earlier, gives back the
+  root's references as it should in each of those logs, and the write helper starts much later. The boot log, with
+  Boot Log: Always, is now forced to the disk right before the switch and right after it, so the next one tells.
+  It was the start right after a session that was cut off with a game that had stopped at its first picture. So each log
+  now also says how the session before it ended: closed, crashed or cut off, with its last line.
+
+## 2026-12-23 — The crash report says more of what the title was doing (PC-tested; console run pending)
+
+A title stopped in its own code on a null pointer on its first start without its update. The report named
+the place and nothing that led to it. After the backchain it now also writes:
+
+- the title's instructions before and at IP, before each of the first three return addresses, and the whole
+  recompiled function when the host was in one;
+- 32 words of the stack, and 16 at each register that holds an address of data;
+- the thread's last library calls with their arguments and results, the newest first, repeats counted. Each
+  core keeps its last 128 in a ring (`PPCInterpreterHLE.cpp`), written by its own host thread with no lock;
+- the last files the title opened or did not find, as the report on a title that waits already had.
+
+I also checked what stays in memory from one title to the next, as a suspect for that stop: guest memory (zero
+at its next commit), the recompiler's jump table and functions, the loader's allocators, the default heaps,
+and the start-up state of the system libraries. Each is reset at the title's end or at the next start; I found
+nothing left over that explains it. That title's earlier starts had its update, so this was the first of its
+unpatched executable here.
+
+The report on a title whose cores do next to nothing now asks for less than 5% on each core (6% before) and
+says that a light scene looks the same: a game at full speed had been reported.
+
+## 2026-12-23 — A Wii U Menu theme (PC-built; console run pending)
+
+- **Interface › Theme: Wii U Menu, the default now**, also where the settings saved before still name the old
+  default; Cemu (the look until now), Acrylic and Pill can be chosen. Home as tiles in glass frames, a name bubble, page marks and a dock of buttons
+  (FRONTEND.md). The other themes and pages are as they were: their preview pictures differ only in the pulse of the
+  selection.
+- The controller icon is drawn anew in every theme, and the theme's corner shows the GamePad or the Pro Controller,
+  whichever the chosen game is played with.
+- **A game that sends no picture:** after 20 s without a new one, before the first one too, the boot log says what its
+  threads, its cores and the GPU thread do ("game: no new picture"). Until now this was told only after a first
+  picture and with its cores idle.
+- **A boot log after the console went down:** with Debug › Boot Log: Always the log is written before the sandbox
+  helper starts, and forced to the disk every five seconds, before the write helper starts and at the exit. Until now
+  the last lines, or a new session's whole file, could be lost with the console's file cache.
+
+## 2026-12-23 — Stored pipelines are the ones the game asks for; the GPU thread has its own core; a profiler (PC-built; console run pending)
+
+A console run confirmed the entry below: seven times Return to Library, each in under 3.5 s, and the write helper ran.
+It also showed games hitching on shaders whose pipelines they had stored, one game that crashed and one black screen.
+
+- **Pipelines loaded at a game's start were not the ones it then asked for.** Two mistakes of Cemu's, still in its newest
+  main. The geometry shader that draws rectangles was made from the inputs of whichever pixel shader was last looked at,
+  and depth, stencil and clipping came from the GPU's current registers, not the stored pipeline's. So such a pipeline was
+  compiled for nothing at the start and again in the game; rectangles are the draws the game has to wait for. Both now
+  come from the pipeline's own registers. The picture test runs its scenes twice with a shader cache: 11 of 11 stored
+  pipelines are what the scene asks for, 0 of 11 without the fix.
+- The `[cache]` lines say how many pipelines a game asked for as stored, how many were not in the stored ones, and how
+  many were made differently and by what; and which rule made the game wait for one.
+- **The threads a game waits for have a core each** (`cpu/ThreadLayout`), as in Crux2 and OGBox: the three Wii U cores as
+  before, the GPU thread on processors 6 and 7, everything else on 8 to 12. Pipeline compile threads run behind the others.
+  While a game's stored shaders load, all 13 processors compile.
+- **Debug › CPU Profiler** (`diag/Profiler`, Crux2's): every 30 seconds, what the GPU thread, the Wii U cores, the
+  recompiler and the compile threads work at, by function, and the game's busiest functions by address. The package has
+  `symbols.txt` for it. Tested on threads of known work, with the address and thread sanitizers too.
+- `perf: what made the late pictures late:` counts the late pictures by cause.
+- **A game's shader caches are downloaded before it starts** from the same collection as the menu's Shader Caches, with
+  their progress; Circle skips it. A cache that is here already is not downloaded again: only the collection's version is
+  looked up, once a session for each game. Without an answer in eight seconds the game starts.
+- **A second game could crash as it set up its controllers.** The callbacks the game before had registered with `padscore`
+  were still there and were called. They are forgotten with their game now.
+- **Use Update** in a game's Game Settings: Disabled starts the game without its installed update. One game shows a black
+  screen after its first logos with its last update, in Cemu on every platform (cemu-project/Cemu issue 1823); there the
+  default is Disabled.
+- A title that shows no picture for 15 s gets its threads, what each waits for, and its last files in the boot log.
+
+## 2026-12-23 — The game no longer waits for the console's disk, and neither does its exit (PC-built; console run pending)
+
+On the console a game still hitched while shaders compiled, and Return to Library froze. The boot log had 95 gaps of about
+one second. The console holds a title back once it has written about 1.3 GiB: every write then takes near a second, however
+small, and three things made many small writes.
+
+- **The boot log** (Debug › Boot Log: Always) wrote each line on the thread that logged it, often the graphics thread. A
+  thread of its own writes now, about once a second, as OGBox's does. `ps5/tests/bootlog_test.cpp` gives it a file that
+  takes 0.9 s a write: no thread is held back and no line is lost.
+- **The driver's shader cache** (`ps5/patches/PS5_Mesa/0029`) made two writes for each compiled shader, and its close
+  waited for thousands of them: the freeze. They are gathered in memory and written in pieces of a megabyte or more.
+  With 0.1 s a write on the PC, 100 shaders took 203 writes and a close of 20 s, now 3 writes and 0.3 s. A close takes
+  about five seconds at the very most; what is not written by then compiles again another time.
+- **Cemu's own shader, SPIR-V and pipeline caches** (`src/platform/ps5/storage/CacheFile`) made two writes for each new
+  shader too, on the thread that compiles it. They are gathered in the same way. A process killed at any moment leaves
+  only whole entries (`file cache` in the host tests).
+- **The write helper** (`ps5/broker`, `write-helper.elf`), from OGBox: a process of its own that the console does not hold
+  back. It writes the caches on the console's storage. It needs a payload loader, as Search USB Drives does; without one
+  the title writes them itself. The boot log says which (`write helper:`).
+- The exit's steps are in the boot log with their times (`GPU thread: exit:`).
+- Mesa main 6ba18dfde6c2 merged (`0030`).
+- The driver changed, so each game compiles its pipelines once more at its first start with this build.
+- What remains: a pipeline whose draw cannot be skipped is still compiled while the game waits, about 50 ms each, the
+  first time a game needs it.
+
+## 2026-12-23 — A game's second start no longer waits for its own shader cache (PC-built; console run pending)
+
+A second start on the console still loaded pipelines for minutes: 4383 pipelines read back from the driver's cache took
+515 s of thread time, one of them 59 s, with next to nothing compiled. The cause was in the driver. It saved the time
+of use of 256 entries in 256 small writes, with the cache locked, and read the entries under that lock too. A small
+write takes 2 to 4 ms on the console, and all 12 loading threads waited for it.
+
+- **Reading the cache waits for nothing now** (`ps5/patches/PS5_Mesa/0027`): only the lookup in memory is locked. The
+  times of use are saved in one write, at the close and at most about once a day for each part, or when a full part is
+  compacted. That also spares the internal storage.
+- Measured on the PC with 3 ms added to each write: 6000 entries on 12 threads, 18.3 s before and 0.03 s now. No wrong
+  data with writes, compactions and a killed process in between; Mesa's own cache tests pass in both modes.
+- **The driver's cache may hold 4 GB** instead of Mesa's 1 GB, so a large game does not push another's shaders out. The
+  boot log's `driver: shader cache` line says how much is in it.
+- Mesa main 874418e5f766 merged (`0028`), libsmb2 cd6862afd091.
+- The driver changed, so each game compiles its pipelines once more at its first start with this build.
+
+## 2026-12-22 — Titles that need the Wii U's Mii files start without them (PC-built; console run pending)
+
+One of my games crashed on the console at the same null address in two versions, and ran once Cemu's community patch for
+it was on. The cause: the title uses the Mii library without checking that it started, and it cannot start without four
+files of a Wii U system title.
+
+- **System Files** takes the four Mii files (Settings, Folders).
+- **Without them** the title's Mii check is skipped at its start, by module checksum, exactly as the community patch does.
+  It no longer depends on the patches being downloaded. The boot log has a `Mii files:` line for these titles.
+- With the four files and the community patch off, the game's own code runs.
+- A Folders list longer than the page no longer draws its rows over the title.
+- Cemu main c9f3f1b43562 merged (its emulated USB mouse and keyboard, off by default and without input on the console
+  yet), libsmb2 cb572cb63dd9.
+
+## 2026-12-22 — A game's stored shaders load on all of the console's free CPUs (PC-built; console run pending)
+
+I saw on the console that shaders load extremely slowly at a game's start. The Wii U's cores start only after it, so
+the title's 13 CPUs were nearly idle: 2 threads compiled shaders and 4 pipelines, each busy the whole time (the largest
+cache on the PC: 149 s of shader work in 75 s, 1573 s of pipeline work in 399 s).
+
+- **12 threads for each stage** at a game's start. While the game runs it stays at 2 and 3, as before.
+- **32 heap arenas** instead of the payload SDK's 8 (`ps5/patches/PS5_PayloadSDK/0001`, from my RPCS3 port, where the
+  console showed 9 of 13 compile threads waiting for the heap with 8, and 1 of 13 with 32).
+- The queue of stored pipelines holds 1000, not 50 with a 10 ms sleep: pipelines read from the driver's cache emptied it
+  long before the sleep ended.
+- A load that is stopped now waits for its compile threads before the renderer goes.
+- Measured on the PC (4 cores), a real cache of 1211 shaders and 1922 pipelines: shaders 3.2 s before, 1.7 s now, with 4
+  threads for 2. The pipelines are unchanged there, because 4 threads are all the PC has. The console's times are not
+  known yet: the `[cache] the title's start` line has them (TESTING §5.29).
+
+## 2026-12-22 — Named controller profiles, a second controller, and the account (PC-built; console run pending)
+
+- **Named controller profiles**: Cemu's profile box in Input settings: save as, load, save over, delete.
+- **A second controller for a player**: Cemu's own rule, each button on one of the two. A capture listens to both.
+- **The account can be changed**: Mii name, Mii (from a file), Birthday, Gender, Email, Country, and accounts chosen,
+  made and deleted. FRONTEND.md ("Account") says how.
+- Two things Cemu does not do, found on the way. Its rename leaves the old name inside the Mii's data, where games read
+  it. And `nn_act`'s service fills its account data once per process, so in a second game of the same run a change would
+  not have been seen; on the console it is now read at each game's start.
+- `account.dat` is written beside itself and then renamed, with the file before it kept.
+- Tests: the launcher's own `InputSetup.cpp` and `AccountServices.cpp` now run in `input profile` on Cemu's
+  InputManager and Account; the pages in the preview.
+
+## 2026-12-22 — M9 begins: the measurement (PC-built; console run pending)
+
+- **`perf:` and `slow:` lines** in the boot log for every game (`diag/PerfStats.h`): pictures a second and the pace, the
+  time between pictures, what the GPU thread waits for, how busy each Wii U core is, submits, sound underruns. TESTING §6
+  says what each means, §5.30 how the baseline is taken. No default changes before it.
+- TESTING §6 measured speed as emulated time against console time. Cemu's clock follows the console's, so that is always
+  100%; it is now the pictures against the pace the game holds.
+- The largest cache of the collection (9276 shaders, 54,145 pipelines) loads whole on the PC with lavapipe: 1.1 GB at its
+  peak, 478 s. The console starts 4 threads for this where Cemu starts up to 8, before the Wii U's cores run: M9's first
+  candidate.
+- libsmb2 at its newest `master` (its two new commits change only the RPC server, which this build leaves out).
+  `check-sources.sh` compares imgui with imgui's newest release; it had called ours, which is newer than Cemu's, behind.
+
+## 2026-12-22 — Shader and pipeline caches for a game, downloaded from the launcher (PC-built; console run pending)
+
+- **Shader Caches** in a game's menu: what is cached, a download from chriztr's collection, and Cemu's "Remove shader
+  caches". A download is merged into what the console has, never put over it. FRONTEND.md ("Shader Caches") says how.
+- The community patches' download now uses the same fetch code (`frontend/HttpFetch`); its behaviour is unchanged.
+- Checked against the collection as it was today: all 73 archives merge, and Cemu's own `FileCache` opens each of the 146
+  merged files and reads every entry. One of them loaded by Cemu on lavapipe: 1211 shaders and 1922 pipelines compiled,
+  none without its shader.
+- Not measured: the time and memory the first start takes on the console with a large cache (TESTING §5.29).
+- Tests: `shader caches` in the host tests; the page in the preview.
+
+## 2026-12-22 — Both of the Wii U's screens on the TV, and the touch cursor (PC-built; console run pending)
+
+- **Screen Layout:** side by side, top and bottom, or picture in picture, with the second screen's position and size, in
+  Settings, for one game, or from the In-Game Menu at once. One Screen, Cemu's way, stays the default. FRONTEND.md
+  ("The In-Game Menu") says how they behave. This completes M8's deliverables.
+- **The touch cursor** shows where a finger on the touch pad is, whenever the GamePad's screen is on the TV.
+- With one screen the draw path is the old one: the existing reference pictures are the same to the pixel.
+- Tests: `screen layout` in the host tests; ten layout pictures in `gfx` (1080, 1440 and 2160 lines, a GamePad picture
+  every second frame, the screens swapped, paused, no GamePad picture, the cursor); the menu's page in the preview.
+
+## 2026-12-22 — A game's own settings; the interpreter's multiply-add as on the PC (PC-built; console run pending)
+
+- **Console run of 1c0c888b, the CPU test program, Multi-core recompiler:** 25 of 25 checks, the clock within 0.8 ppm,
+  audio, threads and timers right; 83 of 87 results are the PC's. This is the first proof on the console that the JIT
+  computes what PC Cemu computes. (`ps5/tests/guest/results/2026-12-22-ps5-multicore.txt`.)
+- **The four that differ had one cause.** They are all `fmadd` and its relatives in the interpreter. The console build is
+  compiled for Zen 2, which has fused multiply-add, and clang turns `a * b + c` into it; PC Cemu is built without FMA, and
+  the recompiler emits a multiply and an add. So the same guest instruction gave another last bit before its code was
+  compiled than after. The interpreter's three files built for the PC with the console's flags give all 87 of the console's results;
+  with `-ffp-contract=off` they give all 87 of the PC's. The flag is in `ps5/cmake/ps5-toolchain.cmake` now, for all
+  of Cemu. No game's fault is known to come from it.
+- **The text over the game was tiny on a 4K TV.** Cemu draws its overlay, its notifications and the games' error dialog
+  in fixed pixels times the desktop's display scale, and the port said 1.0 for any picture. The scale is the
+  picture's height over 720 now, Cemu's window as it opens: three times the size at 2160 lines, with the boxes' margins. The
+  In-Game Menu always followed the picture. Crux2 had the same fault and the same kind of fix.
+- **Game Settings.** A game's own CPU, graphics, audio and controller settings, in the launcher and in the In-Game Menu,
+  as OGBox and Crux2 have them (FRONTEND.md, "Game Settings"). It replaces the menu's Edit game profile.
+- A volume changed in the In-Game Menu was lost at the next change in Settings (the launcher kept its own copy). Fixed.
+- A game profile's controllers stayed for the games after it in the same session. Fixed.
+- Tests: `game settings` in the host tests; the pages in the preview; the overlay at 720 and 2160 lines in `gfx`.
+
+## 2026-12-22 — The data folder is chosen at the first start; the community patches come by themselves (PC-built; console run pending)
+
+- **Data Folder.** The first start asks where Cemu keeps its data, and Settings › Folders › Data Folder moves it
+  later, as OGBox does. The settings, the games folder and the shares stay in `/data/cemu`. FRONTEND.md
+  ("Folders") says what moves and how a move that stops ends. The engine is a port of OGBox's
+  (`storage/DataFolder`), with a free-space check, Cancel while it copies, and a refusal of a `/mnt` folder
+  with no drive behind it. It writes through the title itself: OGBox's write helper is not here, so a large
+  move onto the console's storage can slow down once the firmware limits writes.
+- **Community patches.** (The name shown everywhere now for Cemu's graphic packs; keys, files and folders keep Cemu's.) Downloaded at the first start with a network, then only compared by the
+  release's name at each start and updated when there is a newer one. Before, only on request.
+- Tests: `data folder` in the host tests (both drives the same and different, a power cut, a full stop and
+  going on, Cancel, a USB drive in another port), and the pages and the start in the preview.
+
+## 2026-12-22 — The boot log says what the shader caches gave; Shader Dump writes a file once (PC-built; console run pending)
+
+Console run of 1c0c888b: the black characters are gone, and a game that crashed runs with its community patch
+pack. The question left: are shaders used again at the next start?
+
+- The log could not say. By its times one game's first picture came 7 to 10 s after the start in four starts
+  without diagnostics, and 15 to 22 s in four with Shader Dump and No Fast Clears on. Shader Dump wrote every
+  stored shader again at every start (26 MB in that session). 1c0c888b's first start also made every SPIR-V
+  shader again (its cache number is new).
+- `[cache]` lines: at a title's start, every 60 s and at its end, the shaders from Cemu's cache and those
+  compiled, and the pipelines that were ready, read from RADV's disk cache or compiled, each with its time. To
+  tell the last two apart a pipeline is first asked for from the caches only.
+- A dump that is there with the same content is not written again.
+- On the PC: the second start of the graphics test takes all its shaders from the cache (a test now,
+  `--keep-shaders`), and the console's RADV built for the PC finds its pipeline in its disk cache at the second start.
+- Cemu main cf79c58637cd merged (a vcpkg change, not in this build), libsmb2 e6b47fe4bea5, libnfs b66a92531629.
+
+## 2026-12-22 — The black characters: an input no vertex shader writes; Return to Library started the game again (characters confirmed on the console)
+
+**The black characters.** A captured frame of a0f0acd3 from the console (433 draws) gave the answer. The draw
+of a character's body wrote NaN into red, green and blue with the right alpha, and the replay of that draw on
+the PC, from the same inputs, gave its skin colour.
+
+- The pixel shader reads an input (semantic 64) that the game's vertex shader does not export. The Wii U's GPU
+  gives such an input the default its `SPI_PS_INPUT_CNTL` register names. Cemu reads the register's default
+  bits and did not use them, so the Vulkan input was one the previous stage does not write: undefined.
+  lavapipe makes it 0. Mesa's `nir_opt_undef` makes an undefined value NaN where that removes arithmetic, so
+  the colour was the constant 0x7fc00000. RADV built for the PC from the console's Mesa tree
+  shows it: 10 such constants in the captured pair's output, none with the input written.
+- 7 of the frame's draws, 6 shader pairs, read that input. Bloom and exposure then spread the NaN.
+- The vertex shader now starts every input of the pixel shader with its default, and declares the ones it has
+  no export for; the exports follow and replace it. The geometry shader Cemu draws rectangles with writes
+  them too, and declares its built-in block as the vertex shader does (Vulkan's validation layer asked for
+  that). The SPIR-V cache's number is one higher, so shaders of older builds are not used again.
+- Not covered: a game's own geometry shader without an export the pixel shader reads, and a graphic pack's
+  vertex shader, whose source is the pack's.
+- `run-capture-test.py` has a new scene, `scene=defaults`: the four defaults, as triangles and as rectangles.
+  On a0f0acd3 15 of its 19 checks fail.
+
+**Return to Library started the game again.** The pad hub keeps a press until it is read, and nothing reads it
+while a game shuts down. The launcher came back with the Cross that had chosen Return to Library still
+waiting, and took it for Play (the boot log: 3 frames, "ended by Play"). The launcher now empties the hub
+before its first frame, and a button still held counts only once it was let go (`NavInput::Begin`).
+
+## 2026-12-21 — Interface › Theme: Cemu, Acrylic, Pill (PC-built; console run pending)
+
+- A Theme setting (key `theme`, default Cemu) with two dark palettes from PS5_VKHomebrewUI 2188642a, the UI
+  kit PS5_VulkanTemplate 91179df7 pins. Of its thirty themes, half differ from each other mostly by a button
+  colour; these two suit the logo. The kit itself is not used: its screens and renderer would replace a
+  launcher that works.
+- Every colour written in the drawing code that a theme must change is now in `Palette`; the marks inside
+  icons take the panel's colour. The Cemu theme's pictures are as before.
+- `run-preview.sh WORK themes` draws every screen in both; the settings pictures change the theme with the pad.
+
+## 2026-12-21 — Cemu's default graphic packs are on; the Wordmark setting is gone (PC-built; console run pending)
+
+- A graphic pack whose `rules.txt` says `default = true` is on until it is turned off, as in Cemu (Q19); my hunk
+  that kept them off is gone from `GraphicPack2.cpp`. The earlier test builds wrote every such pack to
+  `settings.xml` as turned off at any change of a pack, so a file with their `header_logo` key is read without
+  those entries; the next save writes the file without the key.
+- Settings › Interface › Wordmark is removed: About and the splash show the wide logo whole.
+- `run-gfx-test.py` covers the three cases (default, turned off, an old build's file) with the launcher's own
+  settings code linked into `cemu-guest-host`.
+
+## 2026-12-21 — The CPU test checks the recompiler's own results; two host tests that failed on a busy machine (PC-built; console run pending)
+
+**The CPU test program had mostly checked the interpreter.** Cemu compiles on its own thread while the
+interpreter runs the code, and the program's sections were over before their code was compiled, so all three
+CPU modes gave the interpreter's 87 lines. On a busy machine a part of a section ran compiled and its sum
+differed: `pause singlecore compare` failed that way (`ps-arith`, 1 of 14 paused runs under load, never in the
+interpreter). The pause itself changes nothing.
+
+- `compiled=1`: the program runs its sections unreported and calls a function it has not called before after
+  each run; the recompiler's queue is worked in order, so once that one is compiled the rest is.
+  `cemu-guest-host` watches the jump table and tells the program. The crash report's test waits the same way.
+- `expected/pc-recompiler.txt`: 9 sums differ from the interpreter's. `ps_madd` differs in the last bit; the
+  others only for NaN, values outside single range and overflow, and in condition bits the operation does not set.
+  They are upstream's: `pc-core` and `pc-ps5abi` give the same lines.
+- The pause test runs laps of the sections (`laps=4`), each against the first, and pauses in them: 492 laps
+  under load, none different.
+- The console's CPU Test Program passes `compiled=1` in the recompiler modes, so its next run says whether the
+  console's compiled code gives the PC's results. That has not been run yet.
+
+## 2026-12-21 — Capture Frame: one frame recorded draw by draw, and each draw replayed on the PC (PC-built; console run pending)
+
+**One console run can now say on which side a wrong colour is made.** The black characters are still open:
+no skipped draws, no RADV debug option and no accuracy setting changed them, and the code review found
+nothing. What was missing is what a shader was given and what the GPU made of it. In-Game Menu › More ›
+**Capture Frame** records the next whole frame after the menu closes (`src/platform/ps5/vulkan/DrawCapture.cpp`)
+into `dump/captures/<n>/` in Cemu's user data: `index.jsonl`, one JSON object a line, and `blobs.bin`, the bytes
+it points to (zlib level 1, the same bytes written once).
+
+**What is in a capture.** For every draw: the shaders under the shader dump's names, the primitive and
+counts, the render targets, the whole fixed-function state as Cemu's pipeline compiler works it out, the
+textures (address, formats, size, range, swizzle, sampler, drawn by the GPU or loaded from memory), the
+vertex buffers, and the uniform variables both as the CPU wrote them and as the GPU reads them. Nine probe
+points (the screen's centre and the thirds around it, placed in each target by its own size) are read from
+every colour, depth and stencil target before and after each draw. A draw that reached one also has its
+indices, vertices, uniform blocks and every texture it samples, read back from the GPU. The shaders' GLSL
+(made again from the program, as Cemu frees it), the SPIR-V from the shader cache and the frame's TV picture
+are in it too, so a capture stands alone.
+
+**Black drawn over black is seen.** Where a draw cannot depend on what is in its target (no blending, every
+channel written, the target not sampled), the nine texels are given a mark before the draw and their own
+value back after it if they still have the mark. A blended draw that changes neither colour nor depth is
+not seen; that is the one gap.
+
+**Cost and limits.** Without a capture a draw tests one pointer, and nothing is made or written. The one
+captured frame ends the render pass and waits for the GPU at each draw. It writes at most 240 MiB (96 MiB of
+it for draws without a depth test), at most 48 MiB for one texture (its largest mips are left out first),
+and records no more inputs after 120 s; what is left out is said in the capture and in the boot log
+(`[capture]` lines). Copies stay inside the mip they read, by the rule of the copy check. Waiting at each draw is a
+stronger barrier than the game's frame has: if the characters are right in the capture's own picture, the
+fault is one of synchronization.
+
+**On the PC, `ps5/tools/read-capture.py`** prints the history of a probe point (each draw that reached it, the
+texel before and after as floats and bits, NaN, infinity, black, zero or NaN uniforms, all-zero textures,
+bytes the GPU read otherwise than the CPU wrote them), shows one draw whole, exports the textures as PNGs,
+and with `--replay` draws the captured draws again on the PC's Vulkan driver (`ps5/tools/replay-draw`) from the
+console's own inputs. The same texel means the console's GPU did what its inputs say, so an input is wrong;
+another one means the driver side. When the capture has the console's SPIR-V that is replayed beside the
+GLSL, which tells the console's GLSL compiler from RADV.
+
+**Host test.** The graphics test program has a third scene, `scene=capture`: BC1 with seven mips, a cube map, a
+half-float target (NaN in it) that is then sampled, uniforms the vertex shader indexes itself from
+registers and from a uniform block, a draw sequence with a vertex buffer changed inside it, a depth test
+that passes and one that fails, black on black. `run-capture-test.py` checks a capture of it against values
+worked out in the test, replays every draw on lavapipe (each point must give the console side's texel),
+changes a uniform and checks that the replay then differs, and checks that the captured frame of the 2d and
+3d scenes is still the reference picture pixel for pixel. Khronos' validation layer, with synchronization
+validation for the capture scene, has nothing to say. The console steps are TESTING §5.20.
+
+I also built it once with limits of a few KiB: the capture still ends, the pictures it leaves out are named, and the
+replay then gives no answer instead of a wrong one; with a copy buffer of 6 KiB (every picture copied in bands) all
+checks pass.
+
+## 2026-12-21 — Readback and query buffers: the memory types checked, each one in the boot log, readback data shown (PC-built; console run pending)
+
+**The black characters are not a missing host-cached memory type.** The game reads 8x8 textures back to
+the CPU (`[copy] readback: VkFormat 101 ... (Wii U format 0x11d)` and `VkFormat 107 ... 0x122` in the last
+console log: R32G32_UINT and R32G32B32A32_UINT, Cemu's readback of an 8x8 `TM_1D_TILED_THIN1` copy,
+`LatteSurfaceCopy.cpp`), so I checked whether that data can reach the CPU on the PS5. Upstream makes the
+texture readback buffer and the occlusion query result buffer host-visible, coherent and cached, else
+device-local, host-visible and cached, and maps them without checking. The console log lists eleven memory
+types, and types 5 and 6 are `0xe` (host-visible, coherent, cached, on the 4096 MB host heap). That is
+PS5_Mesa's integrated-GPU memory layout (`ps5-port` 6c28a5e, "an integrated GPU's memory, host-cached types
+and host pointers"), which the pinned tree f34a8ab42839 has (its series base 75238ae4 descends from it):
+`radv_ps5_describe_gpu` sets `has_dedicated_vram = false`, and `radv_physical_device_init_mem_types` then adds
+the two GTT types with `HOST_CACHED`. So both buffers get type 5 at the first try, as on a PC. On the PS5 every
+type is the same pool to the winsys (`radv_ps5_bo.c` ignores the domain), and every submission ends with a
+`RELEASE_MEM` that writes L2 back (`radv_ps5_cs.c`, GCR 0x30c) before the fence Cemu waits on, so what the
+GPU copied is in memory when the CPU reads it. The readback path is not the cause; the next console log
+shows the data itself (below).
+
+**Made robust anyway, and visible in the boot log.** The uniform ring, the texture readback buffer, the
+occlusion query result buffer and the texture dump buffer are now made by `VKRMemoryManager::
+PS5_CreateMappedBuffer`: upstream's property sets in upstream's order, then host-visible and coherent, then
+host-visible alone. A buffer that cannot be made or mapped stops the renderer with an error instead of
+mapping a destroyed buffer's memory (`CreateBuffer` no longer leaves a destroyed buffer's handle behind on
+the PS5). A memory type without `HOST_COHERENT` is invalidated before the CPU reads a readback or a query
+result. Each buffer's type is in the boot log: `[memory] texture readback buffer: type N flags F heap H
+(bytes; asked for A)`, and the same for the uniform ring, the occlusion query result buffer and the dump
+buffer.
+
+**The first ten readbacks' data are in the boot log**: `[copy] readback N done: ADDRESS WxH Wii U format F
+tile mode T slice S mip M, B bytes (Z not zero): first 16 bytes in hex`. All zeros there would mean the
+GPU's copy delivers nothing. Data that is not zero would mean the black comes from what the game computes
+with it, or from earlier in the frame.
+
+**Host test.** The graphics test program has `readback=1`: at frame 2 it clears an 8x8 colour buffer to
+(0.2, 0.6, 1.0, 0.0), copies it into an 8x8 `TM_1D_TILED_THIN1` surface, waits for `GX2DrawDone` and counts
+the texels holding `33 99 ff 00`. The new `gfx readback` step of `run-host-tests.sh` runs it on pc-ps5abi with
+`CEMU_TEST_HIDE_HOST_CACHED=1`, a test-host-only hook that hides `HOST_CACHED` from Cemu's memory type
+search, as a driver without host-cached types would report them. The step checks 64 of 64 texels, the
+buffers' types without `HOST_CACHED` in Cemu's log, the readback line's bytes, and the 2d picture against
+the reference.
+
+## 2026-12-21 — The In-Game Menu keeps its buttons from the game, draws a game draws once, the logo, a false copy warning (PC-built; console run pending)
+
+**The In-Game Menu passed button presses to the game** (reported on the console, as it was in OGBox and
+PSSwanStation). The pad hub already gave the game nothing while the menu was open, but the moment the menu
+closed it gave the game the pad as it was: the Circle, Options or Cross that closed the menu was still down
+and reached the game, and the motion samples queued while the menu was open were given to it at once. I
+added a hold per pad, after OGBox's `ReleaseGate` and Crux2's quick menu (`input/PadMath.h`, `MenuGate`):
+while the menu is open every emulated controller reads nothing pressed, its sticks and triggers at rest, no
+touch and no motion (the samples are dropped, and Cemu's motion handler starts afresh after the close, so a
+gyro cursor does not jump); once the menu closes, a pad stays that way until every button on it (and a
+trigger half-way down) has been let go. The motors stop while the menu is open. The software keyboard keeps
+its own block (the pad types on it, as before), the Hold Options short press still reaches the game as the
+GamePad's +, and the hold of L1 and R1 that opens the menu is unchanged. The boot log says
+`input: the In-Game Menu closed; the game gets the pad again once every button is let go (N pad(s) to let
+go)` at the close and `input: player N: every button is let go; the game has the pad again` once per close.
+The `input` host test opens the menu with L1 and R1 held, navigates, closes it with Circle held, holds a
+second button, a trigger, and checks the game sees nothing until the last is let go (TESTING §5.17 on the
+console).
+
+**Draws a game draws once are no longer skipped while their pipeline compiles** (the black characters).
+With Cemu's Async shader compile on (its default), a draw whose pipeline is still compiling is skipped.
+Upstream's `IsAsyncPipelineAllowed` lets any draw with a depth buffer be skipped and keeps stream-out draws
+for one game only. A draw the game makes once (a texture it renders into a small target and copies into a
+compressed texture, a probe, a cube map) is then never made again, and what it made stays black for good:
+an all-zero BC1 block decodes black. I ported the never-skip rules of Cemu-UWP by PrismFox67 (MPL-2.0, its
+`D3D12PipelineCache.cpp` `IsLikelyOneOffTarget`) to Vulkan, for every game: no draw is skipped while the
+game's occlusion query counts it, while stream-out is on, into a target of up to 256x256, or into a cube map,
+a texture array or a 3D texture; upstream's other rules stay. The boot log describes the first 20 skipped
+draws of a session (`[pipeline] draw N skipped while its pipeline compiles: target WxH, first color format,
+stream-out, indices, occlusion query`) and counts them all when the title ends. Settings › Graphics now has
+Cemu's own Async shader compile, in Cemu's words (label and tooltip of `GeneralSettings2.cpp:404-405`), on by
+default as Cemu's, kept in Cemu's `<Graphic><AsyncCompile>`.
+
+I also checked whether leaving out Cemu's driver pipeline cache file (`shaderCache/driver/vk`,
+`CemuPS5_DriverPipelineCacheFile`) makes the PS5 skip draws a PC would not: Cemu first asks for a pipeline
+with `VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT` (`PipelineCompiler::Compile(false, …)`) and
+skips the draw if the driver would have to compile. It does not: RADV (`radv_graphics_pipeline_compile`)
+returns `VK_PIPELINE_COMPILE_REQUIRED` only after `radv_graphics_pipeline_cache_search` misses, and that
+search (`vk_pipeline_cache_lookup_object`) falls back to Mesa's disk cache when the object is not in Cemu's
+`VkPipelineCache`, and every pipeline RADV compiles is put there (`vk_pipeline_cache_add_object`,
+`disk_cache_put`). The PS5 build has the disk cache (`ENABLE_SHADER_CACHE`) and Cemu never asks for it to be
+left out, so a pipeline of an earlier session is found as on a PC with the file kept; the file stays left
+out. The first session of a game skips as many draws on both. Debug › Graphics Driver Test › No Shader
+Optimizations turns RADV's cache off: with it, every session is a first session.
+
+**The logo.** `ps5/tools/make-logo-art.py` makes one square picture for the home-screen icon and the
+launcher's header: a dark tile with one blue outline and "Cemu" over "PS5" in white, the letters being the
+wordmark's own shapes. It replaces two tries of mine that were rejected: a cut-out of a photo of the home
+screen, which was soft, and an outline cycling through colours. The header shows it with "by Press5elect"
+beside it and a soft blue glow that rises and falls every 4 s while the header is drawn. Settings ›
+Interface › Animated Logo (on by default) turns the movement off. The wordmark stays on About and the
+splash screen (Interface › Wordmark, the old Header Logo's key).
+
+**A false "WOULD OVERRUN" in the copy diagnostic.** For a copy between a block-compressed and an uncompressed
+image (BC1 128x128 mip 3 into an R32G32_UINT image, 16x16 texels) the diagnostic checked the extent against
+both images in the source's texels, so a valid copy was reported as running past the destination. Vulkan
+counts the extent in the source's texels, and one 4x4 block is one texel of the other: the destination's
+region is now the extent divided by 4 (rounded up) when the source is compressed and times 4 when the
+destination is, the offsets each image's own. The readback check counted a BC1 image's bytes as unknown; it
+now counts 8 bytes a 4x4 block. Only the diagnostic changed.
+
+## 2026-12-21 — Black characters in one game: what the code says, and graphics diagnostics for the next run (PC-built; console run pending)
+
+In a console run after the profiles went into the package, a game whose profile sets
+`streamoutBufferCacheSize = 48` still drew its characters as black silhouettes (their shapes and shadows
+right), and some textures flickered. The rest of the scene drew right. Cemu 2.5 on an RX 5600 XT under
+Linux (RADV) runs the same game with no visual problems, by Cemu's compatibility list. I had no boot log of
+that run, so nothing below is confirmed on the console.
+
+**What the code rules out or makes unlikely**
+
+- *The profile.* Cemu does not read `streamoutBufferCacheSize` any more: `GameProfile::Load`
+  (`src/Cafe/GameProfile/GameProfile.cpp`, the `Graphics` section) reads `graphics_api`, `accurateShaderMul`
+  and `precompiledShaders` only, and the GPU buffer cache accuracy choice is commented out in
+  `GameProfileWindow.cpp`. The streamout ring is a fixed 8 MiB (`LatteStreamout_GetRingBufferSize`). Putting
+  the profiles in the package was right, but it changes nothing for this game: the entry "Console runs of
+  285d44d0" was wrong to tie the black characters to it.
+- *MXCSR.* The title runs in 0x1f80 (`sys/crt.cpp`, `ps5_fp_ieee`), threads inherit it through the platform
+  layer's `pthread_create` wrap (the boot log's `mxcsr:` line checks it), and guest cores and fibers run
+  with FTZ on and DAZ off as on the PC (`coreinit_Thread.cpp` PS5: hunk, `fiber/FiberContext.cpp`,
+  `cpu/fp_env.cpp`). The compiler is told `-fdenormal-fp-math=ieee` (`ps5/cmake/ps5-toolchain.cmake`). The
+  recompiler's host calls go through `cpu/AbiThunks.cpp`, which keeps XMM6–XMM15, RDI and RSI, and its
+  floating-point helpers (`fres_espresso`, `frsqrte_espresso`) take and return one double in XMM0 under
+  both conventions.
+- *D24S8 and R4G4.* Desktop RADV lacks both too, and Cemu takes the same stand-ins there
+  (`GetTextureFormatInfoVK`: D32S8, and R4G4B4A4 with a decoder), so an AMD PC that draws the game right
+  runs those paths.
+- *Streamout.* Cemu writes streamout through a storage buffer (`useTFViaSSBO`, `LatteDecompilerEmitGLSL.cpp`),
+  as on the PC, and RADV turns NGG culling off for a shader that writes memory (`radv_consider_culling`).
+
+**What is left, to be told apart on the console**
+
+1. The PS5 GPU's mix of GFX10.3 programming with GC 10.1.3 blocks (PS5_Vulkan `HARDWARE_FINDINGS.md`): image
+   compression (DCC, HTILE) and fast clears, cache flushes between a draw and the next one's reads, NGG
+   culling, or one of ACO's optimizations. Moving characters are probably lit from what the game renders and
+   streams out each frame, where the static scene can read baked textures; the flicker points the same way.
+2. Cemu's accurate multiplication (`mul_nonIEEE`), which RADV turns into `v_mul_legacy_f32` and, with an
+   add, `v_fma_legacy_f32`, an instruction GFX10.3 has and GFX10.1 encodes as `v_mad_legacy_f32`.
+3. A format or streamout write the game uses that the PC does not see.
+
+**Diagnostics** (Debug › Diagnostics; every default is the driver and Cemu as they are):
+
+- *Graphics Driver Test*: None, No NGG Culling (`RADV_DEBUG=nonggc`), No Image Compression (`nodcc,nohiz`),
+  No Fast Clears (`nofastclears`), Full Synchronization (`fullsync`) or No Shader Optimizations
+  (`ACO_DEBUG=noopt`, with `RADV_DEBUG=nocache` so the shader cache does not hand back optimized shaders).
+  Set before Vulkan starts (`vulkan/RadvEnv.cpp`); the boot log says what the driver got.
+- *Shader Multiplication*: Game Profile, Accurate or IEEE, for every game (`LatteShader_GetDecompilerOptions`
+  PS5: hunk); the log says which one shaders are translated with.
+- *Shader Dump*: Cemu's Debug › Dump › Shaders, to `dump/shaders` in the data folder.
+- Always on: a `[format]` line for each Wii U format a game uses, with the Vulkan format it got and whether
+  it is a stand-in; a `[streamout]` line for each streamout shader (stage, buffers, strides, sizes, vertex
+  counts, rasterizer), and one more when a write is cut short (at most 48 lines).
+
+Built for the PS5 and tested on the PC only.
+
+## 2026-12-21 — M8 built: the GamePad's screen, graphic packs, the In-Game Menu as Crux2's (PC-tested; console run pending)
+
+I built this on the per-game profiles fix (c14c2890), after a console run of 285d44d0 in which a game ran at
+about 59.5 pictures a second with the controller and the sound working, and the owner reported three
+things: the GamePad's screen was black in game, the In-Game Menu had too little in it, and Cemu's graphic
+packs (60 FPS, resolution) were missing. None of the following has run on a console.
+
+- **The GamePad's screen.** I reproduced the black screen on the PC with the graphics test program's new
+  GamePad scene. Cemu draws the TV's image only when the game sends a picture for the screen shown on it,
+  and its swap presents a cleared image otherwise. With the GamePad's screen on the TV, 90 of 90 images were
+  black when the game drew no GamePad picture (`drc=0`) and 45 of 90 when it drew one every second frame
+  (`drc=2`). The screen shown now keeps its last picture (the Wii U's scan buffers do), and the TV's
+  picture stays until a GamePad picture has come: 0 black images, and every shown picture equals its
+  reference with 0 pixels differing, on both host builds (pc-core and pc-ps5abi). The boot log's `screen:`
+  lines say which screen is shown and what each screen got.
+- **Graphic packs.** Cemu's `GraphicPack2` loads the packs under `/data/cemu/graphicPacks` and each Graphic
+  Pack Folder, through the port's file layer (so a share or a USB drive works). A pack is off until it is
+  turned on (Q19). A game's Graphic Packs page is in its options and in the In-Game Menu. The download is
+  Cemu's, with libcurl and Mozilla's certificate list in `resources/cacert.pem`, extracted into a folder
+  that replaces the old packs only once whole. A pack's vsync of 90 Hz or more paces the game at 119.88
+  pictures a second. The host test renders the test program with a 2x resolution pack: 2560x1440 and its
+  own reference picture (21842 pixels differ from the 1x picture).
+- **Community packs checked** (cemu_graphic_packs `496df203`): 410 packs, CC0 1.0. 101 say
+  `default = true`, 14 set a `vsyncFrequency` and 114 redefine textures. The download of the latest
+  release extracts 1491 files (13785084 bytes) on the PC. The packs are not shipped (Q20). One pack's
+  output shader stops the GPU thread on Vulkan in upstream Cemu as well (RISKS R46).
+- **The In-Game Menu** is Crux2's quick menu (Crux2 by Press5elect, after OGBox's): the paused game's
+  header, five tiles (Resume, Screen, Screenshot, Graphic packs, Return to Library), NOW and More (Edit game
+  profile, Overlay, Audio, Controls, Save Boot Log, Restart Game), with Triangle to choose and order More
+  (kept in the launcher's config). The pages use Cemu's own labels and tooltips and apply changes as Cemu's
+  windows do. Boot-log lines start with `menu:`.
+- **Upstream checked**, nothing to take: Cemu `main` is still `2a7f632d`; PS5_PayloadSDK `88d6e41ec7ee`,
+  PS5_VulkanTemplate `91179df760df`, PS5_Vulkan `7f492b4c6f67` and PS5_Mesa `25771336e69c` are the pins. Mesa
+  `main` is at `8a95af82`, 18 commits past the merged `9232a22c`. None of them touches what the PS5's GPU
+  uses (they are GFX13-gated or for other drivers, and ACO's GFX10 opcode table is unchanged), so I did not
+  move Mesa.
+- Tests: `run-host-tests.sh` passes (with the `gfx` GamePad and pack cases, `gfxpack`, the preview's In-Game
+  Menu and Graphic Packs checks, and the settings inventory with the menu's entries).
+## 2026-12-21 — The guest's side of the crash report; every emulated controller of Cemu's list (PC-tested; console run pending)
+
+I worked from the owner's console run of 285d44d0. Nothing below has run on a console.
+
+**The crash.** A commercial game stopped 11 s into play with SIGSEGV at `0x0000001000000018`: the guest
+memory's base (`0x1000000000`) plus `0x18`. Symbolised with this tree's `llvm-pie.elf`, the host was in
+Cemu's interpreter (`PPCInterpreter_LWZ`), called from `coreinit::__OSFiberThreadEntry` on a guest core. So
+the game itself read a word at offset 0x18 of a null pointer. The report had only host registers, so
+nothing said which code of the game did it, or why the pointer was null.
+
+Does Cemu on the PC do the same? Yes, as far as its source says:
+
+- `memory_init` (`src/Cafe/HW/MMU/MMU.cpp`) reserves the 4 GiB with `MemMapper::ReserveMemory`, which is
+  `mmap(PROT_NONE)` on Linux (`src/util/MemMapper/MemMapperUnix.cpp`) and `VirtualAlloc(MEM_RESERVE)` on
+  Windows (`MemMapperWin.cpp`). Only the `MMURange`s are made readable. The lowest is `CODE_LOW0` at
+  `0x00010000` (`MMU.cpp`, `mmuRange_LOW0`), and `memory_enableHBLELFCodeArea` maps `0x00800000` for
+  homebrew ELFs only. Nothing maps page 0.
+- The interpreter reads guest memory with no check: `PPCItpCafeOSUsermode` (`PPCInterpreterImpl.cpp`,
+  `allowDSI = false`) reads `memory_base + address` directly, and `PPCInterpreter_LWZ`
+  (`PPCInterpreterLoadStore.hpp`) uses it.
+- Upstream's handlers end Cemu on it: `handlerDumpingSignal` (`ExceptionHandler_posix.cpp`) writes the
+  crash log and calls `_Exit(1)`, and `cemu_unhandledExceptionFilter` (`ExceptionHandler_win32.cpp`) writes
+  the crash log on Windows.
+
+The PS5 reserves the same way: `MemMapperPS5.cpp`'s `ReserveMemory` is `ps5::memory::Reserve`, a
+reservation with nothing readable, and the same `MMURange`s are mapped (`memory_mapForCurrentTitle`). So
+there is no PS5 mapping gap to fix. A game that reads a null field crashes Cemu on the PC too. If this game
+does not crash on the PC, something the game got on the console was null where it is not on the PC (an HLE
+answer, a file, a controller, a second game in one session: this was the session's third game). The new
+report says which code read it, so the next console run can tell.
+
+**The crash report.** On a thread that runs a PPC core, the report now also writes the guest's side, in
+upstream's `ExceptionHandler_LogGeneralInfo` layout where upstream has one (`diag/GuestCrash.cpp`): the core
+and its OSThread (name, stack), the guest address that faulted and its MMU range, whether the host was in
+recompiled code (and which guest function: `PPCRecompiler_ps5FindFunctionByHostAddress`, a scan of the
+recompiler's function storage), IP and LR with module and offset and their address in the executable, the 32
+registers, the backchain from r1, and upstream's PPC thread list. Upstream writes these through fmt, its log
+file and a mutex, which could hang in a signal handler. Here nothing allocates, every guest read is checked
+against Cemu's mapped ranges first, and the thread list and the recompiler's lock are only tried. The host's
+part is synced to the disk before the guest's part starts. Debug › Guest Crash Test makes the CPU test
+program read a null field on the console, to check the report there (TESTING §5.15).
+
+**Controllers.** The owner found too few controller types. Input settings offered four of Cemu's five
+(no Wiimote), and a Classic Controller on a DualSense had no mapping at all: Cemu's `ClassicController` had
+no default for the PS5 pad. Now:
+
+- Emulated controller has Cemu's whole list in its order and words, and a third Wii U GamePad is not
+  offered (Cemu's `InputSettings2::on_emulated_controller_dropdown`).
+- A Wiimote has the Wiimote panel's Extensions, MotionPlus and Nunchuck, which set Cemu's device type, kept in
+  `controllerN.xml` as Cemu keeps it. Cemu hides the panel's Classic box (its Wiimote has no Classic
+  buttons to map), and so do I; the Wii U Classic Controller is the type for that.
+- Default mappings on the DualSense for the Classic Controller (Cemu's SDL layout) and the Wiimote (my
+  own; Cemu has none for a gamepad: FRONTEND.md, Input settings).
+- The touch pad points the Wiimote, as the touch pad of Cemu's DSU controller does
+  (`PS5PadController::GetPositionVisibility`). Cemu has no pointer from motion (gyro): its pointer comes
+  only from a controller's position (a real Wii Remote's camera, a DSU touch pad).
+- The boot log names every player's emulated controller at Play (Disabled ones too), and says once a
+  channel that the game reads a Wii controller (`padscore.cpp`'s KPADRead hook) and its first press.
+
+Tests: `crash report` (new), `input profile` and `ui preview` extended, `settings` blessed with Guest Crash
+Test (TESTING §2.5). The pictures are in `ps5/docs/frontend/` (`controllers-classic.png`,
+`controllers-wiimote.png`, `controllers-wiimote-nunchuck.png`, `settings-debug-guest-crash.png`).
+
+## 2026-12-21 — Console runs of 285d44d0: Cemu's per-game profiles were not in the package (fixed; console run pending)
+
+The package held none of Cemu's per-game profiles (`bin/gameProfiles/default`, 236 files, MPL-2.0, part of
+Cemu). Cemu reads them from its data folder, the title folder here, and the boot log said so:
+`cemu: gameprofile path: (not present)`. Every game ran on Cemu's general settings instead of what its
+profile sets, such as a larger streamout buffer cache (`streamoutBufferCacheSize`), a CPU mode, or
+`accurateShaderMul`. In a console run, a game whose profile asks for the larger streamout cache drew its
+characters black.
+
+- `ps5/tools/package.sh` puts every profile in `gameProfiles/default/`, and the release check requires
+  exactly that set, each byte for byte Cemu's.
+- Cemu looks a profile up by the title id in lower case. Fourteen of upstream's files are named in upper
+  case and are never found on a file system that tells case apart (the console's, and Linux's: an upstream
+  bug, worth reporting there), so each is stored under the name Cemu asks for.
+- The boot log's `cemu: gameprofile path:` line now names the profile a game got.
+
+## 2026-12-21 — M7 built: audio, the DualSense, a pausing menu, the software keyboard (PC-tested; console run pending)
+
+I built M7 on the second hotfix (12c978f0). Everything below was tested on the PC only; none of it has run
+on a console.
+
+- **Mesa main 9232a22c366f merged.** PS5_Mesa `cemu-ps5-nightly` 7f4afa4dc0bc merges seven upstream commits
+  after 00db82fb0ac5, with no conflicts. Two of them matter for the PS5's GPU: Daniel Schürmann's
+  spirv_to_nir structured control-flow fixes, c53e5fee ("Preserve selection breaks across early merges")
+  and 9232a22c ("Propagate continues through nested wrapper loops"). The other five are etnaviv, which is
+  not built.
+  - `ps5/patches/PS5_Mesa` 0026 gives tree `f34a8ab42839`, and `ps5/patches/PS5_Vulkan` 0013 gives tree
+    `e86ae6cebfb4`.
+  - deps.lock: `PS5_MESA=f4992c4d…`, `PS5_VULKAN=43beb84d…`.
+  - The release archive's sha256 is `5bf4add11449…`. It still exports `wsi_videoout_set_flip_rate` and
+    calls `ps5_title_videoout_vrr_unpeg`.
+- **Audio.** `src/audio/PS5AudioAPI` (`IAudioAPI::PS5AudioOut`) is the console's one audio API, whatever a
+  PC's `settings.xml` names.
+  - The TV's sound and the GamePad's each open their own AudioOut port: one output thread a port,
+    256-frame grains at 48 kHz.
+  - The ring (`platform/ps5/audio/AudioStream`) starts at Cemu's latency. It trims back to the latency
+    when the console's audio clock is slower than the guest's, so the sound stays where Cemu's Latency
+    puts it.
+  - Paused, it plays silence and keeps its place. Surround is mixed to stereo.
+  - Underruns, drops and trims are counted for the boot log: a line a minute when there were underruns,
+    and a summary at the close.
+  - Settings › Audio has Cemu's Audio tab in its words: Latency, and Device, Channels and Volume for the
+    TV and for the Gamepad. The values are Cemu's own `config.xml` values, so they are the same settings
+    Cemu reads.
+  - The devices are Default Device and DualSense Speaker. The speaker's port type (4) has not
+    been seen on a console (RISKS R36).
+- **The DualSense.** `src/input/api/PS5Pad` adds a controller API to Cemu's input system, one controller a
+  player slot, read from the launcher's pad hub (`input/PadSource.h`).
+  - The buttons, sticks and triggers come as Cemu's SDL controller gives them. The motion goes through
+    Cemu's motion handler in SDL's units and frame (`input/PadMath`).
+  - The touch pad is the GamePad's touch screen. A tap touches; a click is a button: + on the right half,
+    − on the left.
+  - The motors run at Cemu's Rumble setting. The light bar shows each player's colour.
+  - When a game starts, a player with no profile gets Cemu's default: a Wii U GamePad on player 1's
+    DualSense, a Pro Controller on each other connected DualSense, on Cemu's default mapping. The boot log
+    names each at the launcher and at every Play (`input: player N: <controller> on DualSense N, connected
+    (…, profile controllerN.xml` or `no profile saved; …)`). Once a game, it also says that the game reads
+    the GamePad from Cemu's controller (or that no player is a GamePad), and once its first press. The
+    owner's console run before M7 saw no reaction in a game; these lines tell where a pad stops. The
+    controllers live in Cemu's InputManager for the whole run and the pad hub for the whole process, so the
+    second game after Return to Library gets the same controllers.
+  - Settings › Controls › Input settings is Cemu's Input settings for players 1–4, with Cemu's labels:
+    Emulated controller, Controller, Rumble, Use motion, every mapping (captured as Cemu's panel captures
+    them, Options or 5 s to cancel), and Default Mapping. Leaving a player saves Cemu's
+    `controllerProfiles/controllerN.xml`.
+  - Cemu's defaults are kept: Rumble 0% and motion off (OPEN-QUESTIONS Q14).
+- **The pause.** The In-Game Menu now pauses the title.
+  - `CafeSystem::PauseTitle` stops the cores at a gate in the scheduler, and `PPCTimer` stops guest time.
+    The audio plays silence, and the GPU thread redraws the last picture at about 60 Hz.
+  - `ResumeTitle` carries on from the same tick and the same sample.
+  - The PS button's menu over the game opens the In-Game Menu too. The console's status is read every
+    250 ms: byte 4, as Crux2 reads it (RISKS R40).
+  - The menu has a second entry, Show the GamePad Screen, which is Cemu's toggle screen button.
+  - With In-Game Menu Button at Hold Options, a short press of Options is the GamePad's + button.
+  - Return to Library from a paused game ends it as before.
+  - This closes RISKS R34.
+- **The Wii U software keyboard.** While a game shows it, Cemu's ImGui keyboard is not drawn. My on-screen
+  keyboard (`ui/OnScreenKeyboard`, also used by Settings › Folders) types into it with the pad, and the
+  game sees no other input until it is gone.
+- **120 Hz.** The guest pacing is unchanged.
+- **A host test fix.** `cemu-guest-host --input-test` passed its 17 checks but aborted at the exit: Cemu's
+  static InputManager was destroyed with its thread running. It now ends with `_exit`, as the other modes
+  do.
+- **Tests.** run-host-tests.sh has these new sections:
+  - `audio`: 30 simulated minutes with no underrun and the latency held with the audio clock 100 ppm off
+    either way; the pause; an underrun and the start again; the mix.
+  - `input`: the pad maths; the touch within 2% (worst 0.03%).
+  - `input profile`: `cemu-guest-host --input-test`, Cemu's InputManager with a stand-in pad and
+    `controller0.xml` saved and read back.
+  - `ui preview`: the new screens, as PNGs in `ps5/docs/frontend/`.
+  - The `pause` (87/87 in each CPU mode) and `gfx` (0 differing pixels after a pause) sections came with
+    the pause.
+  - The settings inventory has 22 settings, with the six audio rows marked as Cemu's own `config.xml`
+    values.
+- **Credits.** The pad calls follow Crux2's and PSFlycast's. The pause's names and the keyboard hook's idea
+  come from SSimco's Cemu fork. ps5/notices has each.
+- **Console steps.** TESTING §5.9 (it now holds the input steps of the old §5.10).
+
+## 2026-12-21 — Console run of 8f50990a: the launcher at 119.88 Hz; shares by address, and Quit (fixed; console run pending)
+
+The second console run (8f50990a, system software 13.090.001) started, made the renderer in 2066 ms and
+showed the launcher at 3840x2160, 119.88 Hz, for 67 s: 8003 frames, the median interval 8.34 ms, about one
+late frame in 600. Two faults:
+
+- **A network share given by its IP address could not be reached.** `shares: vfs: smb://192.168.2.1: port
+  check: no address for 192.168.2.1 (lookup error 4)`, and Cemu's DSU client could not resolve `127.0.0.1`
+  either. PS5_Vulkan's link recipe binds `getaddrinfo` to the platform layer's, which refuses every lookup.
+  Crux2 binds its own; the shares port took Crux2's file systems but not that binding. Now
+  `src/platform/ps5/sys/netdb.cpp` (Crux2's `ps5_libc.c` lookups) parses an IPv4 address and asks the
+  console's resolver (libSceNet) for a name, and `link-title.sh` binds `getaddrinfo` and `freeaddrinfo` to it.
+- **Quit ended in SIGSEGV** at address 0x6b0 in `~VkTextureChunkedHeap`, inside `~VulkanRenderer`: the texture
+  heap asks `VulkanRenderer::GetInstance()` for the device while it is freed, and `g_renderer.reset()` had
+  already emptied the pointer. The launcher, the game session and the program runner now delete the renderer
+  as Cemu's GPU thread does (`frontend/RendererLifetime.h`): first the object, then the pointer.
+
+## 2026-12-21 — Console run of 15b71184: a stack overflow at the start (fixed; console run pending)
+
+The first console run of the test build 15b71184 (system software 13.090.001) stopped 0.57 s after the start:
+SIGSEGV with the fault address one word under the stack pointer, the same frame 32 deep, at
+`program + 0x1709b7d`. The build's own `link/llvm-pie.elf` names it `ps5_sysconf`, the last boot-log line
+was `radv: pdev: creating the shader cache (disk_cache_create)`, and `rdi` held 47 (`_SC_PAGESIZE`).
+
+- **Cause.** `ps5/tools/link-title.sh` bound `sysconf` to the platform layer's `ps5_sysconf` with
+  `--defsym`. `ps5_sysconf` answers the CPU count itself and hands every other question to `sysconf`, the
+  console's, but with the name bound that call reached `ps5_sysconf` again, forever. Mesa's disk cache asks
+  for the page size when RADV makes its device, so every start ended there. `pthread_exit` was bound the
+  same way to `ps5_pthread_exit`, which ends by calling `pthread_exit`: the first thread to call it would
+  have done the same. The host tests do not link with this script, so they could not see it.
+- **Fix.** Both are now wrapped (`--wrap`) instead, in `src/platform/ps5/sys/libc_wraps.c`: the CPUs a
+  title's threads run on for `_SC_NPROCESSORS_ONLN` and `_CONF`, the console's `sysconf` for the rest, and
+  the thread_local destructors before the console's `pthread_exit`. `link-title.sh` now refuses to bind any
+  name to a platform stand-in whose member refers to that name; checked against the old list, it names
+  exactly `sysconf` and `pthread_exit`.
+- **Upstream.** The same binding is a trap for every title that binds these names. The platform layer's
+  `ps5_sysconf` and `ps5_pthread_exit` could reach the console's functions by a name a binding cannot
+  take; I note it for PS5_PayloadSDK.
+
+## 2026-12-21 — Bug hunt round 5: M6's game runs (fixed; PC-tested; console run pending)
+
+I read M6's game path again, looking for hangs, leaks between games and what the boot log misses, and fixed
+what I found. Nothing was run on a console.
+
+- **A GPU-thread error while a core waits on it.** A game that copies a surface on the CPU
+  (`GX2CopySurface`) waits until the GPU thread has done the copy. When the GPU thread stopped on an error,
+  that wait never ended, the title's shutdown waited for the core, and the console hung. The stopped GPU
+  thread now drops what is still queued for it, so the core goes on and the title shuts down; the boot log
+  is written out from the error itself, before the shutdown. A wait on a fence the GPU may still be working
+  on is still never given up (RISKS R08).
+- **A game ended while its GPU thread was still starting.** Cemu's thread that starts a title waited for the
+  GPU forever and was never joined, so it could live on into the next game. It now leaves its wait when the
+  title is stopped and is joined before the next title starts; an executable that cannot be loaded (or not
+  enough memory for the Wii U's) returns to the launcher with a message instead of ending the process.
+- **Renderers that never started.** A renderer deleted before or during its start crashed (its compile
+  threads, the ImGui backend, the null texture) or deleted Cemu's output shaders twice; each part is now
+  taken down only when it was made.
+- **Descriptor pools.** The backbuffer's and the overlay's descriptor sets now use their own pools, so a
+  full first pool no longer ends the game there (before, only the game's sets were covered). When a pool is
+  added mid-game the boot log is written out, as such a pool faulted on the console once.
+- **The boot log.** A write-out no longer turns every later line into a write to the NVMe: the log is
+  written whole and stays in memory. Only the testing harness, Boot Log Always and a GPU stall of 10 s or
+  more stream each line, and the stall's streaming stops when the GPU answers again.
+- **Smaller things.** The launcher failing to come back after a game is shown and logged; a GPU error seen
+  only after the game ended is reported; the In-Game Menu opens only once the game shows a picture and the
+  press that closed it does not open it again; the graphics test's capture can no longer write into the
+  next scene's run; program runs are taken down when their start fails.
+- **Tests.** `cemu-guest-host --first-run` makes the first of the cycles go wrong on purpose: an error
+  inside an asynchronous surface copy, a stop 0, 100 or 400 ms after the start (during the GPU's start), an
+  error while the renderer starts, and a damaged executable; in every case the next game must draw the
+  reference picture, and a hang fails the test. The graphics test program has `copy=1` for the copy. A new
+  boot-log test checks memory, write-out and streaming. The reference pictures' lavapipe version is in
+  `ps5/tests/guest/expected/lavapipe.txt`.
+- **Docs.** `ps5/patches/README.md` names the Mesa tree of M6; TESTING §2.3's figures come from logs I kept
+  (`ps5/tests/guest/results/`); FRONTEND says that Return to Library cannot end a hung GPU.
+
+## 2026-12-21 — M6: first game boot (built; PC results recorded; console run pending)
+
+I built M6 and tested what the PC can test; nothing was run on a console, so TESTING §5.8a stays unchecked.
+
+- **The driver.** Mesa main `00db82fb0ac5` merged into the PS5 tree (`bd32bd43a668`), as the newest
+  nightly before M6's work.
+- **Play.** Play on the home screen and in the library starts the game. The launcher
+  shows "Starting..." and shuts its renderer down; `frontend/GameSession` runs Cemu's own start
+  (`PrepareForegroundTitle`, a new `VulkanRenderer` on the same display, `LaunchForegroundTitle`) and writes
+  `game:` lines to the boot log: the title, Cemu's settings for the run, the renderer's time and swapchain,
+  the first picture's time, pictures and memory every 60 s, and how the game ended. Cemu's defaults are kept
+  (asynchronous shader compile on); only the test program compiles each shader before its draw, so its
+  pictures never miss one.
+- **The In-Game Menu.** The In-Game Menu button opens it over the game, in Cemu's ImGui overlay pass:
+  Resume, or Return to Library, which shuts the title down. The launcher comes back in the same process on
+  the tab Play was pressed on with the game focused, and the next game can be started. Until M7 the game
+  gets no controller, and the menu does not pause it.
+- **One process (RISKS R14).** I chose to keep every game in one process with a new renderer each time,
+  because it is what Cemu itself does between games and it held on the PC: ten games in one process gave
+  the same picture with about 7 MiB more resident memory a game. On the way I found that every game after
+  the first drew nothing: `LatteRenderTarget_updateScissorBox` remembers the last scissor box in globals
+  that outlive the renderer, so the new renderer was never given one. `LatteRenderTarget_unloadAll` now
+  forgets it (a `PS5:` hunk; the same bug is in upstream Cemu and is worth reporting there). The relaunch
+  fallback stays UNVERIFIED and is only taken if the console's cycle test fails.
+- **120 Hz.** At 119.88 Hz each picture of the game is held for two refreshes from its first picture
+  (`SetGuestPacing(59.94)`), and the launcher gets a new frame at each refresh after the game. At 60 Hz
+  nothing changes.
+- **GPU faults (RISKS R08).** A copy or a readback that would leave its image, a
+  stored fetch shader Cemu cannot read and a full descriptor pool no longer reach the GPU or end the game (`PS5:`
+  hunks). An error on Cemu's GPU thread no longer ends the process: the
+  renderer goes into a faulted state, the game is shut down, the launcher comes back with "The game stopped"
+  and the error, and the boot log is written out. A fence that does not finish is waited for in 1 s slices
+  with lines at 2, 5, 10, 20 s and every 30 s, and the boot log is written out at 10 s; the wait goes on,
+  as tearing down a running GPU is what hangs the console.
+- **Test titles.** `ps5/tests/guest/gfx` is a Wii U program of my own (GPL-3.0-or-later, devkitPPC and wut,
+  never packaged) with a 2D and a 3D scene drawn the same in every run. `run-gfx-test.py` runs it on Cemu's
+  `VulkanRenderer` with Mesa's lavapipe on both PC presets: picture 60 of each scene is the reference
+  (`ps5/tests/guest/expected/gfx-2d.png`, `gfx-3d.png`) pixel for pixel (0 of 921600 differ), `pc-core` and
+  `pc-ps5abi` give the same, three games in one process give the same, and a GPU-thread error thrown at
+  the first run's picture 30 stops that run, deletes its renderer and leaves the next ones drawing the
+  reference. On the console, Debug › Graphics Test Program (or `testing.gfx_test=1`) runs it once on the
+  display and saves its pictures for `run-gfx-test.py --compare`.
+- **Checks.** `run-host-tests.sh` passes (the title test 6 of 6, the graphics test above); the CPU test is
+  87 of 87 against the interpreter's results on both presets in all three modes; the launcher preview's
+  checks pass, with new pictures in `ps5/docs/frontend` (Starting, the In-Game Menu, back in the library,
+  the error message).
+- **Console steps** are TESTING §5.8a: the graphics test against the PC's pictures with empty caches and
+  again warm, from the Debug setting, at 120 Hz, ten games with Return to Library in one process, and, only
+  with the owner present at 1080p, a game that stops on a GPU error.
+
+## 2026-12-21 — bug hunt round 4: shares, USB drives, Settings > Folders and M5 (built; console run pending)
+
+I went through the findings of the fourth bug hunt (shares, USB and folders; M5) and fixed them. All of it is
+built for the PS5 and tested on the PC (host tests, the title test, the launcher preview); nothing was run on
+a console, so TESTING §5.5a and §5.5b stay unchecked.
+
+- **The title folder after the elevation.** Leaving the sandbox takes `/app0` away, and I only found the title
+  folder before it: the boot log, `resources/`, `param.json` (120 Hz) and the share layer's shadow path all
+  pointed at a folder that was gone. Now the title notes its `eboot.bin` (inode, size, mtime) first and,
+  once elevated, looks for its folder under the names that reach it from outside (Crux2's list:
+  `/mnt/sandbox/PPSA99250_000/app0`, `/data/homebrew/PPSA99250`, `/user/app/PPSA99250`, `/mnt/ext0|ext1` and
+  `/mnt/usb0-7/homebrew/PPSA99250`), prefers the one holding that `eboot.bin`, and points the boot log and the
+  shadow path at it. `ok_unbalanced` is logged as a warning. Crux2's elevation retry test is a host test now.
+- **The MLC.** A share is refused as the Custom MLC path, a USB folder is tried with a test file first, and an
+  MLC that cannot be used at a start (a drive not plugged in, a share in an older `settings.xml`) makes that
+  start use the default MLC with a boot-log line; the setting is kept. Choosing an MLC reloads the accounts
+  (under a lock the library's rebuild also takes) and the save list.
+- **USB drives** are no longer scanned whole: only a folder named `cemu`, `cemu-ps5`, `wiiu`, `wii u` or
+  `games` at a drive's top, as in Crux2. The internal and M.2 storage are not searched; a folder there is
+  added in Game Paths (the browser names them Internal Storage and M.2 Storage).
+- **The browser** reads a folder on a share as a job ("Reading the folder..."); the folder jobs keep their
+  state in a `shared_ptr` (a cancelled job's thread used freed memory before). Console Storage is `/data`.
+- **Shares.** The NFS form's rows were off by one (Save Changes did nothing); the default account (user and
+  password rows) and an NFS share's uid/gid are saved; the keyboard has a symbols page (L1), a space key
+  and a 255-character limit; `network.cfg` is written mode 0600 and a line it cannot read is logged by
+  number only; a share that does not answer during a scan keeps its games in the list; the share list is
+  read once whichever thread asks first.
+- **Picking a server and a share (after the round).** The share form asked the network for servers but only
+  printed up to three lines, and never asked a server for its shares. Now Find Servers (Triangle) is a pick
+  list, "The file servers on this network", whose row fills the Server (and the Type when the server offers
+  SMB or NFS only), and Triangle on Share / Folder lists the server's shares or exports, asked with the form's
+  account, as Crux2 does it. Both run on the job thread with "working..." and Circle to cancel; the form takes
+  no other button meanwhile, so the answer lands on the form that asked. The preview checks the picks, the
+  refusals and cancelling.
+- **System files** are put in place whole on a USB drive's exFAT too (the move-aside), never empty, not
+  written again when unchanged; a `keys.txt` copied in takes effect at once (`KeyCache_PS5Reload`, keys only
+  added); Restore is offered only for a file the screen copied in and asks first. Cemu's example key is
+  not counted as a key.
+- **M5.** Cemu's online features are really off: `GetNetworkService` answers Offline and the icon downloads
+  are not asked for (a game's own network traffic is separate, and the docs say so). An `account.dat` that
+  cannot be read is never written over. `make-test-titles.py` refuses a folder it did not make. Contents and
+  the title test say that Cemu mounts the first DLC only; a failed preparation logs each part's reason; a
+  save whose game is not listed shows its own icon; Settings › Account shows no Change on its information
+  rows; the label is Cemu's exact "Custom MLC path"; the "Up One Folder" hint says Cross; a pulled USB drive
+  no longer throws out of the save list, the account list or the shared-data check.
+- **Notices.** NOTICE has the Crux2 and OGBox attribution terms and the BlackBearReloaded and Porpoise
+  credits; the OFL text's header names no single font.
+
+Host results (2026-12-21, Linux x86-64): every section passes; `folders: 50 checks, 0 failed`; `elevation
+retry: all checks passed`; the title test `6 of 6 titles mounted, 6 of 6 test titles passed`, the third
+run's files (with `PlayStats.dat` and `PlayDiary.dat`) unchanged, the damaged `account.dat` unchanged; the
+preview's Folders checks all pass.
+
+## 2026-12-21 — network shares, USB drives and Settings > Folders (built; console run pending)
+
+I made Cemu run Wii U games from network shares and USB drives, and let the player choose game folders, the
+MLC folder and the system files from any folder, the way Crux2's Settings › Folders does it. Everything
+below is built and host-tested on the PC (`pc-core` / `cemu-guest-host`, Linux x86-64); nothing was run on a
+console, so the console steps in TESTING §(shares, USB and folders) are unchecked.
+
+- **A virtual file layer (`src/platform/ps5/vfs`).** A share path (`/smb/<name>/...`) is not one the system
+  knows: `std::filesystem` and `std::fstream` fail on it. I ported Crux2's VFS and `ps5_shares` (which come
+  from OGBox's `ogbox_shares` and Porpoise) onto a small `ps5::vfs` layer (`CemuVfs.h`) that Cemu's few
+  game-data paths ask first when `ps5::vfs::IsVirtual` says so: `FileStream`, the title list's scan,
+  `TitleInfo`'s format check, the host file device, and `ZArchive` (a `.wua` on a share is read through a
+  positioned-read callback, `ps5/patches/ZArchive`). Every other path goes on unchanged, and the stock PC
+  build is untouched (the hunks are under `__PROSPERO__`/`CEMU_GUEST_TEST_HOST`). SMB and NFS are built from
+  libsmb2 and libnfs (newest `master`, pinned in `deps.lock`); their sockets get large TCP buffers inside the
+  layer (OGBox), without which a share reads at about 18 MB/s. Shares live in `network.cfg` and are mounted
+  at the start, before the scan, so a game folder that points into a share is found.
+- **Leaving the sandbox for USB drives (`src/platform/ps5/elevation`, `sys/Sandbox.cpp`).** USB drives are
+  outside the title's sandbox. I ported Crux2's elevation helper (with OGBox's step callback and refcount
+  fix): at the start, if Search USB Drives is on, the title asks `elfldr` to raise its capability, then finds
+  `/mnt/usb0..7` and `/mnt/ext0/1` and scans each for games. The SDK's own elevation (`ps5platform`) reaches
+  only `/data` (an OPEN-QUESTION), so it is not used for `/mnt`. There are safety files
+  (`/data/cemu/usb-off.txt`, `elevation-off.txt`) and a front-end switch; nothing exits the process.
+- **Settings › Folders (`ui/Folders.*`, `frontend/FolderServices.*`).** The launcher has no Cemu headers, so
+  it reaches Cemu's game paths and MLC folder, the shares and the file system through `IFolderServices`; the
+  console implements it and the PC preview with a fake. The pages — Game Paths, Custom MLC Path, Network
+  Shares, System Files — each choose from any folder with a folder/file browser (console storage, USB drives,
+  shares), an on-screen keyboard and a number pad. A share is tested before it is saved, and the file
+  servers on the local network can be found. The slow network work runs on a thread and is polled each
+  frame, so the launcher never blocks. The system files (`keys.txt`, the four shared fonts, `otp.bin`,
+  `seeprom.bin`) are copied once into the data folder, atomically and never empty, so the internal NVMe is
+  written only when a file is actually picked; `KeyCache` leaves a `keys.txt` on a share untouched. The one
+  new inventory setting is **Search USB Drives** (`<Launcher><usb_drives>`, default Enabled).
+- **What is PC-proven.** `pc-core` builds; `cemu-guest-host` links with the SMB and NFS backends; the host
+  tests pass (the VFS memory backend and positioned reads, the path-escape guard, the ZArchive callback
+  reading the same bytes as a file, the title scan over a virtual tree, the `network.cfg` round trip, the
+  share classifier, `KeyCache` leaving a virtual source alone); the launcher's PC preview draws every Folders
+  page, the browser, the keyboard and the system-files page (`ps5/docs/frontend/folders-*.png`,
+  `settings-folders.png`). The elevation protocol framing is checked by `build-elevator.sh`.
+
+## 2026-12-21 — M5: basic Wii U system emulation (built; console run pending)
+
+I built M5 on the PC and for the PS5. Nothing was run on a console: every result below is the PC's
+(`pc-core`, Linux x86-64, Cemu `2a7f632d`).
+
+- **The system at start.** The headless init already started Cemu's IOSU (kernel, ACP, FPD, PDM, CCR NFC,
+  BOSS, crypto, FSA, ACT, MCP, NIM, ODM), made `mlc01` once and let `Account::RefreshAccounts` make the
+  default account (80000001, "default") when none is there. The boot log now has a `system:` block after
+  the core starts: the IOSU modules, `mlc01 found|created`, the accounts and the active one (with "created
+  at this start" the first time), where each shared font comes from, keys.txt and its key count, and
+  `online: off`.
+- **Fonts.** CafeSystem's `LoadSharedData` reads `mlc01/sys/title/0005001b/10042400/content/Cafe*.ttf`, and
+  otherwise `resources/sharedFonts/Cafe{Cn,Kr,Std,Tw}.ttf` in the title folder. Cemu's own files there are
+  Noto Sans SC, KR, JP and TC Medium (OFL-1.1, about 26 MB), not Nintendo's fonts. `package.sh` now copies
+  them unchanged, and `components.json` names them (`cemu-shared-fonts`).
+- **Title formats, updates, DLC, saves.** Cemu's own code mounts every format; I added what the console
+  needed and a way to see it:
+  - `Code`, `Content` and `Meta` with capitals are found (`PS5TitleFolders`). `FileStream` already finds files whatever their case on the console;
+    `fs::exists` does not.
+  - A folder or file the scan found and left out says why, in Cemu's log: there is no key for the disc, a file
+    every title has is missing, or Cemu could not open it. The launcher's library also gets the list (`CafeTitleList::PS5NotListed`).
+  - A mount observer in `fsc` (a `PS5:` hunk): every mount and unmount, with the title data it comes from,
+    for the boot log's `mount:` lines.
+  - Saves: `iosu_acp`'s `CreateSaveMetaFiles` copied the game's `meta.xml` and `iconTex.tga` into the save
+    at every start; now only when they differ.
+- **Debug › Title Mount Test** (`frontend/TitleTest.cpp`; once, like CPU Test Program; `testing.title_test=1`
+  for one harness run). For each game in the list, `PrepareForegroundTitle` mounts it as a launch does, and
+  the boot log gets each `mount:` line, the parts (base, update, DLC, with their format and path), and the
+  executable read back through the mounts (size, FNV-1a, its RPX header). The test titles (below) then run
+  headless to their exit through `GuestRun`. That shows `LaunchForegroundTitle` ran. Any other game is only
+  mounted and taken down again (`CemuPS5_UnprepareForegroundTitle`); the headless renderer is not safe for
+  a real game. Then the titles left out, and `title test: … PASSED|FAILED`.
+- **Test titles** (`ps5/tests/titles/make-test-titles.py`, never committed or packaged). They are the
+  guest test program with made-up IDs (`00050000FFCE5x00`) and made-up keys, in every format: extracted
+  (also with capitals), WUA (Cemu's zarchive) with update and DLC, NUS with update and DLC, a WUD whose
+  update is installed in the MLC, a WUX, and a WUD whose key is not in keys.txt. I made the NUS, WUD and WUX
+  images from the formats as Cemu reads them (`FST.cpp`, `wud.cpp`, `ncrypto.cpp`). They use raw,
+  unhashed clusters; real discs use hashed ones, so that path is for the owner's own files on the
+  console. The ticket's title key is encrypted with the common key read from Cemu's `ncrypto.cpp` when the
+  script runs; it is not copied into the repository (Q3). The guest program got a `system` section
+  (`system=1`, `update=1`, `aoc=<id>` from cos.xml): it reads each part's file through `/vol/content` and
+  `/vol/aoc…`, and writes and reads back a file in its save (`SAVEInit`, account slot 1).
+- **PC results** (`cemu-guest-host --title-test`, `run-title-test.py`): 6 of 6 titles mounted and passed,
+  1 left out for want of its key, 126 `mount:` lines. Each title ran in 2.1 to 5.3 s:
+  30 or 31 checks, 0 failed, the CPU sections' checksum `830e6fe893cae4df` as before. The update's
+  `version.txt` won over the base's in the folder, WUA, NUS and WUD+MLC cases, and the DLC was read
+  through `/vol/aoc…`. A second run in the same folder: each save's count went to 2, and the 16 files Cemu
+  keeps were not written again (same inode and mtime): `title_list_cache.xml`, `account.dat`,
+  `persisid.dat`, the saves' `meta.xml` and `iconTex.tga`, and `PlayDiary.dat`. `PlayStats.dat` is made
+  once, at the second start (PDM, as on the PC). The CPU test program without `system=1` is unchanged:
+  87 of 87 in interpreter and multi-core.
+- **keys.txt is never emptied.** Cemu made a new keys.txt whenever it could not open
+  the file, so an unreadable one was replaced by the empty template. Now a keys.txt that is there but
+  cannot be read is left as it is, with a line in the log. Test: mode 0200, the driver run as `nobody`.
+  The file was unchanged, the log said so, and the three discs were left out for want of their key.
+- **Write-if-changed.** The title-list cache's (round 1) is now also built into the PC's guest host, so
+  the test covers it. `persisid.dat` is written only when its text changes; Cemu rewrote it at every config
+  load (twice a start).
+- **Network.** A game's socket gets `SO_NOSIGPIPE`, so a write to a closed connection
+  fails with EPIPE instead of killing the title. Online stays off: on the console
+  `ActiveSettings::IsOnlineEnabled` is false whatever the account (Q11).
+- **Launcher.**
+  - Library has Games and Saves, switched with Left and Right. Saves lists each save in mlc01: icon, name,
+    title ID (or "not in the game list"), accounts by Mii name, size, last changed.
+  - Settings has an Account category with Cemu's labels and help: Active account, PersistentId, Mii name,
+    and Network Service: Offline. It also shows the accounts and saves counted.
+  - Game Information shows Save data, and a Contents list: each part's version, format, path, and where
+    it is mounted.
+  - Debug › Title Mount Test.
+- **Cemu's files.** These changes are `PS5:` hunks (`__PROSPERO__`, or `CEMU_GUEST_TEST_HOST` where the PC's host
+  tests need them). The stock PC build is unchanged.
+- **Paths not on the console's disk** (for the network and USB game folders planned next). The scan
+  (`CafeTitleList::ScanGamePath`), `TitleInfo::DetectFormat` and `PS5TitleFolders` use `std::filesystem`. A
+  folder title mounts through `FSCDeviceHostFS`, and WUD/WUX, NUS and WUA read through `FileStream`. A
+  network folder needs a hook in those three places. `TitleTest` and `CemuLibrary` go through
+  `CafeTitleList` and `fsc` only, and make no assumption about `/data`.
+
+## 2026-12-21 — bug hunt round 3 (M1 to M4)
+
+A third review of M1 to M4 found these; I checked each against the code and fixed them. Built and
+host-tested only; nothing was run on a console.
+
+- **The CPU test program wrote to the console's storage.** Its run went through PDM's play time
+  (`PlayStats.dat`, `PlayDiary.dat`, opened and written at `TitleStart` and `TitleStop`) and opened a shader
+  cache for title 0. CafeSystem now knows a run is a test program's (`CemuPS5_SetTestProgramRun`, a
+  `PS5:` hunk also built for the guest host): PDM's start and stop are left out and `LatteShaderCache_Load`
+  opens nothing (`Shader cache: not opened for a test program`). Proof on `pc-ps5abi` (strace, and a
+  second run in the same folder listed before and after): after the program is loaded the only writes are
+  the driver's results file and, at a first run only, the empty `sdcard/` folder Cemu makes when wut's
+  start-up mounts the SD card. PDM's own `SystemLaunch` at start-up still makes its two files once, as
+  Cemu does on the PC.
+- **Debug › CPU Test Program locked the settings.** It ran at every start before the launcher, so a
+  program that hung (or a console that closed it) never let anyone reach the setting again. It runs once
+  now: the start turns the setting off and saves that before the run, and does not run it when the save
+  fails (it would run at every start). Holding L1 and R1 at start skips it; the pads are read once, before
+  the run, and the launcher gets that reading (`StartPads`), so the reset and the skip agree.
+- **Two title shutdowns at once.** The guest's exit (`OSShutdownThread` from `__PPCExit`, through
+  `NotifyPPCProcessExit`) and the run's own `ShutdownTitle` could tear the title down together.
+  `ShutdownTitle` and `NotifyPPCProcessExit` take one lock now, the second shutdown finds nothing to do,
+  and a null implementation is checked.
+- **The run left its exit watcher installed.** `GuestRun` set CafeSystem's implementation and never put
+  the previous one back, and read a stale exit status when the guest had not exited. It exchanges it under
+  the lock and restores it on every way out, and the status is read only after an exit.
+- **CPU test clock marks were late.** The boot log's timestamp was taken after the line was written to
+  storage, so the clock drift included the write. It is taken when the line arrives.
+- **settings.xml could be replaced by a cut file.** `XMLConfig::Save` ignored `fflush` and `fclose` and
+  renamed whatever it wrote over the file: a full disk left a short file, read at the next start as no
+  settings and then saved over with defaults. On the console (`storage/SaveFile.cpp`, a `PS5:` hunk in
+  `config/XMLConfig.h`) the stream's error, `fflush`, `fsync` and `fclose` are checked first; a failed save
+  removes its temporary file and returns false. The file replaced stays as `settings.xml.bak` (a rename,
+  no extra write), `Load` reads it when `settings.xml` cannot be read, and a start that finds only the
+  `.bak` is not a first start. `save_file_test` writes to `/dev/full`.
+- **Settings lost when the console closed the title.** Settings were saved only on leaving Settings, and
+  closing from the PS button never gets there. They are saved on leaving a category now (the preview
+  checks writes 0, 1, 1, 2, 2: in the category, after leaving it, after leaving Settings, after the
+  set-back, at the end). The status line says "Saved when you leave the category."
+- **Licence notices.** `stage-notices.py` read three licence texts from `../PS5_Mesa`, `../PS5_Vulkan` and
+  `../PS5_PayloadSDK`, so a fresh clone with the trees where `build-radv.sh` also looks
+  (`.deps/work/stack`, or `PS5_MESA_DIR` and the others) stopped at the notices. A text can name a checkout
+  and the deps.lock pins now, read with `git show` at the first pin that has it. Proof: this repository
+  cloned into a scratch folder with the three trees cloned into its `.deps/work/stack` and nothing beside
+  it: the old script stopped at "licence text not found: ../PS5_Mesa/docs/license.rst", the new one stages
+  28 parts, 29 files, the same bytes as here apart from the revision lines. robin_hood.h, fast_float.h
+  (Apache-2.0 or MIT; I took MIT) and date.h, all in `eboot.bin`, had no notice; they have one now.
+- **120 Hz pacing for games.** ARCHITECTURE and FRONTEND said the guest's 59.94 Hz frames are held for two
+  refreshes (`SetGuestPacing`); nothing calls it yet. The docs and `Refresh.h` say it is planned for M6.
+- **The launcher's frame loop.** The pacing interval was taken from the loop's start, before
+  `BeginFrame` waited, so a slow acquire counted in the wrong frame: it is the time between frames shown
+  now, and both clocks restart after a mode change. The self-test's frame rate is measured from frame 60
+  to frame 601, past the first frames' shader and texture work.
+- **Write count.** `fclose` closes its descriptor inside libc and cannot be wrapped in the title (RADV's
+  link recipe wraps it for the platform's memory streams), so a reused number kept its old file. A number
+  `fopen` gave is marked as the FILE's: a bare write through it (`write`, `pwrite`, `writev`) or an
+  `fdopen` finds the file again; `accept` and read-only opens forget it; `dup`, `dup2` and `fcntl`
+  `F_DUPFD` copy it. `write_wraps_test` links `WriteWraps.cpp` with the title's wrap list (33 checks; 10
+  fail on the old code). This was round 2's open item.
+- **GuestMapper.** A range placed anywhere above its hint marked all the space between as held, so a
+  layer placing it 4 GiB higher took that space out of every later hint. Only a move up by less than the
+  range's size (the kernel's rule) marks it now; otherwise the skip doubles. The mapper test has the case
+  (it fails on the old code); with the moved-up model the large held range now takes 1 to 4 moves
+  where the test wanted exactly 1.
+- **Not mine, found on the way:** under strace (a slower run) the guest host's recompiler modes gave 1 or
+  2 different sums (`ps-arith`, `int-shift`) against the interpreter's, on this round's code and on
+  `c393d7cd` before it; without strace all 87 lines are the same in all modes. It looks like a function
+  switching from the interpreter to the recompiler in the middle of a check. For M4's acceptance on the
+  console: compare more than one run.
+- **Checks.** `ps5/tests/run-host-tests.sh` passes (mapper 277 checks, write policy 34, save file 15, write
+  wraps 33, settings inventory, init drift); `pc-ps5abi`: 87 of 87 against `expected/pc-interpreter.txt`
+  in all three modes, twice each, the second run changing no file but Cemu's `log.txt` and the driver's
+  own game profile and settings (start-up); the PC preview (shots and bench: 0 allocations a frame, one
+  atlas texture, writes 0, 1, 1, 2, 2); the settings screenshots retaken (the status line, the CPU Test
+  Program description); `PS5_RELEASE=1 ps5/tools/build.sh` passes from the committed tree (eboot.bin
+  40,002,693 bytes, the release check passes).
+- **Commits:** `dce780dc` (test run writes, shutdown lock), `e882f7e0` (one-shot, L1 and R1), `13da5d84`
+  (frame loop), `d809fd04` (settings saved per category), `945f367f` (write count), `669a9cac` (save
+  file), `01bcf7b8` (mapper), `ff26564b` and `88e4692f` (notices), and this documentation commit.
+- **For the console** (TESTING §5.5 and §5.1b): the one-shot (the setting is off after one start, the
+  boot log says so) and the L1 and R1 skip; settings kept after closing from the PS button in a category,
+  and `settings.xml.bak` there after the second save; the self-test's rate.
+
+## 2026-12-21 — M4a and M4b: guest code on the interpreter and the x64 recompiler (built; PC results)
+
+I built M4 in both halves. Everything below is built and host-tested; nothing was run on a console, so every
+console claim is built only.
+
+- **The test program.** `ps5/tests/guest/` is a Wii U program of my own in C on wut: integer, floating-point
+  and paired-single sections folded into checksums, denormal, rounding, NaN and signed-zero probes, thread
+  ping-pong, a contended mutex, a condition variable, a sleep, an alarm and a clock mark every second. I
+  built devkitPPC r51 (gcc 16.2.0, binutils 2.47, newlib 4.6.0) from devkitPro's buildscripts and wut
+  v1.9.2 with wut-tools v1.3.5 from source into `/opt/devkitpro`. devkitPro's package server would not
+  serve this machine. One trap: devkitPPC must be built with `CPPFLAGS=-DSTDINT_LONG32=0` exported for the
+  whole build, not only for configure. Otherwise `uint32_t` is `unsigned long` and wut does not build.
+  `deps.lock` pins the versions and the flag; `build.sh` refuses a compiler that has it wrong. The program
+  is never packaged: the release check allows only the package's own files.
+- **PC Cemu's answers.** I wrote a headless driver, `ps5/tests/guest/host`, which runs Cemu's core without
+  wxWidgets through Cemu's own standalone-RPX path, and added the `pc-core` and `pc-ps5abi` presets. At the
+  pin, the interpreter, the single-core recompiler and the multi-core recompiler all give the same 87
+  lines, 25 checks pass, and the checksum is `830e6fe893cae4df`. `pc-ps5abi` puts the PS5's thunks and
+  entry prologue into Cemu's real recompiler. It gives the same 87 lines in all three modes and makes 3
+  thunks. The interpreter's lines are `ps5/tests/guest/expected/pc-interpreter.txt`, and `compare.py`
+  compares a boot log against them.
+- **An upstream hang.** The driver hung at the program's exit. When no other guest thread can run, Cemu's
+  main core waits in `__OSThreadCoreIdle`, and that loop never checks `sSchedulerActive`, so
+  `OSSchedulerEnd` waits for ever. Games end through the system's threads and never hit it; a test program
+  does. I fixed it with a `PS5:` hunk in `coreinit_Thread.cpp`, also built into the PC driver. It is worth
+  reporting upstream.
+- **A fiber's first MXCSR.** A new fiber carried its creator's MXCSR. On the console that is the launch
+  thread's `0x9fe0` (DAZ and FTZ), so a guest thread's first run would have had denormals-are-zero on,
+  unlike the PC. A new fiber now starts with the guest cores' MXCSR: FTZ on, DAZ off unless Debug ›
+  Denormals Are Zero is on. The fiber test checks it. On a Linux PC, glibc's fibers switch MXCSR too, and
+  Windows fibers do not; I noted that in ARCHITECTURE §4.4.
+- **The recompiler on the console.**
+  - `cpu/AbiThunks.*`: thunks are made per target on first use, in 64 KiB executable chunks from
+    MemMapper; `thunk_test` runs 395 checks.
+  - `BackendX64.cpp`: the two call sites and the SysV entry prologue.
+  - The recompiler dump is off.
+  - Core thread *i* is pinned to processors 2*i* and 2*i*+1.
+  - The boot log gets `jit:` lines while the program runs: the thunks, the executable bytes, the jump
+    table's committed KiB, and each core's processors and MXCSR.
+  - The interpreter is no longer forced.
+- **CPU › Mode.** This is Cemu's own setting in Cemu's words: the game profile's CPU box, "Mode", its four
+  choices and its tooltip. It is stored as Cemu's `cpu_mode` with Cemu's numbers, Auto (recommended) by
+  default. `ActiveSettings::GetCPUMode` falls back to it where the PC falls back to Auto. The settings test
+  holds the numbers. A new Settings category, CPU, sits between Graphics and Controls.
+- **Debug › CPU Test Program** (or `testing.cpu_test=1`, with `testing.cpu=…` and `testing.cpu_test_clock=N`
+  for one run) runs `/data/cemu/tests/cemu-guest-test.rpx` headless before the launcher. It writes the
+  results, the clock drift and PASSED or FAILED to the boot log (`frontend/{GuestRun, GuestTestReport,
+  CpuTest, HeadlessRenderer}`). Play from the launcher is not wired; game start stays M6's.
+- **Checks.**
+  - The host tests pass, with the new thunk and guest-report tests.
+  - The PC preview passes; the new CPU and Debug screenshots are in `docs/frontend/`.
+  - The title builds and links.
+  - The console steps are TESTING §5.5.
+
+## 2026-12-21 — bug hunt round 2 (M1 to M3)
+
+Three reviews of M1 to M3 found these; I checked each against the code (with the reviewers' repros where
+they had them) and fixed them. Built and host-tested only; nothing was run on a console.
+
+- **The shared ImGui font atlas was never updated per frame** (Dear ImGui 1.92+). The renderer's atlas is
+  shared by the TV and pad contexts and owned by neither, so it must go through `ImFontAtlasUpdateNewFrame`
+  before each `NewFrame`: debug builds stopped at an assertion at the first frame (every PC backend and
+  the launcher), release builds never freed the textures the atlas grew out of (about 64 MiB at 2160p).
+  `Renderer::ImguiUpdateFontAtlas` does it with a renderer-wide count; the Vulkan, OpenGL and Metal
+  renderers and the launcher call it after the font texture is built. A cross-platform fix for my own
+  ImGui bump, kept minimal. The PC preview now uses an atlas made outside its contexts, as the console
+  does, built with assertions on (without the update it stops at that assertion), and its bench checks
+  that the atlas keeps one texture.
+- **A fresh checkout could not build the driver.** `build-radv.sh`, `link-title.sh` and `bootstrap.sh`
+  wanted PS5_Vulkan at `4d51a068` and an archive of PS5_Mesa `1b4286c6`, two local commits GitHub does
+  not have. Everything compares trees now (`ps5/patches/*/EXPECTED_TREE`), never commit ids.
+  `build-radv.sh release` builds in a worktree of PS5_Vulkan at the series' own commit
+  (`.deps/work/stack/PS5_Vulkan-build`; one with uncommitted changes is refused), from PS5_Mesa at the
+  series' commit, with `PS5_PAYLOAD_SDK_FORK` passed on (a clone of deps.lock's URL when there is no
+  checkout), and copies the archive to `.deps/radv-release`, which `link-title.sh` prefers. Proof: in a
+  scratch folder, Cemu-PS5 cloned from this repository and PS5_Vulkan and PS5_Mesa cloned from their
+  GitHub mains, nothing else: the old script stopped at "PS5_Vulkan is at 7f492b4, deps.lock pins
+  4d51a068"; the new one checks both series and builds the release archive (3 minutes here).
+- **The RADV archive is reproducible.** Its build id (the shader cache key) was the commit id; it is the
+  two trees now (Mesa's, then PS5_Vulkan's). PS5_Vulkan patch `0011` takes it (`PS5_RADV_BUILD_ID`), maps
+  the checkout's paths out of the archive (`-ffile-prefix-map`), and writes a `PROVENANCE.txt` with the
+  revision's tree, its own tree, the build id and the host compilers (clang 18.1.3, LLVM 18.1.3, libclc
+  0.2.0, SPIRV-LLVM-Translator 18.1.0.0), without the fork's absolute path. PS5_Vulkan's `EXPECTED_TREE`
+  is `4e4f173a3ff2`. The archive built in the scratch checkout and the one built here, in two different
+  folders, are the same file: sha256 `54c2431e2d7f5151bd41d81bb3e06bd525ee2446b90d900623189073d4a9eb77`.
+  The old archive (`5b06f427…`, in PS5_Vulkan's `.deps`) is kept. deps.lock: `PS5_MESA` and `PS5_VULKAN`
+  are the commits the series give with the fixed committer (`1793ce5d`, `34ed705a`), and the bases and
+  trees are named (checked against the folders).
+- **Licence notices.** RADV's and PS5_Vulkan's source named commits GitHub does not have. Each is now its
+  public base with this tree's `ps5/patches` applied at the build's revision, giving the named tree. RADV
+  as built carries GPL-3.0 changes (HDR10 framebuffers after VLC for PS5): its licence says
+  GPL-3.0 for the driver as built, its copyright names Mihawk, ZiZc3 and
+  Press5elect, and the GPL-3.0 text is staged with it. Still one ZIP and its SHA256SUMS; no source archive.
+- **The launcher's frame loop:** the pacing buffer is bounded and an interval is added only after a frame
+  got an image (a run of failed acquires wrote past it); the font texture's upload buffer is freed again
+  after a new swapchain (it stayed: 64 MiB at 2160p), and the record and descriptor set the shutdown left
+  are freed; a texture whose creation fails is refused (nullptr) instead of handed out broken; the new
+  display surface is made before the old one is destroyed; the last pacing window's frame count was
+  always 0; VRR reads "not tried" unless the driver took the 119.88 Hz mode.
+- **Metal** (macOS debug): the ImGui backend is shut down in each context and clears the io's fields, so
+  1.93 does not assert in `DestroyContext`. Not built here.
+- **Write count:** whether a descriptor is a regular file is found once (at open, or at its first write)
+  instead of with an `fstat` at every write; forgotten when it is closed (`--wrap=close`) or its number
+  is taken by a socket or a pipe (`--wrap=socket`, `--wrap=pipe`). Sockets and pipes still do not count.
+- **GuestMapper:** the skip over space someone else holds doubles at each miss, and a hint the kernel
+  moved up marks all the space below where it went; 64 MiB held after guest memory stopped a fiber stack
+  before. The mock has the kernel's model too (PROBE.md), and the test runs on both.
+- **Diagnostics:** `ps5_title_breadcrumb` and `ps5_title_thread_named` are defined (as Crux2 does), so
+  RADV's start-up steps reach the boot log as `radv: ...` lines and the driver's recording thread gets a
+  signal stack. `RadvEnv.h` describes the disk cache as the multipart database it is.
+- **For the owner:** `../PS5_Vulkan` (`cemu-ps5` at `4d51a068`) is one patch behind the series' tree.
+  `git am ps5/patches/PS5_Vulkan/0011-*.patch` there, or `PS5_VULKAN_DIR=.deps/work/stack/PS5_Vulkan-build`
+  (its `build/host/ps5-native-tool` and `runtime/libc.prx` copied from `../PS5_Vulkan`, which 0011 does not
+  change), before `ps5/tools/build.sh`. I did the second here and did not touch `../PS5_Vulkan`'s branches.
+- **Checks.** `ps5/tests/run-host-tests.sh` passes (mapper 272 checks, write policy 34); the PC preview
+  runs (shots and bench: 0 allocations a frame, one atlas texture kept; the screenshots differ from the
+  committed ones by at most 14 levels in about 200 pixels, the atlas' layout with Cemu's default font in
+  it as on the console); `PS5_RELEASE=1 ps5/tools/build.sh` passes from the committed tree (eboot.bin
+  39,970,053 bytes, the release check passes); the PC core build compiles as before (only the wx link
+  fails).
+- **Commits:** `841df9a0` (stack), `6d2d9d71` (atlas, Metal), `62f89ecd` (launcher), `1cd0f3c9` (write
+  count), `272457ae` (mapper), `5d990cde` (diagnostics), `8af0273d` (notices), `73b3caec` (link line),
+  and this documentation commit.
+- **Left for round 3:** the RADV archive's reproducibility is shown on one machine in two folders, not
+  across machines with other host compilers (PROVENANCE names them); a descriptor closed inside a system
+  library and reused by something other than a socket or a pipe keeps what was known of it; the VRR
+  question in RISKS R05b.
+
+## 2026-12-21 — 120 Hz output and VRR (a correction to M3)
+
+M3 said 119.88 Hz is not offered, because the driver listed 59.94 Hz modes only. I was wrong: the driver
+lists them only because the title never asked for more. PS5_Mesa's WSI (`wsi_common_videoout.c`, in the
+RADV archive I link) opens VideoOut in its 119.88 Hz mode when the title's `param.json` declares it
+(`attribute3` bit 0x40; mine is 0x80040, the same as Crux2's and OGBox's) and the TV takes it. Crux2 and
+OGBox run at 120 Hz on the console this way. I built it with Crux2's switches, as OGBox carries them.
+Nothing was run on a console: all of it is built only, and the 120 Hz acceptance is TESTING §5.1b step 6.
+
+- **Settings › Graphics**, written in Cemu's style (the inventory baseline is blessed for these two
+  additions only):
+  - **Refresh Rate** (`Display/RefreshRate`): 60 Hz (recommended), 120 Hz. "Sets the refresh rate of the
+    picture sent to the TV. 120 Hz requires a TV that supports it; holding L1 and R1 while Cemu starts
+    switches back to 60 Hz."
+  - **Variable Refresh Rate (VRR)** (`Display/VariableRefreshRate`): Disabled, Enabled. "When enabled, the TV
+    shows each frame as soon as it is ready instead of at the next fixed refresh. Only applies at 120 Hz on a
+    TV that supports VRR."
+  - Both take effect at the next start. 60 Hz stays the default: it is the Wii U's own TV rate.
+- **At start, before the renderer is made** (`vulkan/Refresh.cpp`, called from `frontend/LauncherDisplay.cpp`;
+  VideoOut opens at the first question about the display's modes and keeps its rate for the life of the
+  title):
+  - at 60 Hz I set `PS5_VIDEOOUT_59HZ=1` and `PS5_VIDEOOUT_PARAM_JSON=/dev/null`, so the output is never put
+    into the fast mode;
+  - at 120 Hz I set `PS5_VIDEOOUT_PARAM_JSON` to the title folder's `sce_sys/param.json` (a title started
+    outside its sandbox does not see `/app0`), and `PS5_VIDEOOUT_VRR=1` when VRR is enabled;
+  - each choice goes to the boot log, with `attribute3` as the driver will read it.
+- **VRR needs the title's hook.** The driver calls `sceVideoOutVrrUnpegFromFixedRate` through a weak hook,
+  `ps5_title_videoout_vrr_unpeg`, because not every firmware exports it. The link makes an undefined weak
+  reference null, so without the hook VRR would always be refused. The title now defines it and finds the
+  function while it runs, by name or NID `T4ucGB8CsnM` (`sys/SystemModules.cpp`: Crux2's `PS5SystemModules`,
+  as OGBox carries it).
+- **L1 and R1 at start.** I open the pad hub before the renderer and read it for up to half a second, until
+  a controller answers. If L1 and R1 are held, Refresh Rate is saved as 60 Hz, this start already runs at
+  60 Hz (Crux2 reads them in its first frames, so its fix waits for the next start), and the launcher says
+  "L1 and R1 were held at startup, so the refresh rate is set to 60 Hz." once the splash is gone.
+- **The display** (`vulkan/Display.cpp`): it takes the 119.88 Hz mode when 120 Hz was asked for and the
+  driver lists it, and 59.94 Hz otherwise (logged with the reason it can see). The boot log's
+  `display: refresh rate:` line says whether 120 Hz was asked for, declared and granted, the actual rate,
+  and the driver's VRR answer (`on`, `refused`, `not tried`).
+- **Pacing.** The launcher runs at the display's rate, so at 119.88 Hz it draws 119.88 frames a second. The
+  frame-interval lines are measured against the actual rate (`display: first 600 frames at 119.88 Hz (8.34
+  ms a refresh)`, late meaning more than one and a half refreshes), and the self-test's rate check is
+  relative to it (95% to 102%: 57–61 fps at 59.94 Hz, 114–122 fps at 119.88 Hz). For emulation,
+  `ps5::vulkan::SetGuestPacing(guestHz)` asks VideoOut to hold each guest frame for the right number of
+  refreshes (`wsi_videoout_set_flip_rate`, a weak reference like `wsi_videoout_take_wait_stats`): a 59.94 Hz
+  guest gets two refreshes at 119.88 Hz and one at 59.94 Hz, as in Crux2's `PS5Pacing::PlanFor`. M4 and later
+  must call `SetGuestPacing(59.94)` (or the guest's measured vsync rate) once the game's swapchain presents,
+  and `SetGuestPacing(0)` when the launcher is back. The launcher does not call it.
+- **Self-test and capability dump**: `selftest: display` checks that the surface's rate is the one asked for
+  and granted, and logs the refresh-rate line; `capabilities.txt` has a `refresh rate:` line under `display`.
+- **Harness switches** for one run: `testing.refresh=60|120` and `testing.vrr=0|1`.
+- **Checks.** `ps5/tests/run-host-tests.sh` passes, with a new `refresh` test: the `attribute3` reading
+  against the driver's, my own `param.json`, and the flip plan. The settings inventory has 11 settings. The PC
+  preview runs (new screenshots: `frontend/settings-graphics-refresh.png`, `settings-graphics-vrr.png`,
+  `home-start-notice.png`; `settings-graphics.png` redone). The release build passes from a clean tree.
+- **Not changed.** `param.json`'s `attribute` stays 0. Crux2's and OGBox's is 0x20000000, the HDR10 type
+  gate (the driver's comments); 120 Hz does not need it.
+- **What I can't see from the title.** The driver's own reason for not taking 119.88 Hz (the TV refused
+  it, or the TV kept refreshing at 60 Hz and the driver put 59.94 Hz back) goes to its standard error, which
+  only klog gets. The boot log shows the outcome (granted or not) and the measured frame intervals.
+
+## 2026-12-21 — the home-screen icon and the name CEMU
+
+- `ps5/sce_sys/icon0.png` (512x512): the icon as I asked for it on the home screen: a dark tile, a pink
+  rounded square and the white lowercase "cemu" (Nunito Bold). Drawn after my photo of the home screen,
+  since no original file exists yet; an original file replaces it as supplied. The release check's
+  placeholder warning is gone.
+- The display name (`param.json` en-US `titleName`) is `CEMU`, in capitals, as on that photo.
+
+## 2026-12-21 — M3 built: RADV on Mesa main, the display, the launcher on Cemu's VulkanRenderer
+
+I built M3 and checked it on the host. Nothing was run on a console, so everything console-side below is
+built only, and the M3 acceptance (TESTING §5.1b) is open.
+
+- **Driver.** I merged Mesa main `a9441627c9a2` (2026-12-21) into PS5_Mesa `cemu-ps5-nightly` as
+  `1b4286c66ca0` (parents `f2093550c27`, `a9441627c9a2`; no conflicts). The series is regenerated:
+  `ps5/patches/PS5_Mesa` 0001–0024 gives tree `ced7f0a8adf6` on BASE, and `ps5/patches/PS5_Vulkan` 0001–0010
+  gives PS5_Vulkan `4d51a068a41d` (tree `ab13df26f2d3`). `ps5/tools/build-radv.sh` is new: `check` applies
+  both series on their bases and compares the trees and the `deps.lock` pins; `release` builds the archive
+  through PS5_Vulkan. The RADV release archive's sha256 is
+  `5b06f427710966c7f55022d59572a3b94213f78e49151586c9b0b1912d1068f1`.
+- **Dear ImGui 1.89.5 WIP → v1.93.1** (`1ddd7ee1`) for every target: the Vulkan, OpenGL 3 and Metal
+  backends, `imgui_extension` (NavInputs → `AddKeyEvent`), the software keyboard, the shader-cache screen and
+  the preview. The Vulkan backend now honours `VtxOffset` (the launcher's large draw lists need it).
+- **Vulkan on the console.** Cemu's loader takes RADV's `vk_icdGetInstanceProcAddr`; `VK_KHR_display`
+  surfaces at 2160p, 1440p and 1080p at 59.94 Hz, FIFO; a new surface when the mode changes (R05). The driver
+  cache is `/data/cemu/cache/radv` with the effective group fixed; the Vulkan pipeline cache file is not
+  kept (RADV's cache holds the shaders); 3 pipeline and 2 shader compile threads.
+- **The launcher on the display.** `frontend/LauncherDisplay` constructs Cemu's `VulkanRenderer`, opens the
+  pad hub and runs the launcher until Quit, with textures through Cemu's ImGui Vulkan backend
+  (`vulkan/RendererAccess`, `LauncherTextures`). The boot log gets the mode, the frame-interval spread every
+  600 frames (min, median, p99, max, late, fps, and the driver's wait counts) and direct memory every 60 s.
+  The platform self-test adds display checks (rate, a 2160p → 1080p → 2160p cycle, memory).
+- **Settings, in Cemu's style.** Graphics › Display Resolution (2160p (recommended), 1440p, 1080p) and
+  Debug › Capability Dump (`capabilities.txt`, written only when it changes). The categories follow Cemu's
+  order. Harness switches: `testing.capability_dump=1`, `testing.display=…`, `testing.seconds=N`,
+  `testing.screenshot=1`; `ps5/tools/run.sh --fetch NAME` fetches a file of the title folder.
+- **Commits** (cemu-ps5): `2d9bfce7` (driver), `31998956` (ImGui), `1ce0842c` (Vulkan), `34cc9310`
+  (launcher on the display), and this documentation commit. PS5_Mesa `1b4286c6`; PS5_Vulkan `4d51a068`.
+- **Checks.** `ps5/tests/run-host-tests.sh` passes (settings inventory now 9 settings, init drift checked);
+  the PC preview runs (0 allocations a frame on Home, 0.05 ms); the PS5 build links.
+- **Gaps I found.**
+  - RADV's `u_dl.c` makes the eboot import `dlopen`/`dlsym`/`dlclose`/`dlerror`; Cemu's own code does not.
+    Mesa, not the title, should drop them on the PS5 (a PS5_Mesa fix).
+  - Mesa's shader cache on the console is the single-file database, written with `fwrite`: the write
+    accounting counts it (`driver cache`). There is no mmap index to account for.
+  - Cemu's RADV workaround for one title is under `BOOST_OS_LINUX` only, so it is not active on the PS5.
+  - Cemu's vsync value 3 (driver vsync) is not hidden yet; the launcher does not offer the vsync setting.
+  - The driver keeps the VideoOut buffers of a mode left behind registered until the process ends.
+
+## 2026-12-21 — bug hunt round 1 (M1 and M2)
+
+Three reviews of M1 and M2 found these; I checked each against the code (several with the reviewers'
+host repros) and fixed them. Built and host-tested only; nothing was run on a console.
+
+- **Crash: guest memory's address space was never reused** (`memory/GuestMapper`, `fiber/FiberPS5`).
+  The hint only grew, so each guest thread's fiber stack (64 KiB + 2 MiB, reserved and given back) and
+  the jump table at each boot used space up: after about 29.5k guest threads, or sooner with the
+  platform heap's 16 GiB at `PS5_HEAP_HINT` (128 GiB) in the way, `Reserve` failed and the fiber
+  aborted. A hint the layer refused (it then places the range from 16 GiB) climbed 1 GiB a try from
+  there and never got back above 64 GiB. Now:
+  - the hint is the lowest gap between the live reservations, so space given back is used again;
+  - the high GPU window and the heap's range (the header's, and `ps5_heap_stats`') are kept clear;
+  - nothing is asked for below 64 GiB; a hint the layer will not give marks that space held by
+    someone else (the marks are dropped when no gap is left without them);
+  - FiberPS5 keeps up to 8 stacks given back, committed, for the next guest threads;
+  - a commit the layer fails part of the way is rolled back (`ps5_vrange_decommit` for the units it
+    backed); a decommit goes unit by unit so the table stays true when the layer fails part of the way.
+  The mock now places ranges as the layer does (PROBE.md "Virtual space"), and `mapper_test` and
+  `fiber_test` reproduce both causes (the old mapper fails 10 of the new checks).
+- **`exit()` called the libc's exit** (`diag/crash.cpp`): SIGSYS on the console, and atexit/static
+  destructors with live threads (a joinable `std::thread` → terminate → a core dump on the NVMe). The
+  `exit`/`_exit`/`_Exit` wraps now report, flush (exit only), `sceSystemServiceLoadExec("exit")` and wait,
+  as `catchReturnFromMain`. `abort` keeps the libc's.
+- **NVMe writes at every start.** `title_list_cache.xml` was rewritten at each start with a game: a
+  `PS5:` hunk in `StoreCacheFile` skips the write when the serialized list is the file byte for byte.
+  main now calls `HeadlessShutdown`, which joins the refresh thread first (`CafeTitleList::JoinRefresh`,
+  `PS5:`), so no torn `__tmp` file is left. `ActiveSettings::SetPaths` made and deleted a test file in
+  three folders at every start: on the PS5 only at a first start (`PS5:` hunk).
+- **Write accounting** put every settings and title-cache save under "other" (the temporary names); the
+  test asserted that. Fixed, and `fputc`, `putc_unlocked` and `fputwc` (all imported: fmt, libpng, zstd,
+  curl, Mesa) are wrapped and counted.
+- **A test run's boot log was lost on a hang or kill**, and the harness fetched the previous run's. main
+  streams the log to the file right after it takes the request (and after the settings are read when
+  Boot Log is Always); `run.sh` deletes the console's old logs before the launch and symbolises with the
+  ELF whose identity `dist/` holds.
+- **CemuLibrary:** `Scanning()` is true while a rebuild is pending; `Describe()` copies under the lock.
+- **Build integrity:** the pinned SDK is exported and the toolchain refuses another revision; PS5_Vulkan
+  must be at its pin (and clean under `PS5_RELEASE=1`), and its real HEAD is recorded; the deps' stamps
+  hold the SDK revision and a flags hash; `build-identity.txt` is put in place only after the link; the
+  release check refuses an identity with uncommitted changes or another revision, allows only an exact
+  list of paths and pins the logo's sha256; a placeholder icon is a warning; the build date is the
+  commit's, the link runs with `LC_ALL=C`, and the placeholder icon needs no host font;
+  `check-sources.sh` compares tags exactly.
+- **Settings test:** a choice name changed at an index fails until blessed (saved values would flip).
+- **Next-start settings** (`nextStart`) are shown as Cemu shows them: Cemu's tooltip line "A restart will
+  be required for any changes to take effect" under the focused row's description, and once one is
+  changed, a restart mark on the row and Cemu's "Cemu needs to be restarted for the changes to take
+  effect." as the status line (both word for word from `GeneralSettings2.cpp`). Boot Log's description
+  says what Always does now (baseline blessed for that).
+- **UploadLogo** re-uploaded an empty header every frame when the large logo could not go up: the two are
+  tracked apart, and one the host refuses is given up after three tries.
+- **Smaller:** a fiber thread's signal stack is freed when the thread ends; the clock's readers yield
+  every 64 spins; the licence notice offers the corresponding source at
+  `github.com/Press5elect/Cemu-PS5` at the exact revision, as releases ship one ZIP and `SHA256SUMS` with
+  no source archive (GPL-3.0 §6(d), MPL-2.0 §3.2).
+- **Upstream files touched (`PS5:`, behind `__PROSPERO__`):** `TitleList.{h,cpp}`, `ActiveSettings.cpp`.
+- **Verified.** `ps5/tests/run-host-tests.sh` passes (mapper 256 checks, fiber 28, write policy 23,
+  clock, settings, init drift). The PC preview runs (`settings-debug-restart.png` added; 0 settings
+  writes while browsing, 1 after leaving; 0 heap allocations in steady frames). PS5: the libraries were
+  rebuilt (the new stamps), and the title built, linked (`eboot.bin` 39,627,717 bytes) and packaged;
+  the ELF has the new wraps and no `exit` import. `PS5_RELEASE=1 ps5/tools/build.sh` from the committed
+  tree is run after this entry is committed (its identity goes in the next entry that records a run).
+- **Left for round 2.**
+  - Every fix here is unproven on a console (TESTING §5.1a still open), the core's shutdown at exit
+    (`CafeSystem::Shutdown` headless) above all.
+  - A hint the layer will not give marks the whole span asked for as held (the layer does not say how
+    much is held): a little space is lost per collision, and found again when no gap is left.
+  - `fputc`/`putc_unlocked` count with an `fstat` per call on a descriptor `open`/`fopen` did not note.
+  - The platform-layer gaps of the M2 entry remain (no bulk commit; the decommit re-protect; the layer's
+    placement avoids only the first GPU window); the Vulkan `dlopen` path is M3's; `icon0.png` is still
+    the placeholder until the owner's art is there.
+
+## 2026-12-21 — M2: platform layer and the core started headless (built only)
+
+- **Upstream check.** Cemu `main` is still `2a7f632d` (the `deps.lock` pin): nothing to merge.
+- **What.** I replaced M1's stand-ins and started Cemu's core without a window:
+  - memory: `memory/GuestMapper` under `MemMapperPS5`.
+    Reservations go from 64 GiB up, outside both GPU windows and below 1 TiB. A per-page table corrects
+    the layer's re-protect of a partly decommitted 64 KiB unit. Executable memory comes from
+    `ps5_exec_allocate`;
+  - fibers: an assembly switch (`fiber/FiberContext`). Stacks are 2 MiB of direct memory above a
+    reserved guard unit, and the fiber threads have their own signal stacks;
+  - clocks: Crux2's TSC clock (`sys/clock`), with `clock_gettime` wrapped for the whole title.
+    `HighResolutionTimer` counts nanoseconds from it. `PPCTimer` takes the kernel's reported rate;
+  - MXCSR: a guest core sets FTZ and clears DAZ, as on the PC. Debug > Denormals Are Zero is the A/B
+    switch;
+  - paths: `/data/cemu` (`config/`, `cache/`, `mlc01/`, `games/` as the default game folder; `keys.txt`
+    is supplied by the user). The title folder is Cemu's data path, and umask is 0;
+  - write policy: the bytes written to storage are counted by writer through link wraps and logged at
+    exit. The boot log is no longer written at every exit. It is written only when Debug > Boot Log is
+    Always, a test run asks for it, the start or self-test fails, or the title crashes;
+  - log sink: Cemu's `cemuLog` lines go into the boot log (`cemu:`). There is no `log.txt`;
+  - `frontend/Init.cpp` follows `CemuApp::OnInit` and `CemuCommonInit` step by step, through
+    `CafeSystem::Initialize`, the title list (from `games/` and mlc01) and the save list.
+    `check-init-drift.py` checks the order;
+  - the launcher's settings are a child of Cemu's config in `settings.xml`. The boot's launcher check now
+    gets `CemuLibrary`'s real rows;
+  - Debug settings (Cemu's style): Boot Log, Platform Self-Test, Denormals Are Zero. `ps5/tools/run.sh
+    --setting testing.selftest=platform` asks for the same switch for one run (`test-run.txt`, which the
+    title deletes after reading it).
+- **Upstream files touched (`PS5:`, behind `__PROSPERO__`):** `HighResolutionTimer.cpp`, `PPCTimer.cpp`,
+  `coreinit_Thread.cpp`, `CemuLogging.cpp`, and `src/util/CMakeLists.txt` (sources).
+- **Verified.** `ps5/tests/run-host-tests.sh` on Linux passes. It covers clock (10 cases, TSan for
+  threads), mapper (117 checks), fiber (10⁶ switches, about 15 ns a switch on this PC; 26 checks), write
+  policy, the settings inventory (7 settings) and init drift. The PC preview still runs (0 settings
+  writes while browsing, 0 heap allocations in steady frames). PS5: built, linked and packaged. Nothing
+  was run on a console, so the M2 console acceptance (TESTING §5.1a) is open.
+- **Not done.** The ImGui bump to 1.93.1 (the newest tag). Since 1.91.4 `ImTextureID` is `ImU64` by
+  default, which clashes with Cemu's own `using ImTextureID = void*` in `Renderer.h`. Since 1.92 fonts
+  and textures go through the new texture system, which Cemu's three backends (`src/imgui/`) predate.
+  Upstream Cemu is still on 1.89.5, and the bump would touch about 17 upstream files and every later
+  merge. It needs its own task, with the display (M3) there to test it.
+- **Platform-layer gaps found (for the PS5_PayloadSDK fork):**
+  - there is no bulk commit: MEM2 (1 GiB) is 16,384 unit commits;
+  - `ps5_vrange_decommit` re-protects a partly covered unit's decommitted pages with the unit's last
+    protection, not "no access";
+  - the placement avoids only the first GPU window;
+  - there is no write-accounting hook;
+  - the stand-ins in `sys/compat.cpp` (`timegm`, `pipe2`, `sendmmsg`, `recvmmsg`, `pathconf`) remain.
+
+## 2026-12-21 — F-M1: the launcher's main interface
+
+- **What.** A controller-driven launcher in `src/platform/ps5/ui/` (Home grid 6x2 with info panel, Library
+  list, Settings > Interface, About, Game Information, context and main menus, DualSense hint bar), drawn
+  only into ImGui draw lists. Cemu's ImGui 1.89.5 is used as pinned (the bump stays with M2). Font: Nunito,
+  pinned in `deps.lock` (`NUNITO_COMMIT`), static instances made by `ps5/tools/make-fonts.sh`; Lato is the
+  fallback. The logo is the owner's image, scaled only. See `FRONTEND.md`.
+- **Console side.** `CemuPS5Ui` is linked into the title; `frontend/CemuLibrary` (rows and artwork from
+  `CafeTitleList`) is compiled and linked, and runs from M2. The boot now sets the launcher up from
+  `resources/` and draws 120 frames into draw lists nobody shows. It logs `launcher:` lines and writes
+  nothing. `package.sh` adds `resources/fonts/` and `resources/ui/cemu-ps5-logo.png`; `components.json`
+  adds Nunito and Lato.
+- **Verified.** PC preview (`ps5/tests/ui-preview/`, software rasteriser, made-up titles): every screen
+  drawn, 0 settings writes while browsing, 0 heap allocations in 2000 steady frames, 0.05 ms a frame of UI
+  code. PS5: `ps5/tools/build.sh` builds, links (`eboot.bin` 39,561,109 bytes) and packages. Not run on the
+  console. Play is shown disabled (games start at F-M4/M6).
+
+## 2026-12-21 — RADV on Mesa nightly; frontend audit; logo
+
+- **Driver.** PS5_Mesa main's two newest commits (`0a89f373`, `25771336`, Mihawk, 2026-12-18: GC 10.1.3
+  NGG/compute-GS faults, refused pipelines on upload failure, GS scratch in VRAM) ported onto the driver
+  series (`fb7307639eb9`), then upstream Mesa main `116fd763a9c3` (freedesktop.org, 2026-12-20) merged in:
+  `f2093550c272`, Mesa 27.0.0-devel. 21 files conflicted; every PS5 behaviour was kept on upstream's new
+  code; five judgement calls are marked `/* PS5 merge 2026-12-21 */` (gfx preamble compiled out on PS5; a
+  compute pipeline without a binary fails as out of device memory; shader-object keys carry upstream's new
+  depth/stencil/sample state; sparse address space = min(upstream, PS5 cap); render-pass resume skip
+  combined with the PS5 compute split). Release and debug archives build. `ps5/patches/` reproduces
+  PS5_Mesa and PS5_Vulkan from their GitHub bases (tree hashes checked).
+- **Title.** Relinked against that archive: `eboot.bin` 39,223,223 bytes, RADV `f2093550c272`. The new
+  driver imports `isatty` (platform layer) and `pathconf` (`sys/compat.cpp`); both are bound.
+- **Status.** Build verified only. **The first console run of this driver is a cold shader cache start**
+  (Crux2's `mesa-27/HOLD` records a GPU hang on a cold-cache start after an earlier Mesa refresh).
+- **Frontend.** Audit `research/07-frontend-audit.md`: Dear ImGui inside Cemu's renderer (Q4 decided), one
+  renderer at a time (ARCHITECTURE §4.6 revised), library from `CafeTitleList`/`meta.xml`/the game's own
+  `meta/iconTex.tga`; no genre or description (Cemu has none). The logo art is `ps5/art/cemu-ps5-logo.png`,
+  used as supplied.
+
+## 2026-12-21 — M1: the title builds, links and packages (not run)
+
+**What was built.** `ps5/tools/build.sh` makes `dist/PPSA99250/` from this tree: a signed `eboot.bin`
+(38,726,087 bytes; `ps5-native-tool self --inspect`: integrity valid), `sce_sys/param.json` (PPSA99250,
+"Cemu"), a **placeholder** `sce_sys/icon0.png` (gradient and "CE", until the owner's art is in
+`ps5/sce_sys/icon0.png`), `sce_module/libc.prx` (checked against PS5_Vulkan's manifest),
+`build-identity.txt`, `LEGAL.txt`, `NOTICE.txt` and `licenses/` (22 parts, 25 files; the release check
+passes). The whole core is linked (every Cemu archive, RADV whole, the libraries); M1's `main` logs the
+build identity, the pins, the platform state and the MXCSR of the main and of a new thread, hides the
+splash, forces the interpreter, and exits through `sceSystemServiceLoadExec("exit")`. The core is not
+started (its init is linked and its address logged; M2 runs it).
+
+**Pins** (`ps5/deps.lock`): Cemu `2a7f632d`; payload SDK `88d6e41e`; PS5_Vulkan `cffc8db7` (local branch
+`cemu-ps5`); PS5_Mesa `fb7307639eb9` (local branch `cemu-ps5-gs`: `c9a92597` with PS5_Mesa main's
+`0a89f373` and `25771336`), RADV archive sha256 `5a11fb1f…`; zstd 1.6.0, fmt 12.2.1, pugixml 1.16, glm 1.0.3,
+libpng 1.6.59, glslang 16.7.0, Boost 1.93.0, OpenSSL 3.6.5 (4.x exists; the 3 series kept), curl 8.24.0.
+**zlib is held at 1.3.1**: the RADV archive is linked whole and carries Mesa's zlib 1.3.1 subproject, so
+the title's headers are built at that release and its own `libz.a` is not linked (1.4 when PS5_Mesa's
+wrap moves).
+
+**How the link is made.** PS5_Vulkan's `tools/radv-link.sh` recipe, with `ps5/link/cemu-title.ld`
+(`__executable_start`, `__bss_start`, `__bss_end`). LLD 18 (the host's) works: `--no-dynamic-linker`
+leaves weak references nothing defines (Mesa's dispatch tables, zstd's trace hooks, `_ZTH*`) null
+instead of importing them (Crux2's link does the same; `-z nodynamic-undefined-weak` is passed for newer
+LLD and LLD 18 warns about it). No LTO on PS5, so the archives hold objects whose TLS can be checked:
+every archive has emulated TLS only (no `.tdata`/`.tbss`, no `__tls_get_addr`). The link refuses an
+import only libkernel_sys's or libScePosixForWebKit's stub defines (none left).
+
+**Libc gaps found** (link errors, or imports no module a title loads exports):
+- bound to the platform layer's existing `ps5_` functions, which the recipe leaves unbound:
+  `gethostbyaddr`, `if_nametoindex` (Cemu nsysnet, curl), plus the rest of `ps5platform/libc.h` the SDK
+  pin has (`getcwd`, `realpath`, `sysconf`, the affinity calls, `statfs`, `umask`, `pthread_exit`, …);
+- title stand-ins in `src/platform/ps5/sys/compat.cpp`, **to move to the platform layer**: `timegm`
+  (Cemu CafeSystem), `pipe2` (curl), `sendmmsg`/`recvmmsg` (OpenSSL datagram BIO), `pathconf` (libc++
+  `std::filesystem`); each is built on functions the SDK's libkernel stub exports;
+- `fnmatch` (curl): curl is built with its own matcher (`HAVE_FNMATCH=OFF`);
+- from Cemu's PC frontend: `requireConsole` and `g_isGPUInitFinished` (`frontend/Globals.cpp`).
+
+**Upstream files touched** (each change marked `PS5:`, the PS5 test before any BSD test): `CMakeLists.txt`,
+`src/CMakeLists.txt`, `src/Common/CMakeLists.txt`, `src/util/CMakeLists.txt`, `src/Common/platform.h`,
+`src/Common/precompiled.h`, `src/Common/GLInclude/GLInclude.h`, `src/Common/GLInclude/glFunctions.h`,
+`src/Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h`, `VulkanRenderer.h`, `VulkanRenderer.cpp`,
+`src/gui/interface/WindowSystem.h`, `src/util/helpers/helpers.cpp`; new `CMakePresets.json`.
+
+**Verified.**
+- Build verified (PS5): `cmake --preset ps5-release` configures with no X11/GTK lookup; all 367 objects
+  compile; `link-title.sh` links and signs; `package.sh` and the release check pass
+  (the build logs are kept outside the tree).
+- Build verified (PC, partly): with host packages and no vcpkg, `ENABLE_WXWIDGETS=OFF` and SDL, cubeb,
+  Discord, HID, Bluetooth, Wayland, gamemode and libusb off, every core library compiles (443 objects:
+  CemuCafe, CemuCommon, CemuUtil, CemuConfig, CemuAudio, CemuInput, CemuComponents, CemuResource,
+  imguiImpl, with the Xlib/OpenGL paths the guards keep).
+- **Not verified:** the `pc-release` preset (vcpkg is not set up here, and no wxWidgets 3.3); the PC
+  executable (`CemuBin` cannot link without wxWidgets, as upstream; the host's glslang package also lacks
+  SPIRV-Tools' link order). **Nothing is Runtime verified or Hardware verified: the title has not been run
+  on a console.**
+
+**Open.** `FiberPS5` is a placeholder that stops the title with a log line; `MemMapperPS5` reserves and
+commits but refuses executable memory; the core is not started (M2). Libzip and RapidJSON are not
+cross-built (only the wxWidgets GUI uses them). The display (the `VK_KHR_display` surface) is M3.
+
+## 2026-12-21 — Title ID chosen, M1 started
+
+- Q1 answered: title ID **`PPSA99250`**. It was checked unused in ProsperoStore's catalog (327 IDs) and
+  RecompStore's catalog (338 IDs, updated 2026-12-09), and against the owner's titles.
+- Pins re-checked: upstream Cemu `main` is still `2a7f632d`; the six forks are unchanged since 2026-12-20.
+  The port follows upstream's nightly line (`main`), not tagged releases.
+- M1 (native PS5 build) started.
+
+## 2026-12-20 — M0 research phase complete
+
+**What was done**
+
+- Five research reports in `research/`:
+  1. audit of the owner's PS5 projects;
+  2. upstream Cemu architecture;
+  3. fork investigation;
+  4. Vulkan/RADV feasibility;
+  5. PPC JIT feasibility.
+- Architect's review, spot-checked against the source trees:
+  - `ms_abi` was re-tested on `x86_64-sie-ps5` and is rejected;
+  - the MXCSR code and the console default were checked;
+  - the exec-memory APIs were checked at their call sites;
+  - the Mesa series bases were checked;
+  - the libretro lifetime commits and upstream state-reset commits were checked;
+  - ZArchive's licence is MIT-0;
+  - the imgui submodule is 1.89.5 WIP;
+  - the MPL files carry no "Incompatible With Secondary Licenses" notice.
+- Produced `FEASIBILITY.md`, `ARCHITECTURE.md`, `ROADMAP.md`, `RISKS.md`, `TESTING.md`, `OPEN-QUESTIONS.md`
+  and this file. No code, no build, no console run.
+
+**Verdict:** feasible. Start from upstream `main` in a fork that keeps its history. PS5 code goes in
+`src/platform/ps5` and `ps5/`, with about 25–30 guarded upstream files.
+
+**Decisions taken (details in FEASIBILITY/ARCHITECTURE):**
+
+- MXCSR: PC parity. IEEE on host threads; FTZ on and DAZ off on guest cores; A/B test setting.
+- Exec memory: `ps5_exec_allocate` only, with no HEN JIT path.
+- Mesa base: PS5_Mesa `25771336` plus the PSSwanStation/PSFlycast 0001-0020 series, then a newest-main
+  refresh. Every new pin is gated on a cold-cache start.
+- In-process multi-title with libretro's lifetime fixes, rather than an app restart per game.
+- ImGui frontend (pending Q4).
+- GamePad: upstream swap mode by default; composite layouts opt-in.
+- Interpreter before JIT (M4a/M4b).
+
+**Pins recorded (2026-12-20)**
+
+| Item | Revision | Date | Source |
+|---|---|---|---|
+| Cemu upstream `main` | `2a7f632d26fb1e3d02a07d6a8055c1bb2a391c13` (`v2.6-438`) | 2026-12-17 | `git ls-remote` 2026-12-20 |
+| PS5_PayloadSDK `main` | `88d6e41ec7ee7e76d871ff14cd78b5cc4c8e5989` | 2026-11-17 | `git ls-remote`/fetch |
+| PS5_Vulkan `main` | `7f492b4c6f67a4e8c8c67a4272cfeef22abea9cc` | 2026-11-10 | same |
+| PS5_Mesa `main` | `25771336e69cad54f8d8a6dacdfa198fd00cf9a9` (2 GS fixes over `75238ae4`) | 2026-12-18 | same |
+| Mesa PS5 series | PSSwanStation `ps5/patches/PS5_Mesa/0001-0020`, `BASE 75238ae4db32` → `c9a92597421d`; PSFlycast `EXPECTED_TREE cb09c334` | 2026-12-15/16 | local checkouts |
+| PS5_VulkanTemplate `main` | `91179df760df1e6c6f2d4d172bc435319d79ff3c` | 2026-10-10 | fetch (PSWin names `b577e950`: Q13) |
+| Upstream Mesa `main` | not reachable from the sandbox | — | UNKNOWN |
+| Cemu submodules | imgui `f65bcf48` (1.89.5 WIP), ZArchive `d2c71773` (MIT-0), Vulkan-Headers `01393c3`; glslang vcpkg 15.1.0 | — | `git submodule status`, `vcpkg.json` |
+| Forks | Cemu-nx `b8c55be8`; cemu-libretro `fb16de3f`; SSimco android `7c2324ed` | — | remotes |
+
+**Next step:** M1 (native PS5 build), task 1 onward in `ROADMAP.md`. First, the owner answers Q1 (title ID)
+and Q4 (UI toolkit). M1 can start with a placeholder ID.

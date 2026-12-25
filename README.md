@@ -1,4 +1,7 @@
-# **Cemu - Wii U emulator**
+# **Cemu-PS5 - Wii U emulator**
+
+<img width="1728" height="576" alt="watermarked_img_9705545574790786659" src="https://github.com/user-attachments/assets/26795395-49be-432e-a68c-b02faa5dd9b6" />
+
 
 [![Build Process](https://github.com/cemu-project/Cemu/actions/workflows/build.yml/badge.svg)](https://github.com/cemu-project/Cemu/actions/workflows/build.yml)
 [![Discord](https://img.shields.io/discord/286429969104764928?label=Cemu&logo=discord&logoColor=FFFFFF)](https://discord.gg/5psYsup)
