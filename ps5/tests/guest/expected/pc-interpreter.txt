@@ -1,0 +1,91 @@
+# cemu-guest-test expected results: PC Cemu (upstream 2a7f632d, the pc-core preset, Linux x86-64), Single-core interpreter, clock=10
+# from ps5/tests/guest/build/cemu-guest-test.rpx sha256 ccb581b906fcde3c65ef398551a422c14e1b16f9c10f3d36386549447021e909 (devkitPPC r51, wut v1.9.2)
+# identical in Single-core recompiler and Multi-core recompiler, and with the pc-ps5abi preset in all three
+# end checks 25 failed 0 checksum 830e6fe893cae4df
+sum int-arith 622b64d5fd4ee598 (77520 results)
+sum int-carry b6e0e4939214080d (71904 results)
+sum int-logic fabc953b1f7896e6 (92448 results)
+sum int-shift 52e7ca9064f9a7e0 (97584 results)
+sum int-compare d28303370431d295 (1056 results)
+sum int-divedge 20d3227ec1c7bf3f (84 results)
+sum int-memory c6897766a4b43e72 (68 results)
+sum int-c 599971bfd943eba6 (76 results)
+sum fp-double c1f05b222bea35d9 (24700 results)
+sum fp-single 1611e5b0e2f124bc (17100 results)
+sum fp-wide 419aa5397370a4ed (8100 results)
+sum fp-estimate 12a8bb4e98146f9d (3800 results)
+sum fp-convert c4943fc5e59d52dd (3800 results)
+sum fp-compare 9559d1f9a221a8fe (900 results)
+sum fp-c 799558ba41d83e55 (1217 results)
+sum ps-arith ce0149639470901e (87800 results)
+sum ps-compare cd80d85883f2c67d (656 results)
+sum ps-quant c3e4743c3473dd14 (16000 results)
+probe den-dadd 0010000000000000
+probe den-dsub 0000000000000000
+probe den-dmul 0000000000000000
+probe den-dmul-in 0020000000000000
+probe den-ddiv 0000000000000000
+probe den-dmadd 0000000000000000
+probe den-sadd 3810000000000000
+probe den-smul 0000000000000000
+probe den-smul-in 3820000000000000
+probe den-smul-tiny 0000000000000000
+probe frsp-den 0000000000000000
+probe frsp-half 0000000000000000
+probe frsp-dden 0000000000000000
+probe frsp-big 7ff0000000000000
+probe stfs-den 00400000
+probe stfs-dden 00400000
+probe stfs-big 7f800000
+probe lfs-den 3800000000000000
+probe lfs-snan 7ff0000020000000
+probe rn-near-add 3ff0000000000001
+probe rn-near-mul 3ff0000000000000
+probe rn-near-adds 3ff0000000000000
+probe rn-near-frsp bfd5555560000000
+probe rn-near-fctiw 00000002
+probe rn-near-fctiw-neg fffffffe
+probe rn-zero-add 3ff0000000000001
+probe rn-zero-mul 3ff0000000000000
+probe rn-zero-adds 3ff0000000000000
+probe rn-zero-frsp bfd5555560000000
+probe rn-zero-fctiw 00000002
+probe rn-zero-fctiw-neg fffffffe
+probe rn-up-add 3ff0000000000001
+probe rn-up-mul 3ff0000000000000
+probe rn-up-adds 3ff0000000000000
+probe rn-up-frsp bfd5555560000000
+probe rn-up-fctiw 00000002
+probe rn-up-fctiw-neg fffffffe
+probe rn-down-add 3ff0000000000001
+probe rn-down-mul 3ff0000000000000
+probe rn-down-adds 3ff0000000000000
+probe rn-down-frsp bfd5555560000000
+probe rn-down-fctiw 00000002
+probe rn-down-fctiw-neg fffffffe
+probe nan-qadd 7ff8000000001234
+probe nan-sadd 7ffc000000005678
+probe nan-both 7ffc000000005678
+probe nan-gen fff8000000000000
+probe nan-zdiv fff8000000000000
+probe nan-frsp 7ff8000000000000
+probe nan-frsp-s 7ffc000000000000
+probe nan-stfs 7fc00000
+probe nan-stfs-s 7fa00000
+probe nan-fadds 7ff8000000000000
+probe zero-sub 0000000000000000
+probe zero-negadd 8000000000000000
+probe zero-mul 8000000000000000
+probe zero-madd 0000000000000000
+probe zero-frsp 8000000000000000
+probe mffs-plain 01004004
+probe mffs-inexact 01004004
+value pingpong-main-core-count 20000
+value pingpong-main-core-hash 3016201745
+value pingpong-other-core-count 20000
+value pingpong-other-core-hash 3016201745
+value mutex-threads 4
+value mutex-count 400000
+value join-sum 10028
+sum thread-cond efd3cd61aa5f8e87 (2000 results)
+value core-main 1

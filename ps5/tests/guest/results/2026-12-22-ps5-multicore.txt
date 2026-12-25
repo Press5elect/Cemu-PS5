@@ -1,0 +1,92 @@
+# cemu-guest-test on the PlayStation 5: build 1c0c888b, 2026-12-22, Multi-core recompiler ("compiled=1"), from the boot log's "cpu test: result" lines
+# exited in 27.1 s; 25 checks passed, 0 failed; checksum 1062cf24dcee23ac; clock drift -0.8 ppm over 10.0 s
+# 83 of 87 the same as expected/pc-recompiler.txt. The four that differ (den-dmadd, fp-double, fp-single, fp-wide) are the
+# interpreter's multiply-adds, fused by the compiler (-march=znver2). A PC build with the same flags gives all 87 of these,
+# and with -ffp-contract=off all 87 of the expected ones; the console build has that flag from the next commit on.
+sum int-arith ee6668ab55dfe9a9 (77520 results)
+sum int-carry d6b8685180f44351 (71904 results)
+sum int-logic fabc953b1f7896e6 (92448 results)
+sum int-shift 0890adb74fcea444 (97584 results)
+sum int-compare d28303370431d295 (1056 results)
+sum int-divedge ed2b371c2f0c9fbf (84 results)
+sum int-memory c6897766a4b43e72 (68 results)
+sum int-c 599971bfd943eba6 (76 results)
+sum fp-double c515163653567c7b (24700 results)
+sum fp-single 4fc12c474ff9f69c (17100 results)
+sum fp-wide d9eb7afa1725b7f4 (8100 results)
+sum fp-estimate ea50f43710a6448e (3800 results)
+sum fp-convert 89cd6acd2c29e681 (3800 results)
+sum fp-compare 9559d1f9a221a8fe (900 results)
+sum fp-c 799558ba41d83e55 (1217 results)
+sum ps-arith 4cfc9bd371942271 (87800 results)
+sum ps-compare cd80d85883f2c67d (656 results)
+sum ps-quant c3e4743c3473dd14 (16000 results)
+probe den-dadd 0010000000000000
+probe den-dsub 0000000000000000
+probe den-dmul 0000000000000000
+probe den-dmul-in 0020000000000000
+probe den-ddiv 0000000000000000
+probe den-dmadd 0010000000000000
+probe den-sadd 3810000000000000
+probe den-smul 0000000000000000
+probe den-smul-in 3820000000000000
+probe den-smul-tiny 0000000000000000
+probe frsp-den 0000000000000000
+probe frsp-half 0000000000000000
+probe frsp-dden 0000000000000000
+probe frsp-big 7ff0000000000000
+probe stfs-den 00400000
+probe stfs-dden 00400000
+probe stfs-big 7f800000
+probe lfs-den 3800000000000000
+probe lfs-snan 7ff0000020000000
+probe rn-near-add 3ff0000000000001
+probe rn-near-mul 3ff0000000000000
+probe rn-near-adds 3ff0000000000000
+probe rn-near-frsp bfd5555560000000
+probe rn-near-fctiw 00000002
+probe rn-near-fctiw-neg fffffffe
+probe rn-zero-add 3ff0000000000001
+probe rn-zero-mul 3ff0000000000000
+probe rn-zero-adds 3ff0000000000000
+probe rn-zero-frsp bfd5555560000000
+probe rn-zero-fctiw 00000002
+probe rn-zero-fctiw-neg fffffffe
+probe rn-up-add 3ff0000000000001
+probe rn-up-mul 3ff0000000000000
+probe rn-up-adds 3ff0000000000000
+probe rn-up-frsp bfd5555560000000
+probe rn-up-fctiw 00000002
+probe rn-up-fctiw-neg fffffffe
+probe rn-down-add 3ff0000000000001
+probe rn-down-mul 3ff0000000000000
+probe rn-down-adds 3ff0000000000000
+probe rn-down-frsp bfd5555560000000
+probe rn-down-fctiw 00000002
+probe rn-down-fctiw-neg fffffffe
+probe nan-qadd 7ff8000000001234
+probe nan-sadd 7ffc000000005678
+probe nan-both 7ffc000000005678
+probe nan-gen fff8000000000000
+probe nan-zdiv fff8000000000000
+probe nan-frsp 7ff8000000000000
+probe nan-frsp-s 7ffc000000000000
+probe nan-stfs 7fc00000
+probe nan-stfs-s 7fa00000
+probe nan-fadds 7ff8000000000000
+probe zero-sub 0000000000000000
+probe zero-negadd 8000000000000000
+probe zero-mul 8000000000000000
+probe zero-madd 0000000000000000
+probe zero-frsp 8000000000000000
+probe mffs-plain 01004004
+probe mffs-inexact 01004004
+value pingpong-main-core-count 20000
+value pingpong-main-core-hash 3016201745
+value pingpong-other-core-count 20000
+value pingpong-other-core-hash 3016201745
+value mutex-threads 4
+value mutex-count 400000
+value join-sum 10028
+sum thread-cond efd3cd61aa5f8e87 (2000 results)
+value core-main 1

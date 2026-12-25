@@ -1,0 +1,34 @@
+# Cemu-PS5 graphics test: the 3d scene ten times in one process (RISKS R14), pc-core preset
+# 2026-12-21, Linux x86-64, Mesa 25.2.8 lavapipe; cemu-gfx-test.rpx sha256 b975436593de8973858309d61854c43adb879998093dc2971b641a8c1057cac4
+# command: VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json build/pc-core/guest-test-host/cemu-guest-host --rpx cemu-gfx-test.rpx --mode multicore --args "scene=3d frames=90" --capture 60 --capture-out cycles.ppm --cycles 10 --work cemu-cycles --timeout 120
+# the driver's own lines, as it printed them (the program's path shortened to its name):
+cemu-guest-host: Vulkan renderer on llvmpipe (LLVM 20.1.2, 256 bits)
+cemu-guest-host: run 1: cemu-gfx-test.rpx, mode multicore (Multi-core recompiler), exited, 5.0 s; TV picture 60 of 90 written to cycles.ppm (1280x720); renderer deleted
+cemu-guest-host: run 1: picture is run 1's; resident memory 268 MiB (+0 MiB since run 1, +250 MiB since the start)
+cemu-guest-host: Vulkan renderer on llvmpipe (LLVM 20.1.2, 256 bits)
+cemu-guest-host: run 2: cemu-gfx-test.rpx, mode multicore (Multi-core recompiler), exited, 1.9 s; TV picture 60 of 90 written to cycles.2.ppm (1280x720); renderer deleted
+cemu-guest-host: run 2: picture is run 1's; resident memory 288 MiB (+20 MiB since run 1, +270 MiB since the start)
+cemu-guest-host: Vulkan renderer on llvmpipe (LLVM 20.1.2, 256 bits)
+cemu-guest-host: run 3: cemu-gfx-test.rpx, mode multicore (Multi-core recompiler), exited, 1.9 s; TV picture 60 of 90 written to cycles.3.ppm (1280x720); renderer deleted
+cemu-guest-host: run 3: picture is run 1's; resident memory 295 MiB (+26 MiB since run 1, +277 MiB since the start)
+cemu-guest-host: Vulkan renderer on llvmpipe (LLVM 20.1.2, 256 bits)
+cemu-guest-host: run 4: cemu-gfx-test.rpx, mode multicore (Multi-core recompiler), exited, 1.9 s; TV picture 60 of 90 written to cycles.4.ppm (1280x720); renderer deleted
+cemu-guest-host: run 4: picture is run 1's; resident memory 302 MiB (+33 MiB since run 1, +284 MiB since the start)
+cemu-guest-host: Vulkan renderer on llvmpipe (LLVM 20.1.2, 256 bits)
+cemu-guest-host: run 5: cemu-gfx-test.rpx, mode multicore (Multi-core recompiler), exited, 2.1 s; TV picture 60 of 90 written to cycles.5.ppm (1280x720); renderer deleted
+cemu-guest-host: run 5: picture is run 1's; resident memory 312 MiB (+44 MiB since run 1, +294 MiB since the start)
+cemu-guest-host: Vulkan renderer on llvmpipe (LLVM 20.1.2, 256 bits)
+cemu-guest-host: run 6: cemu-gfx-test.rpx, mode multicore (Multi-core recompiler), exited, 2.2 s; TV picture 60 of 90 written to cycles.6.ppm (1280x720); renderer deleted
+cemu-guest-host: run 6: picture is run 1's; resident memory 316 MiB (+48 MiB since run 1, +299 MiB since the start)
+cemu-guest-host: Vulkan renderer on llvmpipe (LLVM 20.1.2, 256 bits)
+cemu-guest-host: run 7: cemu-gfx-test.rpx, mode multicore (Multi-core recompiler), exited, 1.9 s; TV picture 60 of 90 written to cycles.7.ppm (1280x720); renderer deleted
+cemu-guest-host: run 7: picture is run 1's; resident memory 320 MiB (+52 MiB since run 1, +302 MiB since the start)
+cemu-guest-host: Vulkan renderer on llvmpipe (LLVM 20.1.2, 256 bits)
+cemu-guest-host: run 8: cemu-gfx-test.rpx, mode multicore (Multi-core recompiler), exited, 1.9 s; TV picture 60 of 90 written to cycles.8.ppm (1280x720); renderer deleted
+cemu-guest-host: run 8: picture is run 1's; resident memory 318 MiB (+50 MiB since run 1, +300 MiB since the start)
+cemu-guest-host: Vulkan renderer on llvmpipe (LLVM 20.1.2, 256 bits)
+cemu-guest-host: run 9: cemu-gfx-test.rpx, mode multicore (Multi-core recompiler), exited, 1.9 s; TV picture 60 of 90 written to cycles.9.ppm (1280x720); renderer deleted
+cemu-guest-host: run 9: picture is run 1's; resident memory 325 MiB (+57 MiB since run 1, +308 MiB since the start)
+cemu-guest-host: Vulkan renderer on llvmpipe (LLVM 20.1.2, 256 bits)
+cemu-guest-host: run 10: cemu-gfx-test.rpx, mode multicore (Multi-core recompiler), exited, 1.9 s; TV picture 60 of 90 written to cycles.10.ppm (1280x720); renderer deleted
+cemu-guest-host: run 10: picture is run 1's; resident memory 328 MiB (+60 MiB since run 1, +311 MiB since the start)

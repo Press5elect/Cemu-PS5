@@ -1,0 +1,1 @@
+Mesa 25.2.8-0ubuntu0.24.04.5 (lavapipe: llvmpipe, LLVM 20.1.2, 256 bits; Ubuntu 24.04, x86-64)

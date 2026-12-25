@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Press5elect
+# Cemu-PS5 - a graphic pack for the host tests (run-gfx-test.py, between_games), for every title: a size chosen by
+# a preset, a code patch in a code cave (patch_size.asm), an output shader that swaps red and blue (output.glsl) and a
+# replaced file (content/): what every title of a process must be given anew.
+[Definition]
+titleIds = *
+name = Size and Patch
+path = "Cemu-PS5 Tests/Graphics/Size and Patch"
+description = Renders the 1280x720 TV picture at the size chosen. Used by the host tests.
+version = 7
+default = true
+
+[Default]
+$width = 1280
+$height = 720
+
+[Preset]
+name = 2560x1440
+$width = 2560
+$height = 1440
+
+[Preset]
+name = 1920x1080
+$width = 1920
+$height = 1080
+
+[TextureRedefine]
+width = 1280
+height = 720
+formats = 0x01a,0x41a
+overwriteWidth = $width
+overwriteHeight = $height

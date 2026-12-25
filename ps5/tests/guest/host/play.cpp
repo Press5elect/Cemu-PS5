@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Press5elect
+// Additional term (GPL-3.0 section 7(b)): keep the attribution "Cemu-PS5 by Press5elect"; see ps5/notices/NOTICE.
+//
+// Cemu-PS5 - cemu-guest-host --play SECONDS: the first base title of --games, played as the console's game session
+// plays it (the renderer after the preparation, the compiled CPU mode), with Phone GamePad when --phone gives a key.
+// --pause-at MS --pause-for MS pauses it as the In-Game Menu does, counted from the measurement's start ("play: paused", "play: resumed").
+// The first 4 s are not measured. Printed at the end (ps5/tests/phone/run-phone-performance.py reads them):
+//   play: MEASURE seconds S cpu C      the measured time and the process's CPU time in it, in seconds
+//   play: perf: ...                    the boot log's own frame rate and frame times (diag/PerfStats.h)
+// --loading-out PREFIX: the loading screen, as the TV was given it before the title's first picture: PREFIX-1.png and on.
+//   phone: ...                         the boot log's own line on the phone (phone/PhoneGamePad.cpp)
+
+#include "play.h"
+
+#include "diag/PerfStats.h"
+#include "frontend/GuestRun.h"
+#include "frontend/InputSetup.h"
+#include "frontend/LoadingScreen.h"
+#include "phone/PhoneGamePad.h"
+#include "ui/Image.h"
+#include "vfs/ps5_vfs.h"
+#include "vulkan/RendererAccess.h"
+
+#include "Cafe/CafeSystem.h"
+#include "Cafe/HW/Latte/Core/Latte.h"
+#include "Cafe/HW/Latte/Core/LatteOverlay.h"
+#include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
+#include "Cafe/HW/Latte/Renderer/Vulkan/VulkanRenderer.h"
+#include "Cemu/Logging/CemuLogging.h"
+#include "WindowSystem.h"
+#include "config/CemuConfig.h"
+
+#include <sys/resource.h>
+#include <unistd.h>
+
+extern bool (*g_ps5GpuPausedHook)(); // LatteTiming.cpp
+extern void (*g_ps5TvPresentHook)(bool drawn); // VulkanRenderer.cpp
+extern int g_hostOutputWidth, g_hostOutputHeight; // HostWindowSystem.cpp
+
+namespace ps5::play
+{
+	bool Mount(const std::string& url)
+	{
+		return (url.starts_with("nfs://") ? ps5vfs_mount_nfs("net", url.c_str()) : ps5vfs_mount_smb("net", url.c_str())) == 0;
+	}
+
+	namespace
+	{
+		double CpuSeconds()
+		{
+			rusage use{};
+			getrusage(RUSAGE_SELF, &use);
+			return use.ru_utime.tv_sec + use.ru_stime.tv_sec + (use.ru_utime.tv_usec + use.ru_stime.tv_usec) / 1e6;
+		}
+	}
+
+	namespace
+	{
+		std::string s_loadingOut;
+		unsigned s_loadingShown = 0;
+		bool s_loadingPending = false; // copied at one present, read at the next
+
+		void OnLoadingPresent(bool)
+		{
+			VulkanRenderer* vk = VulkanRenderer::GetInstance();
+			if (!vk)
+				return;
+			if (s_loadingPending)
+			{
+				ui::Image image;
+				const std::string path = fmt::format("{}-{}.png", s_loadingOut, ++s_loadingShown);
+				const bool ok = CemuPS5RendererAccess::ReadCapture(*vk, image) && ui::WritePngFile(path, image);
+				CemuPS5RendererAccess::ReleaseCapture(*vk);
+				std::printf("play: loading screen %u %s\n", s_loadingShown, ok ? "written" : "NOT written");
+				std::fflush(stdout);
+			}
+			s_loadingPending = LatteGPUState.frameCounter == 0 && s_loadingShown < 40 && CemuPS5RendererAccess::CaptureFrame(*vk);
+		}
+	}
+
+	int Run(uint64_t titleId, unsigned seconds, const std::string& phoneKey, unsigned pauseAt, unsigned pauseFor, const std::string& loadingOut)
+	{
+		using Clock = std::chrono::steady_clock;
+		GetConfig().notification.shader_compiling = false;
+		LatteOverlay_init();
+		WindowSystem::Create();
+		if (!InitializeGlobalVulkan())
+			return 2;
+		if (!phoneKey.empty())
+		{
+			phone::Use(true, phoneKey);
+			if (!phone::On())
+				return 2;
+		}
+		perf::Reporter report([](const std::string& line) { std::printf("play: %s\n", line.c_str()); });
+		frontend::GuestRunOptions options;
+		options.titleId = titleId;
+		options.testProgram = false;
+		options.headlessIfNone = false;
+		options.timeoutSeconds = seconds + 60;
+		options.afterPrepare = [] {
+			g_renderer = std::make_unique<VulkanRenderer>();
+			VulkanRenderer::GetInstance()->InitializeSurface({g_hostOutputWidth, g_hostOutputHeight}, true);
+			return true;
+		};
+		const auto start = Clock::now();
+		Clock::time_point from{};
+		double cpu = 0;
+		options.poll = [&] {
+			const auto now = Clock::now();
+			if (from == Clock::time_point{})
+			{
+				if (now - start < std::chrono::seconds(4))
+					return false;
+				from = now;
+				cpu = CpuSeconds();
+				report.Restart();
+				phone::Report(); // the start's own
+				return false;
+			}
+			report.Look(59.94, 1);
+			const double passed = std::chrono::duration<double>(now - from).count();
+			if (pauseFor && (passed >= pauseAt / 1e3 && passed < (pauseAt + pauseFor) / 1e3) != CafeSystem::IsTitlePaused())
+			{
+				if (CafeSystem::IsTitlePaused())
+					CafeSystem::ResumeTitle();
+				else
+					CafeSystem::PauseTitle();
+				std::printf("play: %s\n", CafeSystem::IsTitlePaused() ? "paused" : "resumed");
+				std::fflush(stdout);
+			}
+			if (passed < seconds)
+				return false;
+			std::fflush(stdout);
+			std::printf("play: MEASURE seconds %.3f cpu %.3f\n", passed, CpuSeconds() - cpu);
+			report.Report();
+			phone::Report();
+			return true;
+		};
+		g_ps5GpuPausedHook = [] { return CafeSystem::IsTitlePaused(); };
+		frontend::EnsureDefaultControllers("the game starts");
+		phone::GameStarts();
+		if (!loadingOut.empty())
+		{
+			s_loadingOut = loadingOut;
+			g_ps5TvPresentHook = OnLoadingPresent;
+			frontend::UseLoadingScreen("Loading Screen Test", false);
+		}
+		const frontend::GuestRunResult result = frontend::RunGuestProgram(options);
+		frontend::EndLoadingScreen();
+		phone::GameEnds();
+		phone::Use(false, {});
+		std::printf("play: %s\n", result.launched && result.stopped ? "ended" : "FAILED");
+		std::fflush(stdout);
+		cemuLog_waitForFlush();
+		_exit(result.launched && result.stopped ? 0 : 1);
+	}
+}

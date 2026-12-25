@@ -1,0 +1,1345 @@
+// Cemu-PS5 graphics test - a Wii U program that draws a known picture every frame.
+// SPDX-FileCopyrightText: 2026 Press5elect
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Two scenes, chosen by the argument "scene=2d" or "scene=3d":
+//   2d  a scrolling checkered panel and a ring of twelve tinted, half-transparent sprites, all from one
+//       64x64 texture (point sampling, wrap), drawn with a textured vertex and pixel shader;
+//   3d  two rotating cubes that cut through each other, lit by one directional light (per-vertex
+//       diffuse and ambient), depth-tested, with the 2d scene's shaders drawing a small panel on top.
+// Both draw the frame's number as eight bars at the bottom left (white: 1, grey: 0, lowest bit on
+// the right). Everything on screen depends on the frame's number only, never on time, so the Nth
+// picture the program sends to the TV is the same on every run: the PC's and the console's captures
+// of it are compared with the reference pictures (ps5/tests/guest/expected/gfx-*.png).
+// "frames=N" sets how many frames it draws before it returns (default 180).
+// "drc=1" also draws a picture of its own for the GamePad (854x480: a green field, three coloured squares
+// at the top left and the frame's bars) and sends it to the GamePad's screen (GX2_SCAN_TARGET_DRC) every
+// frame; "drc=2" only every second frame (as games that draw the GamePad at 30 a second); "drc=0" (the
+// default) never, as a game that leaves the GamePad's screen alone. The TV's pictures are the same with
+// any of them: the host test shows the GamePad's screen on the TV (Cemu's toggle) and looks at what the
+// TV is given (ps5/tests/guest/run-gfx-test.py).
+// "touch=1" reads the GamePad every frame and says on one line each change of its touch screen
+// ("gfx: touch 1 at 427,240 in frame 80"): what a game sees of the phone's finger (ps5/tests/phone).
+// "read=N" reads /vol/content/stream.bin over and over on a thread of its own, N MiB a second in blocks of
+// 256 KiB, as a game that streams its world does (a Wii U disc gives about 22 MB a second), and says every
+// 5 s how much came and the longest a block took ("gfx: read ...").
+// "copy=1" also copies the 64x64 texture into a TM_LINEAR_SPECIAL surface once a frame (GX2CopySurface):
+// Cemu does that copy on its GPU thread while the calling core waits for it (LatteAsyncCommands), the
+// path the host test's copy fault takes (ps5/tests/guest/run-gfx-test.py). The copy is not drawn: the
+// pictures are the same with it.
+// "readback=1" at frame 2 clears an 8x8 colour buffer to (0.2, 0.6, 1.0, 0.0), copies it into an 8x8
+// TM_1D_TILED_THIN1 surface (GX2CopySurface: Cemu reads such a copy back to the CPU, its texture readback)
+// and, after GX2DrawDone, counts the texels of the surface's memory that hold 33 99 ff 00: all 64 when the
+// readback reached the CPU, none when it did not (the memory starts zeroed). It says so on one line
+// ("gfx: readback: 64 of 64 ...") and then draws the scene as without it.
+// "query=1" counts the scene's samples with an occlusion query every frame and waits for it (GX2DrawDone), as
+// games do, and at the end leaves one query ended but never waited for and one never ended: what a game
+// stopped in the middle leaves. The next program in the same process must not wait for them. It says how many
+// frames' queries came back ("gfx: queries: 90 of 90 ..."); the pictures are the same with it.
+// "draws=N" makes N draws a frame, for the GPU thread's speed (scene_draws below).
+// "scene=capture" is a third scene, for Capture Frame (ps5/tests/guest/run-capture-test.py, which works out
+// what every value must be): scene_capture below. It has no reference picture.
+// "scene=defaults" draws with a pixel shader whose only input no vertex shader export matches, which the GPU
+// gives the default value its register names (scene_defaults below; run-capture-test.py checks the values).
+// "scene=depth" reads its depth buffer as a texture between the draws that write it, and with "loop=1" in one that
+// writes it; one draw has its vertices in another order (scene_depth below; run-gfx-test.py).
+// The shaders are written in the GPU's own code (latte_asm.h): homebrew has no shader compiler.
+// This program is a test tool: it is never part of a release.
+
+#include "latte_asm.h"
+
+#include <coreinit/cache.h>
+#include <coreinit/debug.h>
+#include <coreinit/filesystem.h>
+#include <coreinit/thread.h>
+#include <coreinit/time.h>
+#include <gx2/clear.h>
+#include <gx2/context.h>
+#include <gx2/display.h>
+#include <gx2/draw.h>
+#include <gx2/enum.h>
+#include <gx2/event.h>
+#include <gx2/mem.h>
+#include <gx2/registers.h>
+#include <gx2/sampler.h>
+#include <gx2/shaders.h>
+#include <gx2/state.h>
+#include <gx2/surface.h>
+#include <gx2/swap.h>
+#include <gx2/texture.h>
+#include <gx2/utils.h>
+
+#include <padscore/wpad.h>
+#include <sysapp/launch.h>
+#include <vpad/input.h>
+
+// not in wut's headers (its library has them); type 0 is a query the CPU reads
+void GX2QueryBegin(uint32_t type, void* query);
+void GX2QueryEnd(uint32_t type, void* query);
+BOOL GX2QueryGetOcclusionResult(void* query, uint64_t* result);
+#define QUERY_CPU 0
+#define QUERY_SIZE 0x40
+
+#include <malloc.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define TV_W 1280
+#define TV_H 720
+#define DRC_W 854
+#define DRC_H 480
+
+// The size of the picture being drawn (the TV's, or the GamePad's): sprite() places in its pixels.
+static float s_viewW = TV_W, s_viewH = TV_H;
+
+static void* galloc(size_t align, size_t size)
+{
+	void* p = memalign(align, (size + align - 1) & ~(align - 1));
+	if (p)
+		memset(p, 0, size);
+	return p;
+}
+
+static void to_gpu(void* p, size_t size, GX2InvalidateMode mode)
+{
+	DCFlushRange(p, size);
+	GX2Invalidate(mode, p, size);
+}
+
+// ---------------------------------------------------------------- shaders
+
+typedef struct
+{
+	GX2VertexShader vs;
+	GX2PixelShader ps;
+	GX2FetchShader fs;
+} Program;
+
+static uint32_t* program_words(uint32_t slots)
+{
+	return (uint32_t*)galloc(GX2_SHADER_PROGRAM_ALIGNMENT, slots * 8);
+}
+
+static void finish_vs(GX2VertexShader* vs, LaProgram* p, uint32_t gprs, uint32_t params, uint32_t attribs)
+{
+	vs->regs.sq_pgm_resources_vs = gprs; // NUM_GPRS, stack 0
+	vs->regs.vgt_primitiveid_en = 0;
+	vs->regs.spi_vs_out_config = (params - 1) << 1; // VS_EXPORT_COUNT
+	vs->regs.num_spi_vs_out_id = 1;
+	for (int i = 0; i < 10; ++i)
+		vs->regs.spi_vs_out_id[i] = 0xFFFFFFFF;
+	uint32_t ids = 0xFFFFFFFF;
+	for (uint32_t i = 0; i < params; ++i) // parameter i has semantic i
+		ids = (ids & ~(0xFFu << (8 * i))) | (i << (8 * i));
+	vs->regs.spi_vs_out_id[0] = ids;
+	vs->regs.pa_cl_vs_out_cntl = 0;
+	vs->regs.sq_vtx_semantic_clear = ~((1u << attribs) - 1);
+	vs->regs.num_sq_vtx_semantic = attribs;
+	for (int i = 0; i < 32; ++i)
+		vs->regs.sq_vtx_semantic[i] = (uint32_t)i < attribs ? (uint32_t)i : 0xFF; // attribute i in R(i+1)
+	vs->regs.vgt_vertex_reuse_block_cntl = 14;
+	vs->regs.vgt_hos_reuse_depth = 16;
+	vs->size = p->count * 4;
+	vs->program = p->words;
+	vs->mode = GX2_SHADER_MODE_UNIFORM_REGISTER;
+	to_gpu(p->words, vs->size, GX2_INVALIDATE_MODE_CPU_SHADER);
+}
+
+static void finish_ps(GX2PixelShader* ps, LaProgram* p, uint32_t gprs, uint32_t inputs)
+{
+	ps->regs.sq_pgm_resources_ps = gprs;
+	ps->regs.sq_pgm_exports_ps = 2; // one colour export
+	ps->regs.spi_ps_in_control_0 = inputs | (1u << 26) | (1u << 28);
+	ps->regs.spi_ps_in_control_1 = 0;
+	ps->regs.num_spi_ps_input_cntl = inputs;
+	for (uint32_t i = 0; i < inputs; ++i)
+		ps->regs.spi_ps_input_cntls[i] = i | 0x100; // semantic i, default (0, 0, 0, 1)
+	ps->regs.cb_shader_mask = 0xF;
+	ps->regs.cb_shader_control = 1;
+	ps->regs.db_shader_control = 0x10;
+	ps->regs.spi_input_z = 0;
+	ps->size = p->count * 4;
+	ps->program = p->words;
+	ps->mode = GX2_SHADER_MODE_UNIFORM_REGISTER;
+	to_gpu(p->words, ps->size, GX2_INVALIDATE_MODE_CPU_SHADER);
+}
+
+static void make_fetch(GX2FetchShader* fs, GX2AttribStream* streams, uint32_t count)
+{
+	const uint32_t size = GX2CalcFetchShaderSizeEx(count, GX2_FETCH_SHADER_TESSELLATION_NONE, GX2_TESSELLATION_MODE_DISCRETE);
+	void* buffer = galloc(GX2_SHADER_PROGRAM_ALIGNMENT, size);
+	GX2InitFetchShaderEx(fs, (uint8_t*)buffer, count, streams, GX2_FETCH_SHADER_TESSELLATION_NONE, GX2_TESSELLATION_MODE_DISCRETE);
+	to_gpu(buffer, size, GX2_INVALIDATE_MODE_CPU_SHADER);
+}
+
+static void stream(GX2AttribStream* s, uint32_t location, uint32_t offset, GX2AttribFormat format, uint32_t mask)
+{
+	memset(s, 0, sizeof(*s));
+	s->location = location;
+	s->buffer = 0;
+	s->offset = offset;
+	s->format = format;
+	s->type = GX2_ATTRIB_INDEX_PER_VERTEX;
+	s->aluDivisor = 0;
+	s->mask = mask;
+	s->endianSwap = GX2_ENDIAN_SWAP_DEFAULT;
+}
+
+// The 2d program. Vertex: R1 = position (unit square), R2 = texture coordinate.
+//   C0 = (offset.x, offset.y, scale.x, scale.y) in clip space; C1 = tint; C2 = (uv scale.xy, uv offset.xy)
+// Pixel: R0 = uv, R1 = tint; colour = texture(uv) * tint.
+static void make_sprite_program(Program* pr)
+{
+	LaProgram v = {program_words(24), 0};
+	la_cf_call_fs(&v, 0);
+	la_cf_alu(&v, 1, 8, 12);
+	la_cf_export(&v, 2, 1, 0, LA_EXP_POS, LA_EXP_POS0, 4);
+	la_cf_export(&v, 3, 0, 0, LA_EXP_PARAM, 0, 6);
+	la_cf_export(&v, 4, 1, 1, LA_EXP_PARAM, 1, 5);
+	uint32_t s = 8;
+	la_op3(&v, s++, LA_OP3_MULADD, 4, LA_X, la_src(LA_GPR(1), LA_X), la_src(LA_C(0), LA_Z), la_src(LA_C(0), LA_X), 0);
+	la_op3(&v, s++, LA_OP3_MULADD, 4, LA_Y, la_src(LA_GPR(1), LA_Y), la_src(LA_C(0), LA_W), la_src(LA_C(0), LA_Y), 0);
+	la_op2(&v, s++, LA_OP2_MOV, 4, LA_Z, 1, la_src(LA_ZERO, LA_X), la_src(LA_ZERO, LA_X), 0);
+	la_op2(&v, s++, LA_OP2_MOV, 4, LA_W, 1, la_src(LA_ONE, LA_X), la_src(LA_ZERO, LA_X), 1);
+	la_op3(&v, s++, LA_OP3_MULADD, 6, LA_X, la_src(LA_GPR(2), LA_X), la_src(LA_C(2), LA_X), la_src(LA_C(2), LA_Z), 0);
+	la_op3(&v, s++, LA_OP3_MULADD, 6, LA_Y, la_src(LA_GPR(2), LA_Y), la_src(LA_C(2), LA_Y), la_src(LA_C(2), LA_W), 0);
+	la_op2(&v, s++, LA_OP2_MOV, 6, LA_Z, 1, la_src(LA_ZERO, LA_X), la_src(LA_ZERO, LA_X), 0);
+	la_op2(&v, s++, LA_OP2_MOV, 6, LA_W, 1, la_src(LA_ONE, LA_X), la_src(LA_ZERO, LA_X), 1);
+	for (uint32_t c = 0; c < 4; ++c)
+		la_op2(&v, s++, LA_OP2_MOV, 5, c, 1, la_src(LA_C(1), c), la_src(LA_ZERO, LA_X), c == 3);
+	finish_vs(&pr->vs, &v, 8, 2, 2);
+
+	LaProgram p = {program_words(16), 0};
+	la_cf_tex(&p, 0, 8, 1);
+	la_cf_alu(&p, 1, 4, 4);
+	la_cf_export(&p, 2, 1, 1, LA_EXP_PIXEL, 0, 2);
+	for (uint32_t c = 0; c < 4; ++c)
+		la_op2(&p, 4 + c, LA_OP2_MUL, 2, c, 1, la_src(LA_GPR(2), c), la_src(LA_GPR(1), c), c == 3);
+	la_tex_sample(&p, 8, 2, 0, 0, 0);
+	finish_ps(&pr->ps, &p, 3, 2);
+
+	GX2AttribStream st[2];
+	stream(&st[0], 0, 0, GX2_ATTRIB_FORMAT_FLOAT_32_32, GX2_SEL_MASK(GX2_SQ_SEL_X, GX2_SQ_SEL_Y, GX2_SQ_SEL_0, GX2_SQ_SEL_1));
+	stream(&st[1], 1, 8, GX2_ATTRIB_FORMAT_FLOAT_32_32, GX2_SEL_MASK(GX2_SQ_SEL_X, GX2_SQ_SEL_Y, GX2_SQ_SEL_0, GX2_SQ_SEL_1));
+	make_fetch(&pr->fs, st, 2);
+}
+
+// The capture scene's vertex shaders. Vertex: R1 = position (unit square), R2 = texture coordinate.
+//   vec4 0 = (offset.xy, scale.xy) in clip space; the tint is vec4 1 + floor(uv.x), so vec4 1 at the quad's
+//   left edge and vec4 2 at its right: an index only the vertex knows, as a skinned model's bones have.
+// The vec4s are uniform registers, or uniform block 0's with `block`. Pixel: the 2d program's.
+static void make_indexed_program(Program* pr, const Program* sprites, int block)
+{
+	LaProgram v = {program_words(24), 0};
+	la_cf_call_fs(&v, 0);
+	if (block)
+		la_cf_alu_block(&v, 1, 8, 13, 0);
+	else
+		la_cf_alu(&v, 1, 8, 13);
+	la_cf_export(&v, 2, 1, 0, LA_EXP_POS, LA_EXP_POS0, 4);
+	la_cf_export(&v, 3, 0, 0, LA_EXP_PARAM, 0, 6);
+	la_cf_export(&v, 4, 1, 1, LA_EXP_PARAM, 1, 5);
+	const uint32_t u = block ? LA_BLOCK(0) : LA_C(0);
+	uint32_t s = 8;
+	la_op2(&v, s++, LA_OP2_MOVA_FLOOR, 0, LA_X, 0, la_src(LA_GPR(2), LA_X), la_src(LA_ZERO, LA_X), 1);
+	la_op3(&v, s++, LA_OP3_MULADD, 4, LA_X, la_src(LA_GPR(1), LA_X), la_src(u, LA_Z), la_src(u, LA_X), 0);
+	la_op3(&v, s++, LA_OP3_MULADD, 4, LA_Y, la_src(LA_GPR(1), LA_Y), la_src(u, LA_W), la_src(u, LA_Y), 0);
+	la_op2(&v, s++, LA_OP2_MOV, 4, LA_Z, 1, la_src(LA_ZERO, LA_X), la_src(LA_ZERO, LA_X), 0);
+	la_op2(&v, s++, LA_OP2_MOV, 4, LA_W, 1, la_src(LA_ONE, LA_X), la_src(LA_ZERO, LA_X), 1);
+	for (uint32_t c = 0; c < 4; ++c)
+		la_op2(&v, s++, LA_OP2_MOV, 6, c, 1, la_src(LA_GPR(2), c), la_src(LA_ZERO, LA_X), c == 3);
+	for (uint32_t c = 0; c < 4; ++c)
+		la_op2(&v, s++, LA_OP2_MOV, 5, c, 1, la_src_rel(u + 1, c), la_src(LA_ZERO, LA_X), c == 3);
+	finish_vs(&pr->vs, &v, 8, 2, 2);
+	if (block)
+		pr->vs.mode = GX2_SHADER_MODE_UNIFORM_BLOCK;
+	pr->ps = sprites->ps;
+	pr->fs = sprites->fs;
+}
+
+// The capture scene's cube map program: the 2d program's vertex shader; the pixel shader looks a cube map up
+// in the direction the tint gives.
+static void make_cube_map_program(Program* pr, const Program* sprites)
+{
+	*pr = *sprites;
+	LaProgram p = {program_words(20), 0};
+	la_cf_alu(&p, 0, 4, 9);
+	la_cf_tex(&p, 1, 14, 1);
+	la_cf_export(&p, 2, 1, 1, LA_EXP_PIXEL, 0, 2);
+	static const uint32_t a[4] = {LA_Z, LA_Z, LA_X, LA_Y}, b[4] = {LA_Y, LA_X, LA_Z, LA_Z};
+	uint32_t s = 4;
+	for (uint32_t c = 0; c < 4; ++c)
+		la_op2(&p, s++, LA_OP2_CUBE, 2, c, 1, la_src(LA_GPR(1), a[c]), la_src(LA_GPR(1), b[c]), c == 3);
+	// 2 x the major axis is z, signed: its absolute value (SRC0_ABS) divides
+	la_op2(&p, s++, LA_OP2_RECIP_IEEE, 3, LA_X, 1, la_src(LA_GPR(2), LA_Z), la_src(LA_ZERO, LA_X), 1);
+	p.words[(s - 1) * 2 + 1] |= la_word(1u);
+	la_op3(&p, s++, LA_OP3_MULADD, 1, LA_X, la_src(LA_GPR(2), LA_Y), la_src(LA_GPR(3), LA_X), la_src(LA_LITERAL, LA_X), 0);
+	la_op3(&p, s++, LA_OP3_MULADD, 1, LA_Y, la_src(LA_GPR(2), LA_X), la_src(LA_GPR(3), LA_X), la_src(LA_LITERAL, LA_X), 0);
+	la_op2(&p, s++, LA_OP2_MOV, 1, LA_Z, 1, la_src(LA_GPR(2), LA_W), la_src(LA_ZERO, LA_X), 1);
+	la_literal(&p, s++, 1.5f, 0.f);
+	la_tex_sample_face(&p, 14, 2, 1, 0, 0, 1);
+	finish_ps(&pr->ps, &p, 4, 2);
+}
+
+// The 3d program. Vertex: R1 = position (x, y, z, 1), R2 = normal (x, y, z, 0).
+//   C0..C3 = model-view-projection rows; C4..C6 = model rotation rows (w 0); C7 = light direction (w 0);
+//   C8 = (diffuse, ambient, 0, 0); C9 = colour.
+//   R3 = clip position; R4 = world normal; R5.x = light; R6 = colour * light, alpha from C9.
+// Pixel: R0 = colour.
+static void make_lit_program(Program* pr)
+{
+	LaProgram v = {program_words(48), 0};
+	la_cf_call_fs(&v, 0);
+	la_cf_alu(&v, 1, 4, 38);
+	la_cf_export(&v, 2, 1, 0, LA_EXP_POS, LA_EXP_POS0, 3);
+	la_cf_export(&v, 3, 1, 1, LA_EXP_PARAM, 0, 6);
+	uint32_t s = 4;
+	for (uint32_t r = 0; r < 4; ++r, s += 4)
+		la_dot4(&v, s, 3, r, LA_GPR(1), LA_C(r));
+	for (uint32_t r = 0; r < 3; ++r, s += 4)
+		la_dot4(&v, s, 4, r, LA_GPR(2), LA_C(4 + r));
+	la_dot4(&v, s, 5, LA_X, LA_GPR(4), LA_C(7));
+	s += 4;
+	la_op2(&v, s++, LA_OP2_MAX, 5, LA_X, 1, la_src(LA_GPR(5), LA_X), la_src(LA_ZERO, LA_X), 1);
+	la_op3(&v, s++, LA_OP3_MULADD, 5, LA_X, la_src(LA_GPR(5), LA_X), la_src(LA_C(8), LA_X), la_src(LA_C(8), LA_Y), 1);
+	for (uint32_t c = 0; c < 3; ++c)
+		la_op2(&v, s++, LA_OP2_MUL, 6, c, 1, la_src(LA_GPR(5), LA_X), la_src(LA_C(9), c), 0);
+	la_op2(&v, s++, LA_OP2_MOV, 6, LA_W, 1, la_src(LA_C(9), LA_W), la_src(LA_ZERO, LA_X), 1);
+	finish_vs(&pr->vs, &v, 8, 1, 2);
+
+	LaProgram p = {program_words(2), 0};
+	la_cf_export(&p, 0, 1, 1, LA_EXP_PIXEL, 0, 0);
+	la_slot(&p, 1, 0, 0);
+	finish_ps(&pr->ps, &p, 1, 1);
+
+	GX2AttribStream st[2];
+	stream(&st[0], 0, 0, GX2_ATTRIB_FORMAT_FLOAT_32_32_32, GX2_SEL_MASK(GX2_SQ_SEL_X, GX2_SQ_SEL_Y, GX2_SQ_SEL_Z, GX2_SQ_SEL_1));
+	stream(&st[1], 1, 12, GX2_ATTRIB_FORMAT_FLOAT_32_32_32, GX2_SEL_MASK(GX2_SQ_SEL_X, GX2_SQ_SEL_Y, GX2_SQ_SEL_Z, GX2_SQ_SEL_0));
+	make_fetch(&pr->fs, st, 2);
+}
+
+static void use_program(const Program* pr)
+{
+	GX2SetFetchShader(&pr->fs);
+	GX2SetVertexShader(&pr->vs);
+	GX2SetPixelShader(&pr->ps);
+}
+
+// ---------------------------------------------------------------- data
+
+static float* s_quad;	  // 6 vertices: position xy, uv
+static float* s_cube;	  // 36 vertices: position xyz, normal xyz
+static GX2Texture s_texture;
+static GX2Sampler s_sampler;
+
+static void make_quad(void)
+{
+	static const float q[6][4] = {{0, 0, 0, 0}, {1, 0, 1, 0}, {1, 1, 1, 1}, {0, 0, 0, 0}, {1, 1, 1, 1}, {0, 1, 0, 1}};
+	s_quad = (float*)galloc(GX2_VERTEX_BUFFER_ALIGNMENT, sizeof(q));
+	memcpy(s_quad, q, sizeof(q));
+	to_gpu(s_quad, sizeof(q), GX2_INVALIDATE_MODE_CPU_ATTRIBUTE_BUFFER);
+}
+
+static void make_cube(void)
+{
+	// six faces: normal, then two axes spanning the face
+	static const float faces[6][3][3] = {
+		{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}},	{{-1, 0, 0}, {0, 0, 1}, {0, 1, 0}}, {{0, 1, 0}, {0, 0, 1}, {1, 0, 0}},
+		{{0, -1, 0}, {1, 0, 0}, {0, 0, 1}}, {{0, 0, 1}, {1, 0, 0}, {0, 1, 0}},	{{0, 0, -1}, {0, 1, 0}, {1, 0, 0}},
+	};
+	static const float corners[6][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, -1}, {1, 1}, {-1, 1}};
+	const size_t size = 36 * 6 * sizeof(float);
+	s_cube = (float*)galloc(GX2_VERTEX_BUFFER_ALIGNMENT, size);
+	float* o = s_cube;
+	for (int f = 0; f < 6; ++f)
+		for (int v = 0; v < 6; ++v)
+		{
+			for (int k = 0; k < 3; ++k)
+				*o++ = faces[f][0][k] + corners[v][0] * faces[f][1][k] + corners[v][1] * faces[f][2][k];
+			for (int k = 0; k < 3; ++k)
+				*o++ = faces[f][0][k];
+		}
+	to_gpu(s_cube, size, GX2_INVALIDATE_MODE_CPU_ATTRIBUTE_BUFFER);
+}
+
+static void make_texture(void)
+{
+	memset(&s_texture, 0, sizeof(s_texture));
+	GX2Surface* sf = &s_texture.surface;
+	sf->dim = GX2_SURFACE_DIM_TEXTURE_2D;
+	sf->width = 64;
+	sf->height = 64;
+	sf->depth = 1;
+	sf->mipLevels = 1;
+	sf->format = GX2_SURFACE_FORMAT_UNORM_R8_G8_B8_A8;
+	sf->aa = GX2_AA_MODE1X;
+	sf->use = GX2_SURFACE_USE_TEXTURE;
+	sf->tileMode = GX2_TILE_MODE_LINEAR_ALIGNED;
+	s_texture.viewNumMips = 1;
+	s_texture.viewNumSlices = 1;
+	s_texture.compMap = GX2_COMP_MAP(GX2_SQ_SEL_R, GX2_SQ_SEL_G, GX2_SQ_SEL_B, GX2_SQ_SEL_A);
+	GX2CalcSurfaceSizeAndAlignment(sf);
+	GX2InitTextureRegs(&s_texture);
+	uint8_t* image = (uint8_t*)galloc(sf->alignment, sf->imageSize);
+	sf->image = image;
+	for (uint32_t y = 0; y < 64; ++y)
+		for (uint32_t x = 0; x < 64; ++x)
+		{
+			uint8_t* t = image + (y * sf->pitch + x) * 4;
+			const int light = ((x / 8) + (y / 8)) % 2 == 0;
+			// light cells white; dark cells a warm orange that grows darker towards the bottom right
+			t[0] = light ? 255 : (uint8_t)(240 - (x + y));
+			t[1] = light ? 255 : (uint8_t)(128 - (x + y) / 2);
+			t[2] = light ? 255 : 40;
+			t[3] = 255;
+		}
+	to_gpu(image, sf->imageSize, GX2_INVALIDATE_MODE_CPU_TEXTURE);
+	GX2InitSampler(&s_sampler, GX2_TEX_CLAMP_MODE_WRAP, GX2_TEX_XY_FILTER_MODE_POINT);
+}
+
+// ---------------------------------------------------------------- drawing
+
+static void uniforms(uint32_t first, const float* values, uint32_t vec4s)
+{
+	GX2SetVertexUniformReg(first * 4, vec4s * 4, (const void*)values);
+}
+
+// A rectangle in TV pixels (top left x, y; width; height) with the sprite program.
+static void sprite(float x, float y, float w, float h, const float tint[4], const float uv[4])
+{
+	float c[12] = {x / (s_viewW / 2.f) - 1.f, 1.f - y / (s_viewH / 2.f), w / (s_viewW / 2.f), -h / (s_viewH / 2.f), tint[0], tint[1], tint[2], tint[3],
+				   uv[0], uv[1], uv[2], uv[3]};
+	uniforms(0, c, 3);
+	GX2DrawEx(GX2_PRIMITIVE_MODE_TRIANGLES, 6, 0, 1);
+}
+
+static const float kWhiteTexel[4] = {0.f, 0.f, 0.5f / 64.f, 0.5f / 64.f};
+
+static void blend(BOOL on)
+{
+	GX2SetColorControl(GX2_LOGIC_OP_COPY, on ? 1 : 0, FALSE, TRUE);
+	GX2SetBlendControl(GX2_RENDER_TARGET_0, GX2_BLEND_MODE_SRC_ALPHA, GX2_BLEND_MODE_INV_SRC_ALPHA, GX2_BLEND_COMBINE_MODE_ADD, TRUE,
+					   GX2_BLEND_MODE_ONE, GX2_BLEND_MODE_INV_SRC_ALPHA, GX2_BLEND_COMBINE_MODE_ADD);
+}
+
+// ---------------------------------------------------------------- the draws scene ("draws=N")
+// N small draws a frame, for the GPU thread's speed (ps5/tests/guest/driver-recording.py): what a large world does
+// between two draws, in its proportions. Each draw has vertices and indices of its own and changes its uniforms, in
+// registers or in a uniform block; every second another texture, every eighth other shaders, every 32nd the blending.
+#define DRAWS_TEXTURES 48
+#define DRAWS_MESHES 64
+static Program s_drawsRegister, s_drawsBlock;
+static GX2Texture s_drawsTexture[DRAWS_TEXTURES];
+static float* s_drawsMesh;
+static uint16_t* s_drawsIndex;
+static uint8_t* s_drawsBlocks;
+static uint32_t s_drawsCount;
+
+static void make_indexed_program(Program* pr, const Program* sprites, int block);
+
+static void make_draws_scene(const Program* sprites, uint32_t count)
+{
+	s_drawsCount = count;
+	make_indexed_program(&s_drawsRegister, sprites, 0);
+	make_indexed_program(&s_drawsBlock, sprites, 1);
+	for (int i = 0; i < DRAWS_TEXTURES; ++i)
+	{
+		s_drawsTexture[i] = s_texture;
+		uint8_t* image = (uint8_t*)galloc(s_texture.surface.alignment, s_texture.surface.imageSize);
+		memcpy(image, s_texture.surface.image, s_texture.surface.imageSize);
+		for (uint32_t t = 0; t < s_texture.surface.imageSize; t += 4)
+			image[t + 2] = (uint8_t)(i * 5);
+		to_gpu(image, s_texture.surface.imageSize, GX2_INVALIDATE_MODE_CPU_TEXTURE);
+		s_drawsTexture[i].surface.image = image;
+		GX2InitTextureRegs(&s_drawsTexture[i]);
+	}
+	// each mesh: 64 vertices (the quad's corners again and again), 96 indices
+	const size_t meshSize = DRAWS_MESHES * 64 * 4 * sizeof(float);
+	s_drawsMesh = (float*)galloc(0x100, meshSize);
+	for (uint32_t v = 0; v < DRAWS_MESHES * 64; ++v)
+		memcpy(s_drawsMesh + v * 4, s_quad + (v % 6) * 4, 4 * sizeof(float));
+	to_gpu(s_drawsMesh, meshSize, GX2_INVALIDATE_MODE_CPU_ATTRIBUTE_BUFFER);
+	s_drawsIndex = (uint16_t*)galloc(0x100, DRAWS_MESHES * 96 * sizeof(uint16_t));
+	for (uint32_t i = 0; i < DRAWS_MESHES * 96; ++i)
+		s_drawsIndex[i] = (uint16_t)((i % 96) * 5 % 60);
+	DCFlushRange(s_drawsIndex, DRAWS_MESHES * 96 * sizeof(uint16_t));
+	s_drawsBlocks = (uint8_t*)galloc(GX2_UNIFORM_BLOCK_ALIGNMENT, 2 * count * 0x100);
+}
+
+static void scene_draws(uint32_t frame)
+{
+	uint8_t* blocks = s_drawsBlocks + (frame % 2) * s_drawsCount * 0x100;
+	for (uint32_t d = 0; d < s_drawsCount; ++d)
+	{
+		float* b = (float*)(blocks + d * 0x100);
+		const uint32_t at = d + frame;
+		const float v[12] = {(float)(at % 80) / 40.f - 1.f, (float)(at / 80 % 45) / 22.5f - 1.f, 0.02f, 0.03f, 1.f, 0.5f, 0.2f, 1.f, 0.2f, 0.5f, 1.f, 1.f};
+		for (int i = 0; i < 12; ++i) // the GPU reads a block little-endian
+		{
+			union { float f; uint32_t u; } w = {v[i]};
+			w.u = __builtin_bswap32(w.u);
+			b[i] = w.f;
+		}
+	}
+	to_gpu(blocks, s_drawsCount * 0x100, GX2_INVALIDATE_MODE_CPU | GX2_INVALIDATE_MODE_UNIFORM_BLOCK);
+	for (uint32_t d = 0; d < s_drawsCount; ++d)
+	{
+		const int block = (d / 8) % 2;
+		if (d % 8 == 0)
+		{
+			GX2SetShaderModeEx(block ? GX2_SHADER_MODE_UNIFORM_BLOCK : GX2_SHADER_MODE_UNIFORM_REGISTER, 48, 64, 0, 0, 200, 192);
+			use_program(block ? &s_drawsBlock : &s_drawsRegister);
+		}
+		if (d % 32 == 0)
+			blend((d / 32) % 2);
+		if (d % 2 == 0)
+			GX2SetPixelTexture(&s_drawsTexture[(d / 2) % DRAWS_TEXTURES], 0);
+		const uint32_t mesh = d * 7 % DRAWS_MESHES;
+		GX2SetAttribBuffer(0, 64 * 4 * sizeof(float), 4 * sizeof(float), s_drawsMesh + mesh * 64 * 4);
+		if (block)
+			GX2SetVertexUniformBlock(0, 0x100, blocks + d * 0x100);
+		else
+		{
+			const float at = (float)((d + frame) % 1000) / 500.f - 1.f;
+			const float c[12] = {at, at * 0.5f, 0.02f, 0.03f, 1.f, 1.f, 1.f, 1.f, 0.5f, 1.f, 0.5f, 1.f};
+			uniforms(0, c, 3);
+		}
+		GX2DrawIndexedEx(GX2_PRIMITIVE_MODE_TRIANGLES, 96, GX2_INDEX_TYPE_U16, s_drawsIndex + (d * 5 % DRAWS_MESHES) * 96, 0, 1);
+	}
+	GX2SetShaderModeEx(GX2_SHADER_MODE_UNIFORM_REGISTER, 48, 64, 0, 0, 200, 192);
+	GX2SetPixelTexture(&s_texture, 0);
+}
+
+static void frame_bars(const Program* sp, uint32_t frame)
+{
+	use_program(sp);
+	GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quad);
+	blend(FALSE);
+	static const float on[4] = {1.f, 1.f, 1.f, 1.f}, off[4] = {0.22f, 0.22f, 0.25f, 1.f};
+	for (int bit = 0; bit < 8; ++bit)
+		sprite(32.f + (7 - bit) * 22.f, s_viewH - 56.f, 16.f, 28.f, (frame >> bit) & 1 ? on : off, kWhiteTexel);
+}
+
+// The GamePad's picture: unlike the TV's in every part (its colour, its size, what is on it), so a TV
+// that shows it cannot be mistaken for one that shows the TV's.
+static void scene_drc(const Program* sp, uint32_t frame)
+{
+	use_program(sp);
+	GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quad);
+	blend(FALSE);
+	static const float squares[3][4] = {{0.95f, 0.15f, 0.2f, 1.f}, {0.2f, 0.95f, 0.3f, 1.f}, {0.25f, 0.35f, 1.f, 1.f}};
+	for (int i = 0; i < 3; ++i)
+		sprite(24.f + i * 104.f, 24.f, 88.f, 88.f, squares[i], kWhiteTexel);
+	// the checkered panel at the right, sliding down one cell every 8 frames
+	const float white[4] = {1.f, 1.f, 1.f, 1.f};
+	const float uv[4] = {2.f, 2.f, 0.f, (float)(frame % 64) / 64.f};
+	sprite(DRC_W - 304.f, 96.f, 256.f, 256.f, white, uv);
+}
+
+static void scene_2d(const Program* sp, uint32_t frame)
+{
+	use_program(sp);
+	GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quad);
+	// the panel: the texture repeated 4 x 4 times, scrolling one texture width every 120 frames
+	blend(FALSE);
+	const float grey[4] = {0.85f, 0.85f, 0.9f, 1.f};
+	const float scroll = (float)(frame % 120) / 120.f;
+	const float panelUv[4] = {4.f, 4.f, scroll, scroll * 0.5f};
+	sprite(TV_W / 2.f - 240.f, TV_H / 2.f - 240.f, 480.f, 480.f, grey, panelUv);
+	// the ring: twelve sprites going round once every 240 frames
+	blend(TRUE);
+	static const float tints[4][4] = {{1.f, 0.35f, 0.35f, 0.75f}, {0.35f, 1.f, 0.45f, 0.75f}, {0.4f, 0.55f, 1.f, 0.75f}, {1.f, 0.9f, 0.3f, 0.75f}};
+	const float wholeUv[4] = {1.f, 1.f, 0.f, 0.f};
+	for (int i = 0; i < 12; ++i)
+	{
+		const float a = 6.2831853f * ((float)i / 12.f + (float)(frame % 240) / 240.f);
+		const float x = TV_W / 2.f + 300.f * cosf(a) - 48.f;
+		const float y = TV_H / 2.f + 300.f * sinf(a) - 48.f;
+		sprite(x, y, 96.f, 96.f, tints[i % 4], wholeUv);
+	}
+}
+
+typedef struct
+{
+	float m[4][4];
+} Mat4;
+
+static Mat4 mat_mul(const Mat4* a, const Mat4* b)
+{
+	Mat4 r;
+	for (int i = 0; i < 4; ++i)
+		for (int j = 0; j < 4; ++j)
+			r.m[i][j] = a->m[i][0] * b->m[0][j] + a->m[i][1] * b->m[1][j] + a->m[i][2] * b->m[2][j] + a->m[i][3] * b->m[3][j];
+	return r;
+}
+
+static Mat4 mat_identity(void)
+{
+	Mat4 r;
+	memset(&r, 0, sizeof(r));
+	for (int i = 0; i < 4; ++i)
+		r.m[i][i] = 1.f;
+	return r;
+}
+
+static Mat4 mat_rot(int axis, float a)
+{
+	Mat4 r = mat_identity();
+	const float c = cosf(a), s = sinf(a);
+	const int i = (axis + 1) % 3, j = (axis + 2) % 3;
+	r.m[i][i] = c;
+	r.m[i][j] = -s;
+	r.m[j][i] = s;
+	r.m[j][j] = c;
+	return r;
+}
+
+static void cube(const Program* lp, const Mat4* viewProj, float x, float y, float z, float size, float ay, float ax, const float colour[4])
+{
+	const Mat4 ry = mat_rot(1, ay), rx = mat_rot(0, ax);
+	const Mat4 rot = mat_mul(&ry, &rx);
+	Mat4 model = rot;
+	for (int i = 0; i < 3; ++i)
+		for (int j = 0; j < 3; ++j)
+			model.m[i][j] *= size;
+	model.m[0][3] = x;
+	model.m[1][3] = y;
+	model.m[2][3] = z;
+	const Mat4 mvp = mat_mul(viewProj, &model);
+	float c[40];
+	memcpy(c, mvp.m, sizeof(mvp.m));
+	for (int r = 0; r < 3; ++r)
+	{
+		c[16 + r * 4 + 0] = rot.m[r][0];
+		c[16 + r * 4 + 1] = rot.m[r][1];
+		c[16 + r * 4 + 2] = rot.m[r][2];
+		c[16 + r * 4 + 3] = 0.f;
+	}
+	const float lx = 0.4f, ly = 0.6f, lz = 0.7f, ln = 1.f / sqrtf(lx * lx + ly * ly + lz * lz);
+	const float light[8] = {lx * ln, ly * ln, lz * ln, 0.f, 0.75f, 0.25f, 0.f, 0.f};
+	memcpy(c + 28, light, sizeof(light));
+	memcpy(c + 36, colour, 4 * sizeof(float));
+	uniforms(0, c, 10);
+	GX2DrawEx(GX2_PRIMITIVE_MODE_TRIANGLES, 36, 0, 1);
+}
+
+static void scene_3d(const Program* lp, const Program* sp, GX2DepthBuffer* depth, uint32_t frame)
+{
+	GX2SetDepthBuffer(depth);
+	GX2SetDepthOnlyControl(TRUE, TRUE, GX2_COMPARE_FUNC_LESS);
+	GX2SetCullOnlyControl(GX2_FRONT_FACE_CCW, FALSE, FALSE);
+	blend(FALSE);
+	use_program(lp);
+	GX2SetAttribBuffer(0, 36 * 6 * sizeof(float), 6 * sizeof(float), s_cube);
+	// projection: 60 degrees vertical, 16:9, near 1, far 20; the camera 6 units back
+	const float n = 1.f, f = 20.f, t = 1.f / tanf(0.5f * 1.0471976f);
+	Mat4 proj;
+	memset(&proj, 0, sizeof(proj));
+	proj.m[0][0] = t / (16.f / 9.f);
+	proj.m[1][1] = t;
+	proj.m[2][2] = (f + n) / (n - f);
+	proj.m[2][3] = 2.f * f * n / (n - f);
+	proj.m[3][2] = -1.f;
+	Mat4 view = mat_identity();
+	view.m[2][3] = -6.f;
+	const Mat4 viewProj = mat_mul(&proj, &view);
+	const float a = 6.2831853f * (float)(frame % 360) / 360.f;
+	static const float teal[4] = {0.2f, 0.8f, 0.75f, 1.f}, coral[4] = {0.95f, 0.45f, 0.35f, 1.f};
+	cube(lp, &viewProj, -0.6f, 0.f, 0.f, 1.1f, a, 0.5f * a + 0.3f, teal);
+	cube(lp, &viewProj, 0.7f, 0.2f, -0.4f, 0.9f, -1.5f * a, 0.4f, coral);
+	// a small panel on top, without depth: the second pair of shaders
+	GX2SetDepthOnlyControl(FALSE, FALSE, GX2_COMPARE_FUNC_ALWAYS);
+	use_program(sp);
+	GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quad);
+	const float white[4] = {1.f, 1.f, 1.f, 1.f};
+	const float uv[4] = {2.f, 1.f, 0.f, 0.f};
+	sprite(TV_W - 288.f, 32.f, 256.f, 128.f, white, uv);
+}
+
+// ---------------------------------------------------------------- the capture scene
+
+static Program s_indexed, s_blocks, s_cubeMap;
+static GX2Texture s_bc1, s_cubeTexture, s_floatTexture;
+static GX2ColorBuffer s_float; // 32x32, half floats
+static uint16_t* s_indices;	   // the quad's six vertices, last triangle first
+static float* s_quadB;		   // the quad again, its texture coordinates' v the other way round
+static float* s_block;		   // the uniform block, little-endian as the GPU reads it
+
+static void texture_surface(GX2Texture* t, GX2SurfaceDim dim, uint32_t size, uint32_t depth, uint32_t mips, GX2SurfaceFormat format)
+{
+	memset(t, 0, sizeof(*t));
+	GX2Surface* sf = &t->surface;
+	sf->dim = dim;
+	sf->width = sf->height = size;
+	sf->depth = depth;
+	sf->mipLevels = mips;
+	sf->format = format;
+	sf->aa = GX2_AA_MODE1X;
+	sf->use = GX2_SURFACE_USE_TEXTURE;
+	sf->tileMode = GX2_TILE_MODE_LINEAR_ALIGNED;
+	t->viewNumMips = mips;
+	t->viewNumSlices = depth;
+	t->compMap = GX2_COMP_MAP(GX2_SQ_SEL_R, GX2_SQ_SEL_G, GX2_SQ_SEL_B, GX2_SQ_SEL_A);
+	GX2CalcSurfaceSizeAndAlignment(sf);
+	GX2InitTextureRegs(t);
+	sf->image = galloc(sf->alignment, sf->imageSize);
+	if (sf->mipmapSize)
+		sf->mipmaps = galloc(sf->alignment, sf->mipmapSize);
+}
+
+static void bc1_blocks(uint8_t* p, uint32_t size, uint16_t c0, uint16_t c1)
+{
+	// every row of every block: c0, c1, 2/3 c0 + 1/3 c1, 1/3 c0 + 2/3 c1
+	const uint8_t block[8] = {(uint8_t)c0, (uint8_t)(c0 >> 8), (uint8_t)c1, (uint8_t)(c1 >> 8), 0xE4, 0xE4, 0xE4, 0xE4};
+	for (uint32_t i = 0; i + 8 <= size; i += 8)
+		memcpy(p + i, block, 8);
+}
+
+static void make_capture_scene(const Program* sprites)
+{
+	make_indexed_program(&s_indexed, sprites, 0);
+	make_indexed_program(&s_blocks, sprites, 1);
+	make_cube_map_program(&s_cubeMap, sprites);
+	// 64x64, seven mips: white and red, white and green, white and blue, then white and black
+	texture_surface(&s_bc1, GX2_SURFACE_DIM_TEXTURE_2D, 64, 1, 7, GX2_SURFACE_FORMAT_UNORM_BC1);
+	static const uint16_t second[7] = {0xF800, 0x07E0, 0x001F, 0x0000, 0x0000, 0x0000, 0x0000};
+	bc1_blocks((uint8_t*)s_bc1.surface.image, s_bc1.surface.imageSize, 0xFFFF, second[0]);
+	for (uint32_t m = 1; m < 7; ++m)
+	{
+		const uint32_t from = m == 1 ? 0 : s_bc1.surface.mipLevelOffset[m - 1], to = m == 6 ? s_bc1.surface.mipmapSize : s_bc1.surface.mipLevelOffset[m];
+		bc1_blocks((uint8_t*)s_bc1.surface.mipmaps + from, to - from, 0xFFFF, second[m]);
+	}
+	to_gpu(s_bc1.surface.image, s_bc1.surface.imageSize, GX2_INVALIDATE_MODE_CPU_TEXTURE);
+	to_gpu(s_bc1.surface.mipmaps, s_bc1.surface.mipmapSize, GX2_INVALIDATE_MODE_CPU_TEXTURE);
+	// a cube map of 16x16, each face one colour: (32 x face, 255 - 32 x face, 64, 255)
+	texture_surface(&s_cubeTexture, GX2_SURFACE_DIM_TEXTURE_CUBE, 16, 6, 1, GX2_SURFACE_FORMAT_UNORM_R8_G8_B8_A8);
+	const uint32_t faceSize = s_cubeTexture.surface.imageSize / 6;
+	for (uint32_t i = 0; i + 4 <= s_cubeTexture.surface.imageSize; i += 4)
+	{
+		uint8_t* t = (uint8_t*)s_cubeTexture.surface.image + i;
+		const uint32_t face = i / faceSize;
+		t[0] = (uint8_t)(32 * face);
+		t[1] = (uint8_t)(255 - 32 * face);
+		t[2] = 64;
+		t[3] = 255;
+	}
+	to_gpu(s_cubeTexture.surface.image, s_cubeTexture.surface.imageSize, GX2_INVALIDATE_MODE_CPU_TEXTURE);
+	// the half-float target and the texture of the same memory
+	memset(&s_float, 0, sizeof(s_float));
+	s_float.surface.dim = GX2_SURFACE_DIM_TEXTURE_2D;
+	s_float.surface.width = s_float.surface.height = 32;
+	s_float.surface.depth = s_float.surface.mipLevels = 1;
+	s_float.surface.format = GX2_SURFACE_FORMAT_FLOAT_R16_G16_B16_A16;
+	s_float.surface.aa = GX2_AA_MODE1X;
+	s_float.surface.use = GX2_SURFACE_USE_TEXTURE_COLOR_BUFFER_TV;
+	s_float.surface.tileMode = GX2_TILE_MODE_DEFAULT;
+	s_float.viewNumSlices = 1;
+	GX2CalcSurfaceSizeAndAlignment(&s_float.surface);
+	GX2InitColorBufferRegs(&s_float);
+	s_float.surface.image = galloc(s_float.surface.alignment, s_float.surface.imageSize);
+	memset(&s_floatTexture, 0, sizeof(s_floatTexture));
+	s_floatTexture.surface = s_float.surface;
+	s_floatTexture.viewNumMips = s_floatTexture.viewNumSlices = 1;
+	s_floatTexture.compMap = GX2_COMP_MAP(GX2_SQ_SEL_R, GX2_SQ_SEL_G, GX2_SQ_SEL_B, GX2_SQ_SEL_A);
+	GX2InitTextureRegs(&s_floatTexture);
+	static const uint16_t indices[6] = {3, 4, 5, 0, 1, 2};
+	s_indices = (uint16_t*)galloc(GX2_INDEX_BUFFER_ALIGNMENT, sizeof(indices));
+	memcpy(s_indices, indices, sizeof(indices));
+	to_gpu(s_indices, sizeof(indices), GX2_INVALIDATE_MODE_CPU_ATTRIBUTE_BUFFER);
+	s_quadB = (float*)galloc(GX2_VERTEX_BUFFER_ALIGNMENT, 6 * 4 * sizeof(float));
+	memcpy(s_quadB, s_quad, 6 * 4 * sizeof(float));
+	for (int i = 0; i < 6; ++i)
+		s_quadB[i * 4 + 3] = 1.f - s_quadB[i * 4 + 3];
+	to_gpu(s_quadB, 6 * 4 * sizeof(float), GX2_INVALIDATE_MODE_CPU_ATTRIBUTE_BUFFER);
+	const float block[16] = {-0.75f, 0.75f, 1.5f, -1.5f, 0.25f, 0.5f, 0.75f, 1.f, 0.25f, 0.5f, 0.75f, 1.f};
+	s_block = (float*)galloc(GX2_UNIFORM_BLOCK_ALIGNMENT, sizeof(block));
+	for (int i = 0; i < 16; ++i)
+	{
+		uint32_t word;
+		memcpy(&word, &block[i], 4);
+		word = __builtin_bswap32(word);
+		memcpy(&s_block[i], &word, 4);
+	}
+	to_gpu(s_block, sizeof(block), GX2_INVALIDATE_MODE_CPU | GX2_INVALIDATE_MODE_UNIFORM_BLOCK);
+}
+
+static void indexed_quad(void)
+{
+	GX2DrawIndexedEx(GX2_PRIMITIVE_MODE_TRIANGLES, 6, GX2_INDEX_TYPE_U16, s_indices, 0, 1);
+}
+
+// Its draws, in order (all cover the screen's middle; no blending; depth off but in draw 7):
+//   0, 1  the half-float target: (NaN, 100000, more than a half float holds, -1, 2), then (0.25, 0.5, 0.75, 1)
+//   2     BC1 texture x a tint between two uniform registers the vertex indexes: (1, 0.5, 1, 1) and (0.5, 1, 1, 1)
+//   3     as 2 with other tints, (0, 1, 0, 1) twice: a further draw of Cemu's same draw sequence
+//   4     as 3 with the quad's other vertex buffer and tints (0, 0, 1, 1) and (0, 0, 0.5, 1): the same sequence
+//   5     the cube map in the direction (0.1, -1, 0.2): face 3 (-y)
+//   6     BC1 texture x (0.25, 0.5, 0.75, 1) from a uniform block
+//   7     the half-float target as a texture x (1, 1, 1, 1), with the depth test (less) and depth written
+//   8     as 7 at the same depth, tinted black: the test fails, nothing is drawn
+//   9, 10 the 2d scene's texture x black, twice, without depth: the second changes no texel
+// then the frame's bars.
+static void scene_capture(const Program* sprites, GX2ColorBuffer* colour, GX2DepthBuffer* depth)
+{
+	const float nan = __builtin_nanf("");
+	const float all[4] = {-1.f, 1.f, 2.f, -2.f}, middle[4] = {-0.75f, 0.75f, 1.5f, -1.5f};
+	blend(FALSE);
+	GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quad);
+	GX2SetColorBuffer(&s_float, GX2_RENDER_TARGET_0);
+	GX2SetViewport(0.f, 0.f, 32.f, 32.f, 0.f, 1.f);
+	GX2SetScissor(0, 0, 32, 32);
+	use_program(sprites);
+	const float bad[12] = {all[0], all[1], all[2], all[3], nan, 100000.f, -1.f, 2.f, 0.f, 0.f, 0.5f / 64.f, 0.5f / 64.f};
+	uniforms(0, bad, 3);
+	GX2DrawEx(GX2_PRIMITIVE_MODE_TRIANGLES, 6, 0, 1);
+	const float good[12] = {all[0], all[1], all[2], all[3], 0.25f, 0.5f, 0.75f, 1.f, 0.f, 0.f, 0.5f / 64.f, 0.5f / 64.f};
+	uniforms(0, good, 3);
+	GX2DrawEx(GX2_PRIMITIVE_MODE_TRIANGLES, 6, 0, 1);
+
+	GX2SetColorBuffer(colour, GX2_RENDER_TARGET_0);
+	GX2SetDepthBuffer(depth);
+	GX2SetViewport(0.f, 0.f, (float)TV_W, (float)TV_H, 0.f, 1.f);
+	GX2SetScissor(0, 0, TV_W, TV_H);
+	use_program(&s_indexed);
+	GX2SetPixelTexture(&s_bc1, 0);
+	float c[12] = {middle[0], middle[1], middle[2], middle[3], 1.f, 0.5f, 1.f, 1.f, 0.5f, 1.f, 1.f, 1.f};
+	uniforms(0, c, 3);
+	indexed_quad();
+	const float green[8] = {0.f, 1.f, 0.f, 1.f, 0.f, 1.f, 0.f, 1.f};
+	uniforms(1, green, 2);
+	indexed_quad();
+	const float blue[8] = {0.f, 0.f, 1.f, 1.f, 0.f, 0.f, 0.5f, 1.f};
+	uniforms(1, blue, 2);
+	GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quadB);
+	indexed_quad();
+
+	GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quad);
+	use_program(&s_cubeMap);
+	GX2SetPixelTexture(&s_cubeTexture, 0);
+	const float cube[12] = {middle[0], middle[1], middle[2], middle[3], 0.1f, -1.f, 0.2f, 1.f, 1.f, 1.f, 0.f, 0.f};
+	uniforms(0, cube, 3);
+	indexed_quad();
+
+	GX2SetShaderModeEx(GX2_SHADER_MODE_UNIFORM_BLOCK, 48, 64, 0, 0, 200, 192);
+	use_program(&s_blocks);
+	GX2SetPixelTexture(&s_bc1, 0);
+	GX2SetVertexUniformBlock(0, 16 * sizeof(float), s_block);
+	indexed_quad();
+	GX2SetShaderModeEx(GX2_SHADER_MODE_UNIFORM_REGISTER, 48, 64, 0, 0, 200, 192);
+
+	GX2Invalidate(GX2_INVALIDATE_MODE_COLOR_BUFFER | GX2_INVALIDATE_MODE_TEXTURE, s_float.surface.image, s_float.surface.imageSize);
+	use_program(sprites);
+	GX2SetPixelTexture(&s_floatTexture, 0);
+	GX2SetDepthOnlyControl(TRUE, TRUE, GX2_COMPARE_FUNC_LESS);
+	float f[12] = {middle[0], middle[1], middle[2], middle[3], 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 0.f, 0.f};
+	uniforms(0, f, 3);
+	indexed_quad();
+	f[4] = f[5] = f[6] = 0.f;
+	uniforms(0, f, 3);
+	indexed_quad();
+	GX2SetDepthOnlyControl(FALSE, FALSE, GX2_COMPARE_FUNC_ALWAYS);
+	GX2SetPixelTexture(&s_texture, 0);
+	for (int i = 0; i < 2; ++i)
+	{
+		uniforms(0, f, 3);
+		indexed_quad();
+	}
+}
+
+// "readback=1" (above): one texture readback, its result checked by the CPU
+static void readback_check(GX2ContextState* context)
+{
+	GX2ColorBuffer source;
+	memset(&source, 0, sizeof(source));
+	source.surface.dim = GX2_SURFACE_DIM_TEXTURE_2D;
+	source.surface.width = 8;
+	source.surface.height = 8;
+	source.surface.depth = 1;
+	source.surface.mipLevels = 1;
+	source.surface.format = GX2_SURFACE_FORMAT_UNORM_R8_G8_B8_A8;
+	source.surface.aa = GX2_AA_MODE1X;
+	source.surface.use = GX2_SURFACE_USE_TEXTURE_COLOR_BUFFER_TV;
+	source.surface.tileMode = GX2_TILE_MODE_DEFAULT;
+	source.viewNumSlices = 1;
+	GX2CalcSurfaceSizeAndAlignment(&source.surface);
+	GX2InitColorBufferRegs(&source);
+	source.surface.image = galloc(source.surface.alignment, source.surface.imageSize);
+	to_gpu(source.surface.image, source.surface.imageSize, GX2_INVALIDATE_MODE_COLOR_BUFFER);
+
+	GX2Surface target = source.surface;
+	target.use = GX2_SURFACE_USE_TEXTURE;
+	target.tileMode = GX2_TILE_MODE_TILED_1D_THIN1;
+	GX2CalcSurfaceSizeAndAlignment(&target);
+	target.image = galloc(target.alignment, target.imageSize);
+	to_gpu(target.image, target.imageSize, GX2_INVALIDATE_MODE_CPU_TEXTURE);
+
+	GX2ClearColor(&source, 0.2f, 0.6f, 1.f, 0.f);
+	GX2SetContextState(context);
+	GX2CopySurface(&source.surface, 0, 0, &target, 0, 0);
+	GX2DrawDone();
+	DCInvalidateRange(target.image, target.imageSize);
+
+	// 8x8 texels of 4 bytes: one 1D tile, the first 256 bytes of the surface whatever their order in it
+	const uint8_t* p = (const uint8_t*)target.image;
+	unsigned match = 0;
+	for (int i = 0; i < 64; ++i)
+		match += p[i * 4] == 0x33 && p[i * 4 + 1] == 0x99 && p[i * 4 + 2] == 0xff && p[i * 4 + 3] == 0x00;
+	OSReport("gfx: readback: %u of 64 texels 33 99 ff 00 (first: %02x %02x %02x %02x; surface %u bytes)\n", match, p[0], p[1], p[2], p[3],
+			 (unsigned)target.imageSize);
+}
+
+// Eight draws over the whole screen, no blending: the colour is the pixel shader's input of semantic 7, which
+// the vertex shader (semantics 0 and 1) does not export, with each default value in turn:
+//   0..3  triangles: (0, 0, 0, 0), (0, 0, 0, 1), (1, 1, 1, 0), (1, 1, 1, 1)
+//   4..7  the same as rectangles, which Cemu draws with a geometry shader of its own
+static Program s_defaults[4];
+
+static void make_defaults_scene(const Program* sprites)
+{
+	for (uint32_t i = 0; i < 4; ++i)
+	{
+		s_defaults[i] = *sprites;
+		LaProgram p = {program_words(2), 0};
+		la_cf_export(&p, 0, 1, 1, LA_EXP_PIXEL, 0, 0);
+		la_slot(&p, 1, 0, 0);
+		finish_ps(&s_defaults[i].ps, &p, 1, 1);
+		s_defaults[i].ps.regs.spi_ps_input_cntls[0] = 7 | (i << 8);
+	}
+}
+
+static void scene_defaults(void)
+{
+	blend(FALSE);
+	GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quad);
+	const float c[12] = {-1.f, 1.f, 2.f, -2.f, 0.5f, 0.5f, 0.5f, 0.5f, 1.f, 1.f, 0.f, 0.f};
+	for (int i = 0; i < 8; ++i)
+	{
+		use_program(&s_defaults[i & 3]);
+		uniforms(0, c, 3);
+		GX2DrawEx(i < 4 ? GX2_PRIMITIVE_MODE_TRIANGLES : GX2_PRIMITIVE_MODE_RECTS, i < 4 ? 6 : 3, 0, 1);
+	}
+}
+
+// The depth buffer read as a texture (x of it, its depth) in every way games do:
+//   a cube, whose depth is written; the depth drawn at the top right without a depth test (a read after the write);
+//   a half-transparent panel over the left half, tested against the depth it also reads and not written (soft particles);
+//   a second cube that cuts through the first (a write after the reads); the depth again below the first picture of it;
+//   with `loop`, a panel at the bottom right that writes the depth of its own place and reads that of another.
+// The pictures of the depth are drawn with s_depthSprites: the sprite program's shaders, its vertices the other way round
+// in memory (texture coordinate, then position), so that one vertex shader is used with two vertex layouts.
+static Program s_depthSprites;
+static float* s_quadSwapped;
+static GX2Texture s_depthTexture;
+
+static void make_depth_scene(const Program* sprites, const GX2DepthBuffer* depth)
+{
+	memset(&s_depthTexture, 0, sizeof(s_depthTexture));
+	s_depthTexture.surface = depth->surface;
+	s_depthTexture.surface.use = (GX2SurfaceUse)(GX2_SURFACE_USE_DEPTH_BUFFER | GX2_SURFACE_USE_TEXTURE);
+	s_depthTexture.viewNumMips = s_depthTexture.viewNumSlices = 1;
+	s_depthTexture.compMap = GX2_COMP_MAP(GX2_SQ_SEL_R, GX2_SQ_SEL_R, GX2_SQ_SEL_R, GX2_SQ_SEL_1);
+	GX2InitTextureRegs(&s_depthTexture);
+	s_depthSprites = *sprites;
+	GX2AttribStream st[2];
+	stream(&st[0], 0, 8, GX2_ATTRIB_FORMAT_FLOAT_32_32, GX2_SEL_MASK(GX2_SQ_SEL_X, GX2_SQ_SEL_Y, GX2_SQ_SEL_0, GX2_SQ_SEL_1));
+	stream(&st[1], 1, 0, GX2_ATTRIB_FORMAT_FLOAT_32_32, GX2_SEL_MASK(GX2_SQ_SEL_X, GX2_SQ_SEL_Y, GX2_SQ_SEL_0, GX2_SQ_SEL_1));
+	make_fetch(&s_depthSprites.fs, st, 2);
+	s_quadSwapped = (float*)galloc(GX2_VERTEX_BUFFER_ALIGNMENT, 6 * 4 * sizeof(float));
+	for (int i = 0; i < 6 * 4; ++i)
+		s_quadSwapped[i] = s_quad[i ^ 2];
+	to_gpu(s_quadSwapped, 6 * 4 * sizeof(float), GX2_INVALIDATE_MODE_CPU_ATTRIBUTE_BUFFER);
+}
+
+static void read_depth_next(GX2DepthBuffer* depth)
+{
+	GX2Invalidate(GX2_INVALIDATE_MODE_DEPTH_BUFFER | GX2_INVALIDATE_MODE_TEXTURE, depth->surface.image, depth->surface.imageSize);
+	GX2SetPixelTexture(&s_depthTexture, 0);
+}
+
+static void show_depth(GX2DepthBuffer* depth, float x, float y)
+{
+	const float white[4] = {1.f, 1.f, 1.f, 1.f}, whole[4] = {1.f, 1.f, 0.f, 0.f};
+	GX2SetDepthOnlyControl(FALSE, FALSE, GX2_COMPARE_FUNC_ALWAYS);
+	read_depth_next(depth);
+	use_program(&s_depthSprites);
+	GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quadSwapped);
+	sprite(x, y, 256.f, 144.f, white, whole);
+}
+
+static void depth_cube(const Program* lp, float x, float z, float size, float a, const float colour[4])
+{
+	// near 4, far 9: the depths are far apart, and seen in the pictures of them
+	const float n = 4.f, f = 9.f, t = 1.f / tanf(0.5f * 1.0471976f);
+	Mat4 proj;
+	memset(&proj, 0, sizeof(proj));
+	proj.m[0][0] = t / (16.f / 9.f);
+	proj.m[1][1] = t;
+	proj.m[2][2] = (f + n) / (n - f);
+	proj.m[2][3] = 2.f * f * n / (n - f);
+	proj.m[3][2] = -1.f;
+	proj.m[2][3] -= 6.f * proj.m[2][2];
+	proj.m[3][3] = 6.f; // the camera 6 units back
+	GX2SetDepthOnlyControl(TRUE, TRUE, GX2_COMPARE_FUNC_LESS);
+	use_program(lp);
+	GX2SetAttribBuffer(0, 36 * 6 * sizeof(float), 6 * sizeof(float), s_cube);
+	cube(lp, &proj, x, 0.f, z, size, a, 0.5f * a + 0.3f, colour);
+}
+
+static void scene_depth(const Program* lp, const Program* sp, GX2DepthBuffer* depth, uint32_t frame, int loop)
+{
+	const float a = 6.2831853f * (float)(frame % 360) / 360.f;
+	static const float teal[4] = {0.2f, 0.8f, 0.75f, 1.f}, coral[4] = {0.95f, 0.45f, 0.35f, 1.f}, mist[4] = {0.9f, 0.9f, 1.f, 0.5f};
+	static const float whole[4] = {1.f, 1.f, 0.f, 0.f}, corner[4] = {0.1f, 0.1f, 0.f, 0.f};
+	GX2SetDepthBuffer(depth);
+	blend(FALSE);
+	depth_cube(lp, -0.6f, 0.f, 1.1f, a, teal);
+	show_depth(depth, TV_W - 288.f, 32.f);
+	// sprite() draws at the depth 0.5: the cube cuts through the panel
+	GX2SetDepthOnlyControl(TRUE, FALSE, GX2_COMPARE_FUNC_LESS);
+	use_program(sp);
+	GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quad);
+	blend(TRUE);
+	sprite(0.f, 0.f, TV_W / 2, TV_H, mist, whole);
+	blend(FALSE);
+	depth_cube(lp, 0.7f, -0.4f, 0.9f, -1.5f * a, coral);
+	show_depth(depth, TV_W - 288.f, 208.f);
+	if (loop)
+	{
+		GX2SetDepthOnlyControl(TRUE, TRUE, GX2_COMPARE_FUNC_ALWAYS);
+		use_program(sp);
+		GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quad);
+		sprite(TV_W - 288.f, 384.f, 256.f, 144.f, coral, corner);
+		show_depth(depth, TV_W - 288.f, 560.f);
+	}
+	GX2SetDepthOnlyControl(FALSE, FALSE, GX2_COMPARE_FUNC_ALWAYS);
+	GX2SetPixelTexture(&s_texture, 0);
+	use_program(sp);
+	GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quad);
+}
+
+static void controller_connected(WPADChan channel, WPADError status)
+{
+}
+static void extension_connected(WPADChan channel, WPADExtensionType type)
+{
+}
+
+// ---------------------------------------------------------------- read=N
+
+#define READ_BLOCK (256 * 1024)
+static OSThread s_reader __attribute__((aligned(16)));
+
+static int read_on(int rate, void* argv)
+{
+	(void)argv;
+	static FSClient client;
+	static FSCmdBlock block;
+	FSFileHandle file;
+	uint8_t* data = (uint8_t*)memalign(0x40, READ_BLOCK);
+	FSInit();
+	FSAddClient(&client, FS_ERROR_FLAG_ALL);
+	FSInitCmdBlock(&block);
+	if (FSOpenFile(&client, &block, "/vol/content/stream.bin", "r", &file, FS_ERROR_FLAG_ALL) != FS_STATUS_OK)
+	{
+		OSReport("gfx: read: no stream.bin\n");
+		return 0;
+	}
+	const OSTime pace = OSMicrosecondsToTicks(1000000ll * READ_BLOCK / (rate * 1024ll * 1024ll));
+	OSTime next = OSGetTime(), since = next, longest = 0;
+	uint32_t blocks = 0, expected = 0, wrong = 0;
+	for (;;)
+	{
+		const OSTime from = OSGetTime();
+		const int got = FSReadFile(&client, &block, data, 1, READ_BLOCK, file, 0, FS_ERROR_FLAG_ALL);
+		const OSTime now = OSGetTime();
+		if (got < READ_BLOCK)
+		{
+			FSSetPosFile(&client, &block, file, 0, FS_ERROR_FLAG_ALL);
+			expected = 0;
+			continue;
+		}
+		if (*(uint32_t*)data != expected++) // each block starts with its number
+			wrong++;
+		blocks++;
+		if (now - from > longest)
+			longest = now - from;
+		if (now - since > (OSTime)OSSecondsToTicks(5))
+		{
+			OSReport("gfx: read %u KiB in %u ms, a block at most %u us, %u wrong\n", (unsigned)(blocks * (READ_BLOCK / 1024)), (unsigned)OSTicksToMilliseconds(now - since),
+					 (unsigned)OSTicksToMicroseconds(longest), (unsigned)wrong);
+			since = now;
+			longest = 0;
+			blocks = 0;
+		}
+		next += pace;
+		if (next > now)
+			OSSleepTicks(next - now);
+		else if (now - next > (OSTime)OSSecondsToTicks(1))
+			next = now; // behind: the rest of a second is not caught up
+	}
+	return 0;
+}
+
+static void start_reader(int rate)
+{
+	uint8_t* stack = (uint8_t*)memalign(16, 0x8000);
+	OSCreateThread(&s_reader, read_on, rate, NULL, stack + 0x8000, 0x8000, 18, OS_THREAD_ATTRIB_AFFINITY_CPU2);
+	OSResumeThread(&s_reader);
+}
+
+int main(int argc, char** argv)
+{
+	int threeD = 0, capture = 0, defaults = 0, depthScene = 0, loop = 0, copy = 0, drc = 0, readback = 0, query = 0, touch = 0, readRate = 0, relaunch = 0;
+	uint32_t frames = 180, draws = 0;
+	for (int i = 1; i < argc; i++)
+	{
+		if (!argv[i])
+			continue;
+		if (strcmp(argv[i], "scene=3d") == 0)
+			threeD = 1;
+		else if (strcmp(argv[i], "scene=capture") == 0)
+			capture = 1;
+		else if (strcmp(argv[i], "scene=defaults") == 0)
+			defaults = 1;
+		else if (strcmp(argv[i], "scene=depth") == 0)
+			depthScene = 1;
+		else if (strcmp(argv[i], "loop=1") == 0)
+			loop = 1;
+		else if (strncmp(argv[i], "draws=", 6) == 0)
+			draws = (uint32_t)strtoul(argv[i] + 6, NULL, 10);
+		else if (strncmp(argv[i], "frames=", 7) == 0)
+			frames = (uint32_t)strtoul(argv[i] + 7, NULL, 10);
+		else if (strcmp(argv[i], "copy=1") == 0)
+			copy = 1;
+		else if (strcmp(argv[i], "readback=1") == 0)
+			readback = 1;
+		else if (strcmp(argv[i], "query=1") == 0)
+			query = 1;
+		else if (strncmp(argv[i], "read=", 5) == 0)
+			readRate = (int)strtoul(argv[i] + 5, NULL, 10);
+		else if (strcmp(argv[i], "relaunch=1") == 0)
+			relaunch = i;
+		else if (strcmp(argv[i], "touch=1") == 0)
+			touch = 1;
+		else if (strncmp(argv[i], "drc=", 4) == 0)
+			drc = (int)strtoul(argv[i] + 4, NULL, 10);
+	}
+	OSReport("gfx: begin scene=%s frames=%u%s%s drc=%d\n", capture ? "capture" : defaults ? "defaults" : depthScene ? "depth" : threeD ? "3d" : "2d", (unsigned)frames, copy ? " copy=1" : "", readback ? " readback=1" : "", drc);
+
+	// What the controller library still holds from the program before this one in the same process: nothing.
+	// Left in place at the end, as games do ("gfx: controllers: 0 callback(s) left ..." is what the test wants).
+	int left = 0;
+	for (int i = 0; i < 4; i++)
+	{
+		left += WPADSetConnectCallback((WPADChan)i, controller_connected) != NULL;
+		left += WPADSetExtensionCallback((WPADChan)i, extension_connected) != NULL;
+	}
+	OSReport("gfx: controllers: %d callback(s) left by the program before\n", left);
+
+	if (readRate)
+		start_reader(readRate);
+
+	GX2Init(NULL);
+	GX2ContextState* context = (GX2ContextState*)galloc(GX2_CONTEXT_STATE_ALIGNMENT, sizeof(GX2ContextState));
+	GX2SetupContextStateEx(context, TRUE);
+	GX2SetContextState(context);
+
+	uint32_t tvSize = 0, unused = 0;
+	GX2CalcTVSize(GX2_TV_RENDER_MODE_WIDE_720P, GX2_SURFACE_FORMAT_UNORM_R8_G8_B8_A8, GX2_BUFFERING_MODE_DOUBLE, &tvSize, &unused);
+	void* tv = galloc(GX2_SCAN_BUFFER_ALIGNMENT, tvSize);
+	GX2SetTVBuffer(tv, tvSize, GX2_TV_RENDER_MODE_WIDE_720P, GX2_SURFACE_FORMAT_UNORM_R8_G8_B8_A8, GX2_BUFFERING_MODE_DOUBLE);
+	GX2SetSwapInterval(1);
+
+	// The GamePad's scan buffer and its own colour buffer (drc=1 or 2)
+	GX2ColorBuffer drcColour;
+	memset(&drcColour, 0, sizeof(drcColour));
+	if (drc)
+	{
+		uint32_t drcSize = 0;
+		GX2CalcDRCSize(GX2_DRC_RENDER_MODE_SINGLE, GX2_SURFACE_FORMAT_UNORM_R8_G8_B8_A8, GX2_BUFFERING_MODE_DOUBLE, &drcSize, &unused);
+		void* drcScan = galloc(GX2_SCAN_BUFFER_ALIGNMENT, drcSize);
+		GX2SetDRCBuffer(drcScan, drcSize, GX2_DRC_RENDER_MODE_SINGLE, GX2_SURFACE_FORMAT_UNORM_R8_G8_B8_A8, GX2_BUFFERING_MODE_DOUBLE);
+		drcColour.surface.dim = GX2_SURFACE_DIM_TEXTURE_2D;
+		drcColour.surface.width = DRC_W;
+		drcColour.surface.height = DRC_H;
+		drcColour.surface.depth = 1;
+		drcColour.surface.mipLevels = 1;
+		drcColour.surface.format = GX2_SURFACE_FORMAT_UNORM_R8_G8_B8_A8;
+		drcColour.surface.aa = GX2_AA_MODE1X;
+		drcColour.surface.use = GX2_SURFACE_USE_TEXTURE_COLOR_BUFFER_TV;
+		drcColour.surface.tileMode = GX2_TILE_MODE_DEFAULT;
+		drcColour.viewNumSlices = 1;
+		GX2CalcSurfaceSizeAndAlignment(&drcColour.surface);
+		GX2InitColorBufferRegs(&drcColour);
+		drcColour.surface.image = galloc(drcColour.surface.alignment, drcColour.surface.imageSize);
+	}
+
+	GX2ColorBuffer colour;
+	memset(&colour, 0, sizeof(colour));
+	colour.surface.dim = GX2_SURFACE_DIM_TEXTURE_2D;
+	colour.surface.width = TV_W;
+	colour.surface.height = TV_H;
+	colour.surface.depth = 1;
+	colour.surface.mipLevels = 1;
+	colour.surface.format = GX2_SURFACE_FORMAT_UNORM_R8_G8_B8_A8;
+	colour.surface.aa = GX2_AA_MODE1X;
+	colour.surface.use = GX2_SURFACE_USE_TEXTURE_COLOR_BUFFER_TV;
+	colour.surface.tileMode = GX2_TILE_MODE_DEFAULT;
+	colour.viewNumSlices = 1;
+	GX2CalcSurfaceSizeAndAlignment(&colour.surface);
+	GX2InitColorBufferRegs(&colour);
+	colour.surface.image = galloc(colour.surface.alignment, colour.surface.imageSize);
+
+	GX2DepthBuffer depth;
+	memset(&depth, 0, sizeof(depth));
+	depth.surface.dim = GX2_SURFACE_DIM_TEXTURE_2D;
+	depth.surface.width = TV_W;
+	depth.surface.height = TV_H;
+	depth.surface.depth = 1;
+	depth.surface.mipLevels = 1;
+	depth.surface.format = GX2_SURFACE_FORMAT_FLOAT_R32;
+	depth.surface.aa = GX2_AA_MODE1X;
+	depth.surface.use = GX2_SURFACE_USE_DEPTH_BUFFER;
+	depth.surface.tileMode = GX2_TILE_MODE_DEFAULT;
+	depth.viewNumSlices = 1;
+	depth.depthClear = 1.f;
+	GX2CalcSurfaceSizeAndAlignment(&depth.surface);
+	GX2InitDepthBufferRegs(&depth);
+	depth.surface.image = galloc(depth.surface.alignment, depth.surface.imageSize);
+
+	Program sprites, lit;
+	make_sprite_program(&sprites);
+	if (threeD || depthScene)
+		make_lit_program(&lit);
+	make_quad();
+	make_cube();
+	make_texture();
+	if (capture)
+		make_capture_scene(&sprites);
+	if (defaults)
+		make_defaults_scene(&sprites);
+	if (depthScene)
+		make_depth_scene(&sprites, &depth);
+	if (draws)
+		make_draws_scene(&sprites, draws);
+	GX2Surface linear;
+	memset(&linear, 0, sizeof(linear));
+	if (copy)
+	{
+		linear = s_texture.surface;
+		linear.tileMode = GX2_TILE_MODE_LINEAR_SPECIAL;
+		linear.use = GX2_SURFACE_USE_TEXTURE;
+		GX2CalcSurfaceSizeAndAlignment(&linear);
+		linear.image = galloc(linear.alignment, linear.imageSize);
+	}
+
+	uint8_t* queries = query ? (uint8_t*)galloc(0x40, 3 * QUERY_SIZE) : NULL;
+	uint32_t counted = 0;
+	for (uint32_t frame = 0; frame < frames; ++frame)
+	{
+		if (readback && frame == 2) // once Cemu's renderer is drawing
+			readback_check(context);
+		if (threeD)
+			GX2ClearColor(&colour, 0.06f, 0.07f, 0.09f, 1.f);
+		else
+			GX2ClearColor(&colour, 0.08f, 0.10f, 0.16f, 1.f);
+		GX2ClearDepthStencilEx(&depth, 1.f, 0, GX2_CLEAR_FLAGS_DEPTH);
+		GX2SetContextState(context);
+		GX2SetColorBuffer(&colour, GX2_RENDER_TARGET_0);
+		GX2SetViewport(0.f, 0.f, (float)TV_W, (float)TV_H, 0.f, 1.f);
+		GX2SetScissor(0, 0, TV_W, TV_H);
+		GX2SetShaderModeEx(GX2_SHADER_MODE_UNIFORM_REGISTER, 48, 64, 0, 0, 200, 192);
+		GX2SetPixelTexture(&s_texture, 0);
+		GX2SetPixelSampler(&s_sampler, 0);
+		GX2SetDepthOnlyControl(FALSE, FALSE, GX2_COMPARE_FUNC_ALWAYS);
+		GX2SetCullOnlyControl(GX2_FRONT_FACE_CCW, FALSE, FALSE);
+		if (query)
+			GX2QueryBegin(QUERY_CPU, queries);
+		if (draws)
+			scene_draws(frame);
+		else if (threeD)
+			scene_3d(&lit, &sprites, &depth, frame);
+		else if (capture)
+			scene_capture(&sprites, &colour, &depth);
+		else if (defaults)
+			scene_defaults();
+		else if (depthScene)
+			scene_depth(&lit, &sprites, &depth, frame, loop);
+		else
+			scene_2d(&sprites, frame);
+		frame_bars(&sprites, frame);
+		if (query)
+		{
+			uint64_t samples = 0;
+			GX2QueryEnd(QUERY_CPU, queries);
+			GX2DrawDone();
+			counted += GX2QueryGetOcclusionResult(queries, &samples) && samples > 0;
+		}
+		if (copy)
+			GX2CopySurface(&s_texture.surface, 0, 0, &linear, 0, 0);
+		GX2CopyColorBufferToScanBuffer(&colour, GX2_SCAN_TARGET_TV);
+		if (drc == 1 || (drc == 2 && frame % 2 == 0))
+		{
+			GX2ClearColor(&drcColour, 0.04f, 0.30f, 0.16f, 1.f);
+			GX2SetContextState(context);
+			GX2SetColorBuffer(&drcColour, GX2_RENDER_TARGET_0);
+			GX2SetViewport(0.f, 0.f, (float)DRC_W, (float)DRC_H, 0.f, 1.f);
+			GX2SetScissor(0, 0, DRC_W, DRC_H);
+			GX2SetShaderModeEx(GX2_SHADER_MODE_UNIFORM_REGISTER, 48, 64, 0, 0, 200, 192);
+			GX2SetPixelTexture(&s_texture, 0);
+			GX2SetPixelSampler(&s_sampler, 0);
+			GX2SetDepthOnlyControl(FALSE, FALSE, GX2_COMPARE_FUNC_ALWAYS);
+			GX2SetCullOnlyControl(GX2_FRONT_FACE_CCW, FALSE, FALSE);
+			s_viewW = DRC_W;
+			s_viewH = DRC_H;
+			scene_drc(&sprites, frame);
+			frame_bars(&sprites, frame);
+			s_viewW = TV_W;
+			s_viewH = TV_H;
+			GX2CopyColorBufferToScanBuffer(&drcColour, GX2_SCAN_TARGET_DRC);
+		}
+		if (touch)
+		{
+			// what a game sees of the GamePad's touch screen, a line at each change (the phone test reads them)
+			static VPADTouchData was;
+			VPADStatus pad;
+			VPADReadError error;
+			VPADTouchData now;
+			if (VPADRead(VPAD_CHAN_0, &pad, 1, &error) > 0)
+			{
+				VPADGetTPCalibratedPointEx(VPAD_CHAN_0, VPAD_TP_854X480, &now, &pad.tpNormal);
+				now.touched = pad.tpNormal.touched;
+				if (now.touched != was.touched || (now.touched && (now.x != was.x || now.y != was.y)))
+					OSReport("gfx: touch %u at %u,%u in frame %u\n", now.touched, now.x, now.y, (unsigned)frame);
+				was = now;
+			}
+		}
+		GX2SwapScanBuffers();
+		GX2Flush();
+		GX2WaitForVsync();
+	}
+	GX2DrawDone();
+	if (relaunch)
+	{
+		// "relaunch=1", the last argument: the program asks to be started again with the arguments before it
+		OSReport("gfx: relaunch after %u frames\n", (unsigned)frames);
+		SYSRelaunchTitle((uint32_t)(relaunch - 1), argv + 1);
+	}
+	if (query)
+	{
+		OSReport("gfx: queries: %u of %u frames' counts came back\n", (unsigned)counted, (unsigned)frames);
+		GX2QueryBegin(QUERY_CPU, queries + QUERY_SIZE);
+		frame_bars(&sprites, 0);
+		GX2QueryEnd(QUERY_CPU, queries + QUERY_SIZE);
+		GX2QueryBegin(QUERY_CPU, queries + 2 * QUERY_SIZE);
+		frame_bars(&sprites, 0);
+		GX2Flush();
+		for (int i = 0; i < 10; i++) // the GPU thread takes them
+			GX2WaitForVsync();
+	}
+	else
+		GX2Shutdown();
+	OSReport("gfx: end after %u frames\n", (unsigned)frames);
+	return 0;
+}

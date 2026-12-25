@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Press5elect
+# Cemu-PS5 - a graphic pack for the host tests (ps5/tests/guest/run-gfx-test.py), in Cemu's GraphicPack2
+# format, for every title: the graphics test program's 1280x720 TV colour buffer rendered at twice its
+# size, as a resolution pack does. It says "default = true", so Cemu turns it on by itself unless
+# settings.xml says it was turned off.
+[Definition]
+titleIds = *
+name = Render at Twice the Size
+path = "Cemu-PS5 Tests/Graphics/Render at Twice the Size"
+description = Renders the 1280x720 TV picture at 2560x1440. Used by the host tests.
+version = 7
+default = true
+
+[TextureRedefine]
+width = 1280
+height = 720
+formats = 0x01a,0x41a
+overwriteWidth = 2560
+overwriteHeight = 1440
