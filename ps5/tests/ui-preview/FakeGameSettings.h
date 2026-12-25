@@ -37,7 +37,7 @@ namespace ps5::preview
 			rows.push_back({.kind = Row::Kind::Choice, .key = 103, .label = "Thread quantum", .value = "45000 cycles",
 							.help = "EXPERT OPTION. Set the maximum thread slice runtime (in virtual cycles)"});
 			heading("Graphic");
-			ps5::ui::AddGameRows(rows, {Id::ScreenLayout, Id::SecondScreenPosition, Id::SecondScreenSize, Id::UpscaleFilter, Id::AsyncShaderCompile}, own, global);
+			ps5::ui::AddGameRows(rows, {Id::ScreenLayout, Id::SecondScreenPosition, Id::SecondScreenSize, Id::UpscaleFilter, Id::AsyncShaderCompile, Id::DrawDoneSync}, own, global);
 			rows.push_back({.kind = Row::Kind::Toggle, .key = 104, .label = "Shader multiplication accuracy", .value = "true",
 							.help = "EXPERT OPTION. Controls the accuracy of floating point multiplication in shaders. Recommended: true"});
 			heading("Audio");

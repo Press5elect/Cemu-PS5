@@ -219,8 +219,10 @@ namespace GX2
 	{
 		// optional force full sync (texture readback and occlusion queries)
 		bool forceFullSync = false;
+#if !defined(__PROSPERO__) && !defined(CEMU_GUEST_TEST_HOST) // PS5: the player's choice; Cemu forces it with Vulkan, the only renderer here
 		if (g_renderer && g_renderer->GetType() == RendererAPI::Vulkan)
 			forceFullSync = true;
+#endif
 		if (forceFullSync || ActiveSettings::WaitForGX2DrawDoneEnabled())
 		{
 			GX2ReserveCmdSpace(2);

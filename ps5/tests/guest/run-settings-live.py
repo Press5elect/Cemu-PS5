@@ -168,12 +168,12 @@ def measure(work, log):
         if not block:
             continue
         values = dict(re.findall(r"(\w+)=(\S+)", block.group(2)))
-        lines = re.findall(r"settings: turn (\d+) rate (\d+) patch (\d+) library (\d+)", block.group(1))
+        lines = re.findall(r"settings: turn (\d+) rate (\d+) patch (\d+) library (\d+) synced (\d+)", block.group(1))
         if lines:  # the last ones: the first may have begun before the phase
             tail = lines[1:] or lines
             values["turn"] = sorted(int(l[0]) for l in tail)[len(tail) // 2]
             values["speed"] = sorted(int(l[1]) for l in tail)[len(tail) // 2]
-            values["patch"], values["library"] = lines[-1][2], lines[-1][3]
+            values["patch"], values["library"], values["synced"] = lines[-1][2:5]
         shot = work / f"live-{name}.ppm"
         if shot.exists():
             values["image"] = Image.open(shot).convert("RGB")
@@ -225,6 +225,7 @@ SHOWN_BY = {  # setting: (steps, what shows it, how it is worked out)
     "Graphic > Second Screen Size": (2, "the picture", picture),
     "Graphic > Upscale filter": (1, "the picture", lambda v: v["image"].crop((150, 150, 900, 900))),
     "Graphic > Async shader compile": (1, "draws left out", lambda v: v["skipped"] > 0),
+    "Graphic > Full sync at GX2DrawDone()": (1, "a result there when GX2DrawDone is back", lambda v: v["synced"]),
     "Graphic > Shader multiplication accuracy": (1, "old and new shaders", squares),
     "Audio > Latency": (4, "blocks the sound stream holds", lambda v: f'{v["latency"]} ({v["queued"]} ms queued)'),
     "Audio > TV: Device": (1, "sound on", tv_device),

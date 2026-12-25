@@ -82,7 +82,7 @@ allocations.
 | Home grid 5x3, pages, focus animation, the chosen game's name, placeholders for missing or loading art | — |
 | Dock: Library, Account settings, Community Patches, Input settings, Folders, Settings, About | — |
 | Library list with every row of the same fields | no sort or search controls yet (F-M2) |
-| Settings > General (Theme, Animated Logo, Clock, Motion, the CPU mode, Active account, Download latest community patches), Graphics (Display Resolution, Refresh Rate, Variable Refresh Rate (VRR), Screen Layout, Second Screen Position, Second Screen Size, Cemu's Upscale filter with FSR1, and Async shader compile), Audio (M7: Cemu's Latency, and Device, Channels and Volume for the TV and the Gamepad), Controls (M7: Input settings, Phone GamePad, In-Game Menu Button), Folders and Debug (Boot Log, Platform Self-Test, Denormals Are Zero, Capability Dump, Graphics Driver Test, Shader Multiplication, Shader Dump, CPU Profiler, CPU Test Program, Title Mount Test, Graphics Test Program, Guest Crash Test): saved on leaving the category | — |
+| Settings > General (Theme, Animated Logo, Clock, Motion, the CPU mode, Active account, Download latest community patches), Graphics (Display Resolution, Refresh Rate, Variable Refresh Rate (VRR), Screen Layout, Second Screen Position, Second Screen Size, Cemu's Upscale filter with FSR1, Async shader compile and Full sync at GX2DrawDone()), Audio (M7: Cemu's Latency, and Device, Channels and Volume for the TV and the Gamepad), Controls (M7: Input settings, Phone GamePad, In-Game Menu Button), Folders and Debug (Boot Log, Platform Self-Test, Denormals Are Zero, Capability Dump, Graphics Driver Test, Shader Multiplication, Shader Dump, CPU Profiler, CPU Test Program, Title Mount Test, Graphics Test Program, Guest Crash Test): saved on leaving the category | — |
 | About: logo, version, build, licences, trademark note | — |
 | Game Information overlay, context menu (Square), main menu (Options) | Game Settings and Manage Updates are hidden until they work |
 | Library › Saves, Settings › General › Active account, Game Information › Contents (M5) | the account is edited, chosen, made and deleted; saves are read only: no import, export or delete yet |
@@ -667,11 +667,11 @@ only what is set for it, as OGBox and Crux2 do it; every other row follows Setti
   and stands in the accent colour.
 - Left, right and Cross change a row from the value in use. **Triangle** puts a row back. **Square** twice removes
   everything of the game's own.
-- Rows: Load shared libraries, Launch with gamepad view; CPU Mode, Thread quantum; Screen Layout with its position and size; Upscale filter; Async shader compile, Shader
+- Rows: Load shared libraries, Launch with gamepad view; CPU Mode, Thread quantum; Screen Layout with its position and size; Upscale filter; Async shader compile, Full sync at GX2DrawDone(), Shader
   multiplication accuracy; Latency, the TV's Device, Channels and Volume, the Gamepad's Device and Volume; **Own
   Controllers**, with Input settings for this game (it starts as a copy of everyone's). The game's community patches
   are its own already (the next entry of the same menu).
-- In the game, these are used at once: Thread quantum, the screen layout, Upscale filter, Async shader compile, Latency, both
+- In the game, these are used at once: Thread quantum, the screen layout, Upscale filter, Async shader compile, Full sync at GX2DrawDone(), Latency, both
   Devices, both Volumes and Own Controllers. Load shared libraries, Launch with gamepad view, Use Update, CPU Mode, Shader
   multiplication accuracy and the TV's Channels are read when the game starts and say Cemu's "You have to restart the game in
   order to apply the new settings." Which is which is measured: `ps5/tests/guest/run-settings-live.py` changes each one in a

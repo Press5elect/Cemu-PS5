@@ -1,0 +1,3976 @@
+L nsyskbd
+z 0 64
+c KPRInitQueue @0 c KPRGetMode @0
+q KPRSetMode @0 0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 90
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 57
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 32
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 65535
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61440
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 0
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 1
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 90
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 57
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 32
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 65535
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61440
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 0
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 1
+c KPRPutChar @0 61750
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61749
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 0
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 61750
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61749
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 769
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 1
+c KPRPutChar @0 61745
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61747
+d 0 24
+c KPRLookAhead @0 @32 2 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 0
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 61745
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61747
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 0
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 1
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61745
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61747
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 0
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61745
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61747
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 0
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 1
+c KPRPutChar @0 61746
+d 0 24
+c KPRLookAhead @0 @32 0 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61749
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61749
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 61746
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61749
+d 0 24
+c KPRLookAhead @0 @32 1 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61749
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 0
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 1
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61746
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61749
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61749
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 0
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61746
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61749
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61749
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 0
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 1
+c KPRPutChar @0 61746
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61749
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61750
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 0
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 61746
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61749
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61750
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 769
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 1
+c KPRPutChar @0 61747
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 61747
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 1
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 65535
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 1
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 0
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRLookAhead @0 @32 1 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 769
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 1
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 0
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 1
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 65535
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 61744
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 1
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 0
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 1
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61745
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61746
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61752
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61745
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61746
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61752
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 1
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61745
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61746
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRLookAhead @0 @32 6 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61745
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61746
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRLookAhead @0 @32 1 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 1
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61745
+d 0 24
+c KPRLookAhead @0 @32 5 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61749
+d 0 24
+c KPRLookAhead @0 @32 3 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRLookAhead @0 @32 6 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61745
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61749
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61753
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 0
+d 0 24
+c KPRLookAhead @0 @32 0 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 1
+c KPRPutChar @0 61744
+d 0 24
+c KPRLookAhead @0 @32 0 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61745
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61750
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61744
+d 0 24
+c KPRRemoveChar @0
+c KPRLookAhead @0 @32 5 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 65535
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 61744
+d 0 24
+c KPRLookAhead @0 @32 5 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61745
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61750
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 769
+d 0 24
+c KPRLookAhead @0 @32 1 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 1
+c KPRPutChar @0 61745
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61746
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61751
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 61745
+d 0 24
+c KPRLookAhead @0 @32 5 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61746
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61751
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 0
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 1
+c KPRPutChar @0 61745
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61746
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61752
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 61745
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61746
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61752
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 769
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 1
+c KPRPutChar @0 61745
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 61745
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 769
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 1
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61751
+d 0 24
+c KPRLookAhead @0 @32 0 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 61744
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61744
+d 0 24
+c KPRLookAhead @0 @32 3 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 61751
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 781
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 771
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 768
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 769
+d 0 24
+c KPRLookAhead @0 @32 6 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 776
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 89
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 781
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 769
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 770
+d 0 24
+c KPRLookAhead @0 @32 5 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 771
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 769
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 32
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 807
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 771
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRLookAhead @0 @32 3 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 769
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 770
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 770
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 122
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 78
+d 0 24
+c KPRRemoveChar @0
+c KPRLookAhead @0 @32 1 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 2
+c KPRPutChar @0 110
+d 0 24
+c KPRLookAhead @0 @32 1 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 65535
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRLookAhead @0 @32 4 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 771
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 120
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 807
+d 0 24
+c KPRLookAhead @0 @32 6 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 807
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 73
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 2
+c KPRPutChar @0 836
+d 0 24
+c KPRLookAhead @0 @32 1 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 69
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 807
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 782
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 73
+d 0 24
+c KPRLookAhead @0 @32 6 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 836
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 2
+c KPRPutChar @0 65
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 836
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 32
+d 0 24
+c KPRLookAhead @0 @32 1 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 769
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRLookAhead @0 @32 4 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 768
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 769
+d 0 24
+c KPRRemoveChar @0
+c KPRLookAhead @0 @32 1 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 771
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 965
+d 0 24
+c KPRLookAhead @0 @32 4 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 769
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 807
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 78
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 836
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 89
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 771
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 2
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 771
+d 0 24
+c KPRLookAhead @0 @32 0 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 769
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 120
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 67
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 953
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 768
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 781
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 771
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 965
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 67
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 85
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 768
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 768
+d 0 24
+c KPRLookAhead @0 @32 4 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 2
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 769
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 73
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 769
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 965
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 69
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 2
+c KPRPutChar @0 807
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 85
+d 0 24
+c KPRRemoveChar @0
+c KPRLookAhead @0 @32 2 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 965
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 921
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 69
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 768
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 836
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 2
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 770
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 78
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 776
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 965
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 73
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 105
+d 0 24
+c KPRLookAhead @0 @32 2 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 807
+d 0 24
+c KPRLookAhead @0 @32 0 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 78
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 953
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 781
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 69
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 2
+c KPRPutChar @0 73
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 771
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 807
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 965
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 781
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 781
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 776
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 771
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 776
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 73
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 89
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 770
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 769
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 782
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 85
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 771
+d 0 24
+c KPRLookAhead @0 @32 3 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 79
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 768
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 770
+d 0 24
+c KPRLookAhead @0 @32 6 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 120
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 781
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 807
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 85
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 836
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 769
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 771
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 769
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRLookAhead @0 @32 6 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 921
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 776
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 89
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 776
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 771
+d 0 24
+c KPRLookAhead @0 @32 6 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 836
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 836
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 2
+c KPRPutChar @0 89
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 965
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 769
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 768
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 770
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 807
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 836
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 2
+c KPRPutChar @0 782
+d 0 24
+c KPRLookAhead @0 @32 0 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 769
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 120
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 768
+d 0 24
+c KPRLookAhead @0 @32 4 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 836
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 781
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 32
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 78
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 836
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 921
+d 0 24
+c KPRLookAhead @0 @32 4 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 953
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 69
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 3
+c KPRPutChar @0 770
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 771
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 807
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 782
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 79
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 768
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 89
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 79
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 2
+c KPRPutChar @0 85
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 122
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 782
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 768
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 770
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 965
+d 0 24
+c KPRLookAhead @0 @32 5 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 67
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 2
+c KPRPutChar @0 836
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 782
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 69
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 782
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 69
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 69
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 103
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRLookAhead @0 @32 4 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 108
+d 0 24
+c KPRRemoveChar @0
+c KPRLookAhead @0 @32 5 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRLookAhead @0 @32 0 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 120
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 120
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 119
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 119
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 100
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 102
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 118
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 118
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRLookAhead @0 @32 3 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 106
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 121
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 49
+d 0 24
+c KPRLookAhead @0 @32 3 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRLookAhead @0 @32 6 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 112
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 113
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 119
+d 0 24
+c KPRLookAhead @0 @32 4 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRLookAhead @0 @32 4 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRLookAhead @0 @32 6 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 119
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRLookAhead @0 @32 3 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 49
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRLookAhead @0 @32 1 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 65535
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 65535
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 100
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 119
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 107
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRLookAhead @0 @32 2 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 120
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRLookAhead @0 @32 5 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 120
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRLookAhead @0 @32 6 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRLookAhead @0 @32 3 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 119
+d 0 24
+c KPRLookAhead @0 @32 4 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 119
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 119
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 100
+d 0 24
+c KPRLookAhead @0 @32 2 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 100
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRLookAhead @0 @32 5 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRLookAhead @0 @32 6 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRLookAhead @0 @32 0 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 107
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 100
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRLookAhead @0 @32 2 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 49
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRLookAhead @0 @32 5 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 104
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 120
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 100
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 121
+d 0 24
+c KPRLookAhead @0 @32 3 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRLookAhead @0 @32 4 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 49
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRLookAhead @0 @32 6 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 65535
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 65535
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 4
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 65535
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 120
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 103
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRLookAhead @0 @32 5 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRLookAhead @0 @32 2 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRLookAhead @0 @32 0 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRLookAhead @0 @32 3 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRLookAhead @0 @32 3 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 120
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRLookAhead @0 @32 0 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 120
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 119
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 119
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 116
+d 0 24
+c KPRLookAhead @0 @32 1 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 104
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 100
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 102
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 118
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 118
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 107
+d 0 24
+c KPRLookAhead @0 @32 2 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 106
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRLookAhead @0 @32 6 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 110
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 49
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRLookAhead @0 @32 3 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRLookAhead @0 @32 3 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 112
+d 0 24
+c KPRLookAhead @0 @32 5 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 113
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 119
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 100
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 100
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 49
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 65535
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRLookAhead @0 @32 5 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRLookAhead @0 @32 5 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 65535
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 49
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 100
+d 0 24
+c KPRLookAhead @0 @32 1 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 119
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRLookAhead @0 @32 5 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 120
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRLookAhead @0 @32 0 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRLookAhead @0 @32 0 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 99
+d 0 24
+c KPRLookAhead @0 @32 2 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRRemoveChar @0
+c KPRLookAhead @0 @32 5 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 49
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRLookAhead @0 @32 3 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 120
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 120
+d 0 24
+c KPRLookAhead @0 @32 3 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 49
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 65535
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 120
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 100
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 65535
+d 0 24
+c KPRLookAhead @0 @32 0 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 100
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 49
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 49
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 119
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 100
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 100
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 100
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 65535
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRLookAhead @0 @32 5 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 119
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 120
+d 0 24
+c KPRLookAhead @0 @32 3 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 49
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 49
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 65535
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRLookAhead @0 @32 2 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 100
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRLookAhead @0 @32 1 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 8
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRLookAhead @0 @32 0 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 119
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRLookAhead @0 @32 2 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRRemoveChar @0
+c KPRLookAhead @0 @32 4 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRLookAhead @0 @32 2 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 103
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRLookAhead @0 @32 2 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 120
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 120
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 119
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 119
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRLookAhead @0 @32 5 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRLookAhead @0 @32 0 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 100
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRLookAhead @0 @32 1 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 102
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 118
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 118
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 106
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 121
+d 0 24
+c KPRLookAhead @0 @32 2 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 49
+d 0 24
+c KPRLookAhead @0 @32 3 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRRemoveChar @0
+c KPRLookAhead @0 @32 5 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 112
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 113
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 119
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRLookAhead @0 @32 2 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 120
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRLookAhead @0 @32 1 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 100
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 65535
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 120
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 65535
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRLookAhead @0 @32 3 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 100
+d 0 24
+c KPRLookAhead @0 @32 5 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 65535
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 108
+d 0 24
+c KPRRemoveChar @0
+c KPRLookAhead @0 @32 3 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 49
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 120
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 49
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 120
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 49
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRLookAhead @0 @32 0 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRLookAhead @0 @32 5 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 49
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 100
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 119
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 49
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 120
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 65535
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRLookAhead @0 @32 6 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRLookAhead @0 @32 5 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 120
+d 0 24
+c KPRLookAhead @0 @32 2 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 120
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 119
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRLookAhead @0 @32 3 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 100
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 65535
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRLookAhead @0 @32 1 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 49
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 121
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 49
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 119
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 120
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 119
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 65535
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 120
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRRemoveChar @0
+c KPRLookAhead @0 @32 0 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 119
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 111
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 65535
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 65535
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRLookAhead @0 @32 0 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 49
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 97
+d 0 24
+c KPRLookAhead @0 @32 5 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRLookAhead @0 @32 4 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 115
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 108
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 120
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 105
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 119
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+q KPRSetMode @0 5
+c KPRPutChar @0 99
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 121
+d 0 24
+c KPRLookAhead @0 @32 1 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 117
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 116
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 104
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 49
+d 0 24
+c KPRRemoveChar @0
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 107
+d 0 24
+c KPRLookAhead @0 @32 6 d 32 12
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 101
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0
+c KPRPutChar @0 110
+d 0 24
+c KPRGetChar @0 q KPRGetChar @0 q KPRGetChar @0

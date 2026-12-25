@@ -1,0 +1,38 @@
+32k L snd_user.rpl  z 0 0x800
+w 0 0 f 196 15 0.5 0.7 0.3 w 212 @0x100200 @0x100300 f 220 0.8 0.5
+c AXFXMultiChChorusInit @0 0 2 c AXFXMultiChChorusGetMemSize @0 d 0 8 d 192 36  B AXFXMultiChChorusCallback 0 8 0 77
+c AXFXMultiChChorusShutdown @0
+z 0 0x800
+w 0 0 f 196 15 0.5 0.7 0.3 w 212 @0x100200 @0x100300 f 220 0.8 0.5
+c AXFXMultiChChorusInit @0 0 2 c AXFXMultiChChorusGetMemSize @0 d 0 8 d 192 36  B AXFXMultiChChorusCallback 0 30 1 77
+c AXFXMultiChChorusShutdown @0
+z 0 0x800
+w 0 0 f 196 15 0.5 0.7 0.3 w 212 @0x100200 @0x100300 f 220 0.8 0.5
+c AXFXMultiChChorusInit @0 0 2 c AXFXMultiChChorusGetMemSize @0 d 0 8 d 192 36  B AXFXMultiChChorusCallback 0 6 3 77
+c AXFXMultiChChorusShutdown @0
+ z 0 0x800
+w 0 0 f 196 1 1 2 0.9 w 212 0 0 f 220 1 0
+c AXFXMultiChChorusInit @0 0 2 c AXFXMultiChChorusGetMemSize @0 d 0 8 d 192 36  B AXFXMultiChChorusCallback 0 8 0 77
+c AXFXMultiChChorusShutdown @0
+z 0 0x800
+w 0 0 f 196 1 1 2 0.9 w 212 0 0 f 220 1 0
+c AXFXMultiChChorusInit @0 0 2 c AXFXMultiChChorusGetMemSize @0 d 0 8 d 192 36  B AXFXMultiChChorusCallback 0 30 1 77
+c AXFXMultiChChorusShutdown @0
+z 0 0x800
+w 0 0 f 196 1 1 2 0.9 w 212 0 0 f 220 1 0
+c AXFXMultiChChorusInit @0 0 2 c AXFXMultiChChorusGetMemSize @0 d 0 8 d 192 36  B AXFXMultiChChorusCallback 0 6 3 77
+c AXFXMultiChChorusShutdown @0
+ z 0 0x800
+w 0 0 f 196 50 1 0.1 .1 w 212 0 0 f 220 1 0
+c AXFXMultiChChorusInit @0 0 1 c AXFXMultiChChorusGetMemSize @0 d 0 8 d 192 36  B AXFXMultiChChorusCallback 0 8 0 77
+c AXFXMultiChChorusShutdown @0
+z 0 0x800
+w 0 0 f 196 50 1 0.1 .1 w 212 0 0 f 220 1 0
+c AXFXMultiChChorusInit @0 0 1 c AXFXMultiChChorusGetMemSize @0 d 0 8 d 192 36  B AXFXMultiChChorusCallback 0 30 1 77
+c AXFXMultiChChorusShutdown @0
+z 0 0x800
+w 0 0 f 196 50 1 0.1 .1 w 212 0 0 f 220 1 0
+c AXFXMultiChChorusInit @0 0 1 c AXFXMultiChChorusGetMemSize @0 d 0 8 d 192 36  B AXFXMultiChChorusCallback 0 6 3 77
+c AXFXMultiChChorusShutdown @0
+ z 0 0x800
+f 196 10 .5 1 .4 f 220 1 1 c AXFXMultiChChorusInit @0 0 2 B AXFXMultiChChorusCallback 0 6 0 3 f 196 5 c AXFXMultiChChorusSettingsUpdate @0 B AXFXMultiChChorusCallback 0 6 0 4 f 196 7 c AXFXMultiChChorusSettings @0 B AXFXMultiChChorusCallback 0 6 0 5 f 196 8 c AXFXMultiChChorusSettingsUpdateNoReset @0 B AXFXMultiChChorusCallback 0 6 0 5 f 196 77 c AXFXMultiChChorusSettingsUpdate @0 B AXFXMultiChChorusCallback 0 2 0 5

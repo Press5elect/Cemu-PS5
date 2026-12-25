@@ -92,9 +92,57 @@ sint32 isNeedCalcSubThreadPredict = 0;
 
 CafeStaticVar<swkbdInternalState_t> swkbdInternalState{s_swkbdStaticData};
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: what the functions Cemu lacks need beside swkbdInternalState (registered with Cemu's own at the end)
+struct SwkbdPS5State
+{
+	bool created;
+	uint32 region;
+	uint32 language, controller, mode, layout; // of the last appearance
+	sint32 cursor{-1};	   // where the next character goes; -1: at the end
+	sint32 selectFrom{-1}; // the selection's other end; -1: nothing selected
+	MPTR soundObject, controllerObject;
+	std::mutex soundMutex;
+	std::vector<uint32> sounds; // for the title's sound object, played by the next SwkbdCalc
+
+	void Appear(const uint32be* config)
+	{
+		language = config[0];
+		controller = config[1];
+		mode = config[2];
+		layout = config[4];
+		cursor = selectFrom = -1;
+	}
+
+	void Reset(bool isCreated, uint32 regionType)
+	{
+		std::unique_lock _l(soundMutex);
+		created = isCreated;
+		region = regionType;
+		language = controller = mode = layout = 0;
+		cursor = selectFrom = -1;
+		soundObject = controllerObject = MPTR_NULL;
+		sounds.clear();
+	}
+
+	void Sound(uint32 id)
+	{
+		std::unique_lock _l(soundMutex);
+		if (soundObject && sounds.size() < 16)
+			sounds.push_back(id);
+	}
+} g_swkbdPS5;
+
+// the keyboard's sounds, numbered as a title's sound object gets them
+enum : uint32 { SWKBD_SOUND_GLYPH = 1, SWKBD_SOUND_DELETE = 3, SWKBD_SOUND_ERROR = 12, SWKBD_SOUND_OK = 24, SWKBD_SOUND_APPEAR = 34 };
+#endif
+
 void SwkbdCreate(uint8* workMemory, uint32 regionType, uint32 unk, coreinit::FSClient_t* fsClient)
 {
 	memset(swkbdInternalState.GetPtr(), 0, sizeof(swkbdInternalState_t));
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	g_swkbdPS5.Reset(true, regionType);
+#endif
 	coreinit::OSSleepTicks(ESPRESSO_TIMER_CLOCK); // simulate this function taking a bit of time to run. MH3U/MH3G requires this to not softlock
 	// pretend that there is some work to do
 	isNeedCalcSubThreadFont = 3;
@@ -220,6 +268,10 @@ uint32 SwkbdAppearInputForm(const swkbdAppearArg_t* appearArg)
 		swkbdInternalState->formStringBuffer[0] = '\0';
 		swkbdInternalState->formStringLength = 0;
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	g_swkbdPS5.Appear((const uint32be*)appearArg);
+	g_swkbdPS5.Sound(SWKBD_SOUND_APPEAR);
+#endif
 	return 1;
 }
 
@@ -239,6 +291,10 @@ uint32 SwkbdAppearKeyboard(const SwkbdKeyboardArg_t* keyboardArg)
 	swkbdInternalState->formStringBuffer[0] = '\0';
 	swkbdInternalState->formStringLength = 0;
 	swkbdInternalState->keyboardArg = *keyboardArg;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	g_swkbdPS5.Appear((const uint32be*)keyboardArg);
+	g_swkbdPS5.Sound(SWKBD_SOUND_APPEAR);
+#endif
 	return 1;
 }
 
@@ -392,6 +448,21 @@ void SwkbdCalcSubThreadPredict()
 void SwkbdCalc(void* controllerInfo)
 {
 	// no op for now
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the title's own sounds for the keys
+	std::vector<uint32> sounds;
+	{
+		std::unique_lock _l(g_swkbdPS5.soundMutex);
+		sounds.swap(g_swkbdPS5.sounds);
+	}
+	const MPTR object = g_swkbdPS5.soundObject;
+	for (uint32 id : sounds)
+	{
+		const MPTR play = object ? memory_readU32(memory_readU32(object) + 20) : MPTR_NULL; // bool Play(sound, controller)
+		if (play)
+			PPCCoreCallback(play, object, id, g_swkbdPS5.controller);
+	}
+#endif
 }
 
 void swkbd_keyInput(uint32 keyCode);
@@ -638,8 +709,152 @@ void swkbd_inputStringChanged()
 	}
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: typing in the middle of the text or over a selection, once the title moved the cursor. True if the key was used up here
+static bool swkbd_ps5Edit(uint32 keyCode, sint32 maxLength)
+{
+	SwkbdPS5State& state = g_swkbdPS5;
+	auto* text = swkbdInternalState->formStringBuffer;
+	sint32& length = swkbdInternalState->formStringLength;
+	const bool isDelete = keyCode == 8 || keyCode == 127;
+	const sint32 cursor = state.cursor < 0 ? length : std::min(state.cursor, length);
+	const sint32 from = state.selectFrom < 0 ? cursor : std::min(state.selectFrom, length);
+	if (cursor == length && from == cursor)
+	{
+		state.cursor = state.selectFrom = -1; // at the end: Cemu's own code types there
+		return false;
+	}
+	sint32 begin = std::min(cursor, from), end = std::max(cursor, from);
+	if (isDelete && begin == end && begin > 0)
+		begin--;
+	if (!isDelete && length - (end - begin) >= maxLength)
+	{
+		state.Sound(SWKBD_SOUND_ERROR);
+		return true;
+	}
+	std::vector<wchar_t> tail(text + end, text + length);
+	if (!isDelete)
+		text[begin++] = keyCode;
+	std::copy(tail.begin(), tail.end(), text + begin);
+	length = begin + (sint32)tail.size();
+	text[length] = '\0';
+	state.cursor = begin;
+	state.selectFrom = -1;
+	state.Sound(isDelete ? SWKBD_SOUND_DELETE : SWKBD_SOUND_GLYPH);
+	swkbd_inputStringChanged();
+	return true;
+}
+
+// the title's own text is the one the positions count in
+static void swkbd_ps5ReadReceiverText()
+{
+	const auto& receiver = swkbdInternalState->keyboardArg.receiverArg;
+	if (!swkbdInternalState->keyboardOnlyMode || !receiver.stringBuf || (sint32)receiver.stringBufSize <= 1)
+		return;
+	const sint32 maxLength = std::min<sint32>((sint32)receiver.stringBufSize - 1, SWKBD_FORM_STRING_MAX_LENGTH - 1);
+	sint32 length = 0;
+	for (; length < maxLength && receiver.stringBuf[length] != 0; length++)
+		swkbdInternalState->formStringBuffer[length] = (uint16)(sint16)receiver.stringBuf[length];
+	swkbdInternalState->formStringBuffer[length] = '\0';
+	swkbdInternalState->formStringLength = length;
+}
+
+void SwkbdConfirmUnfixAll()
+{
+	// a key's character is final at once here: there is never a word waiting for its conversion
+}
+
+void SwkbdDestroy()
+{
+	if (!g_swkbdPS5.created)
+		return;
+	memset(swkbdInternalState.GetPtr(), 0, sizeof(swkbdInternalState_t));
+	isNeedCalcSubThreadFont = 0;
+	isNeedCalcSubThreadPredict = 0;
+	g_swkbdPS5.Reset(false, 0);
+}
+
+void SwkbdGetKeyboardCondition(uint32be* condition)
+{
+	if (!g_swkbdPS5.created)
+		return;
+	constexpr uint32 LAYOUT_DEFAULT = 19;
+	uint32 layout = g_swkbdPS5.layout;
+	if (g_swkbdPS5.mode != 0)
+		layout = LAYOUT_DEFAULT; // number pad and the like: no language's keys
+	else if (layout == LAYOUT_DEFAULT)
+	{
+		//                                JA EN FR DE IT ES ZH KO NL PT  RU  ZT
+		constexpr uint8 layoutUSA[] = {0, 1, 2, 1, 1, 3, 1, 1, 1, 4, 1, 1};
+		constexpr uint8 layoutEUR[] = {0, 5, 6, 7, 8, 9, 5, 5, 10, 11, 12, 5};
+		const uint32 language = std::min<uint32>(g_swkbdPS5.language, 11);
+		layout = g_swkbdPS5.region == 0 ? 0 : g_swkbdPS5.region == 2 ? layoutEUR[language] : layoutUSA[language];
+	}
+	condition[0] = layout;
+	condition[1] = 0; // the first of its pages of characters
+}
+
+uint32 SwkbdIsKeyboardTarget(MPTR eventReceiver)
+{
+	return g_swkbdPS5.created && swkbdInternalState->keyboardArg.receiverArg.IEventReceiver.GetMPTR() == eventReceiver ? 1 : 0;
+}
+
+void SwkbdSetCursorPos(sint32 position)
+{
+	if (!g_swkbdPS5.created)
+		return;
+	swkbd_ps5ReadReceiverText();
+	swkbdInternalState->keyboardArg.receiverArg.cursorPos = position;
+	g_swkbdPS5.cursor = position;
+}
+
+void SwkbdSetSelectFrom(sint32 position)
+{
+	if (!g_swkbdPS5.created)
+		return;
+	swkbd_ps5ReadReceiverText();
+	swkbdInternalState->keyboardArg.receiverArg.selectFrom = position;
+	g_swkbdPS5.selectFrom = position;
+}
+
+void SwkbdSetInputFormString(const uint16be* text)
+{
+	// only the input form has a text of its own; with the keyboard alone it is the title's
+	if (!g_swkbdPS5.created || swkbdInternalState->keyboardOnlyMode || swkbdInternalState->maxTextLength <= 0 || !text)
+		return;
+	sint32 length = 0;
+	for (; length < swkbdInternalState->maxTextLength && text[length] != 0; length++)
+		swkbdInternalState->formStringBuffer[length] = (uint16)text[length];
+	swkbdInternalState->formStringBuffer[length] = '\0';
+	swkbdInternalState->formStringLength = length;
+	g_swkbdPS5.cursor = g_swkbdPS5.selectFrom = -1;
+}
+
+void SwkbdSetUserControllerEventObj(MPTR object)
+{
+	// it's told about a Wii Remote's pointer on the keys, which the keyboards here don't have
+	if (g_swkbdPS5.created)
+		g_swkbdPS5.controllerObject = object;
+}
+
+void SwkbdSetUserSoundObj(MPTR object)
+{
+	if (!g_swkbdPS5.created)
+		return;
+	std::unique_lock _l(g_swkbdPS5.soundMutex);
+	g_swkbdPS5.soundObject = object;
+	g_swkbdPS5.sounds.clear();
+}
+#endif
+
 void swkbd_keyInput(uint32 keyCode)
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if ((keyCode >= 32 || keyCode == 8) && (g_swkbdPS5.cursor >= 0 || g_swkbdPS5.selectFrom >= 0) &&
+		swkbd_ps5Edit(keyCode, swkbdInternalState->keyboardOnlyMode ? (sint32)swkbdInternalState->keyboardArg.receiverArg.stringBufSize - 1 : swkbdInternalState->maxTextLength))
+		return;
+	g_swkbdPS5.Sound(keyCode == 8 || keyCode == 127 ? SWKBD_SOUND_DELETE : keyCode == 13 ? SWKBD_SOUND_OK : SWKBD_SOUND_GLYPH);
+#endif
 	if (keyCode == 8 || keyCode == 127) // backspace || backwards delete
 	{
 		if (swkbdInternalState->formStringLength > 0)
@@ -733,6 +948,18 @@ namespace swkbd
 			cafeExportRegisterFunc(SwkbdCalcSubThreadPredict, "swkbd", "SwkbdCalcSubThreadPredict__3RplFv", LogType::SWKBD);
 			cafeExportRegisterFunc(SwkbdIsNeedCalcSubThreadFont, "swkbd", "SwkbdIsNeedCalcSubThreadFont__3RplFv", LogType::SWKBD);
 			cafeExportRegisterFunc(SwkbdIsNeedCalcSubThreadPredict, "swkbd", "SwkbdIsNeedCalcSubThreadPredict__3RplFv", LogType::SWKBD);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			g_swkbdPS5.Reset(false, 0);
+			cafeExportRegisterFunc(SwkbdConfirmUnfixAll, "swkbd", "SwkbdConfirmUnfixAll__3RplFv", LogType::SWKBD);
+			cafeExportRegisterFunc(SwkbdDestroy, "swkbd", "SwkbdDestroy__3RplFv", LogType::SWKBD);
+			cafeExportRegisterFunc(SwkbdGetKeyboardCondition, "swkbd", "SwkbdGetKeyboardCondition__3RplFPQ3_2nn5swkbd17KeyboardCondition", LogType::SWKBD);
+			cafeExportRegisterFunc(SwkbdIsKeyboardTarget, "swkbd", "SwkbdIsKeyboardTarget__3RplFPQ3_2nn5swkbd14IEventReceiver", LogType::SWKBD);
+			cafeExportRegisterFunc(SwkbdSetCursorPos, "swkbd", "SwkbdSetCursorPos__3RplFi", LogType::SWKBD);
+			cafeExportRegisterFunc(SwkbdSetInputFormString, "swkbd", "SwkbdSetInputFormString__3RplFPCw", LogType::SWKBD);
+			cafeExportRegisterFunc(SwkbdSetSelectFrom, "swkbd", "SwkbdSetSelectFrom__3RplFi", LogType::SWKBD);
+			cafeExportRegisterFunc(SwkbdSetUserControllerEventObj, "swkbd", "SwkbdSetUserControllerEventObj__3RplFPQ3_2nn5swkbd19IControllerEventObj", LogType::SWKBD);
+			cafeExportRegisterFunc(SwkbdSetUserSoundObj, "swkbd", "SwkbdSetUserSoundObj__3RplFPQ3_2nn5swkbd9ISoundObj", LogType::SWKBD);
+#endif
 		};
 
 		void rpl_entry(uint32 moduleHandle, coreinit::RplEntryReason reason) override

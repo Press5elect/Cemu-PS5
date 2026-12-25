@@ -18,6 +18,27 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-25 — The rest of seven system libraries; the start message; Full sync at GX2DrawDone() (PC-tested; not run on the console yet)
+
+Titles that no log of mine has shown yet may call any function of the libraries they expect, so all of them are there now, not only those I had seen called.
+
+- **Added:** every function Cemu lacked in `snd_user`, `snduser2`, `nsyskbd`, `swkbd`, `erreula`, `drmapp` and `nn_sl`: the mixer (`MIX*`), articulators (`AXART*`) and sound
+  pipeline (`SP*`); chorus, flanger, pitch shift, compressor, overdrive, the multi-channel, Dolby Pro Logic II and I3DL2 effects; the MIDI synthesizer and sequencer
+  (`SYN*`, `SEQ*`); the key code and keyboard calls; the quick start library. Of the sound core: `AXSetVoicePriority`, `AXSetVoiceMixerSelect`, `AXSetVoiceItdOn`,
+  `AXSetVoiceItdTarget` and `AXSetVoiceRmtOn`.
+- The code is mine, written after studying what the console's libraries do and checked by making the same calls to both in the PC test host: the mixer, articulators and MIDI give the same values
+  (22,818 of 22,820 lines for the mixer and articulators); of the effects' blocks 3,934 of 4,061 are within 1/10,000 of the peak; keyboard and quick start are the same but for values the
+  originals leave undefined.
+- **Fixed in Cemu:** some mixer results; `AXFXMultiChReverb*`, which was empty; the default hook that frees an effect's memory, which never went back to the title; the error dialog said "left" for the right
+  button and "right" for the left; `drmapp`'s questions about the Home and Power buttons answer 0, as the console's do.
+- **Only a safe answer:** services that are gone (notifications, preferential titles) give empty lists, Mii pictures are blank, and other countries' keyboard layouts are not there. A delay between the ears is
+  kept but not heard: how the sound processor moves to it isn't known well enough. `drmapp`'s start could not be compared; the original stops in the test host.
+- **Added:** Cemu's option Full sync at GX2DrawDone(), in Settings and for each game, on by default. Cemu forces it with Vulkan, so its own switch did nothing. In the demanding game the
+  console waits about 3.6 ms of a 21 ms picture there, for three small read-backs behind the heaviest passes. Off, such results come some pictures later: faster, less accurate.
+- **Changed:** who plays and with which controller is said at a game's start by a card in the theme's look, after the loading screen has gone; the word "default" for a controller without a profile name
+  is gone. Cemu's other notifications have the theme's colours.
+- Tests: `libraries`, 44 scripts of calls; `gfx readback late`; the new option in `settings live`. The test of a pause begins at the first picture: on a busy PC it could pause before it and find a black one.
+
 ## 2026-12-25 — A shader's read of an address with no memory no longer ends the title (PC-tested; not run on the console yet)
 
 The console test of build 69e18903: one game ended the title twice, at 88 s and at about 70 s, at the same place. The console's log names it: a shader read address

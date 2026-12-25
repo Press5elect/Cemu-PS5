@@ -1,0 +1,128 @@
+32k L snd_user.rpl  z 0 0x800
+w 272 0 f 276 .02 .01 w 284 0 f 288 2 .5 .4 .6 .7 .8 w 312 @0x100200 @0x100300 f 320 .9 .5
+c AXFXReverbHiExpGetMemSize @0 c AXFXReverbHiExpInit @0  B AXFXReverbHiExpCallback 0 24 0 77
+c AXFXReverbHiExpShutdown @0
+z 0 0x800
+w 272 0 f 276 .02 .01 w 284 0 f 288 2 .5 .4 .6 .7 .8 w 312 @0x100200 @0x100300 f 320 .9 .5
+c AXFXReverbHiExpGetMemSize @0 c AXFXReverbHiExpInit @0  B AXFXReverbHiExpCallback 0 40 1 77
+c AXFXReverbHiExpShutdown @0
+ z 0 0x800
+w 272 1 f 276 .02 .01 w 284 1 f 288 2 .5 .4 .6 .7 .8 w 312 @0x100200 @0x100300 f 320 .9 .5
+c AXFXReverbHiExpGetMemSize @0 c AXFXReverbHiExpInit @0  B AXFXReverbHiExpCallback 0 24 0 77
+c AXFXReverbHiExpShutdown @0
+z 0 0x800
+w 272 1 f 276 .02 .01 w 284 1 f 288 2 .5 .4 .6 .7 .8 w 312 @0x100200 @0x100300 f 320 .9 .5
+c AXFXReverbHiExpGetMemSize @0 c AXFXReverbHiExpInit @0  B AXFXReverbHiExpCallback 0 40 1 77
+c AXFXReverbHiExpShutdown @0
+ z 0 0x800
+w 272 2 f 276 .02 .01 w 284 2 f 288 2 .5 .4 .6 .7 .8 w 312 @0x100200 @0x100300 f 320 .9 .5
+c AXFXReverbHiExpGetMemSize @0 c AXFXReverbHiExpInit @0  B AXFXReverbHiExpCallback 0 24 0 77
+c AXFXReverbHiExpShutdown @0
+z 0 0x800
+w 272 2 f 276 .02 .01 w 284 2 f 288 2 .5 .4 .6 .7 .8 w 312 @0x100200 @0x100300 f 320 .9 .5
+c AXFXReverbHiExpGetMemSize @0 c AXFXReverbHiExpInit @0  B AXFXReverbHiExpCallback 0 40 1 77
+c AXFXReverbHiExpShutdown @0
+ z 0 0x800
+w 272 3 f 276 .02 .01 w 284 0 f 288 2 .5 .4 .6 .7 .8 w 312 @0x100200 @0x100300 f 320 .9 .5
+c AXFXReverbHiExpGetMemSize @0 c AXFXReverbHiExpInit @0  B AXFXReverbHiExpCallback 0 24 0 77
+c AXFXReverbHiExpShutdown @0
+z 0 0x800
+w 272 3 f 276 .02 .01 w 284 0 f 288 2 .5 .4 .6 .7 .8 w 312 @0x100200 @0x100300 f 320 .9 .5
+c AXFXReverbHiExpGetMemSize @0 c AXFXReverbHiExpInit @0  B AXFXReverbHiExpCallback 0 40 1 77
+c AXFXReverbHiExpShutdown @0
+ z 0 0x800
+w 272 4 f 276 .02 .01 w 284 1 f 288 2 .5 .4 .6 .7 .8 w 312 @0x100200 @0x100300 f 320 .9 .5
+c AXFXReverbHiExpGetMemSize @0 c AXFXReverbHiExpInit @0  B AXFXReverbHiExpCallback 0 24 0 77
+c AXFXReverbHiExpShutdown @0
+z 0 0x800
+w 272 4 f 276 .02 .01 w 284 1 f 288 2 .5 .4 .6 .7 .8 w 312 @0x100200 @0x100300 f 320 .9 .5
+c AXFXReverbHiExpGetMemSize @0 c AXFXReverbHiExpInit @0  B AXFXReverbHiExpCallback 0 40 1 77
+c AXFXReverbHiExpShutdown @0
+ z 0 0x800
+w 272 5 f 276 .02 .01 w 284 2 f 288 2 .5 .4 .6 .7 .8 w 312 @0x100200 @0x100300 f 320 .9 .5
+c AXFXReverbHiExpGetMemSize @0 c AXFXReverbHiExpInit @0  B AXFXReverbHiExpCallback 0 24 0 77
+c AXFXReverbHiExpShutdown @0
+z 0 0x800
+w 272 5 f 276 .02 .01 w 284 2 f 288 2 .5 .4 .6 .7 .8 w 312 @0x100200 @0x100300 f 320 .9 .5
+c AXFXReverbHiExpGetMemSize @0 c AXFXReverbHiExpInit @0  B AXFXReverbHiExpCallback 0 40 1 77
+c AXFXReverbHiExpShutdown @0
+ z 0 0x800
+w 272 6 f 276 .02 .01 w 284 0 f 288 2 .5 .4 .6 .7 .8 w 312 @0x100200 @0x100300 f 320 .9 .5
+c AXFXReverbHiExpGetMemSize @0 c AXFXReverbHiExpInit @0  B AXFXReverbHiExpCallback 0 24 0 77
+c AXFXReverbHiExpShutdown @0
+z 0 0x800
+w 272 6 f 276 .02 .01 w 284 0 f 288 2 .5 .4 .6 .7 .8 w 312 @0x100200 @0x100300 f 320 .9 .5
+c AXFXReverbHiExpGetMemSize @0 c AXFXReverbHiExpInit @0  B AXFXReverbHiExpCallback 0 40 1 77
+c AXFXReverbHiExpShutdown @0
+ z 0 0x800
+w 272 7 f 276 .02 .01 w 284 1 f 288 2 .5 .4 .6 .7 .8 w 312 @0x100200 @0x100300 f 320 .9 .5
+c AXFXReverbHiExpGetMemSize @0 c AXFXReverbHiExpInit @0  B AXFXReverbHiExpCallback 0 24 0 77
+c AXFXReverbHiExpShutdown @0
+z 0 0x800
+w 272 7 f 276 .02 .01 w 284 1 f 288 2 .5 .4 .6 .7 .8 w 312 @0x100200 @0x100300 f 320 .9 .5
+c AXFXReverbHiExpGetMemSize @0 c AXFXReverbHiExpInit @0  B AXFXReverbHiExpCallback 0 40 1 77
+c AXFXReverbHiExpShutdown @0
+ z 0 0x800
+w 180 0 f 184 .02 .01 w 192 1 f 196 2 .5 .4 .7 .8 w 216 @0x100200 @0x100300 f 224 .9 .5
+c AXFXReverbStdExpGetMemSize @0 c AXFXReverbStdExpInit @0  B AXFXReverbStdExpCallback 0 24 0 77
+c AXFXReverbStdExpShutdown @0
+z 0 0x800
+w 180 0 f 184 .02 .01 w 192 1 f 196 2 .5 .4 .7 .8 w 216 @0x100200 @0x100300 f 224 .9 .5
+c AXFXReverbStdExpGetMemSize @0 c AXFXReverbStdExpInit @0  B AXFXReverbStdExpCallback 0 40 1 77
+c AXFXReverbStdExpShutdown @0
+ z 0 0x800
+w 180 1 f 184 .02 .01 w 192 1 f 196 2 .5 .4 .7 .8 w 216 @0x100200 @0x100300 f 224 .9 .5
+c AXFXReverbStdExpGetMemSize @0 c AXFXReverbStdExpInit @0  B AXFXReverbStdExpCallback 0 24 0 77
+c AXFXReverbStdExpShutdown @0
+z 0 0x800
+w 180 1 f 184 .02 .01 w 192 1 f 196 2 .5 .4 .7 .8 w 216 @0x100200 @0x100300 f 224 .9 .5
+c AXFXReverbStdExpGetMemSize @0 c AXFXReverbStdExpInit @0  B AXFXReverbStdExpCallback 0 40 1 77
+c AXFXReverbStdExpShutdown @0
+ z 0 0x800
+w 180 2 f 184 .02 .01 w 192 1 f 196 2 .5 .4 .7 .8 w 216 @0x100200 @0x100300 f 224 .9 .5
+c AXFXReverbStdExpGetMemSize @0 c AXFXReverbStdExpInit @0  B AXFXReverbStdExpCallback 0 24 0 77
+c AXFXReverbStdExpShutdown @0
+z 0 0x800
+w 180 2 f 184 .02 .01 w 192 1 f 196 2 .5 .4 .7 .8 w 216 @0x100200 @0x100300 f 224 .9 .5
+c AXFXReverbStdExpGetMemSize @0 c AXFXReverbStdExpInit @0  B AXFXReverbStdExpCallback 0 40 1 77
+c AXFXReverbStdExpShutdown @0
+ z 0 0x800
+w 180 3 f 184 .02 .01 w 192 1 f 196 2 .5 .4 .7 .8 w 216 @0x100200 @0x100300 f 224 .9 .5
+c AXFXReverbStdExpGetMemSize @0 c AXFXReverbStdExpInit @0  B AXFXReverbStdExpCallback 0 24 0 77
+c AXFXReverbStdExpShutdown @0
+z 0 0x800
+w 180 3 f 184 .02 .01 w 192 1 f 196 2 .5 .4 .7 .8 w 216 @0x100200 @0x100300 f 224 .9 .5
+c AXFXReverbStdExpGetMemSize @0 c AXFXReverbStdExpInit @0  B AXFXReverbStdExpCallback 0 40 1 77
+c AXFXReverbStdExpShutdown @0
+ z 0 0x800
+w 180 4 f 184 .02 .01 w 192 1 f 196 2 .5 .4 .7 .8 w 216 @0x100200 @0x100300 f 224 .9 .5
+c AXFXReverbStdExpGetMemSize @0 c AXFXReverbStdExpInit @0  B AXFXReverbStdExpCallback 0 24 0 77
+c AXFXReverbStdExpShutdown @0
+z 0 0x800
+w 180 4 f 184 .02 .01 w 192 1 f 196 2 .5 .4 .7 .8 w 216 @0x100200 @0x100300 f 224 .9 .5
+c AXFXReverbStdExpGetMemSize @0 c AXFXReverbStdExpInit @0  B AXFXReverbStdExpCallback 0 40 1 77
+c AXFXReverbStdExpShutdown @0
+ z 0 0x800
+w 180 5 f 184 .02 .01 w 192 1 f 196 2 .5 .4 .7 .8 w 216 @0x100200 @0x100300 f 224 .9 .5
+c AXFXReverbStdExpGetMemSize @0 c AXFXReverbStdExpInit @0  B AXFXReverbStdExpCallback 0 24 0 77
+c AXFXReverbStdExpShutdown @0
+z 0 0x800
+w 180 5 f 184 .02 .01 w 192 1 f 196 2 .5 .4 .7 .8 w 216 @0x100200 @0x100300 f 224 .9 .5
+c AXFXReverbStdExpGetMemSize @0 c AXFXReverbStdExpInit @0  B AXFXReverbStdExpCallback 0 40 1 77
+c AXFXReverbStdExpShutdown @0
+ z 0 0x800
+w 180 6 f 184 .02 .01 w 192 1 f 196 2 .5 .4 .7 .8 w 216 @0x100200 @0x100300 f 224 .9 .5
+c AXFXReverbStdExpGetMemSize @0 c AXFXReverbStdExpInit @0  B AXFXReverbStdExpCallback 0 24 0 77
+c AXFXReverbStdExpShutdown @0
+z 0 0x800
+w 180 6 f 184 .02 .01 w 192 1 f 196 2 .5 .4 .7 .8 w 216 @0x100200 @0x100300 f 224 .9 .5
+c AXFXReverbStdExpGetMemSize @0 c AXFXReverbStdExpInit @0  B AXFXReverbStdExpCallback 0 40 1 77
+c AXFXReverbStdExpShutdown @0
+ z 0 0x800
+w 180 7 f 184 .02 .01 w 192 1 f 196 2 .5 .4 .7 .8 w 216 @0x100200 @0x100300 f 224 .9 .5
+c AXFXReverbStdExpGetMemSize @0 c AXFXReverbStdExpInit @0  B AXFXReverbStdExpCallback 0 24 0 77
+c AXFXReverbStdExpShutdown @0
+z 0 0x800
+w 180 7 f 184 .02 .01 w 192 1 f 196 2 .5 .4 .7 .8 w 216 @0x100200 @0x100300 f 224 .9 .5
+c AXFXReverbStdExpGetMemSize @0 c AXFXReverbStdExpInit @0  B AXFXReverbStdExpCallback 0 40 1 77
+c AXFXReverbStdExpShutdown @0

@@ -852,6 +852,16 @@ static void scene_capture(const Program* sprites, GX2ColorBuffer* colour, GX2Dep
 	}
 }
 
+static const uint8_t* readbackLate; // the readback's memory while the result has not come (Full sync at GX2DrawDone() off)
+
+static unsigned readback_matches(const uint8_t* p)
+{
+	unsigned match = 0;
+	for (int i = 0; i < 64; ++i)
+		match += p[i * 4] == 0x33 && p[i * 4 + 1] == 0x99 && p[i * 4 + 2] == 0xff && p[i * 4 + 3] == 0x00;
+	return match;
+}
+
 // "readback=1" (above): one texture readback, its result checked by the CPU
 static void readback_check(GX2ContextState* context)
 {
@@ -887,9 +897,9 @@ static void readback_check(GX2ContextState* context)
 
 	// 8x8 texels of 4 bytes: one 1D tile, the first 256 bytes of the surface whatever their order in it
 	const uint8_t* p = (const uint8_t*)target.image;
-	unsigned match = 0;
-	for (int i = 0; i < 64; ++i)
-		match += p[i * 4] == 0x33 && p[i * 4 + 1] == 0x99 && p[i * 4 + 2] == 0xff && p[i * 4 + 3] == 0x00;
+	const unsigned match = readback_matches(p);
+	if (match != 64)
+		readbackLate = p;
 	OSReport("gfx: readback: %u of 64 texels 33 99 ff 00 (first: %02x %02x %02x %02x; surface %u bytes)\n", match, p[0], p[1], p[2], p[3],
 			 (unsigned)target.imageSize);
 }
@@ -1376,6 +1386,11 @@ int main(int argc, char** argv)
 	{
 		if (readback && frame == 2) // once Cemu's renderer is drawing
 			readback_check(context);
+		if (readbackLate && frame > 2 && readback_matches(readbackLate) == 64)
+		{
+			OSReport("gfx: readback: complete %u picture(s) later\n", (unsigned)frame - 2);
+			readbackLate = NULL;
+		}
 		if (volume && frame == 2)
 			volume_copies(&sprites, context);
 		if (target >= 4 && frame > 0)

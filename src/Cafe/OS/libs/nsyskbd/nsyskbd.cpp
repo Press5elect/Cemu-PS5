@@ -187,6 +187,14 @@ namespace nsyskbd
 		std::array<uint16, 256> keyUnicode{};
 		std::deque<KBDKeyEvent> queue;
 		std::vector<KBDKeyEvent> pendingEvents; // host keys not yet seen by the poll alarm
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: for the functions Cemu lacks (at the end of this file)
+		uint32 accessSticky{0};
+		sint32 modCountersMore[2]{}; // held extra and altgr keys
+		uint8 lastReport[8]{};		 // modifiers, and six keys
+		bool hasReports{false};		 // its keys come from SKBDKeyEvent
+		uint32 leds{16};			 // 16: not set yet
+#endif
 	};
 
 	static std::mutex s_mutex;
@@ -208,6 +216,11 @@ namespace nsyskbd
 		channel.keyUnicode.fill(0);
 		channel.queue.clear();
 		channel.pendingEvents.clear();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		channel.modCountersMore[0] = channel.modCountersMore[1] = 0;
+		std::fill(std::begin(channel.lastReport), std::end(channel.lastReport), 0);
+		channel.leds = 16;
+#endif
 	}
 
 	void InitChannel(KBDChannel& channel, uint8 index)
@@ -218,6 +231,10 @@ namespace nsyskbd
 		channel.lockProcessing = 1;
 		channel.repeatDelay = 500;
 		channel.repeatRate = 33;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		channel.accessSticky = 0;
+		channel.hasReports = false;
+#endif
 		ResetChannel(channel);
 	}
 
@@ -242,6 +259,26 @@ namespace nsyskbd
 			if (isDown && channel.lockProcessing)
 				channel.modState ^= modBit;
 		};
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: with sticky keys a modifier stays on until it's pressed again. 0xF004 and 0xF005 are other layouts' extra and altgr
+		if (code >= KBK_CTRL && code <= KBK_GUI + 2)
+		{
+			const uint32 modBit = 1u << (code - KBK_CTRL);
+			if (channel.accessSticky)
+			{
+				if (isDown)
+					channel.modState ^= modBit;
+				return;
+			}
+			if (code > KBK_GUI)
+			{
+				sint32& counter = channel.modCountersMore[code - KBK_GUI - 1];
+				counter += isDown ? 1 : -1;
+				channel.modState = (channel.modState & ~modBit) | (counter > 0 ? modBit : 0);
+				return;
+			}
+		}
+#endif
 		switch (code)
 		{
 		case KBK_CTRL:
@@ -350,6 +387,12 @@ namespace nsyskbd
 		channel.queue.push_back(keyEvent);
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	static KBDChannel s_softChannels[KBD_MAX_CHANNELS]; // PS5: SKBD's own, for keys a title makes up
+	static uint32 s_softMode = 0;						// 0: apart; else the two keyboards' keys go to both
+	static MPTR s_softKeyCallback{MPTR_NULL};
+#endif
+
 	/* host keyboard */
 
 	void SetHostChannelStatus(uint32 status)
@@ -387,6 +430,10 @@ namespace nsyskbd
 			channel.keyUnicode[usage] = 0;
 		}
 		ProcessKey(channel, usage, pressed ? KBD_KEY_STATE_DOWN : KBD_KEY_STATE_UP, hostUnicode, channel.pendingEvents);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (s_softMode != 0)
+			ProcessKey(s_softChannels[0], usage, pressed ? KBD_KEY_STATE_DOWN : KBD_KEY_STATE_UP, hostUnicode, s_softChannels[0].pendingEvents);
+#endif
 	}
 
 	void ReleaseHostKeys()
@@ -436,7 +483,11 @@ namespace nsyskbd
 				SetHostChannelStatus(KBD_CHANNEL_STATUS_CONNECTED);
 				channelCallback = s_attachCallback;
 			}
-			else if (!keyboardEnabled && connected)
+			else if (!keyboardEnabled && connected
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+					 && !channel.hasReports
+#endif
+			)
 			{
 				SetHostChannelStatus(KBD_CHANNEL_STATUS_DISCONNECTED);
 				channelCallback = s_detachCallback;
@@ -647,11 +698,380 @@ namespace nsyskbd
 		return TranslateHidCode(hidCode, modState);
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	/* PS5: what Cemu lacks: lights, sticky keys, and SKBD, a keyboard whose reports the title itself sends */
+
+	static CafeStaticVar<coreinit::OSAlarm_t, 1> s_softAlarm{s_kbdStaticData};
+	static bool s_softAlarmSet = false;
+
+	struct LedCallback
+	{
+		MPTR function;
+		uint32 userParam;
+		uint8 channel;
+		uint32 leds;
+	};
+	static std::vector<LedCallback> s_ledCallbacks;
+
+	struct KBDLedInfo
+	{
+		uint8be channel;
+		uint8be padding[3];
+		uint32be leds;
+	};
+
+	static void DeliverEvents(KBDChannel& channel, MPTR keyCallback, const std::vector<KBDKeyEvent>& events)
+	{
+		for (const KBDKeyEvent& keyEvent : events)
+		{
+			if (keyCallback != MPTR_NULL)
+			{
+				StackAllocator<KBDKeyEvent> callbackEvent;
+				*callbackEvent.GetPointer() = keyEvent;
+				PPCCoreCallback(keyCallback, callbackEvent.GetPointer());
+			}
+			std::unique_lock _l(s_mutex);
+			Enqueue(channel, keyEvent);
+		}
+	}
+
+	// repeats of made-up keys, host keys for SKBD, and what is told about lights
+	static void ppcSoftAlarmHandler(PPCInterpreter_t* hCPU)
+	{
+		std::vector<LedCallback> ledCallbacks;
+		{
+			std::unique_lock _l(s_mutex);
+			ledCallbacks.swap(s_ledCallbacks);
+		}
+		for (const LedCallback& entry : ledCallbacks)
+		{
+			StackAllocator<KBDLedInfo> info;
+			*info.GetPointer() = {};
+			info->channel = entry.channel;
+			info->leds = entry.leds;
+			PPCCoreCallback(entry.function, info.GetPointer(), entry.userParam);
+		}
+		for (uint32 i = 0; i < KBD_MAX_CHANNELS * 2; i++)
+		{
+			const bool isSoft = i < KBD_MAX_CHANNELS;
+			KBDChannel& channel = isSoft ? s_softChannels[i] : s_channels[i - KBD_MAX_CHANNELS];
+			std::vector<KBDKeyEvent> events;
+			MPTR keyCallback;
+			{
+				std::unique_lock _l(s_mutex);
+				if (!isSoft && (!channel.hasReports || (&channel == s_channels && s_kbdSetup)))
+					continue; // Cemu's own alarm looks after it
+				if (channel.repeatHidCode != 0 && coreinit::OSGetTime() >= channel.repeatTime)
+					ProcessKey(channel, channel.repeatHidCode, KBD_KEY_STATE_REPEAT, channel.repeatUnicode, channel.pendingEvents);
+				events.swap(channel.pendingEvents);
+				keyCallback = isSoft ? s_softKeyCallback : s_keyCallback;
+			}
+			DeliverEvents(channel, keyCallback, events);
+		}
+		osLib_returnFromFunction(hCPU, 0);
+	}
+
+	static void StartSoftAlarm()
+	{
+		if (std::exchange(s_softAlarmSet, true))
+			return;
+		const uint64 interval = (uint64)ESPRESSO_TIMER_CLOCK * KBD_POLL_INTERVAL_MS / 1000;
+		coreinit::OSCreateAlarm(s_softAlarm.GetPtr());
+		coreinit::OSSetPeriodicAlarm(s_softAlarm.GetPtr(), coreinit::OSGetTime() + interval, interval, RPLLoader_MakePPCCallable(ppcSoftAlarmHandler));
+	}
+
+	static void StopSoftAlarm()
+	{
+		if (std::exchange(s_softAlarmSet, false))
+			coreinit::OSCancelAlarm(s_softAlarm.GetPtr());
+	}
+
+	static void LedsFromLocks(KBDChannel& channel)
+	{
+		channel.leds = (channel.modState >> 8) & 7; // num, caps, scroll
+	}
+
+	// a keyboard's boot report: modifiers, an unused byte, six keys that are down
+	static void ProcessReport(KBDChannel& channel, const uint8* report, MPTR keyCallback)
+	{
+		std::vector<KBDKeyEvent> events;
+		{
+			std::unique_lock _l(s_mutex);
+			channel.hasReports = true;
+			const uint8* keys = report + 2;
+			if (keys[0] >= 1 && keys[0] <= 3)
+			{
+				// too many keys at once, or an error of the keyboard: nothing in it counts
+				channel.repeatHidCode = 0;
+				channel.status |= keys[0] == 1 ? 2 : 4;
+				return;
+			}
+			channel.status = KBD_CHANNEL_STATUS_CONNECTED;
+			const uint32 oldModState = channel.modState;
+			const uint8 oldModifiers = channel.lastReport[0];
+			uint8* oldKeys = channel.lastReport + 2;
+			for (uint32 bit = 0; bit < 8; bit++)
+			{
+				const bool isDown = (report[0] >> bit) & 1;
+				if (isDown != ((oldModifiers >> bit) & 1))
+					ProcessKey(channel, 0xE0 + bit, isDown ? KBD_KEY_STATE_DOWN : KBD_KEY_STATE_UP, 0, events);
+			}
+			for (uint32 i = 0; i < 6; i++)
+				if (oldKeys[i] != 0 && std::find(keys, keys + 6, oldKeys[i]) == keys + 6)
+					ProcessKey(channel, oldKeys[i], KBD_KEY_STATE_UP, 0, events);
+			for (uint32 i = 0; i < 6; i++)
+				if (keys[i] != 0 && std::find(oldKeys, oldKeys + 6, keys[i]) == oldKeys + 6)
+					ProcessKey(channel, keys[i], KBD_KEY_STATE_DOWN, 0, events);
+			std::copy(report, report + 8, channel.lastReport);
+			if (channel.modState != oldModState)
+				LedsFromLocks(channel);
+		}
+		DeliverEvents(channel, keyCallback, events);
+	}
+
+	static sint32 SetLeds(uint32 channelIndex, uint32 leds, MPTR callback, uint32 userParam)
+	{
+		std::unique_lock _l(s_mutex);
+		if (channelIndex >= KBD_MAX_CHANNELS)
+			return KBD_RESULT_INVALID_PARAM;
+		KBDChannel& channel = s_channels[channelIndex];
+		if (channel.status == KBD_CHANNEL_STATUS_DISCONNECTED || channel.status == 4)
+			return KBD_RESULT_NOT_CONNECTED;
+		channel.leds = leds; // a host keyboard keeps its own lights
+		if (callback)
+		{
+			s_ledCallbacks.push_back({callback, userParam, (uint8)channelIndex, leds});
+			_l.unlock();
+			StartSoftAlarm();
+		}
+		return KBD_RESULT_SUCCESS;
+	}
+
+	static sint32 KBDSetLedsEx(uint32 channelIndex, uint32 leds)
+	{
+		return SetLeds(channelIndex, leds, MPTR_NULL, 0);
+	}
+
+	static sint32 KBDSetLedsRetryEx(uint32 channelIndex, uint32 leds)
+	{
+		return SetLeds(channelIndex, leds, MPTR_NULL, 0);
+	}
+
+	static sint32 KBDSetLedsAsyncEx(uint32 channelIndex, uint32 leds, MPTR callback, uint32 userParam)
+	{
+		return SetLeds(channelIndex, leds, callback, userParam);
+	}
+
+	// the same settings, of the real keyboards (KBD) and of the made-up ones (SKBD)
+	template<bool SOFT, typename Func>
+	static sint32 WithChannel(uint32 channelIndex, Func&& func)
+	{
+		if (channelIndex >= KBD_MAX_CHANNELS)
+			return KBD_RESULT_SUCCESS;
+		std::unique_lock _l(s_mutex);
+		func((SOFT ? s_softChannels : s_channels)[channelIndex]);
+		return KBD_RESULT_SUCCESS;
+	}
+
+	template<bool SOFT>
+	static sint32 GetLockProcessing(uint32 channelIndex, uint32be* enabled)
+	{
+		return WithChannel<SOFT>(channelIndex, [&](KBDChannel& channel) { *enabled = channel.lockProcessing; });
+	}
+
+	template<bool SOFT>
+	static sint32 SetAccessSticky(uint32 channelIndex, uint32 enable)
+	{
+		return WithChannel<SOFT>(channelIndex, [&](KBDChannel& channel) { channel.accessSticky = enable; });
+	}
+
+	template<bool SOFT>
+	static sint32 GetAccessSticky(uint32 channelIndex, uint32be* enabled)
+	{
+		return WithChannel<SOFT>(channelIndex, [&](KBDChannel& channel) { *enabled = channel.accessSticky; });
+	}
+
+	static sint32 SKBDSetLockProcessing(uint32 channelIndex, uint32 enable)
+	{
+		return WithChannel<true>(channelIndex, [&](KBDChannel& channel) { channel.lockProcessing = enable; });
+	}
+
+	static sint32 SKBDGetChannelStatus(uint32 channelIndex, uint32be* status)
+	{
+		return WithChannel<true>(channelIndex, [&](KBDChannel& channel) { *status = channel.status; });
+	}
+
+	static sint32 SKBDResetChannel(uint32 channelIndex)
+	{
+		return WithChannel<true>(channelIndex, [](KBDChannel& channel) { ResetChannel(channel); });
+	}
+
+	static sint32 SKBDSetCountry(uint32 channelIndex, sint32 country)
+	{
+		if (country >= KBD_COUNTRY_COUNT)
+			return KBD_RESULT_INVALID_PARAM;
+		return WithChannel<true>(channelIndex, [&](KBDChannel& channel) { channel.country = country; ResetChannel(channel); });
+	}
+
+	static sint32 SKBDGetCountry(uint32 channelIndex, uint32be* country)
+	{
+		return WithChannel<true>(channelIndex, [&](KBDChannel& channel) { *country = channel.country; });
+	}
+
+	static sint32 SKBDSetModState(uint32 channelIndex, uint32 modState)
+	{
+		return WithChannel<true>(channelIndex, [&](KBDChannel& channel) {
+			if (modState & KBD_MS_SET_ALL)
+				channel.modState = modState & ~KBD_MS_SET_ALL;
+			else
+				channel.modState = (modState & KBD_MS_LOCK_MASK) | (channel.modState & KBD_MS_PRESSED_MASK);
+		});
+	}
+
+	static sint32 SKBDGetModState(uint32 channelIndex, uint32be* modState)
+	{
+		return WithChannel<true>(channelIndex, [&](KBDChannel& channel) { *modState = channel.modState; });
+	}
+
+	static sint32 SKBDSetRepeat(uint32 channelIndex, uint16 delay, uint16 rate)
+	{
+		return WithChannel<true>(channelIndex, [&](KBDChannel& channel) { channel.repeatDelay = delay; channel.repeatRate = rate; });
+	}
+
+	static sint32 SKBDGetRepeat(uint32 channelIndex, uint16be* delay, uint16be* rate)
+	{
+		return WithChannel<true>(channelIndex, [&](KBDChannel& channel) { *delay = channel.repeatDelay; *rate = channel.repeatRate; });
+	}
+
+	static sint32 SKBDGetKey(uint32 channelIndex, KBDKeyEvent* keyEvent)
+	{
+		sint32 result = KBD_RESULT_SUCCESS;
+		WithChannel<true>(channelIndex, [&](KBDChannel& channel) {
+			if (channel.status == KBD_CHANNEL_STATUS_DISCONNECTED || channel.status == 4)
+			{
+				result = KBD_RESULT_NOT_CONNECTED;
+				return;
+			}
+			*keyEvent = {};
+			keyEvent->channel = channel.index;
+			if (channel.queue.empty())
+				return;
+			*keyEvent = channel.queue.front();
+			channel.queue.pop_front();
+		});
+		return result;
+	}
+
+	static sint32 SKBDEmptyQueue(uint32 channelIndex)
+	{
+		return WithChannel<true>(channelIndex, [](KBDChannel& channel) {
+			if (channel.status != KBD_CHANNEL_STATUS_DISCONNECTED && channel.status != 4)
+				channel.queue.clear();
+		});
+	}
+
+	static sint32 SKBDSetup(MPTR keyCallback)
+	{
+		{
+			std::unique_lock _l(s_mutex);
+			s_softKeyCallback = keyCallback;
+		}
+		StartSoftAlarm();
+		return KBD_RESULT_SUCCESS;
+	}
+
+	static sint32 SKBDTeardown()
+	{
+		std::unique_lock _l(s_mutex);
+		s_softKeyCallback = MPTR_NULL;
+		return KBD_RESULT_SUCCESS;
+	}
+
+	static void SKBDKeyEvent(uint32 channelIndex, const uint8* report)
+	{
+		if (channelIndex >= KBD_MAX_CHANNELS)
+			return;
+		StartSoftAlarm();
+		ProcessReport(s_softChannels[channelIndex], report, s_softKeyCallback);
+		if (s_softMode != 0)
+			ProcessReport(s_channels[channelIndex], report, s_keyCallback);
+	}
+
+	static void SKBDSetMode(uint32 mode)
+	{
+		std::unique_lock _l(s_mutex);
+		if (s_softMode == mode)
+			return;
+		s_softMode = mode;
+		// one keyboard goes on where the other is: keys held, locks, layout, repeat
+		auto copyState = [](KBDChannel& to, const KBDChannel& from) {
+			to.country = from.country;
+			to.lockProcessing = from.lockProcessing;
+			to.modState = from.modState;
+			std::copy(std::begin(from.modCounters), std::end(from.modCounters), to.modCounters);
+			std::copy(std::begin(from.modCountersMore), std::end(from.modCountersMore), to.modCountersMore);
+			std::copy(std::begin(from.lastReport), std::end(from.lastReport), to.lastReport);
+			to.repeatDelay = from.repeatDelay;
+			to.repeatRate = from.repeatRate;
+			to.repeatHidCode = from.repeatHidCode;
+			to.repeatUnicode = from.repeatUnicode;
+			to.repeatTime = from.repeatTime;
+			to.accessSticky = from.accessSticky;
+		};
+		for (uint32 i = 0; i < KBD_MAX_CHANNELS; i++)
+		{
+			if (mode == 1)
+			{
+				copyState(s_channels[i], s_softChannels[i]);
+				LedsFromLocks(s_channels[i]);
+			}
+			else if (mode == 2)
+				copyState(s_softChannels[i], s_channels[i]);
+		}
+	}
+
+	static void RegisterMore()
+	{
+		cafeExportRegister("nsyskbd", KBDSetLedsEx, LogType::Placeholder);
+		cafeExportRegister("nsyskbd", KBDSetLedsRetryEx, LogType::Placeholder);
+		cafeExportRegister("nsyskbd", KBDSetLedsAsyncEx, LogType::Placeholder);
+		cafeExportRegisterFunc(GetLockProcessing<false>, "nsyskbd", "KBDGetLockProcessing", LogType::Placeholder);
+		cafeExportRegisterFunc(SetAccessSticky<false>, "nsyskbd", "KBDSetAccessSticky", LogType::Placeholder);
+		cafeExportRegisterFunc(GetAccessSticky<false>, "nsyskbd", "KBDGetAccessSticky", LogType::Placeholder);
+		cafeExportRegisterFunc(GetLockProcessing<true>, "nsyskbd", "SKBDGetLockProcessing", LogType::Placeholder);
+		cafeExportRegisterFunc(SetAccessSticky<true>, "nsyskbd", "SKBDSetAccessSticky", LogType::Placeholder);
+		cafeExportRegisterFunc(GetAccessSticky<true>, "nsyskbd", "SKBDGetAccessSticky", LogType::Placeholder);
+		cafeExportRegister("nsyskbd", SKBDSetLockProcessing, LogType::Placeholder);
+		cafeExportRegister("nsyskbd", SKBDGetChannelStatus, LogType::Placeholder);
+		cafeExportRegister("nsyskbd", SKBDResetChannel, LogType::Placeholder);
+		cafeExportRegister("nsyskbd", SKBDSetCountry, LogType::Placeholder);
+		cafeExportRegister("nsyskbd", SKBDGetCountry, LogType::Placeholder);
+		cafeExportRegister("nsyskbd", SKBDSetModState, LogType::Placeholder);
+		cafeExportRegister("nsyskbd", SKBDGetModState, LogType::Placeholder);
+		cafeExportRegister("nsyskbd", SKBDSetRepeat, LogType::Placeholder);
+		cafeExportRegister("nsyskbd", SKBDGetRepeat, LogType::Placeholder);
+		cafeExportRegister("nsyskbd", SKBDGetKey, LogType::Placeholder);
+		cafeExportRegister("nsyskbd", SKBDEmptyQueue, LogType::Placeholder);
+		cafeExportRegister("nsyskbd", SKBDSetup, LogType::Placeholder);
+		cafeExportRegister("nsyskbd", SKBDTeardown, LogType::Placeholder);
+		cafeExportRegister("nsyskbd", SKBDKeyEvent, LogType::Placeholder);
+		cafeExportRegister("nsyskbd", SKBDSetMode, LogType::Placeholder);
+	}
+#endif
+
 	void Reset()
 	{
 		std::unique_lock _l(s_mutex);
 		for (uint8 i = 0; i < KBD_MAX_CHANNELS; i++)
 			InitChannel(s_channels[i], i);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		for (uint8 i = 0; i < KBD_MAX_CHANNELS; i++)
+			InitChannel(s_softChannels[i], i);
+		s_softMode = 0;
+		s_softKeyCallback = MPTR_NULL;
+		s_ledCallbacks.clear();
+		StopSoftAlarm();
+#endif
 		if (s_hostKeyboardConnected.exchange(false))
 			CafeSystem::NotifyUSBInputChanged();
 		s_kbdSetup = false;
@@ -687,11 +1107,17 @@ namespace nsyskbd
 			cafeExportRegister("nsyskbd", KBDSetRepeat, LogType::Placeholder);
 			cafeExportRegister("nsyskbd", KBDGetRepeat, LogType::Placeholder);
 			cafeExportRegister("nsyskbd", KBDTranslateHidCode, LogType::Placeholder);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			RegisterMore();
+#endif
 		};
 
 		void RPLUnmapped() override
 		{
 			coreinit::OSCancelAlarm(s_pollAlarm.GetPtr());
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			StopSoftAlarm();
+#endif
 			s_kbdStaticData.Deallocate();
 		}
 

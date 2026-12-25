@@ -31,6 +31,7 @@
 #include "ui/PadHubPS5.h"
 #include "ui/Theme.h"
 #include "ui/TouchCursor.h"
+#include "ui/WiiUInGame.h"
 #include "vulkan/DrawCapture.h"
 #include "vulkan/Refresh.h"
 #include "vulkan/RendererAccess.h"
@@ -41,7 +42,9 @@
 #include "cpu/ThreadLayout.h"
 
 #include "Cafe/OS/libs/gx2/GX2_Command.h"
+#include "Cafe/Account/Account.h"
 #include "Cafe/CafeSystem.h"
+#include "Cafe/HW/Latte/Core/LatteOverlay.h"
 #include "Cafe/HW/Latte/Core/Latte.h"
 #include "Cafe/HW/Latte/Core/LatteTexture.h"
 #include "Cafe/HW/Latte/Core/LatteTiming.h"
@@ -136,6 +139,7 @@ namespace ps5::frontend
 			ps5::ui::InGameMenu::View view; // the menu as the main thread last left it
 			ps5::ui::GameKeyboardView keyboard; // the Wii U software keyboard, the same way
 			bool drawMenu = false;
+			std::string miiName; // who plays, for the first seconds (Interface > Notifications > Controller profiles); "" for no message
 			std::string notice; // a sentence over the game (a captured frame's folder), until noticeUntil
 			Clock::time_point noticeUntil{};
 			std::shared_ptr<Capture> capture; // under mutex
@@ -200,6 +204,40 @@ namespace ps5::frontend
 			});
 		}
 
+		// Who plays and with what, once the loading screen has made room for the game's first pictures. Called in OnOverlay.
+		constexpr float kStartAfter = 1.2f;
+		std::atomic<bool> s_reducedMotion{false};
+		void DrawStart(ImDrawList* dl, ImFont* font, ImVec2 size, const std::string& name, float seconds)
+		{
+			const auto& config = GetConfig();
+			const ScreenPosition at = config.notification.position;
+			ps5::ui::GameStartView view;
+			view.name = name.c_str();
+			view.reducedMotion = s_reducedMotion.load(std::memory_order_relaxed);
+			view.atCentre = at == ScreenPosition::kTopCenter || at == ScreenPosition::kBottomCenter;
+			view.atRight = at == ScreenPosition::kTopRight || at == ScreenPosition::kBottomRight;
+			view.atBottom = at == ScreenPosition::kBottomLeft || at == ScreenPosition::kBottomCenter || at == ScreenPosition::kBottomRight;
+			if (config.overlay.position == at)
+			{
+				const int lines = config.overlay.fps + config.overlay.drawcalls + config.overlay.cpu_usage + config.overlay.ram_usage +
+								  config.overlay.vram_usage + (config.overlay.cpu_per_core_usage ? 8 : 0) + (config.overlay.debug ? 6 : 0);
+				view.below = lines ? 10.f + static_cast<float>(lines) * 0.3f * static_cast<float>(config.overlay.text_scale) : 0.f;
+			}
+			std::string controller[ps5::ui::GameStartView::kPlayers], profile[ps5::ui::GameStartView::kPlayers]; // the view points at them
+			for (size_t i = 0; i < InputManager::kMaxController && view.players < ps5::ui::GameStartView::kPlayers; ++i)
+			{
+				const auto emulated = InputManager::instance().get_controller(i);
+				if (!emulated)
+					continue;
+				const int n = view.players++;
+				controller[n] = emulated->type_string();
+				if (emulated->has_profile_name())
+					profile[n] = emulated->get_profile_name();
+				view.player[n] = {static_cast<int>(i) + 1, emulated->type() == EmulatedController::VPAD, controller[n].c_str(), profile[n].c_str()};
+			}
+			ps5::ui::DrawGameStart(dl, font, size.x, size.y, view, seconds);
+		}
+
 		// On the GPU thread, in the TV picture's ImGui frame (the renderer's TV context), over Cemu's overlay.
 		void OnOverlay(bool isPadView)
 		{
@@ -210,12 +248,22 @@ namespace ps5::frontend
 			ps5::ui::GameKeyboardView keyboard;
 			std::string notice;
 			float noticeLeft = 0.f;
+			std::string starts; // the message as the game starts
+			float startSeconds = 0.f;
 			{
 				std::lock_guard lock(s_game.mutex);
 				if (!s_game.drawMenu)
 					return;
 				view = s_game.view;
 				keyboard = s_game.keyboard;
+				if (!s_game.miiName.empty() && s_game.firstPictureAt != Clock::time_point{})
+				{
+					startSeconds = std::chrono::duration<float>(Clock::now() - s_game.firstPictureAt).count() - kStartAfter;
+					if (startSeconds >= ps5::ui::kGameStartSeconds)
+						s_game.miiName.clear();
+					else if (startSeconds >= 0.f)
+						starts = s_game.miiName;
+				}
 				if (!s_game.notice.empty())
 				{
 					noticeLeft = std::chrono::duration<float>(s_game.noticeUntil - Clock::now()).count();
@@ -232,7 +280,7 @@ namespace ps5::frontend
 					const auto at = gamePad->get_position();
 					ps5::ui::DrawTouchCursor(ImGui::GetForegroundDrawList(), rect, at.x, at.y, ImGui::GetIO().DisplaySize.y);
 				}
-			if (!view.open && view.hold <= 0.f && !keyboard.open && notice.empty())
+			if (!view.open && view.hold <= 0.f && !keyboard.open && notice.empty() && starts.empty())
 				return;
 			// the launcher's letters, at the picture's own size (made at the next frame when new)
 			const ImVec2 size = ImGui::GetIO().DisplaySize;
@@ -240,6 +288,8 @@ namespace ps5::frontend
 			ImFont* large = ImGui_GetInterfaceFont(std::round(ps5::ui::kGameLargeFont * size.y / 1080.f));
 			if (!font || !large)
 				return;
+			if (!starts.empty() && !view.open && !keyboard.open)
+				DrawStart(ImGui::GetForegroundDrawList(), font, size, starts, startSeconds);
 			ps5::ui::DrawGameKeyboard(ImGui::GetForegroundDrawList(), font, size.x, size.y, keyboard, large);
 			ps5::ui::DrawInGameMenu(ImGui::GetForegroundDrawList(), font, size.x, size.y, view, large);
 			if (!notice.empty() && !view.open)
@@ -455,6 +505,9 @@ namespace ps5::frontend
 			s_game.stopWhat.clear();
 			s_game.view = {};
 			s_game.notice.clear();
+			s_game.miiName.clear();
+			if (GetConfig().notification.controller_profiles && GetConfig().notification.position != ScreenPosition::kDisabled)
+				s_game.miiName = boost::nowide::narrow(std::wstring(Account::GetAccount(ActiveSettings::GetPersistentId()).GetMiiName()));
 			s_game.keyboard = {};
 			s_game.drawMenu = request.menu;
 			s_game.capture = capture;
@@ -476,6 +529,9 @@ namespace ps5::frontend
 		g_ps5OverlayHook = OnOverlay;
 		if (!request.testProgram)
 			UseLoadingScreen(request.name, values.motion == ps5::ui::Motion::Reduced);
+		s_reducedMotion.store(values.motion == ps5::ui::Motion::Reduced);
+		const ps5::ui::Palette& colours = ps5::ui::ActivePalette();
+		g_ps5NotificationColours = {true, colours.panel, colours.glassRim, colours.text};
 		g_ps5GpuStopHook = OnGpuStop;
 		g_ps5GpuStallHook = OnGpuStall;
 		g_ps5WriteOutHook = OnWriteOut;

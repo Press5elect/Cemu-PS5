@@ -787,6 +787,57 @@ namespace snd_core
 		AXVoiceProtection_Acquire(vpb);
 	}
 
+	// PS5: the delay between the ears and the Wii Remote's switch. The values are kept and synced as Cemu's IST
+	// expects them. No delay is heard: how the DSP moves to the target is not known well enough to imitate it.
+	void AXSetVoiceItdOn(AXVPB* vpb)
+	{
+		AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + (sint32)vpb->index;
+		if (vpb->itd)
+			memset(vpb->itd.GetPtr(), 0, sizeof(AXVPBItd));
+		internal->reserved176_itdRelated = 0;
+		internal->reserved178_itdRelated = 0;
+		AXSetSyncFlag(vpb, AX_SYNCFLAG_ITD20 | AX_SYNCFLAG_ITD40);
+		AXVoiceProtection_Acquire(vpb);
+	}
+
+	void AXSetVoiceItdTarget(AXVPB* vpb, uint32 left, uint32 right)
+	{
+		AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + (sint32)vpb->index;
+		internal->reserved176_itdRelated = _swapEndianU16((uint16)left);
+		internal->reserved178_itdRelated = _swapEndianU16((uint16)right);
+		AXSetSyncFlag(vpb, AX_SYNCFLAG_ITD40);
+		AXVoiceProtection_Acquire(vpb);
+	}
+
+	void AXSetVoiceRmtOn(AXVPB* vpb, uint32 on)
+	{
+		AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + (sint32)vpb->index;
+		internal->reserved148_voiceRmtOn = _swapEndianU16((uint16)on);
+		AXSetSyncFlag(vpb, AX_SYNCFLAG_VOICEREMOTEON);
+		AXVoiceProtection_Acquire(vpb);
+	}
+
+	void AXSetVoicePriority(AXVPB* vpb, uint32 priority)
+	{
+		if (priority == AX_PRIORITY_FREE || priority >= AX_PRIORITY_MAX)
+			return;
+		std::lock_guard lock(__AXVoiceListSpinlock);
+		const uint32 current = vpb->priority;
+		if (current == priority || current == AX_PRIORITY_FREE || current >= AX_PRIORITY_MAX)
+			return;
+		const auto& voices = __AXVoicesPerPriority[current];
+		if (std::find(voices.begin(), voices.end(), vpb) == voices.end())
+			return; // a free voice keeps its old number, but is in no list
+		AXVoiceList_RemoveVoice(vpb);
+		AXVoiceList_AddVoice(vpb, priority);
+	}
+
+	void AXSetVoiceMixerSelect(AXVPB* vpb, uint32 mixerSelect)
+	{
+		if (mixerSelect <= AX_MIXER_SELECT_BOTH)
+			vpb->mixerSelect = mixerSelect; // AXIst_SyncVPB hands it on
+	}
+
 	void AXComputeLpfCoefs(uint32 freq, uint16be* a0, uint16be* b0)
 	{
 		// todo - verify algorithm

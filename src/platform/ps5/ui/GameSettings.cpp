@@ -40,7 +40,7 @@ namespace ps5::ui
 
 	const std::vector<SettingId>& GameOwnSettings::Allowed()
 	{
-		static const std::vector<SettingId> ids = {SettingId::ScreenLayout, SettingId::SecondScreenPosition, SettingId::SecondScreenSize, SettingId::UpscaleFilter, SettingId::AsyncShaderCompile, SettingId::AudioLatency, SettingId::TvDevice, SettingId::TvChannels,
+		static const std::vector<SettingId> ids = {SettingId::ScreenLayout, SettingId::SecondScreenPosition, SettingId::SecondScreenSize, SettingId::UpscaleFilter, SettingId::AsyncShaderCompile, SettingId::DrawDoneSync, SettingId::AudioLatency, SettingId::TvDevice, SettingId::TvChannels,
 												   SettingId::TvVolume,			  SettingId::PadDevice,	   SettingId::PadVolume};
 		return ids;
 	}

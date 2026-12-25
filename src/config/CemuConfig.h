@@ -396,6 +396,7 @@ struct fmt::formatter<CrashDump> : formatter<string_view> {
 struct PS5GlobalValues
 {
 	bool asyncCompile;
+	bool drawDoneSync = true;
 	sint32 upscaleFilter = 0;
 	sint32 audioDelay;
 	AudioChannels tvChannels;

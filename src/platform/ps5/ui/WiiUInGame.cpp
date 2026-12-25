@@ -8,6 +8,7 @@
 
 #include "ui/WiiUInGame.h"
 
+#include "ui/ControllerArt.h"
 #include "ui/OnScreenKeyboard.h"
 #include "ui/Widgets.h"
 
@@ -376,6 +377,64 @@ namespace ps5::ui
 	{
 		const GameCtx game(dl, text, nullptr, width, height);
 		Pill(game.ctx, 90.f, message, std::min(1.f, left));
+	}
+
+	void DrawGameStart(ImDrawList* dl, ImFont* text, float width, float height, const GameStartView& view, float seconds)
+	{
+		if (!dl || !text || seconds < 0.f || seconds >= kGameStartSeconds)
+			return;
+		const GameCtx game(dl, text, nullptr, width, height);
+		const Ctx& c = game.ctx;
+		const Palette& p = c.C();
+		const float in = EaseOutCubic(std::min(1.f, seconds / 0.35f)), out = std::min(1.f, (kGameStartSeconds - seconds) / 0.35f), alpha = in * out;
+		constexpr float edge = 56.f, pad = 26.f, head = 92.f, row = 60.f, icon = 56.f;
+		auto wide = [&](float size, const char* s) { return kit::TextSize(c.F(Weight::SemiBold, size), c.S(size), s).x / c.theme->Scale(); };
+		float inner = icon + 20.f + wide(30.f, view.name);
+		for (int i = 0; i < view.players; ++i)
+		{
+			const GameStartView::Player& player = view.player[i];
+			inner = std::max(inner, icon + 20.f + wide(24.f, player.controller) + 30.f + wide(20.f, "Player 8"));
+			if (player.profile[0])
+				inner = std::max(inner, icon + 20.f + wide(24.f, player.controller) + 14.f + wide(20.f, player.profile) + 30.f + wide(20.f, "Player 8"));
+		}
+		const float w = std::clamp(inner + pad * 2.f, 380.f, 900.f), h = head + static_cast<float>(view.players) * row + (view.players ? 14.f : 0.f);
+		const float slide = view.reducedMotion ? 0.f : (1.f - in) * -40.f;
+		const float x = view.atCentre ? 960.f - w * 0.5f : view.atRight ? 1920.f - edge - w - slide : edge + slide, y = view.atBottom ? 1080.f - edge - h - view.below : edge + view.below;
+		const Rect r = c.R(x, y, x + w, y + h);
+		const float radius = view.players ? 30.f : head * 0.5f;
+		look::Raised(dl, p, r, c.S(radius), c.theme->Scale(), alpha);
+		kit::RoundedRect(dl, r.Expand(-c.S(4.f)), look::Round(c.S(radius), c.theme->Scale()) - c.S(4.f), Fade(p.panel, 0.8f * alpha));
+		// the player, on a disc in the theme's colour
+		const float left = x + pad, mid = y + head * 0.5f;
+		const ImVec2 disc = c.P(left + icon * 0.5f, mid);
+		dl->AddCircleFilled(disc, c.S(icon * 0.5f), Fade(p.accent, alpha), 48);
+		DrawIcon(dl, Icon::Person, disc, c.S(34.f), Fade(p.textOnAccent, alpha), Fade(p.accent, alpha));
+		Label(c, left + icon + 20.f, mid, 30.f, w - pad * 2.f - icon - 20.f, Fade(p.text, alpha), view.name);
+		if (view.players)
+			kit::RoundedRect(dl, c.R(left, y + head - 1.f, x + w - pad, y + head + 1.f), 0.f, Fade(p.hairline, alpha));
+		for (int i = 0; i < view.players; ++i)
+		{
+			const GameStartView::Player& player = view.player[i];
+			const float line = y + head + 7.f + (static_cast<float>(i) + 0.5f) * row, room = w - pad * 2.f - icon - 20.f - 30.f - wide(20.f, "Player 8");
+			const ImVec2 at = c.P(left + icon * 0.5f, line);
+			if (player.gamePad)
+			{
+				// the GamePad in one colour: its body, its screen
+				const float s = c.theme->Scale();
+				dl->AddRectFilled(ImVec2(at.x - 23.f * s, at.y - 13.f * s), ImVec2(at.x + 23.f * s, at.y + 13.f * s), Fade(p.accentText, alpha), 8.f * s);
+				dl->AddRectFilled(ImVec2(at.x - 12.f * s, at.y - 8.f * s), ImVec2(at.x + 12.f * s, at.y + 8.f * s), Fade(p.panel, alpha), 2.f * s);
+				for (const float side : {-17.5f, 17.5f})
+					dl->AddCircleFilled(ImVec2(at.x + side * s, at.y - 4.f * s), 2.8f * s, Fade(p.panel, alpha), 16);
+			}
+			else
+				DrawControllerIcon(dl, at, c.S(46.f), Fade(p.accentText, alpha), Fade(p.panel, alpha));
+			const float used = Label(c, left + icon + 20.f, line, 24.f, room, Fade(p.text, alpha), player.controller);
+			if (player.profile[0] && room - used > 30.f)
+				Label(c, left + icon + 20.f + used + 14.f, line, 20.f, room - used - 14.f, Fade(p.accentText, alpha), player.profile);
+			char number[16];
+			std::snprintf(number, sizeof(number), "Player %d", player.number);
+			Label(c, x + w - pad, line, 20.f, 160.f, Fade(p.textSecondary, alpha), number, true);
+		}
 	}
 
 	void DrawWiiUGameKeyboard(ImDrawList* dl, ImFont* text, ImFont* large, float width, float height, const GameKeyboardView& view)

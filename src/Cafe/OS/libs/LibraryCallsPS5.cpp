@@ -141,11 +141,8 @@ namespace ps5calls
 		"AXSetMaxDspVoices",
 		"AXSetMaxVoices",
 		"AXSetPpcLoadLimit",
-		"AXSetVoiceMixerSelect",
-		"AXSetVoicePriority",
 		"AXSetVoiceRmtIIR",
 		"AXSetVoiceRmtIIRCoefs",
-		"AXSetVoiceRmtOn",
 	};
 
 	// A constructor gives its object back. Cemu has no data for these, so the object stays empty
@@ -307,16 +304,6 @@ namespace ps5calls
 		return 0;
 	}
 
-	/* drmapp: there is never anything to download or to buy, so each check is over at once (drmapp.cpp) and forbids no button */
-
-
-	constexpr const char* s_drmYes[] = {
-		"AocChkIsHomeButtonAllowed__3RplFv", "AocChkIsPowerButtonAllowed__3RplFv", "AppChkIsFinished__3RplFv", "AppChkIsHomeButtonAllowed__3RplFv",
-		"AppChkIsPowerButtonAllowed__3RplFv", "InstallerIsFinished__3RplFv", "InstallerIsHomeButtonAllowed__3RplFv", "InstallerIsPowerButtonAllowed__3RplFv",
-		"NupChkIsHomeButtonAllowed__3RplFv", "NupChkIsPowerButtonAllowed__3RplFv", "NupChkIsSyncButtonAllowed__3RplFv", "NupDlIsFinished__3RplFv",
-		"NupDlIsHomeButtonAllowed__3RplFv", "NupDlIsPowerButtonAllowed__3RplFv", "PatchChkIsHomeButtonAllowed__3RplFv", "PatchChkIsPowerButtonAllowed__3RplFv",
-		"TicketChkIsHomeButtonAllowed__3RplFv", "TicketChkIsPowerButtonAllowed__3RplFv"};
-
 	template<bool SNDCORE2>
 	void RegisterSound()
 	{
@@ -331,8 +318,19 @@ namespace ps5calls
 } // namespace ps5calls
 
 // Before each title's modules are linked. Cemu's own functions of the same name, should upstream add one, are registered later and win
+void PS5SoundArticulation_Register();
+void PS5SoundEffectsMore_Register();
+void PS5MidiSynth_Register();
+void PS5QuickStart_Register();
+void PS5Keyboards_Register();
+
 void PS5LibraryCalls_Register()
 {
+	PS5SoundArticulation_Register();
+	PS5SoundEffectsMore_Register();
+	PS5MidiSynth_Register();
+	PS5QuickStart_Register();
+	PS5Keyboards_Register();
 	using namespace ps5calls;
 	ResetSeen();
 	s_drcVsMode = 0;
@@ -361,9 +359,6 @@ void PS5LibraryCalls_Register()
 	cafeExportRegister("gx2", GX2SetTessellation, LogType::GX2);
 	osLib_addFunction("gx2", "GX2SetMinTessellationLevel", export_Nothing);
 	osLib_addFunction("gx2", "GX2SetMaxTessellationLevel", export_Nothing);
-
-	for (const char* name : s_drmYes)
-		osLib_addFunction("drmapp", name, [](PPCInterpreter_t* hCPU) { osLib_returnFromFunction(hCPU, 1); });
 
 	RegisterSound<false>();
 	RegisterSound<true>();

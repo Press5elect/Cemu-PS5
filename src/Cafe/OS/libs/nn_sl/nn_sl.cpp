@@ -3,6 +3,9 @@
 #include "Cafe/OS/libs/coreinit/coreinit_MEM.h"
 #include "config/ActiveSettings.h"
 #include "Cafe/CafeSystem.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/OS/libs/nn_sl/nn_sl_PS5.h"
+#endif
 
 
 namespace nn
@@ -107,6 +110,13 @@ namespace nn
 			return s_defaultWhiteListAccessor;
 		}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		MPTR GetDefaultWhiteListAccessorPS5()
+		{
+			return MEMPTR<void>(s_defaultWhiteListAccessor.GetPtr()).GetMPTR();
+		}
+#endif
+
 		class : public COSModule
 		{
 			public:
@@ -118,11 +128,17 @@ namespace nn
 			void RPLUnmapped() override
 			{
 				s_nnslStaticData.Deallocate();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				PS5_Unmap();
+#endif
 			}
 
 			void RPLMapped() override
 			{
 				s_nnslStaticData.Allocate();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				PS5_Map();
+#endif
 				cafeExportRegisterFunc(nn::sl::GetDefaultWhiteListAccessor, "nn_sl", "GetDefaultWhiteListAccessor__Q2_2nn2slFv", LogType::NN_SL);
 			};
 
@@ -132,6 +148,9 @@ namespace nn
 				{
 					nn::sl::WhiteListAccessor::InitVTable();
 					nn::sl::WhiteListAccessor::ctor(nn::sl::s_defaultWhiteListAccessor);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+					PS5_Load();
+#endif
 				}
 				else if (reason == coreinit::RplEntryReason::Unloaded)
 				{

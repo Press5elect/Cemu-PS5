@@ -423,6 +423,11 @@ namespace snd_core
 		cafeExportRegister("snd_core", AXSetVoiceSrcType, LogType::SoundAPI);
 		cafeExportRegister("snd_core", AXSetVoiceSrcRatio, LogType::SoundAPI);
 		cafeExportRegister("snd_core", AXSetVoiceVe, LogType::SoundAPI);
+		cafeExportRegister("snd_core", AXSetVoiceItdOn, LogType::SoundAPI);
+		cafeExportRegister("snd_core", AXSetVoicePriority, LogType::SoundAPI);
+		cafeExportRegister("snd_core", AXSetVoiceMixerSelect, LogType::SoundAPI);
+		cafeExportRegister("snd_core", AXSetVoiceItdTarget, LogType::SoundAPI);
+		cafeExportRegister("snd_core", AXSetVoiceRmtOn, LogType::SoundAPI);
 		cafeExportRegister("snd_core", AXSetVoiceAdpcm, LogType::SoundAPI);
 		cafeExportRegister("snd_core", AXSetVoiceLoop, LogType::SoundAPI);
 		cafeExportRegister("snd_core", AXSetVoiceLpf, LogType::SoundAPI);
@@ -458,6 +463,11 @@ namespace snd_core
 		cafeExportRegister("sndcore2", AXSetVoiceSrcType, LogType::SoundAPI);
 		cafeExportRegister("sndcore2", AXSetVoiceSrcRatio, LogType::SoundAPI);
 		cafeExportRegister("sndcore2", AXSetVoiceVe, LogType::SoundAPI);
+		cafeExportRegister("sndcore2", AXSetVoiceItdOn, LogType::SoundAPI);
+		cafeExportRegister("sndcore2", AXSetVoicePriority, LogType::SoundAPI);
+		cafeExportRegister("sndcore2", AXSetVoiceMixerSelect, LogType::SoundAPI);
+		cafeExportRegister("sndcore2", AXSetVoiceItdTarget, LogType::SoundAPI);
+		cafeExportRegister("sndcore2", AXSetVoiceRmtOn, LogType::SoundAPI);
 		cafeExportRegister("sndcore2", AXSetVoiceAdpcm, LogType::SoundAPI);
 		cafeExportRegister("sndcore2", AXSetVoiceLoop, LogType::SoundAPI);
 		cafeExportRegister("sndcore2", AXSetVoiceLpf, LogType::SoundAPI);

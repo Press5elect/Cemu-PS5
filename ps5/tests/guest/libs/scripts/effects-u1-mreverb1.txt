@@ -1,0 +1,42 @@
+32k L snd_user.rpl  z 0 0x800
+c AXFXMultiChReverbParametersPreset @0 0 d 0 36
+c AXFXMultiChReverbInit @0 1 1 c AXFXMultiChReverbGetMemSize @0 d 36 8  B AXFXMultiChReverbCallback 0 30 0 77
+c AXFXMultiChReverbShutdown @0
+ z 0 0x800
+c AXFXMultiChReverbParametersPreset @0 1 d 0 36
+c AXFXMultiChReverbInit @0 1 2 c AXFXMultiChReverbGetMemSize @0 d 36 8  B AXFXMultiChReverbCallback 0 30 0 77
+c AXFXMultiChReverbShutdown @0
+z 0 0x800
+c AXFXMultiChReverbParametersPreset @0 1 d 0 36
+c AXFXMultiChReverbInit @0 1 2 c AXFXMultiChReverbGetMemSize @0 d 36 8  B AXFXMultiChReverbCallback 0 70 1 77
+c AXFXMultiChReverbShutdown @0
+ z 0 0x800
+c AXFXMultiChReverbParametersPreset @0 2 d 0 36
+c AXFXMultiChReverbInit @0 1 1 c AXFXMultiChReverbGetMemSize @0 d 36 8  B AXFXMultiChReverbCallback 0 30 0 77
+c AXFXMultiChReverbShutdown @0
+ z 0 0x800
+c AXFXMultiChReverbParametersPreset @0 3 d 0 36
+c AXFXMultiChReverbInit @0 1 2 c AXFXMultiChReverbGetMemSize @0 d 36 8  B AXFXMultiChReverbCallback 0 30 0 77
+c AXFXMultiChReverbShutdown @0
+ z 0 0x800
+c AXFXMultiChReverbParametersPreset @0 4 d 0 36
+c AXFXMultiChReverbInit @0 1 1 c AXFXMultiChReverbGetMemSize @0 d 36 8  B AXFXMultiChReverbCallback 0 30 0 77
+c AXFXMultiChReverbShutdown @0
+z 0 0x800
+c AXFXMultiChReverbParametersPreset @0 4 d 0 36
+c AXFXMultiChReverbInit @0 1 1 c AXFXMultiChReverbGetMemSize @0 d 36 8  B AXFXMultiChReverbCallback 0 70 1 77
+c AXFXMultiChReverbShutdown @0
+ z 0 0x800
+c AXFXMultiChReverbParametersPreset @0 5 d 0 36
+c AXFXMultiChReverbInit @0 1 2 c AXFXMultiChReverbGetMemSize @0 d 36 8  B AXFXMultiChReverbCallback 0 30 0 77
+c AXFXMultiChReverbShutdown @0
+ z 0 0x800
+c AXFXMultiChReverbParametersPreset @0 6 d 0 36
+c AXFXMultiChReverbInit @0 1 1 c AXFXMultiChReverbGetMemSize @0 d 36 8  B AXFXMultiChReverbCallback 0 30 0 77
+c AXFXMultiChReverbShutdown @0
+ z 0 0x800
+w 0 2 1 f 8 20 1 1 .5 1 1 1
+c AXFXMultiChReverbInit @0 1 2  B AXFXMultiChReverbCallback 0 30 0 77
+c AXFXMultiChReverbShutdown @0
+ z 0 0x800
+c AXFXMultiChReverbParametersPreset @0 2 c AXFXMultiChReverbInit @0 1 2 B AXFXMultiChReverbCallback 0 20 0 3 f 8 30 c AXFXMultiChReverbSettingsUpdate @0 B AXFXMultiChReverbCallback 0 20 0 4 f 24 .2 c AXFXMultiChReverbSettingsUpdateNoReset @0 B AXFXMultiChReverbCallback 0 10 0 5 c AXFXReverbSettingsUpdate @0 B AXFXMultiChReverbCallback 0 10 0 5 c AXFXReverbSettingsUpdateNoReset @0 B AXFXMultiChReverbCallback 0 10 0 5 w 0 5 c AXFXMultiChReverbSettingsUpdate @0

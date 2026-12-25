@@ -8,6 +8,12 @@
 
 using namespace snd_core;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// Cemu-PS5: SoundArticulation.cpp
+void PS5SoundArticulation_Map();
+void PS5SoundArticulation_Unmap();
+#endif
+
 namespace snd_user
 {
 #define AX_MAX_NUM_DRC (2)
@@ -224,7 +230,11 @@ namespace snd_user
 		channel->tv_control.pan = 64;
 		channel->tv_control.span = 127;
 		channel->tv_control.fader = 0;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		channel->rmt_control[0].lfe = -960; // PS5: the library's own slip: not tv_control's, which a voice keeps from its last use
+#else
 		// channel->tv_control.lfe = -960; seems to accidentally set rmt[0] lfe instead of TV? -> Investigate
+#endif
 
 		for (size_t i = 0; i < AX_AUX_BUS_COUNT; ++i)
 			channel->tv_control.aux[i] = -960;
@@ -247,8 +257,13 @@ namespace snd_user
 		channel->drc_control[index].pan = 0x40;
 		channel->drc_control[index].span = 0x7F;
 		channel->drc_control[index].fader = 0;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		channel->rmt_control[index].lfe = -960; // PS5: as above
+
+#else
 		channel->drc_control[index].lfe = -960;
 
+#endif
 		for (size_t i = 0; i < AX_AUX_BUS_COUNT; ++i)
 		{
 			channel->drc_control[index].aux[i] = -960;
@@ -305,6 +320,78 @@ namespace snd_user
 			_MIXChannelResetRmt(channel, i);
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: every sound mode and the GamePad, too; a pan outside 0..127 (MIXInitChannel and MIXSetDevicePan take any) reads the table's end
+	static sint32 PanGain(const sint16 (&table)[128], sint32 index)
+	{
+		return table[std::clamp(index, 0, 127)];
+	}
+
+	void _MIXControl_SetDevicePan(MixControl* control, int device_type, sint16 channels[])
+	{
+		const auto& linear = g_snd_user_data.pan_values;
+		const sint32 pan = control->pan, span = control->span;
+		const sint32 right = 127 - pan, rear = 127 - span;
+
+		if (device_type == AX_DEV_TV)
+		{
+			switch (g_snd_user_data.device_info.tv_sound_mode)
+			{
+			case MixSoundMode::SurroundDPL2:
+			{
+				const auto& low = g_snd_user_data.pan_values_low;
+				const auto& high = g_snd_user_data.pan_values_high;
+				channels[0] = PanGain(low, pan);
+				channels[1] = PanGain(low, right);
+				channels[2] = PanGain(high, right);
+				channels[3] = PanGain(high, pan);
+				channels[4] = PanGain(low, rear);
+				channels[5] = PanGain(low, span);
+				break;
+			}
+			case MixSoundMode::Surround6CH:
+			{
+				const sint32 front = PanGain(linear, rear), back = PanGain(linear, span);
+				channels[0] = PanGain(linear, pan * 2) + front;
+				channels[1] = PanGain(linear, right * 2 >= 126 ? 127 : right * 2) + front;
+				channels[2] = back + PanGain(linear, pan);
+				channels[3] = back + PanGain(linear, right);
+				channels[4] = PanGain(linear, std::abs(pan - 64) * 2) + front; // the centre
+				channels[5] = 0;
+				break;
+			}
+			default:
+				channels[0] = PanGain(linear, pan);
+				channels[1] = PanGain(linear, right);
+				channels[2] = 0;
+				channels[3] = 0;
+				channels[4] = PanGain(linear, rear);
+				channels[5] = PanGain(linear, span);
+				break;
+			}
+		}
+		else if (device_type == AX_DEV_DRC)
+		{
+			switch (g_snd_user_data.device_info.drc_sound_mode)
+			{
+			case MixSoundMode::Mono:
+			case MixSoundMode::Stereo:
+				channels[0] = PanGain(linear, pan);
+				channels[1] = PanGain(linear, right);
+				break;
+			case MixSoundMode::Surround:
+				channels[0] = PanGain(linear, pan) + PanGain(linear, rear);
+				channels[1] = PanGain(linear, right) + PanGain(linear, rear);
+				channels[2] = PanGain(linear, pan) + PanGain(linear, span);
+				channels[3] = PanGain(linear, right) + PanGain(linear, span);
+				break;
+			default:
+				break;
+			}
+		}
+	}
+
+#else
 	void _MIXControl_SetDevicePan(MixControl* control, int device_type, sint16 channels[])
 	{
 		const auto pandiff = 0x7F - control->pan;
@@ -362,6 +449,7 @@ namespace snd_user
 		}
 	}
 
+#endif
 	uint16 __MIXTranslateVolume(sint32 input)
 	{
 		if (input <= -904)
@@ -391,12 +479,20 @@ namespace snd_user
 	{
 		cemuLog_log(LogType::SoundAPI, "MIXInit()");
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (g_snd_user_data.initialized || !isInitialized())
+			return;
+#else
 		if (g_snd_user_data.initialized)
 			return;
+#endif
 
 		g_snd_user_data.max_voices = AX_MAX_VOICES; // AXGetMaxVoices();
 		for (sint32 i = 0; i < g_snd_user_data.max_voices; ++i)
 		{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			g_snd_user_data.mix_channel[i].voice = nullptr; // PS5: MIXQuit, then MIXInit
+#endif
 			MIXResetChannelData(&g_snd_user_data.mix_channel[i]);
 		}
 
@@ -414,11 +510,14 @@ namespace snd_user
 		if (soundMode == MixSoundMode::Surround || soundMode == MixSoundMode::SurroundDPL2)
 			soundMode = MixSoundMode::Stereo;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#else
 		if (soundMode != MixSoundMode::Mono && soundMode != MixSoundMode::Stereo)
 		{
 			cemuLog_log(LogType::APIErrors, "MIXSetSoundMode() invalid sound mode");
 			soundMode = MixSoundMode::Stereo;
 		}
+#endif
 		g_snd_user_data.device_info.tv_sound_mode = soundMode;
 	}
 
@@ -436,31 +535,37 @@ namespace snd_user
 		bool is_drc_device = false;
 		if (device == AX_DEV_TV)
 		{
+#if !defined(__PROSPERO__) && !defined(CEMU_GUEST_TEST_HOST) // PS5: the library keeps any mode
 			if (mode != MixSoundMode::Mono && mode != MixSoundMode::Stereo && mode != MixSoundMode::Surround && mode != MixSoundMode::SurroundDPL2 && mode != MixSoundMode::Surround6CH)
 			{
 				cemuLog_log(LogType::APIErrors, "MIXSetDeviceSoundMode(): Invalid mode");
 				mode = MixSoundMode::Stereo;
 			}
+#endif
 			g_snd_user_data.device_info.tv_sound_mode = mode;
 			is_tv_device = true;
 		}
 		else if (device == AX_DEV_DRC)
 		{
+#if !defined(__PROSPERO__) && !defined(CEMU_GUEST_TEST_HOST) // PS5: the library keeps any mode
 			if (mode != MixSoundMode::Mono && mode != MixSoundMode::Stereo && mode != MixSoundMode::Surround)
 			{
 				cemuLog_log(LogType::APIErrors, "MIXSetDeviceSoundMode(): Invalid mode");
 				mode = MixSoundMode::Stereo;
 			}
+#endif
 			g_snd_user_data.device_info.drc_sound_mode = mode;
 			is_drc_device = true;
 		}
 		else if (device == AX_DEV_RMT)
 		{
+#if !defined(__PROSPERO__) && !defined(CEMU_GUEST_TEST_HOST)
 			if (mode != MixSoundMode::Mono)
 			{
 				cemuLog_log(LogType::APIErrors, "MIXSetDeviceSoundMode(): Invalid mode");
 				mode = MixSoundMode::Mono;
 			}
+#endif
 			g_snd_user_data.device_info.rmt_sound_mode = mode;
 		}
 		else
@@ -495,6 +600,10 @@ namespace snd_user
 			AXVoiceEnd(voice);
 		}
 	}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	static bool s_isSndUser2 = false; // which of the two libraries the title has
+#endif
 
 	void _MIXUpdateTV(MixChannel* channel)
 	{
@@ -680,12 +789,100 @@ namespace snd_user
 				const uint16 volume = channel->tv_volume[i][j].volume;
 
 				mix[j][i].vol = volume;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				const sint32 difference = sint32(target) - sint32(volume);
+				mix[j][i].delta = (s_isSndUser2 ? difference : (sint16)difference) / inputSamples; // PS5: snd_user takes 16 bits of it
+#else
 				mix[j][i].delta = (sint16)(target - volume) / inputSamples;
+#endif
 			}
 		}
 		AXSetVoiceDeviceMix(channel->voice.GetPtr(), AX_DEV_TV, 0, &mix[0][0]);
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the GamePad's and the remotes' mix. As on the TV, a new target is reached within one frame: volume and slope now, the target as
+	// the volume at the next update
+	template<size_t TChannels>
+	static bool ArriveAtTargets(MixMode& mode, VolumeData (&volumes)[AX_MAX_NUM_BUS][TChannels])
+	{
+		if ((mode & AX_UPDATE_MODE_80000000) == 0)
+			return false;
+		for (auto& bus : volumes)
+			for (VolumeData& v : bus)
+				v.volume = v.volume_target;
+		mode &= ~AX_UPDATE_MODE_80000000;
+		return true;
+	}
+
+	template<size_t TChannels>
+	static void SetVoiceMix(MixChannel* channel, sint32 device, sint32 index, const VolumeData (&volumes)[AX_MAX_NUM_BUS][TChannels])
+	{
+		AXCHMIX2 mix[TChannels][AX_MAX_NUM_BUS];
+		const sint32 samples = AXGetInputSamplesPerFrame();
+		for (size_t bus = 0; bus < AX_MAX_NUM_BUS; ++bus)
+		{
+			for (size_t c = 0; c < TChannels; ++c)
+			{
+				const VolumeData& v = volumes[bus][c];
+				mix[c][bus].vol = v.volume;
+				mix[c][bus].delta = (sint16)(v.volume_target - v.volume) / samples; // the library's 16 bits, unlike the TV's
+			}
+		}
+		AXSetVoiceDeviceMix(channel->voice.GetPtr(), device, index, &mix[0][0]);
+	}
+
+	void _MIXUpdateDRC(MixChannel* channel, sint32 index)
+	{
+		MixMode& mode = channel->drc_mode[index];
+		auto& volumes = channel->drc_volume[index];
+		bool changed = ArriveAtTargets(mode, volumes);
+		if ((mode & AX_UPDATE_MODE_40000000_VOLUME) != 0)
+		{
+			const MixControl& control = channel->drc_control[index];
+			const sint32 fader = control.fader;
+			const MixSoundMode soundMode = g_snd_user_data.device_info.drc_sound_mode;
+			if (soundMode == MixSoundMode::Mono)
+			{
+				volumes[0][0].volume_target = __MIXTranslateVolume(fader);
+				volumes[0][1].volume_target = volumes[0][0].volume_target;
+			}
+			else if (soundMode <= MixSoundMode::SurroundDPL2)
+			{
+				const sint32 channels = soundMode == MixSoundMode::Surround ? 4 : 2;
+				for (sint32 c = 0; c < channels; ++c)
+				{
+					const sint32 gain = fader + channel->drc_channels[index][c];
+					volumes[0][c].volume_target = __MIXTranslateVolume(gain);
+					for (sint32 i = 0; i < AX_AUX_BUS_COUNT; ++i)
+						volumes[1 + i][c].volume_target = __MIXTranslateVolume(gain + control.aux[i]);
+				}
+			}
+			mode = (mode & ~AX_UPDATE_MODE_40000000_VOLUME) | AX_UPDATE_MODE_80000000;
+			changed = true;
+		}
+		if (changed)
+			SetVoiceMix(channel, AX_DEV_DRC, index, volumes);
+	}
+
+	void _MIXUpdateRmt(MixChannel* channel, sint32 index)
+	{
+		MixMode& mode = channel->rmt_mode[index];
+		auto& volumes = channel->rmt_volume[index];
+		bool changed = ArriveAtTargets(mode, volumes);
+		if ((mode & AX_UPDATE_MODE_40000000_VOLUME) != 0)
+		{
+			const MixControl& control = channel->rmt_control[index];
+			const sint32 fader = control.fader, aux = control.aux[0];
+			volumes[0][0].volume_target = __MIXTranslateVolume(fader);
+			volumes[1][0].volume_target = __MIXTranslateVolume((mode & 1) != 0 ? aux : aux + fader);
+			mode = (mode & ~AX_UPDATE_MODE_40000000_VOLUME) | AX_UPDATE_MODE_80000000;
+			changed = true;
+		}
+		if (changed)
+			SetVoiceMix(channel, AX_DEV_RMT, index, volumes);
+	}
+#else
 	void _MIXUpdateDRC(MixChannel* channel, sint32 index)
 	{
 		// todo
@@ -695,6 +892,7 @@ namespace snd_user
 	{
 		// todo
 	}
+#endif
 
 	void MIXInitChannel(AXVPB* voice, uint32 flags, sint16 input, sint16 aux1, sint16 aux2, sint16 aux3, sint16 pan, sint16 span, sint16 fader)
 	{
@@ -787,6 +985,11 @@ namespace snd_user
 		if (g_snd_user_data.max_voices <= 0)
 			return;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		const sint32 samplesPerFrame = AXGetInputSamplesPerFrame();
+#else
+		constexpr sint32 samplesPerFrame = 96;
+#endif
 		for (sint32 i = 0; i < g_snd_user_data.max_voices; ++i)
 		{
 			auto& channel = g_snd_user_data.mix_channel[i];
@@ -810,7 +1013,7 @@ namespace snd_user
 				{
 					AXPBVE ve;
 					ve.currentVolume = channel.volume.volume;
-					ve.currentDelta = (sint32(channel.volume.volume_target) - sint32(channel.volume.volume)) / 96;
+					ve.currentDelta = (sint32(channel.volume.volume_target) - sint32(channel.volume.volume)) / samplesPerFrame;
 					AXSetVoiceVe(voice, &ve);
 				}
 			}
@@ -827,7 +1030,7 @@ namespace snd_user
 
 				AXPBVE ve;
 				ve.currentVolume = channel.volume.volume;
-				ve.currentDelta = (sint32(channel.volume.volume_target) - sint32(channel.volume.volume)) / 96;
+				ve.currentDelta = (sint32(channel.volume.volume_target) - sint32(channel.volume.volume)) / samplesPerFrame;
 				AXSetVoiceVe(voice, &ve);
 			}
 
@@ -901,7 +1104,12 @@ namespace snd_user
 			_MIXControl_SetDevicePan(&channel.rmt_control[deviceSubIndex], device, channel.rmt_channels[deviceSubIndex]);
 
 			channel.rmt_mode[deviceSubIndex] = (mode & 0xF);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			for (sint32 i = 0; i < AX_MAX_NUM_RMT; ++i) // the library's update always steps all of them
+				_MIXUpdateRmt(&channel, i);
+#else
 			_MIXUpdateRmt(&channel, deviceSubIndex);
+#endif
 		}
 
 		AXVoiceEnd(voice);
@@ -921,6 +1129,569 @@ namespace snd_user
 		AXVoiceEnd(voice);
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: all of the library's getters, setters and adjusters. A setter changes the control and flags the device; the voice gets it at the
+	// next MIXUpdateSettings.
+	static MixChannel& ChannelOf(AXVPB* voice)
+	{
+		CheckVoice(voice);
+		return g_snd_user_data.mix_channel[voice->index];
+	}
+
+	struct VoiceScope
+	{
+		explicit VoiceScope(AXVPB* voice) : m_voice(voice) { AXVoiceBegin(voice); }
+		~VoiceScope() { AXVoiceEnd(m_voice); }
+		VoiceScope(const VoiceScope&) = delete;
+		VoiceScope& operator=(const VoiceScope&) = delete;
+
+	private:
+		AXVPB* m_voice;
+	};
+
+	// one device of a channel: its control, mode, pan gains
+	struct MixDevice
+	{
+		MixControl* control{};
+		MixMode* mode{};
+		sint16* channels{};
+		uint32 type{};
+
+		explicit operator bool() const { return control != nullptr; }
+		void Changed() const { *mode |= AX_UPDATE_MODE_40000000_VOLUME; }
+		void UpdatePan() const
+		{
+			_MIXControl_SetDevicePan(control, (int)type, channels);
+			Changed();
+		}
+	};
+
+	static MixDevice TVOf(MixChannel& channel)
+	{
+		return {&channel.tv_control, &channel.tv_mode, channel.tv_channels, (uint32)AX_DEV_TV};
+	}
+
+	static MixDevice DRCOf(MixChannel& channel, uint32 index = 0)
+	{
+		return {&channel.drc_control[index], &channel.drc_mode[index], channel.drc_channels[index], (uint32)AX_DEV_DRC};
+	}
+
+	static MixDevice RmtOf(MixChannel& channel, uint32 index)
+	{
+		return {&channel.rmt_control[index], &channel.rmt_mode[index], channel.rmt_channels[index], (uint32)AX_DEV_RMT};
+	}
+
+	// none for a device that doesn't exist: the call then does nothing (the library reports a wrong device and doesn't look at the index)
+	static MixDevice DeviceOf(AXVPB* voice, uint32 device, uint32 index)
+	{
+		MixChannel& channel = ChannelOf(voice);
+		if (device == AX_DEV_TV && index == 0)
+			return TVOf(channel);
+		if (device == AX_DEV_DRC && index < AX_MAX_NUM_DRC)
+			return DRCOf(channel, index);
+		if (device == AX_DEV_RMT && index < AX_MAX_NUM_RMT)
+			return RmtOf(channel, index);
+		cemuLog_log(LogType::APIErrors, "MIX: no device {} with index {}", device, index);
+		return {};
+	}
+
+	static bool Replace(sint16be& field, sint32 value)
+	{
+		if ((sint16)field == value)
+			return false;
+		field = (sint16)value;
+		return true;
+	}
+
+	static sint32 LimitPan(sint32 pan)
+	{
+		return std::clamp(pan, 0, 127);
+	}
+
+	// adjusted faders and sends stay within -90.6 and 6 dB; the sum is made in 16 bits
+	static sint32 LimitLevel(sint32 level)
+	{
+		return std::clamp<sint32>((sint16)level, -906, 60);
+	}
+
+	/* input */
+	sint32 MIXGetInput(AXVPB* voice)
+	{
+		return ChannelOf(voice).input_level;
+	}
+
+	void MIXAdjustInput(AXVPB* voice, sint32 delta)
+	{
+		MixChannel& channel = ChannelOf(voice);
+		channel.input_level = (sint16)(channel.input_level + delta);
+		channel.update_mode |= AX_UPDATE_MODE_10000000_INPUT_LEVEL;
+	}
+
+	void MIXMute(AXVPB* voice)
+	{
+		ChannelOf(voice).update_mode |= AX_UPDATE_MODE_8 | AX_UPDATE_MODE_10000000_INPUT_LEVEL;
+	}
+
+	void MIXUnMute(AXVPB* voice)
+	{
+		MixChannel& channel = ChannelOf(voice);
+		channel.update_mode = (channel.update_mode & ~AX_UPDATE_MODE_8) | AX_UPDATE_MODE_10000000_INPUT_LEVEL;
+	}
+
+	uint32 MIXIsMute(AXVPB* voice)
+	{
+		return (ChannelOf(voice).update_mode & AX_UPDATE_MODE_8) != 0 ? 1 : 0;
+	}
+
+	/* TV */
+	template<uint32 TBus>
+	void MIXSetAux(AXVPB* voice, sint32 aux)
+	{
+		const MixDevice tv = TVOf(ChannelOf(voice));
+		if (Replace(tv.control->aux[TBus], aux))
+			tv.Changed();
+	}
+
+	template<uint32 TBus>
+	sint32 MIXGetAux(AXVPB* voice)
+	{
+		return (sint16)ChannelOf(voice).tv_control.aux[TBus];
+	}
+
+	template<uint32 TBus>
+	void MIXAdjustAux(AXVPB* voice, sint32 delta)
+	{
+		const MixDevice tv = TVOf(ChannelOf(voice));
+		tv.control->aux[TBus] = (sint16)(tv.control->aux[TBus] + delta);
+		tv.Changed();
+	}
+
+	// a pre-fader send doesn't follow the fader
+	template<uint32 TBus, bool TPreFader>
+	void MIXAuxFader(AXVPB* voice)
+	{
+		const MixDevice tv = TVOf(ChannelOf(voice));
+		*tv.mode = TPreFader ? (*tv.mode | (1u << TBus)) : (*tv.mode & ~(1u << TBus));
+		tv.Changed();
+	}
+
+	template<uint32 TBus>
+	uint32 MIXAuxIsPostFader(AXVPB* voice)
+	{
+		return (ChannelOf(voice).tv_mode & (1u << TBus)) == 0 ? 1 : 0;
+	}
+
+	// The library flags the input and not the TV here: the new fader is heard with the next other change of the TV's mix
+	void MIXSetFader(AXVPB* voice, sint32 fader)
+	{
+		MixChannel& channel = ChannelOf(voice);
+		if (Replace(channel.tv_control.fader, fader))
+			channel.update_mode |= AX_UPDATE_MODE_40000000_VOLUME;
+	}
+
+	sint32 MIXGetFader(AXVPB* voice)
+	{
+		return (sint16)ChannelOf(voice).tv_control.fader;
+	}
+
+	void MIXAdjustFader(AXVPB* voice, sint32 delta)
+	{
+		MixChannel& channel = ChannelOf(voice);
+		channel.tv_control.fader = (sint16)(channel.tv_control.fader + delta);
+		channel.update_mode |= AX_UPDATE_MODE_40000000_VOLUME;
+	}
+
+	void MIXSetPan(AXVPB* voice, sint32 pan)
+	{
+		const MixDevice tv = TVOf(ChannelOf(voice));
+		if (Replace(tv.control->pan, LimitPan(pan)))
+			tv.UpdatePan();
+	}
+
+	sint32 MIXGetPan(AXVPB* voice)
+	{
+		return (sint16)ChannelOf(voice).tv_control.pan;
+	}
+
+	void MIXAdjustPan(AXVPB* voice, sint32 delta)
+	{
+		MIXSetPan(voice, MIXGetPan(voice) + delta);
+	}
+
+	void MIXSetSPan(AXVPB* voice, sint32 span)
+	{
+		const MixDevice tv = TVOf(ChannelOf(voice));
+		if (Replace(tv.control->span, LimitPan(span)))
+			tv.UpdatePan();
+	}
+
+	sint32 MIXGetSPan(AXVPB* voice)
+	{
+		return (sint16)ChannelOf(voice).tv_control.span;
+	}
+
+	void MIXAdjustSPan(AXVPB* voice, sint32 delta)
+	{
+		MIXSetSPan(voice, MIXGetSPan(voice) + delta);
+	}
+
+	/* the first GamePad */
+	void MIXDRCSetAux(AXVPB* voice, sint32 aux)
+	{
+		const MixDevice drc = DRCOf(ChannelOf(voice));
+		if (Replace(drc.control->aux[0], aux))
+			drc.Changed();
+	}
+
+	sint32 MIXDRCGetAux(AXVPB* voice)
+	{
+		return (sint16)ChannelOf(voice).drc_control[0].aux[0];
+	}
+
+	void MIXDRCAdjustAux(AXVPB* voice, sint32 delta)
+	{
+		const MixDevice drc = DRCOf(ChannelOf(voice));
+		drc.control->aux[0] = (sint16)(drc.control->aux[0] + delta);
+		drc.Changed();
+	}
+
+	void MIXDRCSetFader(AXVPB* voice, sint32 fader)
+	{
+		MixChannel& channel = ChannelOf(voice);
+		if (!Replace(channel.drc_control[0].fader, fader))
+			return;
+		channel.update_mode |= AX_UPDATE_MODE_40000000_VOLUME;
+		channel.drc_mode[0] |= AX_UPDATE_MODE_40000000_VOLUME;
+	}
+
+	sint32 MIXDRCGetFader(AXVPB* voice)
+	{
+		return (sint16)ChannelOf(voice).drc_control[0].fader;
+	}
+
+	void MIXDRCAdjustFader(AXVPB* voice, sint32 delta)
+	{
+		const MixDevice drc = DRCOf(ChannelOf(voice));
+		drc.control->fader = (sint16)(drc.control->fader + delta);
+		drc.Changed();
+	}
+
+	void MIXDRCSetPan(AXVPB* voice, sint32 pan)
+	{
+		const MixDevice drc = DRCOf(ChannelOf(voice));
+		drc.control->pan = (sint16)LimitPan(pan);
+		drc.UpdatePan();
+	}
+
+	sint32 MIXDRCGetPan(AXVPB* voice)
+	{
+		return (sint16)ChannelOf(voice).drc_control[0].pan;
+	}
+
+	void MIXDRCAdjustPan(AXVPB* voice, sint32 delta)
+	{
+		MIXDRCSetPan(voice, MIXDRCGetPan(voice) + delta);
+	}
+
+	void MIXDRCSetSPan(AXVPB* voice, sint32 span)
+	{
+		const MixDevice drc = DRCOf(ChannelOf(voice));
+		drc.control->span = (sint16)LimitPan(span);
+		drc.UpdatePan();
+	}
+
+	sint32 MIXDRCGetSPan(AXVPB* voice)
+	{
+		return (sint16)ChannelOf(voice).drc_control[0].span;
+	}
+
+	void MIXDRCAdjustSPan(AXVPB* voice, sint32 delta)
+	{
+		MIXDRCSetSPan(voice, MIXDRCGetSPan(voice) + delta);
+	}
+
+	// the GamePad's send always follows its fader: both only bring the mix up to date
+	void MIXDRCAuxPostFader(AXVPB* voice)
+	{
+		DRCOf(ChannelOf(voice)).Changed();
+	}
+
+	void MIXDRCAuxPreFader(AXVPB* voice)
+	{
+		DRCOf(ChannelOf(voice)).Changed();
+	}
+
+	uint32 MIXDRCAuxIsPostFader(AXVPB* voice)
+	{
+		return 1;
+	}
+
+	void MIXDRCInitVoice(AXVPB* voice, uint32 index, uint32 flags, sint32 aux, sint32 pan, sint32 span, sint32 fader)
+	{
+		const MixDevice drc = DeviceOf(voice, AX_DEV_DRC, index);
+		if (!drc)
+			return;
+		VoiceScope scope(voice);
+		MixChannel& channel = ChannelOf(voice);
+		_MIXChannelResetDRC(&channel, index);
+		drc.control->aux[0] = (sint16)aux;
+		drc.control->pan = (sint16)pan;
+		drc.control->span = (sint16)span;
+		drc.control->fader = (sint16)fader;
+		*drc.mode = flags & AX_UPDATE_MODE_40000007;
+		drc.UpdatePan();
+		_MIXUpdateDRC(&channel, index);
+	}
+
+	/* remotes */
+	void MIXRmtSetFader(AXVPB* voice, uint32 index, sint32 fader)
+	{
+		if (const MixDevice rmt = DeviceOf(voice, AX_DEV_RMT, index))
+		{
+			rmt.control->fader = (sint16)fader;
+			rmt.Changed();
+		}
+	}
+
+	sint32 MIXRmtGetFader(AXVPB* voice, uint32 index)
+	{
+		const MixDevice rmt = DeviceOf(voice, AX_DEV_RMT, index);
+		return rmt ? (sint16)rmt.control->fader : 0;
+	}
+
+	void MIXRmtAdjustFader(AXVPB* voice, uint32 index, sint32 delta)
+	{
+		MIXRmtSetFader(voice, index, MIXRmtGetFader(voice, index) + delta);
+	}
+
+	void MIXRmtSetAux(AXVPB* voice, uint32 index, sint32 aux)
+	{
+		if (const MixDevice rmt = DeviceOf(voice, AX_DEV_RMT, index))
+		{
+			rmt.control->aux[0] = (sint16)aux;
+			rmt.Changed();
+		}
+	}
+
+	sint32 MIXRmtGetAux(AXVPB* voice, uint32 index)
+	{
+		const MixDevice rmt = DeviceOf(voice, AX_DEV_RMT, index);
+		return rmt ? (sint16)rmt.control->aux[0] : 0;
+	}
+
+	void MIXRmtAdjustAux(AXVPB* voice, uint32 index, sint32 delta)
+	{
+		MIXRmtSetAux(voice, index, MIXRmtGetAux(voice, index) + delta);
+	}
+
+	// The library's bit here is the remote's number, not the send's, and both calls clear it
+	void MIXRmtAuxPostFader(AXVPB* voice, uint32 index)
+	{
+		if (const MixDevice rmt = DeviceOf(voice, AX_DEV_RMT, index))
+		{
+			*rmt.mode &= ~(1u << index);
+			rmt.Changed();
+		}
+	}
+
+	void MIXRmtAuxPreFader(AXVPB* voice, uint32 index)
+	{
+		MIXRmtAuxPostFader(voice, index);
+	}
+
+	uint32 MIXRmtAuxIsPostFader(AXVPB* voice, uint32 index)
+	{
+		const MixDevice rmt = DeviceOf(voice, AX_DEV_RMT, index);
+		return !rmt || (*rmt.mode & (1u << index)) == 0 ? 1 : 0;
+	}
+
+	void MIXRmtSetVolumes(AXVPB* voice, uint32 mode, sint32 fader0, sint32 fader1, sint32 fader2, sint32 fader3, sint32 aux0, sint32 aux1, sint32 aux2, sint32 aux3)
+	{
+		MixChannel& channel = ChannelOf(voice);
+		const sint32 faders[AX_MAX_NUM_RMT]{fader0, fader1, fader2, fader3}, sends[AX_MAX_NUM_RMT]{aux0, aux1, aux2, aux3};
+		channel.rmt_mode[0] |= mode & 0xF;
+		for (uint32 i = 0; i < AX_MAX_NUM_RMT; ++i)
+		{
+			const MixDevice rmt = RmtOf(channel, i);
+			rmt.control->fader = (sint16)faders[i];
+			rmt.control->aux[0] = (sint16)sends[i];
+			rmt.Changed();
+		}
+	}
+
+	/* any device */
+	MixSoundMode MIXGetDeviceSoundMode(uint32 device)
+	{
+		const DeviceInfo& info = g_snd_user_data.device_info;
+		return device == AX_DEV_TV ? info.tv_sound_mode : device == AX_DEV_DRC ? info.drc_sound_mode : info.rmt_sound_mode;
+	}
+
+	void MIXSetDeviceFader(AXVPB* voice, uint32 device, uint32 index, sint32 fader)
+	{
+		VoiceScope scope(voice);
+		const MixDevice d = DeviceOf(voice, device, index);
+		if (d && Replace(d.control->fader, fader))
+			d.Changed();
+	}
+
+	sint32 MIXGetDeviceFader(AXVPB* voice, uint32 device, uint32 index)
+	{
+		const MixDevice d = DeviceOf(voice, device, index);
+		return d ? (sint16)d.control->fader : 0;
+	}
+
+	void MIXAdjustDeviceFader(AXVPB* voice, uint32 device, uint32 index, sint32 delta)
+	{
+		MIXSetDeviceFader(voice, device, index, LimitLevel(MIXGetDeviceFader(voice, device, index) + delta));
+	}
+
+	void MIXSetDevicePan(AXVPB* voice, uint32 device, uint32 index, sint32 pan)
+	{
+		VoiceScope scope(voice);
+		const MixDevice d = DeviceOf(voice, device, index);
+		if (d && Replace(d.control->pan, pan))
+			d.UpdatePan();
+	}
+
+	sint32 MIXGetDevicePan(AXVPB* voice, uint32 device, uint32 index)
+	{
+		const MixDevice d = DeviceOf(voice, device, index);
+		return d ? (sint16)d.control->pan : 0;
+	}
+
+	void MIXAdjustDevicePan(AXVPB* voice, uint32 device, uint32 index, sint32 delta)
+	{
+		MIXSetDevicePan(voice, device, index, LimitPan(MIXGetDevicePan(voice, device, index) + delta));
+	}
+
+	void MIXSetDeviceSPan(AXVPB* voice, uint32 device, uint32 index, sint32 span)
+	{
+		VoiceScope scope(voice);
+		const MixDevice d = DeviceOf(voice, device, index);
+		if (d && Replace(d.control->span, span))
+			d.UpdatePan();
+	}
+
+	sint32 MIXGetDeviceSPan(AXVPB* voice, uint32 device, uint32 index)
+	{
+		const MixDevice d = DeviceOf(voice, device, index);
+		return d ? (sint16)d.control->span : 0;
+	}
+
+	void MIXAdjustDeviceSPan(AXVPB* voice, uint32 device, uint32 index, sint32 delta)
+	{
+		MIXSetDeviceSPan(voice, device, index, LimitPan(MIXGetDeviceSPan(voice, device, index) + delta));
+	}
+
+	// only the TV has a subwoofer
+	void MIXSetDeviceLFE(AXVPB* voice, uint32 device, uint32 index, sint32 lfe)
+	{
+		VoiceScope scope(voice);
+		if (device != AX_DEV_TV)
+		{
+			cemuLog_log(LogType::APIErrors, "MIXSetDeviceLFE(): Device must be TV");
+			return;
+		}
+		const MixDevice tv = DeviceOf(voice, device, index);
+		if (tv && Replace(tv.control->lfe, lfe))
+			tv.Changed();
+	}
+
+	sint32 MIXGetDeviceLFE(AXVPB* voice, uint32 device, uint32 index)
+	{
+		return device == AX_DEV_TV ? (sint16)ChannelOf(voice).tv_control.lfe : 0;
+	}
+
+	void MIXAdjustDeviceLFE(AXVPB* voice, uint32 device, uint32 index, sint32 delta)
+	{
+		MIXSetDeviceLFE(voice, device, index, LimitLevel(MIXGetDeviceLFE(voice, device, index) + delta));
+	}
+
+	void MIXSetDeviceAux(AXVPB* voice, uint32 device, uint32 index, uint32 bus, sint32 aux)
+	{
+		VoiceScope scope(voice);
+		const MixDevice d = DeviceOf(voice, device, index);
+		if (d && bus < AX_AUX_BUS_COUNT && Replace(d.control->aux[bus], aux))
+			d.Changed();
+	}
+
+	sint32 MIXGetDeviceAux(AXVPB* voice, uint32 device, uint32 index, uint32 bus)
+	{
+		const MixDevice d = DeviceOf(voice, device, index);
+		return d && bus < AX_AUX_BUS_COUNT ? (sint16)d.control->aux[bus] : 0;
+	}
+
+	void MIXAdjustDeviceAux(AXVPB* voice, uint32 device, uint32 index, uint32 bus, sint32 delta)
+	{
+		MIXSetDeviceAux(voice, device, index, bus, LimitLevel(MIXGetDeviceAux(voice, device, index, bus) + delta));
+	}
+
+	template<bool TPreFader>
+	void MIXDeviceAuxFader(AXVPB* voice, uint32 device, uint32 index, uint32 bus)
+	{
+		VoiceScope scope(voice);
+		const MixDevice d = DeviceOf(voice, device, index);
+		if (!d)
+			return;
+		if (bus < AX_AUX_BUS_COUNT)
+			*d.mode = TPreFader ? (*d.mode | (1u << bus)) : (*d.mode & ~(1u << bus));
+		d.Changed();
+	}
+
+	uint32 MIXDeviceAuxIsPostFader(AXVPB* voice, uint32 device, uint32 index, uint32 bus)
+	{
+		const MixDevice d = DeviceOf(voice, device, index);
+		return !d || bus >= AX_AUX_BUS_COUNT || (*d.mode & (1u << bus)) == 0 ? 1 : 0;
+	}
+
+	/* reset, end */
+	void MIXResetControls(AXVPB* voice)
+	{
+		MIXResetChannelData(&ChannelOf(voice));
+	}
+
+	void MIXResetDeviceControl(AXVPB* voice, uint32 device, uint32 index)
+	{
+		VoiceScope scope(voice);
+		const MixDevice d = DeviceOf(voice, device, index);
+		if (!d)
+			return;
+		MixChannel& channel = ChannelOf(voice);
+		const sint16 rmtLfe = channel.rmt_control[index].lfe;
+		if (device == AX_DEV_TV)
+			_MIXChannelResetTV(&channel, index);
+		else if (device == AX_DEV_DRC)
+			_MIXChannelResetDRC(&channel, index);
+		else
+			_MIXChannelResetRmt(&channel, index);
+		channel.rmt_control[index].lfe = rmtLfe; // unlike MIXAssignChannel, this one takes the device's own
+		d.control->lfe = -960;
+		*d.mode = AX_UPDATE_MODE_50000000;
+		_MIXControl_SetDevicePan(d.control, (int)device, d.channels);
+	}
+
+	void MIXResetAllDeviceControls(AXVPB* voice)
+	{
+		MIXResetDeviceControl(voice, AX_DEV_TV, 0);
+		for (uint32 i = 0; i < AX_MAX_NUM_DRC; ++i)
+			MIXResetDeviceControl(voice, AX_DEV_DRC, i);
+		for (uint32 i = 0; i < AX_MAX_NUM_RMT; ++i)
+			MIXResetDeviceControl(voice, AX_DEV_RMT, i);
+	}
+
+	// The caller's memory for the mixer's state isn't used: the state is kept outside the console's memory
+	void MIXInitSpecifyMem(void* memory)
+	{
+		if (memory)
+			MIXInit();
+	}
+
+	void MIXQuit()
+	{
+		g_snd_user_data.initialized = false;
+	}
+
+#else
 	void MIXSetDeviceFader(AXVPB* vpb, uint32 device, uint32 deviceIndex, sint16 newFader)
 	{
 		CheckVoice(vpb);
@@ -1031,6 +1802,7 @@ namespace snd_user
 		AXVoiceEnd(vpb);
 	}
 
+#endif
 	struct AXPBADPCM
 	{
 		uint16be table[8][2]; // 0x00
@@ -1071,6 +1843,78 @@ namespace snd_user
 		SPSoundEntry entries[1];
 	};
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the tables' sample memory, which SPPrepareSound looks up by the sound's address, and the ADPCM blocks behind the entries
+	struct SoundTableEntry
+	{
+		SPSoundTable* table;
+		uint8* samples;
+	};
+	static std::array<SoundTableEntry, 128> s_soundTables{};
+
+	static uint8* SamplesOf(const SPSoundEntry* entry)
+	{
+		for (const SoundTableEntry& t : s_soundTables)
+		{
+			if (t.table && entry >= t.table->entries && entry < t.table->entries + (uint32)t.table->count)
+				return t.samples;
+		}
+		return nullptr;
+	}
+
+	static void RegisterSoundTable(SPSoundTable* table, uint8* samples)
+	{
+		for (SoundTableEntry& t : s_soundTables)
+		{
+			if (!t.table || t.table == table)
+			{
+				t = {table, samples};
+				return;
+			}
+		}
+		cemuLog_log(LogType::APIErrors, "SPInitSoundTable: more than {} tables", s_soundTables.size());
+	}
+
+	// the format of a sound: even types play once, odd ones loop
+	enum : uint32
+	{
+		SP_ADPCM = 0,
+		SP_PCM16 = 2,
+		SP_PCM8 = 4,
+		SP_TYPES = 6
+	};
+
+	void SPInitSoundTable(SPSoundTable* soundTable, uint8* samples, uint32be* endOffsetPtr)
+	{
+		cemuLog_log(LogType::SoundAPI, "SPInitSoundTable(0x{:x}, 0x{:x}, 0x{:x} )", MEMPTR(soundTable).GetMPTR(), MEMPTR(samples).GetMPTR(), MEMPTR(endOffsetPtr).GetMPTR());
+		if (!soundTable || !samples)
+			return;
+		RegisterSoundTable(soundTable, samples);
+
+		const uint32 count = soundTable->count;
+		auto* adpcm = (SPAdpcmEntry*)(soundTable->entries + count);
+		uint32 size = 0;
+		for (uint32 i = 0; i < count; ++i)
+		{
+			SPSoundEntry& entry = soundTable->entries[i];
+			const uint32 type = entry.type, end = entry.endOffset;
+			if (type >= SP_TYPES)
+				continue;
+			const uint32 format = type & ~1u;
+			if (format == SP_ADPCM)
+				entry.adpcmEntry = adpcm++;
+			if ((type & 1) == 0)
+			{
+				entry.loopAddress = entry.currentOffset;
+				entry.loopEndAddress = 0;
+			}
+			size = std::max(size, format == SP_ADPCM ? end >> 1 : format == SP_PCM16 ? end << 1 : end);
+		}
+		if (endOffsetPtr)
+			*endOffsetPtr = size;
+	}
+
+#else
 	void SPInitSoundTable(SPSoundTable* soundTable, uint8* samples, uint32be* endOffsetPtr)
 	{
 		cemuLog_log(LogType::SoundAPI, "SPInitSoundTable(0x{:x}, 0x{:x}, 0x{:x} )", MEMPTR(soundTable).GetMPTR(), MEMPTR(samples).GetMPTR(), MEMPTR(endOffsetPtr).GetMPTR());
@@ -1135,6 +1979,7 @@ namespace snd_user
 
 	}
 
+#endif
 	SPSoundEntry* SPGetSoundEntry(SPSoundTable* soundTable, uint32 index)
 	{
 		cemuLog_log(LogType::SoundAPI, "SPGetSoundEntry(0x{:x}, {})", MEMPTR(soundTable).GetMPTR(), index);
@@ -1147,6 +1992,64 @@ namespace snd_user
 		return &soundTable->entries[index];
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: a voice made ready to play a table's sound at a sample rate
+	void SPPrepareSound(SPSoundEntry* entry, AXVPB* voice, uint32 sampleRate)
+	{
+		if (!entry || !voice)
+			return;
+		VoiceScope scope(voice);
+		const uint32 type = entry->type;
+		if (type >= SP_TYPES)
+			return;
+		const uint32 format = type & ~1u;
+		const bool loops = (type & 1) != 0;
+
+		AXPBOFFSET_t offsets{};
+		offsets.format = _swapEndianU16(format == SP_ADPCM ? AX_FORMAT_ADPCM : format == SP_PCM16 ? AX_FORMAT_PCM16 : AX_FORMAT_PCM8);
+		offsets.loopFlag = _swapEndianU16(loops ? 1 : 0);
+		offsets.loopOffset = _swapEndianU32(entry->loopAddress);
+		offsets.endOffset = _swapEndianU32(loops ? entry->loopEndAddress : entry->endOffset);
+		offsets.currentOffset = _swapEndianU32(entry->currentOffset);
+		offsets.samples = _swapEndianU32(MEMPTR(SamplesOf(entry)).GetMPTR());
+		AXSetVoiceOffsets(voice, &offsets);
+
+		SPAdpcmEntry* block = format == SP_ADPCM ? entry->adpcmEntry.GetPtr() : nullptr;
+		AXPBADPCM_t adpcm{};
+		static_assert(sizeof(adpcm) == sizeof(AXPBADPCM));
+		if (block)
+			memcpy(&adpcm, &block->adpcm, sizeof(adpcm));
+		else
+			adpcm.gain = _swapEndianU16(format == SP_PCM8 ? 0x100 : 0x800);
+		AXSetVoiceAdpcm(voice, &adpcm);
+
+		const float scaled = 65536.0f * ((float)sampleRate / (float)AXGetInputSamplesPerSec());
+		const uint32 ratio = scaled >= 4294967296.0f ? 0xFFFFFFFF : (uint32)scaled;
+		AXPBSRC_t src{};
+		src.ratioHigh = _swapEndianU16((uint16)(ratio >> 16));
+		src.ratioLow = _swapEndianU16((uint16)ratio);
+		AXSetVoiceSrc(voice, &src);
+
+		if (block && loops)
+		{
+			AXPBADPCMLOOP_t loop;
+			static_assert(sizeof(loop) == sizeof(AXPBADPCMLOOP));
+			memcpy(&loop, &block->adpcmLoop, sizeof(loop));
+			AXSetVoiceAdpcmLoop(voice, &loop);
+		}
+	}
+
+	// a looping voice plays on to the sound's end
+	void SPPrepareEnd(SPSoundEntry* entry, AXVPB* voice)
+	{
+		if (!entry || !voice)
+			return;
+		VoiceScope scope(voice);
+		AXSetVoiceLoop(voice, 0);
+		AXSetVoiceEndOffset(voice, entry->endOffset);
+	}
+
+#endif
 	MEMPTR<void> s_fxAlloc = nullptr;
 	MEMPTR<void> s_fxFree = nullptr;
 
@@ -1160,7 +2063,8 @@ namespace snd_user
 	void _AXDefaultHook_free(PPCInterpreter_t* hCPU)
 	{
 		MEMPTR<void> mem{ hCPU->gpr[3] };
-		return coreinit::_weak_MEMFreeToDefaultHeap(mem.GetPtr());
+		coreinit::_weak_MEMFreeToDefaultHeap(mem.GetPtr());
+		osLib_returnFromFunction(hCPU, 0); // PS5: Cemu never went back to the title here
 	}
 
 	void AXFXInitDefaultHooks()
@@ -1216,31 +2120,6 @@ namespace snd_user
 	{
 		MEMPTR<sint32be> channelSamples[6];
 	};
-
-	bool gUnsupportedSoundEffectWarning = false;
-	void PrintUnsupportedSoundEffectWarning()
-	{
-		if (gUnsupportedSoundEffectWarning)
-			return;
-		cemuLog_log(LogType::Force, "The currently running title is trying to utilize an unsupported audio effect");
-		cemuLog_log(LogType::Force, "To emulate these correctly, place snd_user.rpl and snduser2.rpl from the original Wii U firmware in /cafeLibs/ folder");
-		gUnsupportedSoundEffectWarning = true;
-	}
-
-	void __UnimplementedFXCallback(AUXCBSAMPLEDATA* auxSamples, size_t sampleCount, bool clearCh0, bool clearCh1, bool clearCh2, bool clearCh3, bool clearCh4, bool clearCh5)
-	{
-		PrintUnsupportedSoundEffectWarning();
-		bool clearChannel[6] = { clearCh0, clearCh1, clearCh2, clearCh3, clearCh4, clearCh5 };
-
-		for (sint32 channel = 0; channel < 6; channel++)
-		{
-			if(!clearChannel[channel])
-				continue;
-			sint32be* channelPtr = auxSamples->channelSamples[channel].GetPtr();
-			std::fill_n(channelPtr, sampleCount, 0);
-		}
-
-	}
 
 	/* AXFXDelay, AXFXReverbHi, AXFXReverbStd: a game's structure starts with room for the effect's own state, then come the settings (offsets checked below) */
 
@@ -1667,37 +2546,106 @@ namespace snd_user
 #undef AXFX_EXPORT
 	}
 
-	/* AXFXMultiChReverb */
-
-	struct AXFXMultiChReverbData
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the library's other mixer and sound table functions
+	template<bool SNDUSER2>
+	void RegisterMixer()
 	{
-		// todo - implement
-		uint32 placeholder;
-	};
+		s_isSndUser2 = SNDUSER2;
+#define MIX_EXPORT_AS(func, name) cafeExportRegisterFunc(func, SNDUSER2 ? "snduser2" : "snd_user", name, LogType::SoundAPI)
+#define MIX_EXPORT(name) MIX_EXPORT_AS(name, #name)
+#define MIX_EXPORT_AUX(letter, bus) \
+	MIX_EXPORT_AS(MIXSetAux<bus>, "MIXSetAux" letter); \
+	MIX_EXPORT_AS(MIXGetAux<bus>, "MIXGetAux" letter); \
+	MIX_EXPORT_AS(MIXAdjustAux<bus>, "MIXAdjustAux" letter); \
+	MIX_EXPORT_AS((MIXAuxFader<bus, false>), "MIXAux" letter "PostFader"); \
+	MIX_EXPORT_AS((MIXAuxFader<bus, true>), "MIXAux" letter "PreFader"); \
+	MIX_EXPORT_AS(MIXAuxIsPostFader<bus>, "MIXAux" letter "IsPostFader")
+		MIX_EXPORT_AUX("A", 0);
+		MIX_EXPORT_AUX("B", 1);
+		MIX_EXPORT_AUX("C", 2);
+#undef MIX_EXPORT_AUX
+		MIX_EXPORT(MIXGetInput);
+		MIX_EXPORT(MIXAdjustInput);
+		MIX_EXPORT(MIXMute);
+		MIX_EXPORT(MIXUnMute);
+		MIX_EXPORT(MIXIsMute);
+		MIX_EXPORT(MIXSetFader);
+		MIX_EXPORT(MIXGetFader);
+		MIX_EXPORT(MIXAdjustFader);
+		MIX_EXPORT(MIXSetPan);
+		MIX_EXPORT(MIXGetPan);
+		MIX_EXPORT(MIXAdjustPan);
+		MIX_EXPORT(MIXSetSPan);
+		MIX_EXPORT(MIXGetSPan);
+		MIX_EXPORT(MIXAdjustSPan);
 
-	void AXFXMultiChReverbInit(AXFXMultiChReverbData* param, int ukn2, int ukn3)
-	{
-		cemuLog_log(LogType::Force, "AXFXMultiChReverbInit (Stubbed)");
+		MIX_EXPORT(MIXDRCSetAux);
+		MIX_EXPORT(MIXDRCGetAux);
+		MIX_EXPORT(MIXDRCAdjustAux);
+		MIX_EXPORT(MIXDRCSetFader);
+		MIX_EXPORT(MIXDRCGetFader);
+		MIX_EXPORT(MIXDRCAdjustFader);
+		MIX_EXPORT(MIXDRCSetPan);
+		MIX_EXPORT(MIXDRCGetPan);
+		MIX_EXPORT(MIXDRCAdjustPan);
+		MIX_EXPORT(MIXDRCAuxPostFader);
+		MIX_EXPORT(MIXDRCAuxPreFader);
+		MIX_EXPORT(MIXDRCAuxIsPostFader);
+		if constexpr (SNDUSER2)
+		{
+			MIX_EXPORT(MIXDRCSetSPan);
+			MIX_EXPORT(MIXDRCGetSPan);
+			MIX_EXPORT(MIXDRCAdjustSPan);
+			MIX_EXPORT(MIXDRCInitVoice);
+		}
+
+		MIX_EXPORT(MIXRmtSetFader);
+		MIX_EXPORT(MIXRmtGetFader);
+		MIX_EXPORT(MIXRmtAdjustFader);
+		MIX_EXPORT(MIXRmtSetAux);
+		MIX_EXPORT(MIXRmtGetAux);
+		MIX_EXPORT(MIXRmtAdjustAux);
+		MIX_EXPORT(MIXRmtAuxPostFader);
+		MIX_EXPORT(MIXRmtAuxPreFader);
+		MIX_EXPORT(MIXRmtAuxIsPostFader);
+		MIX_EXPORT(MIXRmtSetVolumes);
+
+		MIX_EXPORT(MIXGetDeviceSoundMode);
+		MIX_EXPORT(MIXGetDeviceFader);
+		MIX_EXPORT(MIXAdjustDeviceFader);
+		MIX_EXPORT(MIXGetDevicePan);
+		MIX_EXPORT(MIXAdjustDevicePan);
+		MIX_EXPORT(MIXGetDeviceSPan);
+		MIX_EXPORT(MIXAdjustDeviceSPan);
+		MIX_EXPORT(MIXGetDeviceLFE);
+		MIX_EXPORT(MIXAdjustDeviceLFE);
+		MIX_EXPORT(MIXGetDeviceAux);
+		MIX_EXPORT(MIXAdjustDeviceAux);
+		MIX_EXPORT_AS(MIXDeviceAuxFader<false>, "MIXDeviceAuxPostFader");
+		MIX_EXPORT_AS(MIXDeviceAuxFader<true>, "MIXDeviceAuxPreFader");
+		MIX_EXPORT(MIXDeviceAuxIsPostFader);
+
+		MIX_EXPORT(MIXResetControls);
+		MIX_EXPORT(MIXResetDeviceControl);
+		MIX_EXPORT(MIXResetAllDeviceControls);
+		MIX_EXPORT(MIXInitSpecifyMem);
+		MIX_EXPORT(MIXQuit);
+
+		MIX_EXPORT(SPInitSoundTable);
+		MIX_EXPORT(SPGetSoundEntry);
+		MIX_EXPORT(SPPrepareSound);
+		MIX_EXPORT(SPPrepareEnd);
+#undef MIX_EXPORT
+#undef MIX_EXPORT_AS
 	}
-
-	void AXFXMultiChReverbSettingsUpdate(AXFXMultiChReverbData* param)
-	{
-		// todo
-	}
-
-	void AXFXMultiChReverbShutdown(AXFXMultiChReverbData* param)
-	{
-		// todo
-	}
-
-	void AXFXMultiChReverbCallback(AUXCBSAMPLEDATA* auxSamples, AXFXMultiChReverbData* reverbHi, AXAUXCBCHANNELINFO* auxInfo)
-	{
-		// todo - implement me
-		__UnimplementedFXCallback(auxSamples, auxInfo->numSamples, true, true, true, true, true, true);
-	}
+#endif
 
 	void ResetToDefaultState()
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		s_soundTables = {};
+#endif
 		g_snd_user_data.initialized = false;
 		g_snd_user_data.max_voices = 0;
 		g_snd_user_data.device_info = {};
@@ -1705,7 +2653,6 @@ namespace snd_user
 			channel = {};
 		s_fxAlloc = nullptr;
 		s_fxFree = nullptr;
-		gUnsupportedSoundEffectWarning = false;
 	}
 
 	class : public COSModule
@@ -1746,11 +2693,18 @@ namespace snd_user
 			RegisterEffects<false>();
 
 
-			cafeExportRegister("snd_user", AXFXMultiChReverbInit, LogType::SoundAPI);
-			cafeExportRegister("snd_user", AXFXMultiChReverbSettingsUpdate, LogType::SoundAPI);
-			cafeExportRegister("snd_user", AXFXMultiChReverbShutdown, LogType::SoundAPI);
-			cafeExportRegister("snd_user", AXFXMultiChReverbCallback, LogType::SoundAPI);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			RegisterMixer<false>();
+			PS5SoundArticulation_Map();
+#endif
 		};
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		void RPLUnmapped() override
+		{
+			PS5SoundArticulation_Unmap();
+		}
+#endif
 
 	}s_COSsnduser1Module;
 
@@ -1789,11 +2743,18 @@ namespace snd_user
 			RegisterEffects<true>();
 
 
-			cafeExportRegister("snduser2", AXFXMultiChReverbInit, LogType::SoundAPI);
-			cafeExportRegister("snduser2", AXFXMultiChReverbSettingsUpdate, LogType::SoundAPI);
-			cafeExportRegister("snduser2", AXFXMultiChReverbShutdown, LogType::SoundAPI);
-			cafeExportRegister("snduser2", AXFXMultiChReverbCallback, LogType::SoundAPI);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			RegisterMixer<true>();
+			PS5SoundArticulation_Map();
+#endif
 		};
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		void RPLUnmapped() override
+		{
+			PS5SoundArticulation_Unmap();
+		}
+#endif
 
 	}s_COSsnduser2Module;
 

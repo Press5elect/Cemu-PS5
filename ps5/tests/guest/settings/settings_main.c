@@ -13,6 +13,7 @@
 // speakers. Two threads of one priority take turns on core 2, so what one does between two turns is the thread quantum
 // and how fast they count is the CPU mode. Every half second one line says those, what settings_patch_target returns
 // (a community patch changes it) and whether settingslib.rpl was found at the start (it lies in cafeLibs).
+// "synced" says whether the pixels the program had copied to its memory were there when GX2DrawDone came back.
 // This program is a test tool: it is never part of a release.
 
 #pragma GCC diagnostic ignored "-Wunused-function"
@@ -173,6 +174,31 @@ static void begin(GX2ContextState* context, GX2ColorBuffer* colour, uint32_t w, 
 	blend(FALSE);
 }
 
+// An 8x8 surface cleared to a new colour and copied to memory Cemu reads back to the CPU: 1 when GX2DrawDone waited for it
+static uint32_t drawdone_synced(GX2ContextState* context)
+{
+	static GX2ColorBuffer source;
+	static GX2Surface copy;
+	static uint32_t shade;
+	if (!copy.image)
+	{
+		target(&source, 8, 8);
+		copy = source.surface;
+		copy.use = GX2_SURFACE_USE_TEXTURE;
+		copy.tileMode = GX2_TILE_MODE_TILED_1D_THIN1;
+		GX2CalcSurfaceSizeAndAlignment(&copy);
+		copy.image = galloc(copy.alignment, copy.imageSize);
+		to_gpu(copy.image, copy.imageSize, GX2_INVALIDATE_MODE_CPU_TEXTURE);
+	}
+	shade = shade % 5 + 1;
+	GX2ClearColor(&source, 0.2f * (float)shade, 0.f, 0.f, 1.f);
+	GX2SetContextState(context);
+	GX2CopySurface(&source.surface, 0, 0, &copy, 0, 0);
+	GX2DrawDone();
+	DCInvalidateRange(copy.image, copy.imageSize);
+	return *(const volatile uint8_t*)copy.image == 51 * shade;
+}
+
 int main(int argc, char** argv)
 {
 	OSReport("settings: begin\n");
@@ -232,8 +258,8 @@ int main(int argc, char** argv)
 		if (now - told >= (OSTime)OSMillisecondsToTicks(500))
 		{
 			const uint32_t t = s_turns, c = s_count[0] + s_count[1];
-			OSReport("settings: turn %u rate %u patch %u library %d\n", (unsigned)(t != turns ? (c - count) / (t - turns) : 0),
-					 (unsigned)((uint64_t)(c - count) * 1000 / OSTicksToMilliseconds(now - told)), (unsigned)settings_patch_target(), found);
+			OSReport("settings: turn %u rate %u patch %u library %d synced %u\n", (unsigned)(t != turns ? (c - count) / (t - turns) : 0),
+					 (unsigned)((uint64_t)(c - count) * 1000 / OSTicksToMilliseconds(now - told)), (unsigned)settings_patch_target(), found, (unsigned)drawdone_synced(context));
 			turns = t;
 			count = c;
 			told = now;

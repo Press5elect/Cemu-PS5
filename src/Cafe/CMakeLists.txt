@@ -217,6 +217,11 @@ add_library(CemuCafe
   OS/common/OSUtil.h
   OS/common/PPCConcurrentQueue.h
   OS/libs/LibraryCallsPS5.cpp
+  OS/libs/snd_user/SoundArticulation.cpp
+  OS/libs/snd_user/SoundEffectsMore.cpp
+  OS/libs/snd_user/MidiSynth.cpp
+  OS/libs/nn_sl/nn_sl_PS5.cpp
+  OS/libs/KeyboardsPS5.cpp
   OS/libs/avm/avm.cpp
   OS/libs/avm/avm.h
   OS/libs/camera/camera.cpp

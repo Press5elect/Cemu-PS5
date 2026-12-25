@@ -3,28 +3,37 @@
 
 namespace drmapp
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	uint32 IsFinished(); // KeyboardsPS5.cpp: the state the checks share
+#else
+	static uint32 IsFinished()
+	{
+		return 1;
+	}
+#endif
+
 	uint32 NupChkIsFinished(uint32 ukn)
 	{
 		cemuLog_logDebug(LogType::Force, "drmapp.NupChkIsFinished() - placeholder");
-		return 1;
+		return IsFinished();
 	}
 
 	uint32 PatchChkIsFinished()
 	{
 		cemuLog_logDebug(LogType::Force, "drmapp.PatchChkIsFinished() - placeholder");
-		return 1;
+		return IsFinished();
 	}
 
 	uint32 AocChkIsFinished()
 	{
 		cemuLog_logDebug(LogType::Force, "drmapp.AocChkIsFinished() - placeholder");
-		return 1;
+		return IsFinished();
 	}
 
 	uint32 TicketChkIsFinished()
 	{
 		cemuLog_logDebug(LogType::Force, "drmapp.TicketChkIsFinished__3RplFv() - placeholder");
-		return 1;
+		return IsFinished();
 	}
 
 	class : public COSModule

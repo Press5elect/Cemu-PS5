@@ -374,7 +374,7 @@ XMLConfigParser CemuConfig::Save(XMLConfigParser& parser)
 	graphic.set("OverrideAppGammaPreference", overrideAppGammaPreference);
 	graphic.set("OverrideGammaValue", overrideGammaValue);
 	graphic.set("UserDisplayGamma", userDisplayGamma);
-	graphic.set("GX2DrawdoneSync", gx2drawdone_sync);
+	graphic.set("GX2DrawdoneSync", PS5_GLOBAL(drawDoneSync, gx2drawdone_sync.GetValue()));
 #ifdef ENABLE_METAL
 	graphic.set("ForceMeshShaders", force_mesh_shaders);
 #endif

@@ -1,0 +1,7 @@
+MakeFsResult__Q2_2nn2slFi 0xff000000 0x1002000 0x1
+MakeMcpResult__Q2_2nn2slFi 0xff000000 0x1002000 0x1
+MakeUcResult__Q2_2nn2slFi 0xff000000 0x1002000 0x1
+MakeCcrSysResult__Q2_2nn2slFi 0xff000000 0x1002000 0x1
+MakeAcpResult__Q2_2nn2slFi 0xff000000 0x1002000 0x1
+MakeBossFsResult__Q2_2nn2slFQ3_2nn4boss23SubTaskResultDefinition 0xffffff00 0x400 0x1
+MakeBossResult__Q2_2nn2slFQ3_2nn4boss20TaskResultDefinition 0xffffff00 0x400 0x1

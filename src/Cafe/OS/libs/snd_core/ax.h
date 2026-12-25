@@ -231,6 +231,11 @@ namespace snd_core
 	void AXSetVoiceSrcType(AXVPB* vpb, uint32 srcType);
 	sint32 AXSetVoiceSrcRatio(AXVPB* vpb, float ratio);
 	void AXSetVoiceVe(AXVPB* vpb, AXPBVE* ve);
+	void AXSetVoiceItdOn(AXVPB* vpb);
+	void AXSetVoicePriority(AXVPB* vpb, uint32 priority);
+	void AXSetVoiceMixerSelect(AXVPB* vpb, uint32 mixerSelect);
+	void AXSetVoiceItdTarget(AXVPB* vpb, uint32 left, uint32 right);
+	void AXSetVoiceRmtOn(AXVPB* vpb, uint32 on);
 	void AXComputeLpfCoefs(uint32 freq, uint16be* a0, uint16be* b0);
 	void AXSetVoiceLpf(AXVPB* vpb, AXPBLPF_t* lpf);
 	void AXSetVoiceLpfCoefs(AXVPB* vpb, uint16 a0, uint16 b0);

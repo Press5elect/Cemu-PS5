@@ -1,0 +1,40 @@
+L snduser2.rpl  z 0 0x800
+w 0 1 f 196 10 .5 1 .4 f 220 1 1
+c AXFX2chChorusInit @0 c AXFX2chChorusGetMemSize @0 c AXFX2chChorusSettings @0 c AXFX2chChorusSettingsUpdate @0 d 0 8  B AXFX2chChorusCallback 0 8 0 77
+c AXFX2chChorusShutdown @0
+ z 0 0x800
+f 0 12.3 .6 .4 .3 .8
+c AXFX2chMultiDelayInit @0 c AXFX2chMultiDelayGetMemSize @0 c AXFX2chMultiDelaySettingsUpdate @0 d 20 8  B AXFX2chMultiDelayCallback 0 8 0 77
+c AXFX2chMultiDelayShutdown @0
+ z 0 0x800
+w 0 1 f 196 10 .5 1 .4 f 220 1 1
+c AXFX4chChorusInit @0 c AXFX4chChorusGetMemSize @0 c AXFX4chChorusSettings @0 c AXFX4chChorusSettingsUpdate @0 d 0 8  B AXFX4chChorusCallback 0 8 0 77
+c AXFX4chChorusShutdown @0
+ z 0 0x800
+f 0 12.3 .6 .4 .3 .8
+c AXFX4chMultiDelayInit @0 c AXFX4chMultiDelayGetMemSize @0 c AXFX4chMultiDelaySettingsUpdate @0 d 20 8  B AXFX4chMultiDelayCallback 0 8 0 77
+c AXFX4chMultiDelayShutdown @0
+ z 0 0x800
+w 0 1 f 196 10 .5 1 .4 f 220 1 1
+c AXFX6chChorusInit @0 c AXFX6chChorusGetMemSize @0 c AXFX6chChorusSettings @0 c AXFX6chChorusSettingsUpdate @0 d 0 8  B AXFX6chChorusCallback 0 8 0 77
+c AXFX6chChorusShutdown @0
+ z 0 0x800
+f 0 12.3 .6 .4 .3 .8
+c AXFX6chMultiDelayInit @0 c AXFX6chMultiDelayGetMemSize @0 c AXFX6chMultiDelaySettingsUpdate @0 d 20 8  B AXFX6chMultiDelayCallback 0 8 0 77
+c AXFX6chMultiDelayShutdown @0
+ z 0 0x800
+c AXFX2chReverbParametersPreset @0 1
+c AXFX2chReverbInit @0 c AXFX2chReverbGetMemSize @0 c AXFX2chReverbSettingsUpdate @0 d 0 44  B AXFX2chReverbCallback 0 20 0 77
+c AXFX2chReverbShutdown @0
+ z 0 0x800
+c AXFX4chReverbParametersPreset @0 1
+c AXFX4chReverbInit @0 c AXFX4chReverbGetMemSize @0 c AXFX4chReverbSettingsUpdate @0 d 0 44  B AXFX4chReverbCallback 0 20 0 77
+c AXFX4chReverbShutdown @0
+ z 0 0x800
+c AXFX6chReverbParametersPreset @0 1
+c AXFX6chReverbInit @0 c AXFX6chReverbGetMemSize @0 c AXFX6chReverbSettingsUpdate @0 d 0 44  B AXFX6chReverbCallback 0 20 0 77
+c AXFX6chReverbShutdown @0
+ z 0 0x800
+c AXFX6ch6chReverbParametersPreset @0 1
+c AXFX6ch6chReverbInit @0 c AXFX6ch6chReverbGetMemSize @0 c AXFX6ch6chReverbSettingsUpdate @0 d 0 44  B AXFX6ch6chReverbCallback 0 20 0 77
+c AXFX6ch6chReverbShutdown @0

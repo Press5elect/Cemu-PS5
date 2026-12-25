@@ -154,13 +154,29 @@ namespace erreula
 
 		bool IsDecideSelectLeftButtonError() const
 		{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			return m_buttonSelection == BUTTON_SELECTION::LEFT; // PS5: Cemu answers the other way round
+#else
 			return m_buttonSelection != BUTTON_SELECTION::LEFT;
+#endif
 		}
 
 		bool IsDecideSelectRightButtonError() const
 		{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			return m_buttonSelection == BUTTON_SELECTION::RIGHT; // PS5: Cemu answers the other way round
+#else
 			return m_buttonSelection != BUTTON_SELECTION::RIGHT;
+#endif
 		}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: 0 no button yet, 1 the left (or only) one, 2 the right one
+		uint32 GetSelectedButtonNumber() const
+		{
+			return m_buttonSelection == BUTTON_SELECTION::LEFT ? 1 : m_buttonSelection == BUTTON_SELECTION::RIGHT ? 2 : 0;
+		}
+#endif
 
 		void SetButtonSelection(BUTTON_SELECTION selection)
 		{
@@ -303,6 +319,23 @@ namespace erreula
 			return ResultType::None;
 		return g_errEula.errEulaInstance->GetResultType();
 	}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	uint32 ErrEulaGetSelectButtonNumError()
+	{
+		return g_errEula.errEulaInstance ? g_errEula.errEulaInstance->GetSelectedButtonNumber() : 0;
+	}
+
+	// goes to what the chosen button stands for: a page of the console's settings, the account, or the title anew with these arguments
+	uint32 ErrEulaJump(const char* arguments, uint32 size)
+	{
+		if (!g_errEula.errEulaInstance || g_errEula.errEulaInstance->GetResultType() != ResultType::Jump)
+			return 0;
+		// Cemu has none of these places. The result says that the jump didn't happen, and the title goes on
+		cemuLog_log(LogType::Force, "erreula: a jump to {} was asked for: there is no such place here", g_errEula.errEulaInstance->GetResultCode());
+		return 0;
+	}
+#endif
 
 	void export_AppearHomeNixSign(PPCInterpreter_t* hCPU)
 	{
@@ -525,6 +558,10 @@ namespace erreula
 
 			cafeExportRegisterFunc(ErrEulaCalc, "erreula", "ErrEulaCalc__3RplFRCQ3_2nn7erreula14ControllerInfo", LogType::Placeholder);
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			cafeExportRegisterFunc(ErrEulaGetSelectButtonNumError, "erreula", "ErrEulaGetSelectButtonNumError__3RplFv", LogType::Placeholder);
+			cafeExportRegisterFunc(ErrEulaJump, "erreula", "ErrEulaJump__3RplFPCcUi", LogType::Placeholder);
+#endif
 			osLib_addFunction("erreula", "ErrEulaAppearHomeNixSign__3RplFRCQ3_2nn7erreula14HomeNixSignArg", export_AppearHomeNixSign);
 			osLib_addFunction("erreula", "ErrEulaChangeLang__3RplFQ3_2nn7erreula8LangType", export_ChangeLang);
 			osLib_addFunction("erreula", "ErrEulaIsAppearHomeNixSign__3RplFv", export_IsAppearHomeNixSign);

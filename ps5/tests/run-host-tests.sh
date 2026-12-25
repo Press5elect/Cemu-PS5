@@ -81,6 +81,9 @@
 #   gfx readback  the graphics test program's readback=1 on pc-ps5abi with no host-cached memory type
 #             (CEMU_TEST_HIDE_HOST_CACHED=1): every texel of an 8x8 copy read back to the CPU, the shared
 #             buffers' memory types in Cemu's log, the picture still the reference's
+#   libraries  the calls of the system libraries Cemu lacked (snd_user, snduser2, nsyskbd, nn_sl): 44 scripts on pc-core's
+#             cemu-guest-host against what they gave when compared with the console's (guest/libs/run-library-test.py)
+#   gfx readback late  the same with Full sync at GX2DrawDone() off: the texels come some pictures later
 #   frame capture  Capture Frame on pc-ps5abi (ps5/tests/guest/run-capture-test.py): frame 59 of the graphics test
 #             program's three scenes captured, the capture scene's draws, probe points, uniforms, vertices and
 #             textures against known values, each draw replayed on the PC (ps5/tools/read-capture.py, built from
@@ -445,6 +448,21 @@ if [ -x "${DEVKITPRO:-/opt/devkitpro}/devkitPPC/bin/powerpc-eabi-gcc" ] && [ -f 
         run "gfx pause" python3 "$root/ps5/tests/guest/run-gfx-test.py" --compare "$root/ps5/tests/guest/expected/gfx-3d.png" "$work/gfx-pause/gfx-3d.ppm"
     else
         echo "gfx pause: FAILED ($work/gfx-pause/run.log)"
+        failed=1
+    fi
+    # the system libraries' calls, against what they gave when they were compared with the console's (guest/libs)
+    run "libraries" python3 -B "$root/ps5/tests/guest/libs/run-library-test.py" "$work/libraries" --host "$root/build/pc-core/guest-test-host/cemu-guest-host"
+    # Full sync at GX2DrawDone() off: the readback comes after GX2DrawDone, but it comes, and the picture is the reference's
+    rm -rf "$work/gfx-late"; mkdir -p "$work/gfx-late"
+    echo '<?xml version="1.0"?><content><Graphic><GX2DrawdoneSync>false</GX2DrawdoneSync></Graphic></content>' > "$work/gfx-late/settings.xml"
+    if env VK_ICD_FILENAMES="$lavapipe" "$root/build/pc-core/guest-test-host/cemu-guest-host" --rpx "$work/titles-guest/cemu-gfx-test.rpx" \
+        --mode multicore --args "scene=2d frames=90 readback=1" --capture 60 --capture-out "$work/gfx-late/gfx-2d.ppm" --settings "$work/gfx-late/settings.xml" \
+        --work "$work/gfx-late/cemu" --timeout 120 > "$work/gfx-late/run.log" 2>&1 \
+        && grep -q "gfx: readback: complete [0-9]* picture(s) later" "$work/gfx-late/run.log"; then
+        grep "gfx: readback:" "$work/gfx-late/run.log"
+        run "gfx readback late" python3 "$root/ps5/tests/guest/run-gfx-test.py" --compare "$root/ps5/tests/guest/expected/gfx-2d.png" "$work/gfx-late/gfx-2d.ppm"
+    else
+        echo "gfx readback late: FAILED ($work/gfx-late/run.log)"
         failed=1
     fi
     # a texture readback on a driver without host-cached memory types (the hook hides them from Cemu): the

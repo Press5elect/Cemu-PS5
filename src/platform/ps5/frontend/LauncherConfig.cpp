@@ -45,6 +45,7 @@ namespace
 		config.cpu_mode = static_cast<CPUMode>(mode);
 		config.upscale_filter = values.upscaleFilter;
 		config.async_compile = values.asyncShaderCompile;
+		config.gx2drawdone_sync = values.drawDoneSync;
 		config.audio_delay = values.audioLatency;
 		config.tv_device = kDeviceIds[values.tvDevice];
 		config.tv_channels = static_cast<AudioChannels>(values.tvChannels);
@@ -62,6 +63,7 @@ namespace
 		const auto& config = GetConfig();
 		values.Set(SettingId::UpscaleFilter, config.upscale_filter);
 		values.Set(SettingId::AsyncShaderCompile, config.async_compile.GetValue() ? 1 : 0);
+		values.Set(SettingId::DrawDoneSync, config.gx2drawdone_sync.GetValue() ? 1 : 0);
 		values.Set(SettingId::AudioLatency, config.audio_delay);
 		values.Set(SettingId::TvDevice, DeviceChoice(config.tv_device, ps5::ui::Info(SettingId::TvDevice).defaultChoice));
 		values.Set(SettingId::TvChannels, static_cast<int>(config.tv_channels));
@@ -157,6 +159,7 @@ namespace
 	void KeepGlobal(const ps5::ui::UiSettings& values)
 	{
 		s_global.asyncCompile = values.asyncShaderCompile;
+		s_global.drawDoneSync = values.drawDoneSync;
 		s_global.upscaleFilter = values.upscaleFilter;
 		s_global.audioDelay = values.audioLatency;
 		s_global.tvChannels = static_cast<AudioChannels>(values.tvChannels);
@@ -212,6 +215,7 @@ namespace ps5::frontend
 		switch (id)
 		{
 		case SettingId::AsyncShaderCompile: config.async_compile = values.asyncShaderCompile; return false; // read for every new pipeline
+		case SettingId::DrawDoneSync: config.gx2drawdone_sync = values.drawDoneSync; return false;			// read at every GX2DrawDone
 		case SettingId::AudioLatency: config.audio_delay = values.audioLatency; return false;				// read for every block of sound
 		case SettingId::TvDevice: return device(config.tv_device, kDeviceIds[values.tvDevice]);
 		case SettingId::PadDevice: return device(config.pad_device, kDeviceIds[values.padDevice]);

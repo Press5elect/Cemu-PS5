@@ -129,6 +129,7 @@ namespace ps5::frontend
 		case static_cast<int>(SettingId::SecondScreenSize):
 		case static_cast<int>(SettingId::UpscaleFilter):
 		case static_cast<int>(SettingId::AsyncShaderCompile):
+		case static_cast<int>(SettingId::DrawDoneSync):
 		case static_cast<int>(SettingId::AudioLatency):
 		case static_cast<int>(SettingId::TvDevice):
 		case static_cast<int>(SettingId::TvVolume):
@@ -191,7 +192,7 @@ namespace ps5::frontend
 				Fields::ThreadQuantum(p) != Fields::ThreadQuantum(shipped), "EXPERT OPTION. Set the maximum thread slice runtime (in virtual cycles)");
 		heading("Graphic");
 		ps5::ui::AddGameRows(rows, {SettingId::ScreenLayout, SettingId::SecondScreenPosition, SettingId::SecondScreenSize, SettingId::UpscaleFilter,
-									SettingId::AsyncShaderCompile}, m_own, global);
+									SettingId::AsyncShaderCompile, SettingId::DrawDoneSync}, m_own, global);
 		profile(kShaderMul, Kind::Toggle, "Shader multiplication accuracy", Fields::ShaderMul(p) == AccurateShaderMulOption::True ? "true" : "false",
 				Fields::ShaderMul(p) != Fields::ShaderMul(shipped),
 				"EXPERT OPTION. Controls the accuracy of floating point multiplication in shaders. Recommended: true");
@@ -347,7 +348,7 @@ namespace ps5::frontend
 		m_own.ClearAll();
 		*m_profile = *m_shipped;
 		m_changed = true;
-		for (const SettingId id : {SettingId::ScreenLayout, SettingId::UpscaleFilter, SettingId::AsyncShaderCompile, SettingId::AudioLatency, SettingId::TvDevice,
+		for (const SettingId id : {SettingId::ScreenLayout, SettingId::UpscaleFilter, SettingId::AsyncShaderCompile, SettingId::DrawDoneSync, SettingId::AudioLatency, SettingId::TvDevice,
 								   SettingId::PadDevice, SettingId::TvVolume, SettingId::PadVolume})
 			ApplyAtOnce(static_cast<int>(id));
 		ApplyAtOnce(kQuantum);

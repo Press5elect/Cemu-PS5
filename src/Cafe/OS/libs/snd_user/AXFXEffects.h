@@ -12,13 +12,26 @@
 namespace axfx
 {
 	constexpr int CHANNELS = 3; // left, right, surround
+	constexpr int MAX_CHANNELS = 6;
 
-	// one block of the three channels, host byte order
+	// one block, host byte order. An effect uses as many of the channels as it has
 	struct Block
 	{
-		int32_t* channel[CHANNELS];
+		int32_t* channel[MAX_CHANNELS];
 		int samples;
 	};
+
+	// A tail that fades for half a minute ends in numbers so small that the processor takes many times longer for each (measured on a
+	// PC: 4 us a block, then 230). A sample is a whole number, so that far below 1 is silence
+	inline float Quiet(float v)
+	{
+		return std::fabs(v) < 1e-12f ? 0.0f : v; // by size, not by sign: the sign of sound can't be predicted
+	}
+
+	inline int32_t ToSample(float v)
+	{
+		return v >= 2147483520.0f ? 2147483520 : v <= -2147483648.0f ? INT32_MIN : (int32_t)v;
+	}
 
 	enum class Status : uint32_t
 	{
@@ -44,7 +57,8 @@ namespace axfx
 	};
 
 	// HI: three combs, three taps for the early reflections, an all-pass more, crosstalk
-	template<bool HI>
+	// N: 3 channels, or 4 for Dolby Pro Logic II (left, right, left surround, right surround)
+	template<bool HI, int N = CHANNELS>
 	class Reverb
 	{
 	  public:
@@ -61,10 +75,10 @@ namespace axfx
 
 		static uint32_t MemSize(float preDelayMax, uint32_t sampleRate)
 		{
-			uint32_t words = CHANNELS * (EARLY_MAX + ALL_PASS_MAX[0] + ALL_PASS_MAX[1] + PreDelayLength(preDelayMax, sampleRate));
+			uint32_t words = N * (EARLY_MAX + ALL_PASS_MAX[0] + ALL_PASS_MAX[1] + PreDelayLength(preDelayMax, sampleRate));
 			for (int i = 0; i < COMBS; i++)
-				words += CHANNELS * COMB_MAX[i];
-			for (int c = 0; HI && c < CHANNELS; c++)
+				words += N * COMB_MAX[i];
+			for (int c = 0; HI && c < N; c++)
 				words += LAST_ALL_PASS[c];
 			return words * sizeof(float);
 		}
@@ -80,7 +94,7 @@ namespace axfx
 				m_combGain[i] = p.lateTime > 0.0f ? std::pow(10.0f, -3.0f * (float)COMB[m_lateMode][i] / (p.lateTime * (float)sampleRate)) : 0.0f;
 			m_coloration = p.coloration;
 			m_damping = std::min(1.0f - p.damping, 0.95f);
-			m_crosstalk = p.crosstalk * 0.5f;
+			m_crosstalk = p.crosstalk * (N == 3 ? 0.5f : 0.333333f);
 			m_earlyGain = p.earlyGain;
 			m_lateGain = p.lateGain * 0.6f;
 			m_outGain = p.outGain;
@@ -112,9 +126,9 @@ namespace axfx
 			const uint16_t* allPass = ALL_PASS[m_lateMode];
 			for (int i = 0; i < block.samples; i++)
 			{
-				float early[CHANNELS], late[CHANNELS];
+				float early[N], late[N];
 				float* line = lines;
-				for (int c = 0; c < CHANNELS; c++)
+				for (int c = 0; c < N; c++)
 				{
 					float in = (float)block.channel[c][i];
 					if (busIn)
@@ -159,14 +173,16 @@ namespace axfx
 					Step(m_combPos[k], comb[k]);
 				for (int k = 0; k < 2; k++)
 					Step(m_allPassPos[k], allPass[k]);
-				for (int c = 0; HI && c < CHANNELS; c++)
+				for (int c = 0; HI && c < N; c++)
 					Step(m_lastPos[c], LAST_ALL_PASS[c]);
 
-				float wet[CHANNELS];
-				for (int c = 0; c < CHANNELS; c++)
+				float wet[N];
+				for (int c = 0; c < N; c++)
 					wet[c] = early[c] * m_earlyGain + late[c] * m_lateGain;
-				const float all = wet[0] + wet[1] + wet[2];
-				for (int c = 0; c < CHANNELS; c++)
+				float all = wet[0];
+				for (int c = 1; c < N; c++)
+					all += wet[c];
+				for (int c = 0; c < N; c++)
 				{
 					const float out = HI ? wet[c] + (all - wet[c]) * m_crosstalk : wet[c];
 					block.channel[c][i] = ToSample(out * m_outGain);
@@ -181,9 +197,9 @@ namespace axfx
 		static constexpr uint16_t COMB_MAX[3] = {1823, 2357, 2693};
 		static constexpr uint16_t ALL_PASS[6][2] = {{433, 149}, {251, 103}, {433, 137}, {509, 149}, {563, 179}, {571, 137}};
 		static constexpr uint16_t ALL_PASS_MAX[2] = {571, 179};
-		static constexpr uint16_t LAST_ALL_PASS[CHANNELS] = {47, 73, 67};
+		static constexpr uint16_t LAST_ALL_PASS[4] = {47, 73, 67, 71};
 		// ReverbHi: three taps. ReverbStd: one, that feeds back
-		static constexpr uint16_t EARLY_TAP[8][3] = {{157, 479, 829}, {317, 809, 1117}, {479, 941, 1487}, {641, 1259, 1949}, {797, 1667, 2579}, {967, 1901, 2903}, {1123, 2179, 3413}, {1283, 2477, 3889}};
+		static constexpr uint16_t EARLY_TAP[8][3] = {{157, 479, 829}, {317, 809, 1117}, {479, 941, 1487}, {641, 1259, 1949}, {797, 1667, 2579}, {967, 1901, 2903}, {1123, 2179, 3413}, {1279, 2477, 3889}};
 		static constexpr float EARLY_GAIN[8][3] = {{0.24f, -0.6f, 0.18f}, {0.3f, -0.57f, 0.18f}, {0.36f, -0.54f, 0.18f}, {0.45f, -0.51f, 0.18f}, {-0.54f, 0.48f, 0.18f}, {-0.6f, 0.42f, 0.18f}, {-0.6f, 0.42f, 0.18f}, {-0.6f, 0.42f, 0.18f}};
 		static constexpr uint16_t EARLY_COMB[8] = {163, 317, 479, 641, 797, 967, 1123, 1283};
 
@@ -194,10 +210,10 @@ namespace axfx
 
 		uint32_t WordCount() const
 		{
-			uint32_t words = CHANNELS * (EARLY_MAX + ALL_PASS_MAX[0] + ALL_PASS_MAX[1] + m_preDelayMax);
+			uint32_t words = N * (EARLY_MAX + ALL_PASS_MAX[0] + ALL_PASS_MAX[1] + m_preDelayMax);
 			for (int i = 0; i < COMBS; i++)
-				words += CHANNELS * COMB_MAX[i];
-			for (int c = 0; HI && c < CHANNELS; c++)
+				words += N * COMB_MAX[i];
+			for (int c = 0; HI && c < N; c++)
 				words += LAST_ALL_PASS[c];
 			return words;
 		}
@@ -231,13 +247,6 @@ namespace axfx
 			}
 		}
 
-		// A tail that fades for half a minute ends in numbers so small that the processor takes many times longer for each (measured on a
-		// PC: 4 us a block, then 230). A sample is a whole number, so that far below 1 is silence
-		static float Quiet(float v)
-		{
-			return std::fabs(v) < 1e-12f ? 0.0f : v; // by size, not by sign: the sign of sound can't be predicted
-		}
-
 		float AllPass(float& z, float in) const
 		{
 			const float kept = Quiet(in + z * m_coloration);
@@ -246,27 +255,26 @@ namespace axfx
 			return out;
 		}
 
-		static int32_t ToSample(float v)
-		{
-			return v >= 2147483520.0f ? 2147483520 : v <= -2147483648.0f ? INT32_MIN : (int32_t)v;
-		}
-
 		float m_combGain[COMBS];
 		float m_coloration, m_damping, m_crosstalk, m_earlyGain, m_lateGain, m_outGain, m_sendGain;
-		float m_lowPass[CHANNELS];
+		float m_lowPass[N];
 		uint32_t m_preDelayMax, m_preDelay, m_prePos;
-		uint16_t m_earlyPos, m_combPos[COMBS], m_allPassPos[2], m_lastPos[CHANNELS];
+		uint16_t m_earlyPos, m_combPos[COMBS], m_allPassPos[2], m_lastPos[N];
 		uint8_t m_earlyMode, m_lateMode;
 		Status m_status;
 	};
 
 	// a delay line of its own for each channel, in whole numbers with gains of 1/128
-	class Delay
+	// EQUAL: all channels have the same length and gains, which are kept once
+	template<int N, bool EQUAL = false>
+	class DelayLines
 	{
 	  public:
-		void Init(const uint32_t (&length)[CHANNELS], const int32_t (&feedback)[CHANNELS], const int32_t (&outGain)[CHANNELS], int32_t lowPass, int32_t sendGain)
+		static constexpr int OWN = EQUAL ? 1 : N;
+
+		void Init(const uint32_t (&length)[OWN], const int32_t (&feedback)[OWN], const int32_t (&outGain)[OWN], int32_t lowPass, int32_t sendGain)
 		{
-			for (int c = 0; c < CHANNELS; c++)
+			for (int c = 0; c < OWN; c++)
 			{
 				m_length[c] = length[c];
 				m_feedback[c] = (uint8_t)feedback[c];
@@ -282,23 +290,27 @@ namespace axfx
 			m_status = Status::Off;
 		}
 
-		// lines: the three lines, one after the other, stride apart (0: each its own length)
+		// lines: the channels' lines, one after the other, stride apart (0: each its own length)
 		void Process(int32_t* lines, uint32_t stride, const Block& block, const Block* busIn, const Block* busOut)
 		{
 			if (m_status == Status::Off)
 				return;
 			if (m_status == Status::New)
 			{
-				std::memset(lines, 0, (stride ? stride * CHANNELS : m_length[0] + m_length[1] + m_length[2]) * sizeof(int32_t));
+				uint32_t words = stride * N;
+				for (int c = 0; !stride && c < N; c++)
+					words += m_length[EQUAL ? 0 : c];
+				std::memset(lines, 0, words * sizeof(int32_t));
 				std::memset(m_pos, 0, sizeof(m_pos));
 				std::memset(m_history, 0, sizeof(m_history));
 				m_status = Status::On;
 				return; // the first block stays as it is
 			}
-			for (int c = 0; c < CHANNELS; c++)
+			for (int c = 0; c < N; c++)
 			{
-				const uint32_t length = m_length[c];
-				uint32_t pos = m_pos[c];
+				const int own = EQUAL ? 0 : c;
+				const uint32_t length = m_length[own];
+				uint32_t pos = m_pos[own];
 				int32_t history = m_history[c];
 				for (int i = 0; i < block.samples; i++)
 				{
@@ -307,22 +319,24 @@ namespace axfx
 						in += busIn->channel[c][i];
 					history = (int32_t)((in * (128 - m_lowPassGain) + (int64_t)history * m_lowPassGain) >> 7);
 					const int64_t z = lines[pos];
-					lines[pos] = (int32_t)(history + ((z * m_feedback[c]) >> 7));
-					block.channel[c][i] = (int32_t)((z * m_outGain[c]) >> 7);
+					lines[pos] = (int32_t)(history + ((z * m_feedback[own]) >> 7));
+					block.channel[c][i] = (int32_t)((z * m_outGain[own]) >> 7);
 					if (busOut)
 						busOut->channel[c][i] = (int32_t)((z * m_sendGain) >> 7);
 					pos = pos + 1 >= length ? 0 : pos + 1;
 				}
-				m_pos[c] = pos;
+				if (!EQUAL || c == N - 1)
+					m_pos[own] = pos;
 				m_history[c] = history;
 				lines += stride ? stride : length;
 			}
 		}
 
 	  private:
-		uint32_t m_length[CHANNELS], m_pos[CHANNELS];
-		int32_t m_history[CHANNELS];
-		uint8_t m_feedback[CHANNELS], m_outGain[CHANNELS], m_lowPassGain, m_sendGain;
+		uint32_t m_length[OWN], m_pos[OWN];
+		int32_t m_history[N];
+		uint8_t m_feedback[OWN], m_outGain[OWN], m_lowPassGain, m_sendGain;
 		Status m_status;
 	};
+	using Delay = DelayLines<CHANNELS>;
 } // namespace axfx

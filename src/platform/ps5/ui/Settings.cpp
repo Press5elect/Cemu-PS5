@@ -143,6 +143,13 @@ namespace ps5::ui
 			 "time.\nVulkan only",
 			 kSwitchChoices, Count(kSwitchChoices), 1, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:404", false, nullptr,
 			 nullptr, nullptr, true},
+			// Cemu's own Full sync at GX2DrawDone() (CemuConfig gx2drawdone_sync), the checkbox's label and tooltip
+			// word for word. Cemu forces it with Vulkan; here it is the player's choice (GX2_Event.cpp).
+			{SettingId::DrawDoneSync, "Graphics", "Graphic", "GX2DrawdoneSync", "Full sync at GX2DrawDone()",
+			 "If synchronization is requested by the game, the emulated CPU will wait for the GPU to finish all operations.\nThis is "
+			 "more accurate behavior, but may cause lower performance",
+			 kSwitchChoices, Count(kSwitchChoices), 1, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:408", false, nullptr,
+			 nullptr, nullptr, true},
 			// Cemu's CPU mode (CemuConfig's cpu_mode, the key directly under <content>), in the words of
 			// Cemu's game profile window: its "CPU" box, the "Mode" label and its tooltip. A game profile's
 			// own mode still wins, as on the PC.
@@ -281,6 +288,7 @@ namespace ps5::ui
 		case SettingId::SecondScreenSize: return secondScreenSize;
 		case SettingId::UpscaleFilter: return upscaleFilter;
 		case SettingId::AsyncShaderCompile: return asyncShaderCompile ? 1 : 0;
+		case SettingId::DrawDoneSync: return drawDoneSync ? 1 : 0;
 		case SettingId::BootLog: return static_cast<int>(bootLog);
 		case SettingId::PlatformSelfTest: return platformSelfTest ? 1 : 0;
 		case SettingId::DenormalsAreZero: return denormalsAreZero ? 1 : 0;
@@ -326,6 +334,7 @@ namespace ps5::ui
 		case SettingId::SecondScreenSize: secondScreenSize = value; break;
 		case SettingId::UpscaleFilter: upscaleFilter = static_cast<uint8_t>(value); break;
 		case SettingId::AsyncShaderCompile: asyncShaderCompile = value != 0; break;
+		case SettingId::DrawDoneSync: drawDoneSync = value != 0; break;
 		case SettingId::BootLog: bootLog = static_cast<BootLogMode>(value); break;
 		case SettingId::PlatformSelfTest: platformSelfTest = value != 0; break;
 		case SettingId::DenormalsAreZero: denormalsAreZero = value != 0; break;

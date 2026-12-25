@@ -233,6 +233,22 @@
     "cemu_config": true
   },
   {
+    "category": "Graphics",
+    "section": "Graphic",
+    "key": "GX2DrawdoneSync",
+    "label": "Full sync at GX2DrawDone()",
+    "description": "If synchronization is requested by the game, the emulated CPU will wait for the GPU to finish all operations.\nThis is more accurate behavior, but may cause lower performance",
+    "origin": "exact",
+    "source": "src/gui/wxgui/GeneralSettings2.cpp:408",
+    "default": 1,
+    "next_start": false,
+    "choices": [
+      "Disabled",
+      "Enabled"
+    ],
+    "cemu_config": true
+  },
+  {
     "category": "General",
     "section": "",
     "key": "cpu_mode",

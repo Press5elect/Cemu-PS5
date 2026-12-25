@@ -1,0 +1,62 @@
+32k L snd_user.rpl X AXFXChorusExpInitDpl2 z 0 0x800
+f 148 15 0.5 0.7 0.3 w 164 @0x100200 @0x100300 f 172 0.8 0.5
+c AXFXChorusExpGetMemSizeDpl2 @0 c AXFXChorusExpInitDpl2 @0  B AXFXChorusExpCallbackDpl2 0 8 0 77
+c AXFXChorusExpShutdownDpl2 @0
+z 0 0x800
+f 148 15 0.5 0.7 0.3 w 164 @0x100200 @0x100300 f 172 0.8 0.5
+c AXFXChorusExpGetMemSizeDpl2 @0 c AXFXChorusExpInitDpl2 @0  B AXFXChorusExpCallbackDpl2 0 30 1 77
+c AXFXChorusExpShutdownDpl2 @0
+z 0 0x800
+f 148 15 0.5 0.7 0.3 w 164 @0x100200 @0x100300 f 172 0.8 0.5
+c AXFXChorusExpGetMemSizeDpl2 @0 c AXFXChorusExpInitDpl2 @0  B AXFXChorusExpCallbackDpl2 0 6 3 77
+c AXFXChorusExpShutdownDpl2 @0
+X AXFXChorusExpInitDpl2 z 0 0x800
+f 148 1 1 2 0.9 w 164 0 0 f 172 1 0
+c AXFXChorusExpGetMemSizeDpl2 @0 c AXFXChorusExpInitDpl2 @0  B AXFXChorusExpCallbackDpl2 0 8 0 77
+c AXFXChorusExpShutdownDpl2 @0
+z 0 0x800
+f 148 1 1 2 0.9 w 164 0 0 f 172 1 0
+c AXFXChorusExpGetMemSizeDpl2 @0 c AXFXChorusExpInitDpl2 @0  B AXFXChorusExpCallbackDpl2 0 30 1 77
+c AXFXChorusExpShutdownDpl2 @0
+z 0 0x800
+f 148 1 1 2 0.9 w 164 0 0 f 172 1 0
+c AXFXChorusExpGetMemSizeDpl2 @0 c AXFXChorusExpInitDpl2 @0  B AXFXChorusExpCallbackDpl2 0 6 3 77
+c AXFXChorusExpShutdownDpl2 @0
+X AXFXChorusExpInitDpl2 z 0 0x800
+f 148 50 1 0.1 0 w 164 0 0 f 172 1 0
+c AXFXChorusExpGetMemSizeDpl2 @0 c AXFXChorusExpInitDpl2 @0  B AXFXChorusExpCallbackDpl2 0 8 0 77
+c AXFXChorusExpShutdownDpl2 @0
+z 0 0x800
+f 148 50 1 0.1 0 w 164 0 0 f 172 1 0
+c AXFXChorusExpGetMemSizeDpl2 @0 c AXFXChorusExpInitDpl2 @0  B AXFXChorusExpCallbackDpl2 0 30 1 77
+c AXFXChorusExpShutdownDpl2 @0
+z 0 0x800
+f 148 50 1 0.1 0 w 164 0 0 f 172 1 0
+c AXFXChorusExpGetMemSizeDpl2 @0 c AXFXChorusExpInitDpl2 @0  B AXFXChorusExpCallbackDpl2 0 6 3 77
+c AXFXChorusExpShutdownDpl2 @0
+X AXFXChorusExpInitDpl2 z 0 0x800
+f 148 0.1 0 0.1 0.5 w 164 0 @0x100300 f 172 0.3 1
+c AXFXChorusExpGetMemSizeDpl2 @0 c AXFXChorusExpInitDpl2 @0  B AXFXChorusExpCallbackDpl2 0 8 0 77
+c AXFXChorusExpShutdownDpl2 @0
+z 0 0x800
+f 148 0.1 0 0.1 0.5 w 164 0 @0x100300 f 172 0.3 1
+c AXFXChorusExpGetMemSizeDpl2 @0 c AXFXChorusExpInitDpl2 @0  B AXFXChorusExpCallbackDpl2 0 30 1 77
+c AXFXChorusExpShutdownDpl2 @0
+z 0 0x800
+f 148 0.1 0 0.1 0.5 w 164 0 @0x100300 f 172 0.3 1
+c AXFXChorusExpGetMemSizeDpl2 @0 c AXFXChorusExpInitDpl2 @0  B AXFXChorusExpCallbackDpl2 0 6 3 77
+c AXFXChorusExpShutdownDpl2 @0
+X AXFXChorusExpInitDpl2 z 0 0x800
+f 148 60 .5 1 .1 f 172 1 1 c AXFXChorusExpInitDpl2 @0
+X AXFXChorusExpInitDpl2 z 0 0x800
+f 148 10 1.1 1 .1 f 172 1 1 c AXFXChorusExpInitDpl2 @0
+X AXFXChorusExpInitDpl2 z 0 0x800
+f 148 10 .5 2.1 .1 f 172 1 1 c AXFXChorusExpInitDpl2 @0
+X AXFXChorusExpInitDpl2 z 0 0x800
+f 148 10 .5 1 1 f 172 1 1 c AXFXChorusExpInitDpl2 @0
+X AXFXChorusExpInitDpl2 z 0 0x800
+f 148 10 .5 1 -.1 f 172 1 1 c AXFXChorusExpInitDpl2 @0
+X AXFXChorusExpInitDpl2 z 0 0x800
+f 148 10 .5 1 .4 f 172 1 1 c AXFXChorusExpInitDpl2 @0 B AXFXChorusExpCallbackDpl2 0 6 0 3 f 148 5 c AXFXChorusExpSettingsUpdateDpl2 @0 B AXFXChorusExpCallbackDpl2 0 6 0 4 f 148 7 c AXFXChorusExpSettingsDpl2 @0 B AXFXChorusExpCallbackDpl2 0 6 0 5 f 148 77 c AXFXChorusExpSettingsUpdateDpl2 @0 B AXFXChorusExpCallbackDpl2 0 2 0 5
+X AXFXChorusInitDpl2 z 0 0x800
+w 180 20 10 2000 c AXFXChorusGetMemSizeDpl2 @0 c AXFXChorusInitDpl2 @0 d 148 60 B AXFXChorusCallbackDpl2 0 12 0 9 w 180 5 5 700 c AXFXChorusSettingsDpl2 @0 B AXFXChorusCallbackDpl2 0 12 0 9 c AXFXChorusShutdownDpl2 @0

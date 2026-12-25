@@ -68,6 +68,11 @@ struct OverlayList
 const auto kPopupFlags = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
 
 const float kBackgroundAlpha = 0.65f;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+extern void (*g_ps5OverlayHook)(bool isPadView); // LatteRenderTarget.cpp
+PS5NotificationColours g_ps5NotificationColours; // the theme's; the frontend sets them before a game starts
+#endif
+
 static float s_overlayMargin = 10.0f; // times the display's scale on the PS5 (LatteOverlay_render)
 void LatteOverlay_renderOverlay(ImVec2& position, ImVec2& pivot, sint32 direction, float fontSize, bool pad)
 {
@@ -134,11 +139,37 @@ void LatteOverlay_RenderNotifications(ImVec2& position, ImVec2& pivot, sint32 di
 	const auto font = ImGui_GetFont(fontSize);
 	ImGui::PushFont(font);
 
-	const ImVec4 color = ImGui::ColorConvertU32ToFloat4(config.notification.text_color);
+	ImVec4 color = ImGui::ColorConvertU32ToFloat4(config.notification.text_color);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the messages in the theme's colours, on a rounded face; a text color of the player's own stays
+	const PS5NotificationColours& theme = g_ps5NotificationColours;
+	const float kBackgroundAlpha = theme.set ? 0.95f : ::kBackgroundAlpha;
+	if (theme.set)
+	{
+		if (config.notification.text_color == 0xFFFFFFFF)
+			color = ImGui::ColorConvertU32ToFloat4(theme.text);
+		ImGui::PushStyleColor(ImGuiCol_WindowBg, theme.face);
+		ImGui::PushStyleColor(ImGuiCol_Border, theme.rim);
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, fontSize * 0.9f);
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, std::max(1.f, fontSize / 14.f));
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(fontSize, fontSize * 0.55f));
+	}
+	stdx::scope_exit restoreTheme([set = theme.set] {
+		if (set)
+		{
+			ImGui::PopStyleVar(3);
+			ImGui::PopStyleColor(2);
+		}
+	});
+#endif
 	ImGui::PushStyleColor(ImGuiCol_Text, color);
 
 	// selected controller profiles in the beginning
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (config.notification.controller_profiles && !g_ps5OverlayHook) // PS5: the frontend draws its own (DrawGameStart)
+#else
 	if (config.notification.controller_profiles)
+#endif
 	{
 		static bool s_init_overlay = false;
 		if (!s_init_overlay)

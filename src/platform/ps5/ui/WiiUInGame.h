@@ -30,6 +30,27 @@ namespace ps5::ui
 	// The last of that screen over the game's first pictures: the picture on the whole screen, or black without one.
 	void DrawBootPicture(ImDrawList* dl, float width, float height, ImTextureID picture, bool lastLineFirst, float alpha);
 
+	// Who plays and with what, for a few seconds as a game starts (Interface > Notifications > Controller profiles).
+	struct GameStartView
+	{
+		struct Player
+		{
+			int number = 1;
+			bool gamePad = false;	   // its picture: the GamePad or a controller
+			const char* controller = ""; // the emulated controller's name
+			const char* profile = "";	   // "" for none with a name of its own
+		};
+		static constexpr int kPlayers = 8;
+		const char* name = ""; // the Mii's
+		Player player[kPlayers];
+		int players = 0;
+		bool atCentre = false, atRight = false, atBottom = false; // where notifications are shown
+		float below = 0.f; // logical pixels of Cemu's overlay in the same corner
+		bool reducedMotion = false;
+	};
+	constexpr float kGameStartSeconds = 5.f;
+	void DrawGameStart(ImDrawList* dl, ImFont* text, float width, float height, const GameStartView& view, float seconds);
+
 	void DrawWiiUInGameMenu(ImDrawList* dl, ImFont* text, ImFont* large, float width, float height, const InGameMenu::View& view);
 	void DrawWiiUInGameMessage(ImDrawList* dl, ImFont* text, float width, float height, const char* message, float left);
 	void DrawWiiUGameKeyboard(ImDrawList* dl, ImFont* text, ImFont* large, float width, float height, const GameKeyboardView& view);

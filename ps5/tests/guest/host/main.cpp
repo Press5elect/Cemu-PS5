@@ -927,8 +927,10 @@ namespace
 				s_pausedRedraws = 0;
 				run.poll = [&o, start = std::optional<std::chrono::steady_clock::time_point>(), paused = false]() mutable {
 					const auto now = std::chrono::steady_clock::now();
-					if (!start)
+					if (!start && s_capture.pictures.load()) // from the first picture on: a busy PC may take longer to it than pauseAt
 						start = now;
+					if (!start)
+						return s_gpuStopped.load();
 					const auto at = std::chrono::milliseconds(o.pauseAt), until = at + std::chrono::milliseconds(o.pauseFor);
 					if (!paused && now - *start >= at && now - *start < until)
 						paused = CafeSystem::PauseTitle();

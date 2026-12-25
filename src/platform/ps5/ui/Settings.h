@@ -122,6 +122,7 @@ namespace ps5::ui
 		SecondScreenSize,
 		UpscaleFilter, // Cemu's own (CemuConfig upscale_filter, <Graphic><UpscaleFilter>), and FSR1
 		AsyncShaderCompile, // Cemu's own (CemuConfig async_compile, <Graphic><AsyncCompile>)
+		DrawDoneSync,		// Cemu's own (CemuConfig gx2drawdone_sync, <Graphic><GX2DrawdoneSync>)
 		CpuMode,
 		AudioLatency, // Cemu's Audio tab (GeneralSettings2.cpp): kept in Cemu's own <Audio> element
 		TvDevice,
@@ -202,6 +203,7 @@ namespace ps5::ui
 		int secondScreenSize = 2;	  // 33%
 		uint8_t upscaleFilter = 2;					  // Cemu's UpscalingFilter; its default (Hermite)
 		bool asyncShaderCompile = true;				  // Cemu's default (CemuConfig.h)
+		bool drawDoneSync = true;					  // the same
 		BootLogMode bootLog = BootLogMode::WhenNeeded;
 		bool platformSelfTest = false;
 		bool denormalsAreZero = false; // accurate: off (the PC's guest cores keep denormal inputs)

@@ -994,6 +994,23 @@ static bool PlayShots(const Harness& base)
 								  "Frame captured: 1240 draws, 96.4 MB. It is in /data/cemu/dump/captures/1.", 5.f);
 			};
 			h.Step(0, true, "ingame-captured.png");
+			// who plays, as a game starts: one player; two, one with a profile of their own; it comes in
+			GameStartView start;
+			start.name = "Player";
+			start.player[0] = {1, true, "Wii U GamePad", ""};
+			start.players = 1;
+			float at = 2.f;
+			h.custom = [&](ImDrawList* dl) {
+				if (game.Valid())
+					dl->AddImage(game.id, ImVec2(0, 0), ImVec2(static_cast<float>(h.width), static_cast<float>(h.height)));
+				DrawGameStart(dl, h.gameFont, static_cast<float>(h.width), static_cast<float>(h.height), start, at);
+			};
+			h.Step(0, true, "ingame-start.png");
+			start.player[1] = {2, false, "Wii U Pro Controller", "Racing"};
+			start.players = 2;
+			h.Step(0, true, "ingame-start-two.png");
+			at = 0.1f;
+			h.Step(0, true, "ingame-start-in.png");
 		}
 		{
 			InGameMenu opened;
@@ -1222,9 +1239,13 @@ static int Shots(Harness& h)
 		h.Press(kDown);
 		h.Press(kCross); // Async shader compile: off for this game
 		check(g.own.Get(SettingId::AsyncShaderCompile) == 0 && g.global.asyncShaderCompile, "a toggle is the game's own, Settings is not changed");
-		h.Press(kUp, 4);
+		h.Press(kDown);
+		h.Press(kCross); // Full sync at GX2DrawDone(): off for this game
+		check(g.own.Get(SettingId::DrawDoneSync) == 0 && g.global.drawDoneSync, "Full sync at GX2DrawDone() for this game");
+		h.Shot("game-settings-sync.png");
+		h.Press(kUp, 5);
 		h.Shot("game-settings-own.png");
-		h.Press(kDown, 9); // TV: Volume
+		h.Press(kDown, 10); // TV: Volume
 		h.Press(kRight, 4);
 		check(g.own.Get(SettingId::TvVolume) == 70, "the volume in steps of 5%");
 		h.Press(kTriangle);
