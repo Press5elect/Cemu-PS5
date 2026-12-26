@@ -173,6 +173,9 @@ static void memory_ps5TimeReads(const MMURange& range)
 	if (!range.isMapped() || step == 0)
 		return;
 	const uint8* const base = memory_base + range.getBase();
+	// The line in the page comes from the part of the number that does not choose the page's low address bits: the
+	// lines are then spread over all of the cache. Otherwise large pages, whose memory is in one piece, put them
+	// all into a few of its sets, and the time is that of the memory.
 	uint64 best = UINT64_MAX;
 	uint32 line = 0;
 	for (uint32 round = 0; round < kRounds; round++)
@@ -180,7 +183,7 @@ static void memory_ps5TimeReads(const MMURange& range)
 		const auto start = std::chrono::steady_clock::now();
 		for (uint32 i = 0; i < kLines; i++)
 		{
-			uint32 value = *(const volatile uint32*)(base + (size_t)line * step + line % 64 * 64);
+			uint32 value = *(const volatile uint32*)(base + (size_t)line * step + line / 64 % 64 * 64);
 			asm volatile("andl $0, %0" : "+r"(value) : : "cc"); // the next address waits for this read, so no two overlap
 			line = (line + 2377 + value) % kLines;
 		}

@@ -18,6 +18,18 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-26 — Return to Library hung with build c025c7cc; the large game at 60 (console run)
+
+- **The large game at 3840x2160, CPU Profiler off, 366 s of play:** 57.93 pictures a second in the first 47 s, 58.82 in the minute after, then four full minutes at 59.94, 59.94, 59.94 and 59.92 (the pace is 59.94), with 1 to 4 late pictures each. The best
+  full minutes in earlier logs were 59.79 to 59.81. The busiest Wii U core is at 84 to 93%. Another walk than in earlier runs, so the difference is not a measurement of one change. The last 5 s before the menu had 55.4: 2 s at 84%, waiting for the game's commands.
+- **The hang:** the log ends in the title's shutdown, after the sound output closed. The GPU thread had ended. What follows there gives the recompiler's and the game's memory back.
+- **The likely cause:** `0003` of the SDK patches made that memory blocks of 2 MiB, and it was given back in pieces of 64 KiB, each cut out of a block's mapping. No build before did that, and the same shutdown worked in all of them. The other change that touches it, the
+  yield, was tried on the PC: 16 ends in the middle of its loops, 8 of them from the pause, all clean. The kernel's side cannot be tried there, so this is not proven.
+- **The fix:** a block is unmapped and given back whole, in one call, as the heap's and the code's memory always were. A piece decommitted alone is zeroed and closed, and its memory stays with the block. The layer and GuestMapper with a game's whole memory map, three
+  times over, on the PC's stand-in for the kernel: 930 unmap calls a title's end, nothing left.
+- **Lines for the next time:** `title's end: ...` before each part of the shutdown.
+- **The `MEM2 memory` line said 144.2 ns, which means nothing:** its addresses fell into a few sets of the cache once the memory was in one piece. They are spread now (PC: 23 to 24 ns without large pages, 9 to 12 with them).
+
 ## 2026-12-26 — Less work for the emulated CPU (PC-tested; not run on the console yet)
 
 The large game at 4K misses 60 where two Wii U cores are at 99 to 100%. By the console's profile they are in the game's own translated code (68% and 84% of their time), with a flat profile: no function to fix, so the code of all of them has to

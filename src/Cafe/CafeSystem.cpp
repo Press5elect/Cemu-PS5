@@ -1297,6 +1297,14 @@ namespace CafeSystem
 	}
 #endif
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: a line before each part of a title's end that can wait for something, so that a log that stops there says in which
+	static void _PS5ShutdownStep(const char* what)
+	{
+		cemuLog_log(LogType::Force, "title's end: {}", what);
+	}
+#endif
+
 	void ShutdownTitle()
 	{
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
@@ -1327,6 +1335,9 @@ namespace CafeSystem
 		coreinit::OSAlarm_Shutdown();
 		GX2::_GX2DriverReset();
 		nn::save::ResetToDefaultState();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		_PS5ShutdownStep("threads and modules");
+#endif
 		coreinit::__OSDeleteAllActivePPCThreads();
 		RPLLoader_UnloadAll();
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
@@ -1338,13 +1349,25 @@ namespace CafeSystem
 			(*it)->TitleStop();
 #endif
 		// reset Cemu subsystems
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		_PS5ShutdownStep("the recompiler");
+#endif
 		PPCRecompiler_Shutdown();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		_PS5ShutdownStep("files and folders");
+#endif
 		GraphicPack2::Reset();
 		UnmountCurrentTitle();
 		UnmountExtras();
 		MlcStorageUnmountAllTitles();
 		UnmountBaseDirectories();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		_PS5ShutdownStep("the game's memory");
+#endif
 		DestroyMemorySpace();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		_PS5ShutdownStep("done");
+#endif
 		LaunchSettings::ClearCosArgstr();
 		sSystemRunning = false;
 		s_foregroundTitleCompatibility = TitleCompatibility::Default;

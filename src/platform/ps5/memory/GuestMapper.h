@@ -35,6 +35,7 @@ namespace ps5::memory
 
 	constexpr size_t kPage = 16 * 1024;
 	constexpr size_t kUnit = 64 * 1024;
+	constexpr size_t kBlock = 2 * 1024 * 1024; // what the layer takes in one piece when it is committed at once
 
 	// Whether a range may be there: from 64 GiB to 1 TiB, outside the GPU's windows.
 	bool IsCpuPlace(uintptr_t start, size_t size);

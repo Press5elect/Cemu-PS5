@@ -3,7 +3,8 @@ Subject: [PATCH] platform: memory of 2 MiB and more in blocks that can have larg
 
 ps5_vrange_commit backed each 64 KiB with an allocation and a mapping of its own, so a guest's gigabyte
 could never have a large page and took 16,384 allocations. 2 MiB at a multiple of 2 MiB that are committed
-at once are one allocation and one mapping now; their units are still protected and given back one by one.
+at once are one allocation and one mapping now, unmapped and given back whole or not at all: the first
+version took 64 KiB pieces out of them, and the title that did hung on the console as it ended.
 Executable regions of 2 MiB and more are placed at a multiple of 2 MiB. Where no such block is free, it is
 64 KiB units as before. Whether the console's kernel then uses large pages is for a title to measure.
 (Over PS5_PayloadSDK 88d6e41, 0001 and 0002.)
@@ -169,10 +170,10 @@ index 5eb4d19..758a07c 100644
  
  #endif /* PS5PLATFORM_PLACEMENT_H */
 diff --git a/platform/src/shm.c b/platform/src/shm.c
-index 304602d..df8e60c 100644
+index 304602d..7624a7e 100644
 --- a/platform/src/shm.c
 +++ b/platform/src/shm.c
-@@ -180,11 +180,24 @@ ps5_vrange_reserve_at(void *address, size_t bytes)
+@@ -180,11 +180,23 @@ ps5_vrange_reserve_at(void *address, size_t bytes)
  
  /* ---- committed units ------------------------------------------------------------
   * Each backed 64 KiB unit, by address, in an open-addressed table: its direct
@@ -182,23 +183,22 @@ index 304602d..df8e60c 100644
 + * 2 MiB at a multiple of 2 MiB that are committed at once are one direct-memory
 + * allocation and one mapping, which is what the kernel needs to give them a
 + * large page: a guest's gigabyte in units of 64 KiB took an address translation
-+ * for each of its 65,536 pages, more than the processor keeps. The units of such
-+ * a block are still given back one by one, its memory with the last of them. */
-+struct block {
-+   int64_t direct_start;
-+   unsigned units; /* still there */
-+};
++ * for each of its 65,536 pages, more than the processor keeps. Such a block is
++ * unmapped and given back whole or not at all: whether the console's kernel can
++ * take a piece out of one is not known, and the title that did it hung at its
++ * end. A piece that is decommitted alone is zeroed and closed, and its memory
++ * stays with the block. */
 +#define BLOCK_UNITS ((unsigned)(PS5P_LARGE / PS5P_DIRECT_UNIT))
 +
  struct unit {
     uintptr_t address; /* UNIT_EMPTY, UNIT_REMOVED, or the unit's address */
     int64_t direct_start;
     int protection;
-+   struct block *block; /* NULL: memory of its own */
++   bool in_block; /* one of a block's, whose memory starts with its first unit's */
  };
  #define UNIT_EMPTY ((uintptr_t)0)
  #define UNIT_REMOVED ((uintptr_t)1) /* a unit's address is a multiple of 64 KiB */
-@@ -213,17 +226,17 @@ unit_find(uintptr_t address)
+@@ -213,17 +225,17 @@ unit_find(uintptr_t address)
     }
  }
  
@@ -220,38 +220,58 @@ index 304602d..df8e60c 100644
        capacity *= 2;
     struct unit *const table = calloc(capacity, sizeof(*table));
     if (!table)
-@@ -244,13 +257,13 @@ unit_room(void)
+@@ -244,35 +256,86 @@ unit_room(void)
  }
  
  static void
 -unit_insert(uintptr_t address, int64_t direct_start, int protection)
-+unit_insert(uintptr_t address, int64_t direct_start, int protection, struct block *block)
++unit_insert(uintptr_t address, int64_t direct_start, int protection, bool in_block)
  {
     size_t slot = unit_slot(address, unit_capacity);
     while (units[slot].address > UNIT_REMOVED)
        slot = (slot + 1) & (unit_capacity - 1);
     unit_used += units[slot].address == UNIT_EMPTY;
 -   units[slot] = (struct unit){address, direct_start, protection};
-+   units[slot] = (struct unit){address, direct_start, protection, block};
++   units[slot] = (struct unit){address, direct_start, protection, in_block};
  }
  
- /* Gives a unit's memory back and leaves its range reserved, or not. */
-@@ -270,12 +283,63 @@ unit_release(struct unit *unit, bool keep_reserved)
+-/* Gives a unit's memory back and leaves its range reserved, or not. */
+-static int32_t
++/* Gives the memory of a unit, or of the whole block it is in, back and leaves
++ * its range reserved, or not. */
++static int
+ unit_release(struct unit *unit, bool keep_reserved)
+ {
+-   void *const at = (void *)unit->address;
+-   int32_t result = sceKernelMunmap(at, PS5P_DIRECT_UNIT);
++   const size_t bytes = unit->in_block ? PS5P_LARGE : PS5P_DIRECT_UNIT;
++   const uintptr_t address = unit->address & ~(uintptr_t)(bytes - 1);
++   const int64_t first = unit->direct_start - (int64_t)(unit->address - address);
++   void *const at = (void *)address;
++   int32_t result = sceKernelMunmap(at, bytes);
+    if (result != 0)
+       return result;
+    if (keep_reserved) {
+       void *placed = at;
+-      result = sceKernelReserveVirtualRange(&placed, PS5P_DIRECT_UNIT, PS5_KERNEL_MAP_FIXED,
++      result = sceKernelReserveVirtualRange(&placed, bytes, PS5_KERNEL_MAP_FIXED,
+                                             PS5P_DIRECT_UNIT);
+       if (result == 0 && placed != at) {
+-         sceKernelMunmap(placed, PS5P_DIRECT_UNIT);
++         sceKernelMunmap(placed, bytes);
           result = PS5_SHM_NO_PLACE;
        }
     }
 -   sceKernelReleaseDirectMemory(unit->direct_start, PS5P_DIRECT_UNIT);
-+   if (!unit->block) {
-+      sceKernelReleaseDirectMemory(unit->direct_start, PS5P_DIRECT_UNIT);
-+   } else if (--unit->block->units == 0) {
-+      sceKernelReleaseDirectMemory(unit->block->direct_start, PS5P_LARGE);
-+      free(unit->block);
-+   }
-    unit->address = UNIT_REMOVED;
-    atomic_fetch_sub(&committed_bytes, PS5P_DIRECT_UNIT);
-    return result;
- }
- 
+-   unit->address = UNIT_REMOVED;
+-   atomic_fetch_sub(&committed_bytes, PS5P_DIRECT_UNIT);
++   sceKernelReleaseDirectMemory(first, bytes);
++   for (uintptr_t part = address; part < address + bytes; part += PS5P_DIRECT_UNIT)
++      unit_find(part)->address = UNIT_REMOVED;
++   atomic_fetch_sub(&committed_bytes, bytes);
++   return result;
++}
++
 +/* Whether the 2 MiB at the address can be one block: none of them is backed. */
 +static bool
 +block_free(uintptr_t at)
@@ -295,13 +315,10 @@ index 304602d..df8e60c 100644
 +      sceKernelReleaseDirectMemory(start, bytes);
 +   else
 +      *direct_start = start;
-+   return result;
-+}
-+
- /* contents: what the range's new units hold (from begin), or NULL for zeros. */
- static int
- vrange_commit(void *address, size_t bytes, int protection, const void *contents)
-@@ -299,39 +363,30 @@ vrange_commit(void *address, size_t bytes, int protection, const void *contents)
+    return result;
+ }
+ 
+@@ -299,39 +362,28 @@ vrange_commit(void *address, size_t bytes, int protection, const void *contents)
           unit->protection = wanted;
           continue;
        }
@@ -327,16 +344,14 @@ index 304602d..df8e60c 100644
 -         sceKernelMunmap(fill, PS5P_DIRECT_UNIT);
 +      if (at % PS5P_LARGE == 0 && at >= page_low && page_high - at >= PS5P_LARGE && block_free(at) &&
 +          unit_room(BLOCK_UNITS)) {
-+         struct block *const block = malloc(sizeof(*block));
-+         if (block && back(at, PS5P_LARGE, at_map, from, &start) == 0) {
-+            *block = (struct block){start, BLOCK_UNITS};
++         if (back(at, PS5P_LARGE, at_map, from, &start) == 0) {
 +            for (unsigned i = 0; i < BLOCK_UNITS; i++)
-+               unit_insert(at + i * PS5P_DIRECT_UNIT, start + (int64_t)(i * PS5P_DIRECT_UNIT), wanted, block);
++               unit_insert(at + i * PS5P_DIRECT_UNIT, start + (int64_t)(i * PS5P_DIRECT_UNIT), wanted, true);
 +            atomic_fetch_add(&committed_bytes, PS5P_LARGE);
 +            at += PS5P_LARGE - PS5P_DIRECT_UNIT;
 +            continue;
 +         }
-+         free(block); /* no 2 MiB in one piece: units */
++         /* no 2 MiB in one piece: units */
        }
 -      void *mapped = (void *)at;
 -      if (result == 0)
@@ -356,15 +371,71 @@ index 304602d..df8e60c 100644
 +      if (result != 0)
 +         break;
 +      void *const mapped = (void *)at;
-+      unit_insert(at, start, wanted, NULL);
++      unit_insert(at, start, wanted, false);
        atomic_fetch_add(&committed_bytes, PS5P_DIRECT_UNIT);
        /* The unit's pages outside the range stay without access. */
        if (at < page_low)
+@@ -374,12 +426,17 @@ ps5_vrange_decommit(void *address, size_t bytes)
+       struct unit *const unit = unit_find(at);
+       if (!unit)
+          continue;
+-      if (at >= begin && at + PS5P_DIRECT_UNIT <= end) {
++      const bool whole = at >= begin && at + PS5P_DIRECT_UNIT <= end;
++      if (whole && (!unit->in_block || (at % PS5P_LARGE == 0 && end - at >= PS5P_LARGE))) {
++         const size_t step = unit->in_block ? PS5P_LARGE : PS5P_DIRECT_UNIT;
+          result = unit_release(unit, true);
++         at += step - PS5P_DIRECT_UNIT;
+          continue;
+       }
+-      /* Partly inside: its part is zeroed, through pages made writable for
+-       * the moment. */
++      /* Partly inside, or a block's unit without the block: its part is zeroed,
++       * through pages made writable for the moment. */
++      if (whole)
++         unit->protection = 0;
+       const uintptr_t low = at > begin ? at : begin;
+       const uintptr_t high = at + PS5P_DIRECT_UNIT < end ? at + PS5P_DIRECT_UNIT : end;
+       const uintptr_t page_low = low & ~(uintptr_t)(PS5P_PAGE - 1);
+diff --git a/platform/tests/host_kernel.c b/platform/tests/host_kernel.c
+index 28f67af..a05a696 100644
+--- a/platform/tests/host_kernel.c
++++ b/platform/tests/host_kernel.c
+@@ -295,9 +295,18 @@ sceKernelReserveVirtualRange(void **address, size_t length, int flags, size_t al
+    return 0;
+ }
+ 
++static _Atomic long long unmaps;
++
++long long
++host_unmaps(void)
++{
++   return unmaps;
++}
++
+ int32_t
+ sceKernelMunmap(void *address, size_t length)
+ {
++   unmaps++;
+    return munmap(address, length) == 0 ? 0 : FAILED;
+ }
+ 
+diff --git a/platform/tests/host_kernel.h b/platform/tests/host_kernel.h
+index 4e0df83..44a19ae 100644
+--- a/platform/tests/host_kernel.h
++++ b/platform/tests/host_kernel.h
+@@ -23,6 +23,7 @@ void host_fail(int call, int nth);
+ void host_payload_mode(bool on);
+ /* Direct-memory allocations outstanding. */
+ long long host_direct_allocations(void);
++long long host_unmaps(void); /* sceKernelMunmap calls so far */
+ /* What sceKernelDebugOutText has written, as one string. */
+ void host_klog_text(char *out, unsigned long size);
+ 
 diff --git a/platform/tests/test_platform.c b/platform/tests/test_platform.c
-index 74e2210..79a4ce8 100644
+index 74e2210..510e76c 100644
 --- a/platform/tests/test_platform.c
 +++ b/platform/tests/test_platform.c
-@@ -567,6 +567,47 @@ test_shm(void)
+@@ -567,6 +567,49 @@ test_shm(void)
           "shm: a view of a destroyed object is refused");
  }
  
@@ -393,12 +464,14 @@ index 74e2210..79a4ce8 100644
 +            range[large + 5 * unit] == 0x5a,
 +         "large: two units out of a block, the others keep theirs");
 +   ps5_shm_live(&stats);
-+   check(stats.committed_bytes == 3 * large - 2 * unit, "large: counted by the unit");
++   check(stats.committed_bytes == 3 * large, "large: their memory stays with the block");
 +   check(ps5_vrange_commit(range + large, large, PS5_SHM_READ | PS5_SHM_WRITE) == 0 &&
 +            range[large + 3 * unit] == 0 && range[large + 5 * unit] == 0x5a,
-+         "large: a commit over it fills the gap alone");
-+   check(ps5_vrange_decommit(range + large, large) == 0 &&
-+            ps5_vrange_commit(range + large, large, PS5_SHM_READ | PS5_SHM_WRITE) == 0 && range[large + 5 * unit] == 0,
++         "large: a commit over it opens them again, zero");
++   const long long unmapped = host_unmaps();
++   check(ps5_vrange_decommit(range + large, large) == 0 && host_unmaps() - unmapped == 1,
++         "large: a whole block is unmapped in one call");
++   check(ps5_vrange_commit(range + large, large, PS5_SHM_READ | PS5_SHM_WRITE) == 0 && range[large + 5 * unit] == 0,
 +         "large: a whole block given back and made again reads zero");
 +   check(ps5_vrange_release(range, 8 * large) == 0 && nothing_live(), "large: nothing left");
 +   /* No 2 MiB in one piece: the same bytes in units. */
@@ -412,7 +485,7 @@ index 74e2210..79a4ce8 100644
  /* Committed memory in a reserved range: 64 KiB units of direct memory, backed
   * at their first commit, given back when decommitted whole. */
  static void
-@@ -1946,6 +1987,8 @@ main(void)
+@@ -1946,6 +1989,8 @@ main(void)
     test_shm();
     printf("%s\n", "test_vrange_commit");
     test_vrange_commit();

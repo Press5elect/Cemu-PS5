@@ -333,6 +333,23 @@ namespace ps5::memory
 		// A unit at a time, so that what is kept here stays true when one of them fails.
 		int failed = 0, unprotected = 0;
 		int64_t gone = 0;
+		// But whole blocks of 2 MiB first: the layer gives one back only when it is asked for all of it at once.
+		for (uintptr_t at = Up(begin, kBlock); at + kBlock <= end; at += kBlock)
+		{
+			if (const int error = ps5_vrange_decommit(reinterpret_cast<void*>(at), kBlock))
+			{
+				failed = error;
+				break;
+			}
+			in->ForUnits(at, at + kBlock, [&](Unit& unit, uintptr_t, unsigned first, unsigned last) {
+				for (unsigned page = first; page < last; ++page)
+				{
+					gone += (unit.Page(page) & Unit::kThere) != 0;
+					unit.SetPage(page, 0);
+				}
+				unit.backed = false;
+			});
+		}
 		in->ForUnits(begin, end, [&](Unit& unit, uintptr_t at, unsigned first, unsigned last) {
 			if (!unit.backed)
 				return;

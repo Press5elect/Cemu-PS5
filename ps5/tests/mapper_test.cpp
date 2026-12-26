@@ -426,6 +426,19 @@ namespace
 		CHECK(AllZero(range + 0x10000, 0x20000), "units 1 and 2 zero");
 		CHECK(range[0] == 0x33, "page 0 kept");
 
+		// Whole blocks of 2 MiB go back in one call each: the layer keeps the memory of one it is asked for in pieces.
+		{
+			uint8_t* const blocks = static_cast<uint8_t*>(Reserve(nullptr, 4 * kBlock));
+			uint8_t* const first = reinterpret_cast<uint8_t*>((reinterpret_cast<uintptr_t>(blocks) + kBlock - 1) / kBlock * kBlock);
+			CHECK(Commit(first + kUnit, 2 * kBlock, kRead | kWrite), "two blocks' size, a unit off");
+			const auto calls = mock_counts().decommits;
+			CHECK(Decommit(first + kUnit, 2 * kBlock), "decommitted");
+			CHECK(mock_counts().decommits - calls == 1 + 31 + 1, "one whole block, and units at both ends: %lld calls",
+				  (long long)(mock_counts().decommits - calls));
+			CHECK(!CanRead(first + kUnit) && !CanRead(first + kBlock) && !CanRead(first + 2 * kBlock), "all of it gone");
+			CHECK(Release(blocks, 4 * kBlock), "released");
+		}
+
 		// The layer fails the second unit of a decommit: the table keeps it committed.
 		std::memset(range + 0x10000, 0x44, 0x10000);
 		const uint64_t before = GetStats().committedBytes;
