@@ -18,6 +18,27 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-26 — A game that stopped for good, and took the way back to the library with it (PC-tested; not run on the console yet)
+
+The console test of build 01f1ed54: a game in Cemu's single-core mode, with its community 60 FPS patch, stopped after two minutes, and Return to Library never came back.
+
+**What the log proves.** In single-core mode one host thread runs all three of the Wii U's cores and changes from one game thread to the next only at the end of a time slice. At 136 s that thread went into a game thread and never ended the slice:
+fully busy, no more pictures, while the GPU's thread went on. The title's end then waited for that core without a limit. The log does not say which code the core was in, so which of the loops below it was is not known.
+
+**What could do it.** Read in the code, then made to happen on the PC with the build the console had. Each of the first three froze it in the same way, the title's end included:
+
+- a loop in recompiled code whose only way back is a jump through CTR, a switch whose case lies before the loop's start. The recompiler looks at the time slice at a branch backwards and after a library call, and such a loop has neither. The same with a return (BLR);
+- releasing a spin lock the thread does not hold: Cemu waited in the library function until the lock was the thread's, for ever;
+- a wait for `AXUserBegin` while the sound thread is in the middle of a frame did not freeze, but each failed try gave the thread more time than it took. In ten runs on the PC every wait took over 2 ms (2.8 to 4.8 ms on average on an idle PC); now 10 of 10,061 do, all in runs beside others (0.25 ms on average).
+
+**Fixed.**
+
+- Jumps through CTR look at the time slice. Measured on the PC with 20 million switches: no difference beyond the spread. A look at each return as well made calls of a tiny function up to 9 percent slower, so returns are left to the next point.
+- A core that is in one time slice for three seconds is written to the log: where it is, its thread, the callers and the instructions. When that is recompiled code, the function is compiled again with a look at each jump, returns too, and the game goes on.
+- The title's end takes a stuck core out of recompiled code after two seconds. In a library function it cannot; after twelve seconds the log is written and the shell closes the app, instead of a black screen until the console is switched off.
+- Releasing a lock that is not the thread's does nothing and is logged once. `AXUserBegin` and `AXUserEnd` change the time slice only when they succeed. Two library functions that stopped a core on purpose (a wrong use of the file system, the return from a system app) stop only their thread.
+- **Test:** `loops` in the host tests (TESTING §2.5), on both PC presets.
+
 ## 2026-12-26 — The crash found: a draw that read its indices before they were written (PC-tested; not run on the console yet)
 
 The console test of build 7b1079b6: the same game ends at the same scene, and this time the log names the shader and the buffer.

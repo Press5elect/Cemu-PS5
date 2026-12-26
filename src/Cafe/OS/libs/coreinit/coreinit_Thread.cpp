@@ -1,6 +1,7 @@
 #include "Cafe/OS/common/OSCommon.h"
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 #include "platform/ps5/diag/PerfStats.h" // PS5: the boot log's "perf:" lines
+#include "platform/ps5/diag/StuckCore.h"
 #endif
 #include "Cafe/HW/Espresso/PPCCallback.h"
 #include "Cafe/OS/RPL/rpl.h"
@@ -1241,8 +1242,18 @@ namespace coreinit
 		cemu_assert_debug(!__OSHasSchedulerLock());
 		std::unique_lock lock(s_ps5PauseMtx);
 		s_ps5PausedCores++;
+		ps5::stuck::SliceEnded(t_assignedCoreIndex);
 		s_ps5PauseCv.wait(lock, [] { return !s_ps5CoresPaused.load() || !sSchedulerActive.load(); });
 		s_ps5PausedCores--;
+		ps5::stuck::SliceEnded(t_assignedCoreIndex);
+	}
+
+	// Where a core that never ends its time slice goes on at the title's end (diag/StuckCore.cpp): it leaves as in
+	// __OSThreadSwitchToNext, without storing the guest thread, which ends with the title.
+	[[noreturn]] void OSPS5LeaveCore()
+	{
+		Fiber::Switch(*t_schedulerFiber);
+		std::abort(); // no fiber comes back to this one
 	}
 
 	void OSPS5SetCoresPaused(bool paused)
@@ -1346,6 +1357,9 @@ namespace coreinit
 
 		OSHostThread* hostThread = (OSHostThread*)Fiber::GetFiberPrivateData();
         cemu_assert_debug(hostThread);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		ps5::stuck::SliceEnded(t_assignedCoreIndex);
+#endif
 
 		//if (ppcInterpreterCurrentInstance)
 		//	debug_printf("Core %d store thread %08x (t = %d)\n", hostThread->ppcInstance.sprNew.UPIR, memory_getVirtualOffsetFromPointer(hostThread->thread), t_assignedCoreIndex);
@@ -1485,6 +1499,9 @@ namespace coreinit
 		Fiber::Switch(*g_idleLoopFiber[t_assignedCoreIndex]);
 		// returned from scheduler loop, exit thread
 		cemu_assert_debug(!__OSHasSchedulerLock());
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		ps5::stuck::CoreLeft(t_assignedCoreIndex);
+#endif
 	}
 
 	std::vector<std::thread::native_handle_type> g_schedulerThreadHandles;
@@ -1502,6 +1519,9 @@ namespace coreinit
 			return;
 		cemu_assert_debug(numCPUEmulationThreads == 1 || numCPUEmulationThreads == 3);
 		g_isMulticoreMode = numCPUEmulationThreads > 1;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		ps5::stuck::CoresStarted();
+#endif
 		if (numCPUEmulationThreads == 1)
 			sSchedulerThreads.emplace_back(OSSchedulerCoreEmulationThread, (void*)0);
 		else if (numCPUEmulationThreads == 3)
@@ -1526,6 +1546,9 @@ namespace coreinit
 		for (size_t i = 0; i < Espresso::CORE_COUNT; i++)
 			g_coreRunQueueThreadCount[i].increment(); // make sure to wake up cores if they are paused and waiting for runnable threads
 		// wait for threads to stop execution
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		ps5::stuck::EndCores(); // PS5: a join would wait for ever for a core that is stuck in a loop
+#endif
 		for (auto& threadItr : sSchedulerThreads)
 			threadItr.join();
 		sSchedulerThreads.clear();

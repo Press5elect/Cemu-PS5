@@ -695,6 +695,14 @@ bool PPCRecompilerImlGen_BCSPR(ppcImlGenContext_t* ppcImlGenContext, uint32 opco
 	if (!BO.conditionIgnore())
 		regCRBit = _GetRegCR(ppcImlGenContext, crRegister, crBit);
 
+	// A loop may have a jump through CTR as its only way back: a switch whose case lies before the loop's start, from where
+	// the branch to it goes forward. No other place in it would end the time slice, and the core would stay in it for ever.
+	// (A return is one of the most frequent instructions and closes a loop only in code no compiler makes; it is checked in
+	// a function that a core did not come out of, diag/StuckCore.cpp.)
+	bool checkCycles = !LK && sprReg == SPR_CTR;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	checkCycles = checkCycles || (!LK && ppcImlGenContext->checkEveryJump);
+#endif
 	IMLReg branchDestReg = PPCRecompilerImlGen_loadRegister(ppcImlGenContext, PPCREC_NAME_SPR0 + sprReg);
 	if (LK)
 	{
@@ -722,14 +730,14 @@ bool PPCRecompilerImlGen_BCSPR(ppcImlGenContext_t* ppcImlGenContext, uint32 opco
 		PPCBasicBlockInfo* currentBasicBlock = ppcImlGenContext->currentBasicBlock;
 		IMLSegment* bctrSeg = PPCIMLGen_CreateNewSegmentAsBranchTarget(*ppcImlGenContext, *currentBasicBlock);
 		ppcImlGenContext->emitInst().make_conditional_jump(regCRBit, !BO.conditionInverted());
-		bctrSeg->AppendInstruction()->make_macro(IMLOperation::MACRO_B_TO_REG, 0, 0, 0, branchDestReg);
+		bctrSeg->AppendInstruction()->make_macro(IMLOperation::MACRO_B_TO_REG, checkCycles, 0, 0, branchDestReg);
 	}
 	else
 	{
 		// branch always, no condition and no decrementer check
 		cemu_assert_debug(!ppcImlGenContext->currentBasicBlock->hasContinuedFlow);
 		cemu_assert_debug(!ppcImlGenContext->currentBasicBlock->hasBranchTarget);
-		ppcImlGenContext->emitInst().make_macro(IMLOperation::MACRO_B_TO_REG, 0, 0, 0, branchDestReg);
+		ppcImlGenContext->emitInst().make_macro(IMLOperation::MACRO_B_TO_REG, checkCycles, 0, 0, branchDestReg);
 	}
 	return true;
 }

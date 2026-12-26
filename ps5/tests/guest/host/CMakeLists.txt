@@ -32,6 +32,7 @@ add_executable(cemu-guest-host
 	"${_ps5}/frontend/HeadlessRenderer.cpp"
 	"${_ps5}/frontend/TitleTest.cpp"
 	"${_ps5}/diag/GuestCrash.cpp"
+	"${_ps5}/diag/StuckCore.cpp"
 	"${_ps5}/vulkan/DrawCapture.cpp"
 	"${_ps5}/vulkan/FrameCapture.cpp"
 	"${_ps5}/vulkan/PadCapture.cpp"

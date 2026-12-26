@@ -234,6 +234,12 @@ values and the PS button's menu.
   being the reader (recompiler), the load of that field among the instructions written, the stack, the thread's
   last library call with its result, the last files, LR in its caller, the backchain through levels 2 and 1 to the thread's
   function, and upstream's thread list with "crash test" RUNNING.
+- `loops` (`ps5/tests/guest/run-loops-test.sh`, `loops=KIND` of the CPU test program, `src/loop_tests.c`) runs loops and
+  library calls that must not keep an emulated core for themselves, in both recompiler modes: a wait whose only way back is
+  a jump through CTR, spin locks released by a thread that does not hold them, a wait for `AXUserBegin` during a sound frame.
+  Then a wait whose only way back is a return, which the recompiler does not check at first: `--stuck-watch` must report
+  the core and end the loop while the title runs, and without it the title's end must take the core out of the loop.
+  `--hold-core-at` keeps the core in host code: the title's end must give up instead of waiting.
 - `input profile` (`cemu-guest-host --input-test`) also sets player 2 to each emulated controller on a
   stand-in DualSense: the Pro Controller, the Classic Controller (Cemu's SDL layout, a press), and the
   Wiimote (no extension at first, A, B, 1 and 2, the D-pad turned for sideways play, the touch pad as the
@@ -391,6 +397,7 @@ These follow the `ps5-console` skill:
 | 5.52 | The first minutes of a game | Boot Log: Always. A game that took one to two minutes to reach its pace, twice, 3 minutes each. | It reaches its pace sooner than in build 9d11e729. The `[recompiler]` lines show few functions waiting after the first half minute. |
 | 5.53 | Color buffers that return, and switches compiled once | Boot Log: Always. The place of the 4K run of 2026-12-25, 3 minutes at 3840x2160; then a game whose loading dropped to a few pictures a second. | No wrong colors or blocks. `[color] ... is compressed again` names the main buffers, and few of them leave the layout again; more than 50.4 to 54.7 pictures a second at 4K. The `[recompiler]` lines name no address twice and few with nearly the same bytes. |
 | 5.54 | Library functions | Boot Log: Always. The game whose log named `AXFXReverbHiExpInit`, then two others, 3 minutes each. | Sounds in caves and halls have a reverb, and nothing crackles or is too loud. The log names few `Unsupported lib call` lines. `not applied` or `not drawn` lines name what a game asks for. |
+| 5.55 | A game that stopped for good | Boot Log: Always. The game and the community patch of the run of 2026-12-26 that froze: play past the place, ten minutes. If it stops: wait ten seconds, then Return to Library. | It plays on. If a core was stuck: `==== Wii U core … in one time slice for 3 seconds` with where it was, and the game goes on after it; Return to Library comes back to the library within a few seconds, or the app closes with `the title cannot be ended` in the log |
 
 ## 6. Performance methodology
 

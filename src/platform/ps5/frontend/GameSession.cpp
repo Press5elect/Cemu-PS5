@@ -39,6 +39,7 @@
 #include "diag/GuestCrash.h"
 #include "diag/PerfStats.h"
 #include "diag/Profiler.h"
+#include "diag/StuckCore.h"
 #include "cpu/ThreadLayout.h"
 
 #include "Cafe/OS/libs/gx2/GX2_Command.h"
@@ -96,6 +97,7 @@ extern std::atomic<uint32> g_ps5ScreenLayout;
 extern std::atomic<uint64> g_ps5PadPictureRect;
 
 extern "C" int sceSystemServiceGetStatus(void* status);
+extern "C" int sceSystemServiceLoadExec(const char* path, const char* const* argv);
 
 extern bool g_ps5UseTitleUpdate; // src/Cafe/CafeSystem.cpp
 void PPCInterpreter_ps5ForgetUnsupportedCalls(); // src/Cafe/HW/Espresso/Interpreter/PPCInterpreterHLE.cpp
@@ -115,6 +117,18 @@ namespace ps5::frontend
 {
 	namespace
 	{
+		// The title's end never comes: a core stays in a library function (diag/StuckCore.h). The app closes through the
+		// shell, as at its own exit; the library and a new start of the app work again after that.
+		void CloseApp()
+		{
+			ps5::bootlog::Line("game: the title cannot be ended; asking the shell to close the app");
+			ps5::bootlog::WriteOut("an emulated core cannot be stopped");
+			(void)ps5::bootlog::Flush(3.0);
+			(void)sceSystemServiceLoadExec("exit", nullptr);
+			for (;;)
+				std::this_thread::sleep_for(std::chrono::seconds(1));
+		}
+
 		using Clock = std::chrono::steady_clock;
 
 		// A run's picture to save (the graphics test): its own, so a screenshot thread still writing the last
@@ -596,6 +610,7 @@ namespace ps5::frontend
 		ps5::perf::Reporter perf([](const std::string& line) { ps5::bootlog::Line("%s", line.c_str()); });
 		ps5::perf::IdleWatch idleWatch;
 		ps5::perf::PictureWatch pictureWatch;
+		ps5::stuck::Watch stuckWatch;
 		// The menu is open: the title pauses (no core runs, the clock and the sound stop) and the game
 		// sees no input; closed: it goes on, and each pad is the game's again once every button on it has
 		// been let go (the press that closed the menu never reaches the game).
@@ -621,6 +636,7 @@ namespace ps5::frontend
 			perf.Restart();
 			idleWatch.Restart();
 			pictureWatch.Restart();
+			stuckWatch.Restart();
 		};
 
 		GuestRunOptions run;
@@ -710,6 +726,8 @@ namespace ps5::frontend
 			}
 			if (firstPicture && !paused)
 				perf.Look(pacing, LatteGPUState.sharedArea ? static_cast<uint32_t>(LatteGPUState.sharedArea->swapInterval) : 1);
+			if (!paused && stuckWatch.Look())
+				ps5::bootlog::WriteOut("an emulated core is stuck"); // on the disk now: the console may have to be switched off
 			if (!paused && !request.testProgram)
 				if (const ps5::perf::Snapshot look = ps5::perf::Take(); pictureWatch.Look(look))
 				{
@@ -916,6 +934,7 @@ namespace ps5::frontend
 
 		if (LauncherSettings().cpuProfiler)
 			ps5::profiler::Start(_pathToUtf8(ActiveSettings::GetExecutablePath().parent_path()).c_str()); // the game's threads join it as they start
+		ps5::stuck::g_neverEnds = &CloseApp;
 		const GuestRunResult ran = RunGuestProgram(run);
 		ps5::profiler::Stop();
 		ps5::cpu::EndLayout();

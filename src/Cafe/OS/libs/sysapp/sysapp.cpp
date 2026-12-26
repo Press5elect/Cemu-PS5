@@ -3,6 +3,8 @@
 #include "Cafe/CafeSystem.h"
 #include "Cafe/OS/libs/coreinit/coreinit_FG.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Misc.h"
+#include "Cafe/OS/libs/coreinit/coreinit_Thread.h"
+#include "Cafe/OS/libs/coreinit/coreinit_Time.h"
 
 typedef struct  
 {
@@ -458,7 +460,7 @@ void sysappExport__SYSReturnToCallerWithStandardResult(PPCInterpreter_t* hCPU)
 {
 	ppcDefineParamU32BEPtr(resultPtr, 0);
 	cemuLog_log(LogType::Force, "_SYSReturnToCallerWithStandardResult(0x{:08x}) result: 0x{:08x}", hCPU->gpr[3], (uint32)*resultPtr);
-	while (true) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+	while (true) coreinit::OSSleepTicks(coreinit::EspressoTime::GetTimerClock() / 100); // the thread alone, not its core
 }
 
 void sysappExport__SYSGetEShopArgs(PPCInterpreter_t* hCPU)

@@ -115,12 +115,14 @@ namespace snd_core
 		// some games (e.g. Color Splash) can block themselves from calling AXSetVoice* API in time if a thread gets 
 		// rescheduled while inside a AXUserBegin() + AXUserEnd() block
 		// to prevent this from happening we extend the current thread's quantum while the protection is raised
-		PPCCore_boostQuantum(10000);
+		// but only once it is raised: a game that calls this in a loop until the frame is done would otherwise get more time
+		// with each call than the call takes, and keep its core until the count overflows
 
 		if (AXIst_IsFrameBeingProcessed())
 		{
 			return -2;
 		}
+		PPCCore_boostQuantum(10000);
 		MPTR currentThreadMPTR = memory_getVirtualOffsetFromPointer(coreinit::OSGetCurrentThread());
 		for (sint32 i = __AXUserProtectionArraySize - 1; i >= 0; i--)
 		{
@@ -149,9 +151,9 @@ namespace snd_core
 
 	sint32 AXUserEnd()
 	{
-		PPCCore_deboostQuantum(10000);
 		if (AXIst_IsFrameBeingProcessed())
 			return -2;
+		PPCCore_deboostQuantum(10000);
 		MPTR currentThreadMPTR = memory_getVirtualOffsetFromPointer(coreinit::OSGetCurrentThread());
 		for (sint32 i = __AXUserProtectionArraySize - 1; i >= 0; i--)
 		{

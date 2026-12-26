@@ -87,6 +87,7 @@ void gt_run_float(void);
 void gt_run_paired(void);
 void gt_run_probe(void);
 void gt_run_threads(void);
+void gt_run_loops(const char* kind);
 void gt_run_timers(unsigned clockSeconds);
 void gt_run_system(int update, const char* aoc); // system_tests.c
 void gt_run_crash(void); // crash_tests.c: a deliberate guest null read ("crash=1")

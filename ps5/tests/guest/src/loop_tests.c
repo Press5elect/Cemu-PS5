@@ -1,0 +1,239 @@
+// Cemu-PS5 guest test - loops and library calls that must not keep a core for themselves.
+// SPDX-FileCopyrightText: 2026 Press5elect
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// "loops=KIND" in the program's arguments runs one of these alone. In Cemu's single-core mode one host
+// thread runs all three cores, and a guest thread only makes room for the others at the end of its time
+// slice: a loop that never gets there stops the title for good.
+//   jump     waits for a flag another thread sets, in a loop whose only way back is a jump through CTR to
+//            code below it (a switch whose cases lie before it), compiled by the recompiler
+//   return   the same with BLR as the way back
+//   release  releases spin locks that another thread holds, and that nobody holds
+//   sound    waits for AXUserBegin to succeed while the sound thread is in the middle of a frame
+
+#include "report.h"
+
+#include <coreinit/memdefaultheap.h>
+#include <coreinit/spinlock.h>
+#include <coreinit/thread.h>
+#include <coreinit/time.h>
+#include <sndcore2/core.h>
+#include <sndcore2/device.h>
+#include <sndcore2/voice.h>
+
+#include <string.h>
+
+#define STACK_SIZE (64 * 1024)
+
+int32_t AXUserBegin(void); // in libsndcore2, not in wut's header
+int32_t AXUserEnd(void);
+
+static OSThread s_thread __attribute__((aligned(16)));
+static volatile uint32_t s_flag;
+static OSSpinLock s_lock, s_deafLock;
+static volatile uint32_t s_held;
+
+// Counts its rounds until the flag is set. The cases (1:) lie before the loop's head (2:).
+__attribute__((noipa)) static uint32_t wait_jump(const volatile uint32_t* flag)
+{
+	uint32_t rounds = 0, value, target;
+	__asm__ volatile("lis %[target], 1f@ha\n"
+					 "addi %[target], %[target], 1f@l\n"
+					 "b 2f\n"
+					 "1: addi %[rounds], %[rounds], 1\n"
+					 "b 2f\n"
+					 "2: lwz %[value], 0(%[flag])\n"
+					 "cmpwi %[value], 0\n"
+					 "bne 3f\n"
+					 "mtctr %[target]\n"
+					 "nop\n"
+					 "bctr\n"
+					 "3:\n"
+					 : [rounds] "+r"(rounds), [value] "=&r"(value), [target] "=&b"(target)
+					 : [flag] "b"(flag)
+					 : "ctr", "cr0", "memory");
+	return rounds;
+}
+
+__attribute__((noipa)) static uint32_t wait_return(const volatile uint32_t* flag)
+{
+	uint32_t rounds = 0, value, target, lr;
+	__asm__ volatile("mflr %[lr]\n"
+					 "lis %[target], 1f@ha\n"
+					 "addi %[target], %[target], 1f@l\n"
+					 "b 2f\n"
+					 "1: addi %[rounds], %[rounds], 1\n"
+					 "b 2f\n"
+					 "2: lwz %[value], 0(%[flag])\n"
+					 "cmpwi %[value], 0\n"
+					 "bne 3f\n"
+					 "mtlr %[target]\n"
+					 "nop\n"
+					 "blr\n"
+					 "3: mtlr %[lr]\n"
+					 : [rounds] "+r"(rounds), [value] "=&r"(value), [target] "=&b"(target), [lr] "=&r"(lr)
+					 : [flag] "b"(flag)
+					 : "lr", "cr0", "memory");
+	return rounds;
+}
+
+static const volatile uint32_t s_set = 1;
+static volatile uint32_t s_sink;
+
+// A few rounds at a time, so that the code behind the jump is reached, and compiled, too: a thread of its own
+// ends each wait.
+static int set_flag(int argc, void* argv)
+{
+	(void)argc;
+	(void)argv;
+	OSSleepTicks(OSMillisecondsToTicks(2));
+	s_flag = 1;
+	return 0;
+}
+
+static int start(OSThreadEntryPointFn entry)
+{
+	static void* stack;
+	if (!stack)
+		stack = MEMAllocFromDefaultHeapEx(STACK_SIZE, 16);
+	memset(&s_thread, 0, sizeof(s_thread));
+	if (!stack || !OSCreateThread(&s_thread, entry, 0, NULL, (uint8_t*)stack + STACK_SIZE, STACK_SIZE, 16, OS_THREAD_ATTRIB_AFFINITY_CPU1))
+		return 0;
+	OSResumeThread(&s_thread);
+	return 1;
+}
+
+static uint32_t (*s_wait)(const volatile uint32_t* flag);
+
+static void call_wait(void)
+{
+	int result;
+	s_flag = 0;
+	if (!start(set_flag))
+		return;
+	s_sink += s_wait(&s_flag);
+	OSJoinThread(&s_thread, &result);
+}
+
+static void run_wait(const char* name, uint32_t (*wait)(const volatile uint32_t*))
+{
+	s_wait = wait;
+	s_sink += wait(&s_set);
+	gt_wait_compiled((const void*)wait, call_wait, 5);
+	int slow = 0;
+	for (int i = 0; i < 50; i++)
+	{
+		const OSTime from = OSGetTime();
+		call_wait();
+		if (OSGetTime() - from > (OSTime)OSMillisecondsToTicks(500))
+			slow++;
+	}
+	gt_check(name, slow == 0, "a wait took longer than half a second");
+}
+
+static int owned(const OSSpinLock* lock, const OSThread* by)
+{
+	return *(OSThread* const volatile*)lock == by; // its first word
+}
+
+static int hold_lock(int argc, void* argv)
+{
+	(void)argc;
+	(void)argv;
+	OSAcquireSpinLock(&s_lock);
+	OSUninterruptibleSpinLock_Acquire(&s_deafLock);
+	s_held = 1;
+	while (s_held == 1)
+		OSSleepTicks(OSMillisecondsToTicks(1)); // a lock's holder has the highest priority: no yield lets the others run
+	OSUninterruptibleSpinLock_Release(&s_deafLock);
+	OSReleaseSpinLock(&s_lock);
+	return 0;
+}
+
+static void run_release(void)
+{
+	int result;
+	OSInitSpinLock(&s_lock);
+	OSInitSpinLock(&s_deafLock);
+	gt_line("releasing a lock nobody holds");
+	OSReleaseSpinLock(&s_lock);
+	OSUninterruptibleSpinLock_Release(&s_deafLock);
+	gt_check("release free", owned(&s_lock, NULL) && owned(&s_deafLock, NULL), "the lock has an owner now");
+	if (!start(hold_lock))
+		return;
+	while (!s_held)
+		OSYieldThread();
+	gt_line("releasing another thread's lock");
+	OSReleaseSpinLock(&s_lock);
+	OSUninterruptibleSpinLock_Release(&s_deafLock);
+	gt_check("release other", owned(&s_lock, &s_thread) && owned(&s_deafLock, &s_thread), "it lost its owner");
+	s_held = 2;
+	OSJoinThread(&s_thread, &result);
+	// and they still work
+	OSAcquireSpinLock(&s_lock);
+	OSUninterruptibleSpinLock_Acquire(&s_deafLock);
+	gt_check("release after", owned(&s_lock, OSGetCurrentThread()) && owned(&s_deafLock, OSGetCurrentThread()), "not taken");
+	OSUninterruptibleSpinLock_Release(&s_deafLock);
+	OSReleaseSpinLock(&s_lock);
+	gt_check("release own", owned(&s_lock, NULL) && owned(&s_deafLock, NULL), "not released");
+}
+
+// The sound thread's callback is in the middle of its frame, and waits for something there.
+static void sound_frame(void* data)
+{
+	(void)data;
+	s_flag = 1;
+	OSSleepTicks(OSMicrosecondsToTicks(200));
+}
+
+static void run_sound(void)
+{
+	AXInitParams params;
+	memset(&params, 0, sizeof(params));
+	params.renderer = AX_INIT_RENDERER_48KHZ;
+	AXInitWithParams(&params);
+	AXRegisterDeviceFinalMixCallback(AX_DEVICE_TYPE_TV, sound_frame);
+	int waited = 0;
+	int slow = 0;
+	OSTime longest = 0, all = 0;
+	const OSTime until = OSGetTime() + (OSTime)OSSecondsToTicks(3);
+	while (OSGetTime() < until)
+	{
+		s_flag = 0;
+		while (!s_flag)
+			OSYieldThread();
+		const OSTime from = OSGetTime();
+		int32_t got = AXUserBegin();
+		if (got < 0)
+			waited++;
+		while (got < 0)
+			got = AXUserBegin();
+		AXUserEnd();
+		const OSTime took = OSGetTime() - from;
+		all += took;
+		if (took > (OSTime)OSMillisecondsToTicks(2))
+			slow++;
+		if (took > longest)
+			longest = took;
+	}
+	AXQuit();
+	gt_line("elapsed sound longest %llu us, all %llu us, %d waits, %d over 2 ms", (unsigned long long)OSTicksToMicroseconds(longest), (unsigned long long)OSTicksToMicroseconds(all), waited, slow);
+	gt_check("sound waits", waited != 0, "no wait fell into a frame");
+	// Not the longest: a busy PC stops the emulator for some ms now and then. Before the fix every wait was over 2 ms.
+	gt_check("sound", slow * 20 < waited, "one wait in 20 or more took longer than 2 ms");
+}
+
+void gt_run_loops(const char* kind)
+{
+	gt_line("loops %s", kind);
+	if (strcmp(kind, "jump") == 0)
+		run_wait("jump", wait_jump);
+	else if (strcmp(kind, "return") == 0)
+		run_wait("return", wait_return);
+	else if (strcmp(kind, "release") == 0)
+		run_release();
+	else if (strcmp(kind, "sound") == 0)
+		run_sound();
+	else
+		gt_check("loops", 0, "no such kind");
+}

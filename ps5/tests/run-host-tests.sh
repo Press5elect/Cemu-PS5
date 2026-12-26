@@ -89,6 +89,8 @@
 #             textures against known values, each draw replayed on the PC (ps5/tools/read-capture.py, built from
 #             ps5/tools/replay-draw), Khronos' validation layer silent when it is installed, and the captured frames'
 #             pictures still the references; needs NumPy and glslangValidator too
+#   loops     loops and library calls that kept an emulated core for ever, and what the emulator does about a
+#             core that is stuck (guest/run-loops-test.sh), on pc-core and pc-ps5abi
 #   crash report  a guest null read in the CPU test program ("crash=1") on pc-ps5abi's cemu-guest-host
 #             --crash-report, interpreter and multi-core recompiler: the console's crash report's guest
 #             lines (diag/GuestCrash.cpp) checked against the program's symbols (guest/check-crash-report.py)
@@ -400,6 +402,12 @@ if [ -x "${DEVKITPRO:-/opt/devkitpro}/devkitPPC/bin/powerpc-eabi-gcc" ] && [ -f 
             --mode "$mode" --args "clock=1 compiled=1" --work "$work/compiled-$mode" --out "$work/compiled-$mode.txt" --timeout 300 \
             > "$work/compiled-$mode.log" 2>&1
         run "compiled $mode compare" python3 "$root/ps5/tests/guest/compare.py" "$root/ps5/tests/guest/expected/pc-recompiler.txt" "$work/compiled-$mode.txt"
+    done
+    # loops that kept an emulated core for ever, and a core that is stuck all the same (guest/run-loops-test.sh)
+    echo "== loops"
+    for preset in pc-core pc-ps5abi; do
+        run "loops $preset" bash "$root/ps5/tests/guest/run-loops-test.sh" "$work/loops-$preset" \
+            "$root/build/$preset/guest-test-host/cemu-guest-host" "$work/titles-guest/cemu-guest-test.rpx"
     done
 else
     echo "pause: skipped (no devkitPPC or no test program)"

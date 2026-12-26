@@ -104,6 +104,7 @@
 #include "play.h"
 #include "diag/GuestCrash.h"
 #include "diag/PerfStats.h"
+#include "diag/StuckCore.h"
 
 #include "Cafe/CafeSystem.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
@@ -178,6 +179,11 @@ extern std::vector<fs::path> g_ps5GraphicPackFolders; // GraphicPack2.cpp's PS5 
 
 void PS5_ShaderCacheSummary(const char* what); // the renderer's (VulkanRendererCore.cpp)
 
+namespace coreinit
+{
+	std::vector<std::thread::native_handle_type>& OSGetSchedulerThreads();
+}
+
 namespace
 {
 	struct Options
@@ -199,6 +205,8 @@ namespace
 		bool noUpdate = false; // --title-test: the titles start without their updates (Game Settings, Use Update)
 		unsigned pauseAt = 0;  // the quick menu's pause (CafeSystem::PauseTitle) this long after the launch, in ms (0: none)
 		unsigned pauseFor = 0; // and for this long
+		bool stuckWatch = false; // --stuck-watch: a core that stays in one time slice is reported and helped (diag/StuckCore.h)
+		unsigned holdCoreAt = 0; // --hold-core-at: the first core stays in host code from this long after its start on, in ms
 		bool inputTest = false; // --input-test: the PS5 pad controller and its profile, with a stand-in pad
 		std::string crashReport; // --crash-report: the guest's crash lines go to this file
 		bool keepShaders = false;	// --keep-shaders: Cemu's shader cache as for a game, kept in --work
@@ -437,6 +445,16 @@ namespace
 			if (a == "--pause-at" && next(value))
 			{
 				o.pauseAt = static_cast<unsigned>(std::stoul(value));
+				continue;
+			}
+			if (a == "--stuck-watch")
+			{
+				o.stuckWatch = true;
+				continue;
+			}
+			if (a == "--hold-core-at" && next(value))
+			{
+				o.holdCoreAt = static_cast<unsigned>(std::stoul(value));
 				continue;
 			}
 			if (a == "--pause-for" && next(value))
@@ -1674,6 +1692,30 @@ int main(int argc, char** argv)
 			return false;
 		};
 	}
+	ps5::stuck::Watch stuckWatch;
+	auto started = std::chrono::steady_clock::now();
+	bool held = false;
+	if (o.stuckWatch || o.holdCoreAt)
+		run.poll = [&, pausePoll = run.poll]() {
+			if (o.stuckWatch)
+				stuckWatch.Look();
+			if (coreinit::OSGetSchedulerThreads().empty())
+				started = std::chrono::steady_clock::now();
+			else if (o.holdCoreAt && !held && std::chrono::steady_clock::now() - started >= std::chrono::milliseconds(o.holdCoreAt))
+			{
+				held = true;
+				struct sigaction action{};
+				action.sa_handler = [](int) { for (;;) ::pause(); };
+				sigaction(SIGUSR1, &action, nullptr);
+				pthread_kill(coreinit::OSGetSchedulerThreads().at(0), SIGUSR1);
+			}
+			return pausePoll && pausePoll();
+		};
+	ps5::stuck::g_neverEnds = [] {
+		std::fprintf(stderr, "cemu-guest-host: the title's end was given up\n");
+		std::fflush(nullptr);
+		_exit(3);
+	};
 	const ps5::frontend::GuestRunResult result = ps5::frontend::RunGuestProgram(run);
 	tap.Stop();
 	if (o.pauseAt)

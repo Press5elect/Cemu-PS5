@@ -100,10 +100,21 @@ namespace coreinit
 		return true;
 	}
 
+	// The releases below wait until the lock is the caller's to give up. For one that it does not hold that is never, and
+	// the core stays in the library function for ever: nothing is released then.
+	static bool __OSIsSpinLockOwner(OSSpinLock* spinlock, OSThread_t* thread)
+	{
+		if (spinlock->ownerThread == thread)
+			return true;
+		cemuLog_logOnce(LogType::Force, "A thread releases a spin lock it does not hold (lock {:08x}, thread {:08x}, held by {:08x})", MEMPTR(spinlock).GetMPTR(), MEMPTR(thread).GetMPTR(), spinlock->ownerThread.GetMPTR());
+		return false;
+	}
+
 	bool OSReleaseSpinLock(OSSpinLock* spinlock)
 	{
 		OSThread_t* currentThread = OSGetCurrentThread();
-		cemu_assert_debug(spinlock->ownerThread == currentThread);
+		if (!__OSIsSpinLockOwner(spinlock, currentThread))
+			return true;
 		if (spinlock->count != 0)
 		{
 			spinlock->count -= 1;
@@ -200,7 +211,8 @@ namespace coreinit
 	bool OSUninterruptibleSpinLock_Release(OSSpinLock* spinlock)
 	{
 		OSThread_t* currentThread = OSGetCurrentThread();
-		cemu_assert_debug(spinlock->ownerThread == currentThread);
+		if (!__OSIsSpinLockOwner(spinlock, currentThread))
+			return true;
 		if (spinlock->count != 0)
 		{
 			spinlock->count -= 1;

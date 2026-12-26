@@ -3,6 +3,7 @@
 #include "Cafe/OS/libs/coreinit/coreinit_SystemInfo.h"
 #include "Cafe/OS/common/OSCommon.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Thread.h"
+#include "Cafe/OS/libs/coreinit/coreinit_Time.h"
 #include "Cafe/OS/libs/coreinit/coreinit_FS.h"
 #include "Cafe/OS/libs/coreinit/coreinit_MessageQueue.h"
 #include "util/helpers/Semaphore.h"
@@ -213,7 +214,12 @@ namespace coreinit
 	{
 		cemuLog_log(LogType::Force, "Critical error in FS: {}", msg);
 		while (true)
-			std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+		{
+			if (PPCInterpreter_getCurrentInstance())
+				OSSleepTicks(EspressoTime::GetTimerClock()); // the thread alone, not its core
+			else
+				std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+		}
 	}
 
 	/* FS client management */

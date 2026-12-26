@@ -14,6 +14,7 @@
 // runs the code, so without it the results are the interpreter's, or some of each on a busy machine.
 // "laps=N" (with compiled=1) then runs those sections for N guest seconds more, each lap's results against
 // the first's: something for a pause, or anything else from outside, to fall into.
+// "loops=KIND" runs only one of the loops of loop_tests.c.
 // This program is a test tool: it is never part of a release.
 
 #include "report.h"
@@ -97,6 +98,7 @@ int main(int argc, char** argv)
 	unsigned clockSeconds = 10, laps = 0;
 	int system = 0, update = 0, crash = 0, compiled = 0;
 	const char* aoc = NULL;
+	const char* loops = NULL;
 	for (int i = 1; i < argc; i++)
 	{
 		if (!argv[i])
@@ -115,6 +117,8 @@ int main(int argc, char** argv)
 			compiled = 1;
 		else if (strncmp(argv[i], "aoc=", 4) == 0)
 			aoc = argv[i] + 4;
+		else if (strncmp(argv[i], "loops=", 6) == 0)
+			loops = argv[i] + 6;
 	}
 
 	gt_line("begin " GT_VERSION);
@@ -122,6 +126,12 @@ int main(int argc, char** argv)
 	{
 		gt_run_crash();
 		return 1;
+	}
+	if (loops)
+	{
+		gt_run_loops(loops);
+		gt_end();
+		return 0;
 	}
 	if (compiled)
 		compile_sections();

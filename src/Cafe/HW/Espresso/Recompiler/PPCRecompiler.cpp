@@ -74,6 +74,7 @@ struct
 	uint32 statLongestQueue{0};
 	uint64 statCompileUs{0};
 	uint64 statLongestUs{0};
+	std::vector<uint32> checkEveryJump; // PS5: PPCRecompiler_ps5CheckEveryJump, under recompilerSpinlock
 	// function storage
 	RangeStore<PPCRecFunction_t*, uint32, 7703, 0x2000> functionStorage;
 }s_ppcRecompilerState;
@@ -235,6 +236,11 @@ PPCRecFunction_t* PPCRecompiler_recompileFunction(PPCFunctionBoundaryTracker::PP
 	// generate intermediate code
 	ppcImlGenContext_t ppcImlGenContext = { 0 };
 	ppcImlGenContext.debug_entryPPCAddress = range.startAddress;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	s_ppcRecompilerState.recompilerSpinlock.lock();
+	ppcImlGenContext.checkEveryJump = std::find(s_ppcRecompilerState.checkEveryJump.begin(), s_ppcRecompilerState.checkEveryJump.end(), range.startAddress) != s_ppcRecompilerState.checkEveryJump.end();
+	s_ppcRecompilerState.recompilerSpinlock.unlock();
+#endif
 	bool compiledSuccessfully = PPCRecompiler_generateIntermediateCode(ppcImlGenContext, ppcRecFunc, entryAddresses, boundaryTracker);
 	if (compiledSuccessfully == false)
 	{
@@ -813,6 +819,23 @@ bool PPCRecompiler_ps5IsBusy()
 	return busy;
 }
 
+// PS5: for a core that stays in this function (diag/StuckCore.cpp). Without its code the next jump to it leaves the recompiler,
+// so the loop ends its time slice in the interpreter, too, until the function is compiled again.
+bool PPCRecompiler_ps5CheckEveryJump(uint32 ppcAddress)
+{
+	if (!s_ppcRecompilerState.initialized)
+		return false;
+	s_ppcRecompilerState.recompilerSpinlock.lock();
+	auto& functions = s_ppcRecompilerState.checkEveryJump;
+	const bool added = std::find(functions.begin(), functions.end(), ppcAddress) == functions.end();
+	if (added)
+		functions.push_back(ppcAddress);
+	s_ppcRecompilerState.recompilerSpinlock.unlock();
+	if (added)
+		PPCRecompiler_invalidateRange(ppcAddress, ppcAddress + 4);
+	return added;
+}
+
 // PS5: from a signal handler (the crash report): try_lock only, the storage scanned without allocating
 int PPCRecompiler_ps5FindFunctionByHostAddress(uintptr_t hostAddress, uint32* ppcAddress, uint32* ppcSize, uintptr_t* hostCode, size_t* hostSize)
 {
@@ -996,6 +1019,7 @@ void PPCRecompiler_Shutdown()
     while(!s_ppcRecompilerState.targetQueue.empty())
         s_ppcRecompilerState.targetQueue.pop();
     s_ppcRecompilerState.invalidationRanges.clear();
+	s_ppcRecompilerState.checkEveryJump.clear();
 	for (auto& waiting : s_ppcRecompilerState.workerWaiting)
 		waiting.clear();
 	for (auto& ranges : s_ppcRecompilerState.workerRanges)

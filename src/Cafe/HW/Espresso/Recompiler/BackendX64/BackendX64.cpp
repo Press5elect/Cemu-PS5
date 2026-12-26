@@ -202,6 +202,19 @@ bool PPCRecompilerX64Gen_imlInstruction_macro(PPCRecFunction_t* PPCRecFunction, 
 		uint32 branchDstReg = _reg32(imlInstruction->op_macro.paramReg);
 		if(X86_REG_RDX != branchDstReg)
 			x64Gen_mov_reg64_reg64(x64GenContext, X86_REG_RDX, branchDstReg);
+		if (imlInstruction->op_macro.param != 0)
+		{
+			// a loop can have this jump as its only way back, so the time slice has to be able to end here too
+			x64Gen_bt_mem8(x64GenContext, REG_RESV_HCPU, offsetof(PPCInterpreter_t, remainingCycles), 31); // check if negative
+			const sint32 jumpIfCyclesLeft = x64GenContext->emitter->GetWriteIndex();
+			x64Gen_jmpc_near(x64GenContext, X86_CONDITION_NOT_CARRY, 0);
+			// JMP [R15+offset], entry 0: leave the recompiler, RDX is the instruction pointer
+			x64Gen_writeU8(x64GenContext, 0x41);
+			x64Gen_writeU8(x64GenContext, 0xFF);
+			x64Gen_writeU8(x64GenContext, 0xA7);
+			x64Gen_writeU32(x64GenContext, (uint32)offsetof(PPCRecompilerInstanceData_t, ppcRecompilerDirectJumpTable));
+			PPCRecompilerX64Gen_redirectRelativeJump(x64GenContext, jumpIfCyclesLeft, x64GenContext->emitter->GetWriteIndex());
+		}
 		// potential optimization: Use branchDstReg directly if possible instead of moving to RDX/EDX
 		// JMP [offset+RDX*(8/4)+R15]
 		x64Gen_writeU8(x64GenContext, 0x41);

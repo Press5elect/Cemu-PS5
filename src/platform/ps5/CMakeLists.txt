@@ -101,6 +101,8 @@ add_library(CemuPS5 STATIC
 	diag/Profiler.cpp
 	diag/Profiler.h
 	diag/ProfileFold.h
+	diag/StuckCore.cpp
+	diag/StuckCore.h
 	diag/selftest.cpp
 	diag/selftest.h
 	frontend/App.cpp
