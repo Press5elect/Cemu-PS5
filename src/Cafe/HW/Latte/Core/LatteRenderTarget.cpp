@@ -280,7 +280,8 @@ LatteTextureView* LatteMRT::GetColorAttachmentTexture(uint32 index, bool createN
 		uint32 scissorBoxHeight = LatteGPUState.contextNew.PA_SC_GENERIC_SCISSOR_BR.get_BR_Y();
 		if (((scissorBoxWidth + 7) & ~7) == colorBufferWidth)
 			colorBufferWidth = scissorBoxWidth;
-		if (((colorBufferHeight + 31) & ~31) == colorBufferHeight)
+		// an empty scissor box (nothing is drawn) says nothing about the size, and there are no textures without a height
+		if (((colorBufferHeight + 31) & ~31) == colorBufferHeight && scissorBoxHeight != 0)
 			colorBufferHeight = scissorBoxHeight;
 	}
 

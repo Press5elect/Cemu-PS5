@@ -18,6 +18,19 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-26 — A texture without a height ended a game (PC-tested; not run on the console yet)
+
+- **The console run of build d2ee1cec:** the freeze of the entry below is gone. The log names the corrected call, and the game went from its menus into play. About 90 s after Play the app ended: a division by zero (SIGFPE) in the driver's
+  `ac_prepare_compute_blit`, in a copy of a 320x180 color buffer into what the log called 320x1.
+- **The cause (`LatteRenderTarget.cpp`, the same in upstream Cemu):** the Wii U's registers have a color buffer's padded size only, so Cemu takes the height from the scissor box. A draw clipped to nothing has a scissor box of height 0, and Cemu
+  made a texture of 320x0 and copied the buffer into it. The log prints sizes of at least 1. The driver finds no layout for such an image, reports success all the same, and the copy divides by the block size it does not have. The PC's
+  drivers let it pass.
+- **The fix:** an empty scissor box is no clue to the size, and the buffer keeps the one its registers give. A `GX2CopySurface` of no width or height, the other place that could ask for such a texture, copies nothing.
+- **Test:** `strips=1` in the graphics test (one buffer, clipped to all, nothing, two thirds and one third; `clipped_draws` in `run-gfx-test.py`). With the driver's code for the console's layout, on a GPU that does nothing, the build before
+  ends in the same function with the same signal; this one does its 60 copies. On lavapipe the build before gets 124 messages from the validation layer, this one none.
+- **The first minutes in that run:** 108,817 functions were compiled ahead of the game in 27.8 s, but up to 39,036 still waited in the first 30 s (41,862 before): little changed at the very start. The pace a minute before the crash was
+  55.6 pictures a second, with a community patch for 60.
+
 ## 2026-12-26 — The 60 FPS patch that froze its game, and slow first minutes (PC-tested; not run on the console yet)
 
 - **The freeze:** the console run of build 645d62da froze in the same game with the same community patch, 46 s after Play. The stuck core's report shows IP and LR at one address, whose instruction is `blr`. The patch writes `bla` over the instruction right

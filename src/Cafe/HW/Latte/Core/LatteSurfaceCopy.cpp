@@ -38,6 +38,8 @@ void LatteSurfaceCopy_CopyInRAM(const LatteSurfaceCopyParam& src, const LatteSur
 
 void LatteSurfaceCopy_copySurfaceNew(const LatteSurfaceCopyParam& src, const LatteSurfaceCopyParam& dst, const LatteSurfaceCopyRect& rect)
 {
+	if (rect.width == 0 || rect.height == 0)
+		return; // nothing to copy, and there are no textures of this size to look up
 	cemu_assert_debug(rect.x == 0 && rect.y == 0); // origin offset not yet supported
 
 	cemu_assert_debug((rect.x + rect.width) <= dst.pitch * (Latte::IsCompressedFormat(dst.surfaceFormat)?4:1));

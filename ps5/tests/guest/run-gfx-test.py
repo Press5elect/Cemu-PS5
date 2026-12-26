@@ -50,6 +50,8 @@
 # expected/gfx-target-N.png). And the stored pipelines: at a second start each is the very one the
 # scene asks for, those with other vertex offsets too.
 #
+# Then draws into one colour buffer whose clip is all of it, nothing and parts of it (clipped_draws).
+#
 # Then sixty render passes into one colour buffer and textures the CPU gets back (passes_and_readbacks;
 # expected/gfx-passes.png).
 #
@@ -814,6 +816,30 @@ def screen_layouts(host, rpx, work, expected):
     return failed
 
 
+def clipped_draws(host, rpx, work):
+    """strips=1: draws into one colour buffer clipped to all of it, none of it, two thirds and one third. Cemu takes the clip
+    as the buffer's height; from the empty one it made a texture without a height, which ends a title in the console's
+    driver. Three stripes, no such texture, and nothing from the validation layer"""
+    work.mkdir(parents=True, exist_ok=True)
+    out, log = work / "strips.ppm", work / "strips.log"
+    out.unlink(missing_ok=True)
+    env = dict(os.environ, **({"VK_INSTANCE_LAYERS": "VK_LAYER_KHRONOS_validation"} if HAVE_LAYER else {}))
+    with open(log, "w") as f:
+        status = subprocess.run([str(host), "--rpx", str(rpx), "--mode", "multicore", "--args", "scene=2d strips=1 frames=30", "--capture", "20",
+                                 "--capture-out", str(out), "--work", str(work / "cemu-strips"), "--timeout", "60"], stdout=f, stderr=subprocess.STDOUT, env=env, timeout=90).returncode
+    wanted = [(0, 0, 255), (0, 255, 0), (255, 0, 0)]
+    found = []
+    if out.exists():
+        picture = load(out)
+        found = [picture.getpixel((176, 48 + 64 * i)) for i in range(3)]
+    cemu = (work / "cemu-strips" / "log.txt").read_text(errors="replace")
+    flat = len(re.findall(r"\[copy\] image: .*-> VkFormat \d+ 320x1 ", cemu))
+    messages = [line for line in log.read_text(errors="replace").splitlines() if "VUID-" in line]
+    ok = status == 0 and found == wanted and not flat and not messages
+    print(f"gfx: draws clipped to nothing and to parts: status {status}, stripes {found}, {flat} textures without a height, {len(messages)} validation messages: {'passed' if ok else 'FAILED'} ({log})")
+    return 0 if ok else 1
+
+
 def main():
     ap = argparse.ArgumentParser(description="Cemu-PS5 graphics test")
     ap.add_argument("work", nargs="?")
@@ -914,6 +940,7 @@ def main():
         failed += 0 if ok else 1
         print(f"gfx: stored pipelines: {text}: {'passed' if ok else 'FAILED'}")
         failed += volume_copies(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-volume")
+        failed += clipped_draws(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-strips")
         failed += depth_buffers(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-depth", expected)
         failed += color_buffers(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-color", expected)
         failed += passes_and_readbacks(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-passes", expected)

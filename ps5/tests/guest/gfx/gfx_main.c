@@ -54,6 +54,8 @@
 // the scene's: 1 leaves it at that, 2 comes back to the small one after the first of the six, 3 is 1 with six draws over
 // the whole screen. After GX2DrawDone the CPU counts the texels with this picture's last colour, and says at the end in
 // how many pictures they all had it and how long GX2DrawDone took.
+// "strips=1" (with any scene) covers a 320x192 colour buffer four times, clipped to all of it, none of it, its upper
+// two thirds and its upper third, and draws it at the top left (scene_strips below; run-gfx-test.py).
 // The shaders are written in the GPU's own code (latte_asm.h): homebrew has no shader compiler.
 // This program is a test tool: it is never part of a release.
 
@@ -1163,6 +1165,48 @@ static void read_target(const Program* sp, GX2ColorBuffer* colour, int how)
 	GX2SetPixelTexture(&s_texture, 0);
 }
 
+// "strips=1" (above)
+#define STRIPS_W 320
+#define STRIPS_H 192
+static void scene_strips(const Program* sp, GX2ColorBuffer* colour)
+{
+	static const float whole[4] = {1.f, 1.f, 0.f, 0.f}, white[4] = {1.f, 1.f, 1.f, 1.f};
+	static GX2ColorBuffer small;
+	static GX2Texture texture;
+	if (!small.surface.image)
+	{
+		small = *colour;
+		small.surface.width = STRIPS_W;
+		small.surface.height = STRIPS_H;
+		small.surface.format = GX2_SURFACE_FORMAT_FLOAT_R16_G16_B16_A16;
+		small.surface.swizzle = 0;
+		GX2CalcSurfaceSizeAndAlignment(&small.surface);
+		GX2InitColorBufferRegs(&small);
+		small.surface.image = galloc(small.surface.alignment, small.surface.imageSize);
+		to_gpu(small.surface.image, small.surface.imageSize, GX2_INVALIDATE_MODE_COLOR_BUFFER);
+	}
+	blend(FALSE);
+	use_program(sp);
+	GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quad);
+	GX2SetColorBuffer(&small, GX2_RENDER_TARGET_0);
+	GX2SetViewport(0.f, 0.f, STRIPS_W, STRIPS_H, 0.f, 1.f);
+	for (uint32_t i = 0; i < 4; ++i)
+	{
+		static const uint32_t bottom[4] = {STRIPS_H, 0, STRIPS_H * 2 / 3, STRIPS_H / 3};
+		const float tint[4] = {i == 0, i == 2, i == 3, 1.f};
+		GX2SetScissor(0, 0, STRIPS_W, bottom[i]);
+		sprite(0.f, 0.f, s_viewW, s_viewH, tint, kWhiteTexel);
+	}
+	GX2SetColorBuffer(colour, GX2_RENDER_TARGET_0);
+	GX2SetViewport(0.f, 0.f, (float)TV_W, (float)TV_H, 0.f, 1.f);
+	GX2SetScissor(0, 0, TV_W, TV_H);
+	GX2Invalidate(GX2_INVALIDATE_MODE_COLOR_BUFFER | GX2_INVALIDATE_MODE_TEXTURE, small.surface.image, small.surface.imageSize);
+	texture_of(&texture, &small, GX2_SURFACE_FORMAT_FLOAT_R16_G16_B16_A16);
+	GX2SetPixelTexture(&texture, 0);
+	sprite(16.f, 16.f, STRIPS_W, STRIPS_H, white, whole);
+	GX2SetPixelTexture(&s_texture, 0);
+}
+
 static void controller_connected(WPADChan channel, WPADError status)
 {
 }
@@ -1314,7 +1358,7 @@ static void volume_draw(void)
 
 int main(int argc, char** argv)
 {
-	int threeD = 0, capture = 0, defaults = 0, depthScene = 0, loop = 0, target = 0, copy = 0, drc = 0, readback = 0, query = 0, touch = 0, readRate = 0, relaunch = 0, volume = 0, passes = 0, leaves = 0;
+	int threeD = 0, capture = 0, defaults = 0, depthScene = 0, loop = 0, target = 0, copy = 0, drc = 0, readback = 0, query = 0, touch = 0, readRate = 0, relaunch = 0, volume = 0, passes = 0, leaves = 0, strips = 0;
 	uint32_t frames = 180, draws = 0;
 	for (int i = 1; i < argc; i++)
 	{
@@ -1336,6 +1380,8 @@ int main(int argc, char** argv)
 			passes = atoi(argv[i] + 7);
 		else if (strncmp(argv[i], "left=", 5) == 0)
 			leaves = atoi(argv[i] + 5);
+		else if (strcmp(argv[i], "strips=1") == 0)
+			strips = 1;
 		else if (strcmp(argv[i], "volume=1") == 0)
 			volume = 1;
 		else if (strncmp(argv[i], "draws=", 6) == 0)
@@ -1523,6 +1569,8 @@ int main(int argc, char** argv)
 			volume_draw();
 		if (passes)
 			scene_passes(&sprites, &depth, passes);
+		if (strips)
+			scene_strips(&sprites, &colour);
 		if (leaves)
 			scene_left(&sprites, &colour, frame, leaves);
 		frame_bars(&sprites, frame);

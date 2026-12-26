@@ -160,6 +160,8 @@ are still the references (the `frame capture` step of `run-host-tests.sh`).
 
 `volume=1` copies five colors with `GX2CopySurface` into four slices of a 3D texture and into a 1D texture, neither used before,
 and draws them side by side; `run-gfx-test.py` checks the five.
+`strips=1` draws into one color buffer four times, clipped to all of it, nothing, two thirds and one third; `run-gfx-test.py` checks the three
+stripes, and that Cemu made no texture without a height.
 
 `scene=depth` draws, shows the depth buffer, tests and reads it in one draw and goes on drawing; with `loop=1` one draw also
 writes the depth it reads. Its references, `gfx-depth.png` and `gfx-depth-loop.png`, were made with the build before
