@@ -424,6 +424,34 @@ def volume_copies(host, rpx, work):
     return 0 if ok else 1
 
 
+def streamed_levels(host, rpx, work):
+    """levels=1: textures without a base level, and levels that are filled after the first draw (gfx_main.c, levels_*). A
+    picture before frame 12, the one after it (what GX2Invalidate named is there at once) and a later one"""
+    work.mkdir(parents=True, exist_ok=True)
+    red, green, blue, yellow, white = (255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0), (255, 255, 255)
+    # the fourth has no word from the game: at 14 it may be either
+    wanted = {10: [green, blue, blue, blue], 14: [green, white, yellow, None], 60: [green, white, yellow, yellow]}
+    failed = 0
+    runs = {}
+    env = dict(os.environ, **({"VK_INSTANCE_LAYERS": "VK_LAYER_KHRONOS_validation"} if HAVE_LAYER else {}))
+    for picture in wanted:
+        out, log = work / f"levels-{picture}.ppm", work / f"levels-{picture}.log"
+        out.unlink(missing_ok=True)
+        with open(log, "w") as f:
+            runs[picture] = subprocess.Popen([str(host), "--rpx", str(rpx), "--mode", "multicore", "--args", "scene=2d levels=1 frames=70", "--capture", str(picture),
+                                              "--capture-out", str(out), "--work", str(work / f"cemu-levels-{picture}"), "--timeout", "60"], stdout=f, stderr=subprocess.STDOUT, env=env)
+    for picture, colors in wanted.items():
+        status = runs[picture].wait(timeout=90)
+        out = work / f"levels-{picture}.ppm"
+        found = [load(out).getpixel((80 + 144 * i, 80)) for i in range(4)] if out.exists() else []
+        messages = [line for line in (work / f"levels-{picture}.log").read_text(errors="replace").splitlines() if "VUID-" in line]
+        ok = status == 0 and len(found) == 4 and all(w is None or w == f for w, f in zip(colors, found)) and not messages
+        failed += not ok
+        print(f"gfx: streamed textures, picture {picture}: status {status}, colors {found}, "
+              f"{len(messages) if HAVE_LAYER else 'no'} validation {'messages' if HAVE_LAYER else 'layer'}: {'passed' if ok else 'FAILED'}")
+    return failed
+
+
 def run_stored(host, rpx, work):
     """each scene twice with a shader cache, as a game's: at the second start its stored pipelines are made before
     it draws, and each must be the very one the scene then asks for (ShaderCacheStatsPS5.h), or a game compiles
@@ -940,6 +968,7 @@ def main():
         failed += 0 if ok else 1
         print(f"gfx: stored pipelines: {text}: {'passed' if ok else 'FAILED'}")
         failed += volume_copies(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-volume")
+        failed += streamed_levels(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-levels")
         failed += clipped_draws(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-strips")
         failed += depth_buffers(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-depth", expected)
         failed += color_buffers(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-color", expected)

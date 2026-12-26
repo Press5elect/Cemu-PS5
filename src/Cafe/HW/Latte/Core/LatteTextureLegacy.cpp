@@ -39,7 +39,12 @@ void LatteTextureLoader_UpdateTextureSliceData(LatteTexture* tex, uint32 sliceIn
 void LatteTexture_ReloadData(LatteTexture* tex)
 {
 	tex->reloadCount++;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	LatteTC_ps5Watch(tex); // before the data is read: what changes while it is read is then seen
+	for (sint32 mip = tex->ps5FirstLevel; mip < tex->mipLevels; mip++)
+#else
 	for(sint32 mip=0; mip<tex->mipLevels; mip++)
+#endif
 	{
 		if(tex->dim == Latte::E_DIM::DIM_2D_ARRAY ||
 			tex->dim == Latte::E_DIM::DIM_2D_ARRAY_MSAA )
@@ -108,6 +113,45 @@ Latte::E_GX2SURFFMT LatteTexture_ReconstructGX2Format(const Latte::LATTE_SQ_TEX_
 	return gx2Format;
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+extern sint32 s_ps5NewFirstLevel; // LatteTexture.cpp
+
+// PS5: the largest level that a texture without a base level can be read at, or 0 when it can be read at its base level
+static sint32 ps5FirstUsedLevel(LatteDecompilerShader* shader, sint32 textureIndex, const _LatteRegisterSetTextureUnit& texRegister)
+{
+	const uint32 sampler = shader->textureUnitSamplerAssignment[textureIndex];
+	const sint32 lastLevel = static_cast<sint32>(texRegister.word5.get_LAST_LEVEL());
+	if (sampler == LATTE_DECOMPILER_SAMPLER_NONE || lastLevel == 0 || Latte::IsMSAA(texRegister.word0.get_DIM()))
+		return 0;
+	const auto& words = LatteGPUState.contextNew.SQ_TEX_SAMPLER[sampler + LatteDecompiler_getTextureSamplerBaseIndex(shader->shaderType)];
+	if (words.WORD0.get_MIP_FILTER() == Latte::LATTE_SQ_TEX_SAMPLER_WORD0_0::E_Z_FILTER::NONE)
+		return 0;
+	return std::min<sint32>(words.WORD1.get_MIN_LOD() / 64, lastLevel);
+}
+
+// PS5: true when a larger level than the ones that were loaded can be used now
+static bool ps5LevelsArrived(LatteTexture* texture, sint32 firstLevel)
+{
+	const uint32 frame = LatteGPUState.frameCounter;
+	if (firstLevel >= texture->ps5FirstLevel)
+	{
+		// levels that nothing has used for a while are no longer the texture's
+		if (firstLevel == texture->ps5FirstLevel)
+			texture->ps5FirstLevelFrame = frame;
+		else if (frame - texture->ps5FirstLevelFrame > 1)
+		{
+			texture->ps5FirstLevel = firstLevel;
+			texture->ps5FirstLevelFrame = frame;
+			return true; // what is watched and hashed changes with it
+		}
+		return false;
+	}
+	texture->ps5FirstLevel = firstLevel;
+	texture->ps5FirstLevelFrame = frame;
+	return true;
+}
+#endif
+
 void LatteTexture_updateTexturesForStage(LatteDecompilerShader* shaderContext, uint32 glBackendBaseTexUnit, _LatteRegisterSetTextureUnit* texRegBase)
 {
 	for (sint32 z = 0; z < shaderContext->textureUnitListCount; z++)
@@ -117,9 +161,19 @@ void LatteTexture_updateTexturesForStage(LatteDecompilerShader* shaderContext, u
 
 		// get physical address of texture data
 		MPTR physAddr = (texRegister.word2.get_BASE_ADDRESS() << 8);
+		MPTR physMipAddr = (texRegister.word3.get_MIP_ADDRESS() << 8);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: no base address (a macro-tiled texture still has its swizzle there) doesn't mean no texture: the levels that
+		// the sampler is held to are at the mip address
+		const sint32 firstLevel = physAddr < 0x800 ? ps5FirstUsedLevel(shaderContext, textureIndex, texRegister) : 0;
+		if (firstLevel != 0)
+			physAddr |= LatteTexture_ps5BaselessAddress(physMipAddr);
+		if (physAddr < 0x800)
+			continue; // invalid data
+#else
 		if (physAddr == MPTR_NULL)
 			continue; // invalid data
-		MPTR physMipAddr = (texRegister.word3.get_MIP_ADDRESS() << 8);
+#endif
 
 		// word0
 		const auto word0 = texRegister.word0;
@@ -179,6 +233,9 @@ void LatteTexture_updateTexturesForStage(LatteDecompilerShader* shaderContext, u
 		}
 
 		bool isDepthSampler = shaderContext->textureUsesDepthCompare[textureIndex];
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		s_ps5NewFirstLevel = std::max(firstLevel, 1);
+#endif
 		// look for already existing texture
 		LatteTextureView* textureView;
 		if (!isDepthSampler)
@@ -242,6 +299,10 @@ void LatteTexture_updateTexturesForStage(LatteDecompilerShader* shaderContext, u
 			swizzleChanged = true;
 			cemu_assert_debug(physMipAddr != MPTR_NULL);
 		}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (firstLevel != 0 && ps5LevelsArrived(textureView->baseTexture, firstLevel))
+			swizzleChanged = true;
+#endif
 		// check for changes
 		if (LatteTC_HasTextureChanged(textureView->baseTexture) || swizzleChanged)
 		{

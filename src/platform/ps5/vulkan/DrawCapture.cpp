@@ -921,7 +921,11 @@ std::string CemuPS5DrawCapture::TexturesJson(LatteDecompilerShader* shader, int 
 			s.compareEnable, static_cast<int>(s.compareOp), Num(s.minLod), Num(s.maxLod), static_cast<int>(s.borderColor)));
 		if (s.borderColor == VK_BORDER_COLOR_FLOAT_CUSTOM_EXT)
 			json.Raw("borderColor", fmt::format("[{},{},{},{}]", Num(used->borderColor[0]), Num(used->borderColor[1]), Num(used->borderColor[2]), Num(used->borderColor[3])));
-		if (contents)
+		if (texture->ps5FirstLevel != 0)
+			json.Int("firstLevel", texture->ps5FirstLevel); // the game has no data for the levels before it (LatteTexture_ps5BaselessAddress)
+		// the game's own textures are read once each, so also those of the draws that miss every point, for as long as
+		// half of the time and of the file are left for the others
+		if (contents || (!texture->isUpdatedOnGPU && Seconds() < kSecondsLimit / 2 && m_blobBytes < kFileLimit / 2))
 		{
 			std::string note;
 			const int id = StoreTexture(texture, view->firstMip, view->numMip, view->firstSlice, view->numSlice, flat, note);

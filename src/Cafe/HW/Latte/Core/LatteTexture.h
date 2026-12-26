@@ -157,6 +157,20 @@ public:
 	// whether the game went on drawing into it after that
 	uint32 ps5ReadbackStartedAt{ 0 };
 	bool ps5ReadbackTooEarly{ false };
+	// PS5: the first level that has data. 0, but for a texture without a base level (LatteTexture_ps5BaselessAddress)
+	sint32 ps5FirstLevel{ 0 };
+	uint32 ps5FirstLevelFrame{ 0 }; // the last frame that used it
+	// PS5: values of the texture's data as they were before it was loaded, from all its levels (LatteTC_ps5Watch)
+	struct Ps5Watched
+	{
+		MPTR addr;
+		uint64 value;
+	};
+	std::vector<Ps5Watched> ps5Watched;
+	uint32 ps5WatchNext{ 0 };
+	uint32 ps5WatchReloads{ 0 };
+	uint32 ps5WatchFrame{ 0 }; // not looked at before this frame
+	bool ps5WatchAll{ false };
 #endif
 	// invalidation
 	bool forceInvalidate{};
@@ -355,6 +369,19 @@ void LatteTexture_RegisterTextureMemoryOccupancy(LatteTexture* texture);
 void LatteTexture_UnregisterTextureMemoryOccupancy(LatteTexture* texture);
 
 void LatteTexture_Invalidate(uint32 physAddr, uint32 size);
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: a texture whose base level isn't in memory. A game that streams its textures gives such a one no base address, only
+// the mip chain's, and has the sampler keep to the levels that are there. Its place in the cache is then an address made
+// from the mip chain's, in a range where the Wii U has no memory: it is never read
+constexpr MPTR kPs5BaselessBegin = 0x50000000, kPs5BaselessMem1 = 0x90000000, kPs5BaselessEnd = 0x92000000;
+inline bool LatteTexture_ps5IsBaseless(MPTR physAddr)
+{
+	return physAddr >= kPs5BaselessBegin && physAddr < kPs5BaselessEnd;
+}
+MPTR LatteTexture_ps5BaselessAddress(MPTR physMipAddr); // MPTR_NULL when the mip chain is in neither MEM2 nor MEM1
+void LatteTC_ps5Watch(LatteTexture* texture);
+#endif
 
 void LatteTexture_DeleteTextureRelations(LatteTexture* texture);
 void LatteTexture_DeleteDataOverlapTracking(LatteTexture* texture);

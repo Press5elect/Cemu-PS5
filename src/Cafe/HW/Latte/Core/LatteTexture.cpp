@@ -179,6 +179,24 @@ void LatteTexture_Invalidate(uint32 physAddr, uint32 size)
 	uint32 invalidationVal = LatteGPUState.frameCounter - 1;
 	for (LatteTexture* texture : textures)
 		texture->lastDataUpdateFrameCounter = invalidationVal;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the mip chain has an address of its own, and the game tells about new data there with that one
+	if (size == 0 || physAddr + size < physAddr)
+		return;
+	loopItrMemOccupancyBuckets(physAddr, physAddr + size)
+	{
+		for (auto& entry : list_texMemOccupancyBucket[bucketIndex])
+		{
+			if (entry.addrStart >= physAddr + size || entry.addrEnd <= physAddr)
+				continue;
+			LatteTexture* texture = entry.sliceMipInfo->texture;
+			if (texture->ps5Watched.empty())
+				continue;
+			texture->lastDataUpdateFrameCounter = invalidationVal;
+			texture->ps5WatchAll = true;
+		}
+	}
+#endif
 }
 
 // calculate the actually accessed data range
@@ -1252,6 +1270,20 @@ bool LatteTexture_ShouldEnableReadback(MPTR physAddress, Latte::E_GX2SURFFMT for
 	return false;
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+sint32 s_ps5NewFirstLevel = 1; // PS5: the first level of the texture without a base level that is being made
+
+MPTR LatteTexture_ps5BaselessAddress(MPTR physMipAddr)
+{
+	physMipAddr &= ~0x7FF; // a macro-tiled chain's swizzle, and what the base address of one can't have
+	if (mmuRange_MEM2.containsAddress(physMipAddr))
+		return kPs5BaselessBegin + (physMipAddr - mmuRange_MEM2.getBase());
+	if (mmuRange_MEM1.containsAddress(physMipAddr))
+		return kPs5BaselessMem1 + (physMipAddr - mmuRange_MEM1.getBase());
+	return MPTR_NULL;
+}
+#endif
+
 LatteTexture::LatteTexture(Latte::E_DIM dim, MPTR physAddress, MPTR physMipAddress, Latte::E_GX2SURFFMT format, uint32 width, uint32 height, uint32 depth, uint32 pitch, uint32 mipLevels, uint32 swizzle,
 	Latte::E_HWTILEMODE tileMode, bool isDepth)
 {
@@ -1344,6 +1376,13 @@ LatteTexture::LatteTexture(Latte::E_DIM dim, MPTR physAddress, MPTR physMipAddre
 		}
 	}
 	this->enableReadback = LatteTexture_ShouldEnableReadback(physAddress, format, tileMode, width, height, depth, mipLevels, isDepth);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (LatteTexture_ps5IsBaseless(physAddress))
+	{
+		this->enableReadback = false;
+		this->ps5FirstLevel = s_ps5NewFirstLevel;
+	}
+#endif
 
 	// calculate number of potential mip levels (from effective size)
 	sint32 effectiveWidth = width;

@@ -570,6 +570,18 @@ void decodeBC5Block_SNORM(uint8* blockStorage, float* rgOutput) // todo - can me
 	}
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+static bool tex_ps5Baseless(const LatteTexture* tex)
+{
+	return tex->ps5FirstLevel != 0;
+}
+#else
+static bool tex_ps5Baseless(const LatteTexture* tex)
+{
+	return false;
+}
+#endif
+
 void LatteTextureLoader_loadTextureDataIntoSlice(LatteTexture* hostTexture, sint32 width, sint32 height, sint32 depth, sint32 mipLevels, void* pixelData, sint32 sliceIndex, sint32 mipIndex, uint32 compressedImageSize)
 {
 	if (mipIndex == 0)
@@ -673,12 +685,21 @@ void LatteTextureLoader_UpdateTextureSliceData(LatteTexture* tex, uint32 sliceIn
 
 	// update texture data offsets and hashes
 	// this has to be done before the texture data is decoded & uploaded to prevent a race condition where updates during upload are missed
-	if (mipIndex == 0 || (tex->texDataPtrLow == 0 && tex->texDataPtrHigh == 0))
+	if (mipIndex == 0 || (tex->texDataPtrLow == 0 && tex->texDataPtrHigh == 0 && !tex_ps5Baseless(tex)))
 	{
 		tex->texDataPtrLow = physImagePtr + textureLoader.minOffsetOutdated; // always zero
 		tex->texDataPtrHigh = physImagePtr + textureLoader.maxOffsetOutdated; // currently set to surface size
 		LatteTC_ResetTextureChangeTracker(tex, true);
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: without a base level, the first one that is there stands for it
+	if (tex->ps5FirstLevel != 0 && static_cast<sint32>(mipIndex) == tex->ps5FirstLevel)
+	{
+		tex->texDataPtrLow = tex->GetSliceMipArrayEntry(0, mipIndex)->addrStart;
+		tex->texDataPtrHigh = tex->texDataPtrLow + textureLoader.maxOffsetOutdated;
+		LatteTC_ResetTextureChangeTracker(tex, true);
+	}
+#endif
 	// load slice
 	//debug_printf("[Load Slice] Addr: %08x MIP: %02d Slice: %02d Res %04x/%04x Texel Res %04x/%04x Fmt %04x Tm %d\n", textureLoader.physAddress, mipIndex, sliceIndex, textureLoader.width, textureLoader.height, textureLoader.texelCountX, textureLoader.texelCountY, (int)format, tileMode);
 	LatteTextureLoader_loadTextureDataIntoSlice(tex, textureLoader.width, textureLoader.height, depth, mipLevels, pixelData, sliceIndex, mipIndex, imageSize);

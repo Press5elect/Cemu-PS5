@@ -18,6 +18,26 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-26 — Textures of a game that streams them
+
+A game's characters changed color from picture to picture, in red, green, yellow and white. A capture of one frame shows
+why: in all 327 uses of a texture whose sampler is kept away from the base level (`minLod` 1 or 2), the draw had the texture
+of the draw before it, while 823 of the 2,275 other uses changed it. Such a texture has no base address: its
+largest level is not in memory yet, and only the mip chain has an address. Cemu took the missing address for no texture at all.
+
+- `LatteTexture_updateTexturesForStage` takes the address of the mip chain then, and the texture gets a place in the cache
+  where the Wii U has no memory (`LatteTexture_ps5BaselessAddress`). The levels the sampler can't reach are never read.
+- The check for changed data covered the base level alone. A smaller level that was still being filled when the texture was
+  loaded stayed so. Values from every level are compared now, four per texture and picture, and all of them after a
+  `GX2Invalidate` of the mip chain's memory, which was not heeded either. Memory that goes on changing is looked at less often.
+- The capture also shows noise on one surface whose textures it does not hold. The second point fits it, but is not proven.
+  A capture now holds the game's own textures of all draws.
+- Test: `levels=1` in the graphics test program. The build before draws the old texture and the old levels, this one the right ones.
+- The game's default profile kept it on one emulated processor at a time. With three, on the console: 9 to 46% of each in use
+  where one processor had been at 100%, no crash in 91 s. The three regions' profiles leave the choice to the setting now.
+
+Not run on the console yet.
+
 ## 2026-12-26 — Return to Library hung with build c025c7cc; the large game at 60 (console run)
 
 - **The large game at 3840x2160, CPU Profiler off, 366 s of play:** 57.93 pictures a second in the first 47 s, 58.82 in the minute after, then four full minutes at 59.94, 59.94, 59.94 and 59.92 (the pace is 59.94), with 1 to 4 late pictures each. The best

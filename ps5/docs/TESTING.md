@@ -163,6 +163,8 @@ are still the references (the `frame capture` step of `run-host-tests.sh`).
 
 `volume=1` copies five colors with `GX2CopySurface` into four slices of a 3D texture and into a 1D texture, neither used before,
 and draws them side by side; `run-gfx-test.py` checks the five.
+`levels=1` draws four textures whose levels come at different times, two of them without a base level; `run-gfx-test.py` checks
+their colors before, right after and well after the change.
 `strips=1` draws into one color buffer four times, clipped to all of it, nothing, two thirds and one third; `run-gfx-test.py` checks the three
 stripes, and that Cemu made no texture without a height.
 

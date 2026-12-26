@@ -217,6 +217,76 @@ uint32 LatteTexture_CalculateTextureDataHash(LatteTexture* hostTexture)
 
 uint64 _botwLargeTexHax = 0;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: the hash covers the base level only, and 37 places of a compressed one. A smaller level that was still being filled
+// when the texture was loaded therefore stayed as it was then. A few values of every level are kept from before the load, and
+// four of them are compared in each frame that uses the texture (all of them once the game says that the memory changed)
+void LatteTC_ps5Watch(LatteTexture* texture)
+{
+	texture->ps5Watched.clear();
+	texture->ps5WatchNext = 0;
+	texture->ps5WatchAll = false;
+	// its data is the CPU's alone, and the hash above has reasons of its own to look at few places
+	if (texture->isUpdatedOnGPU || texture->isDepth || (texture->mipLevels <= 1 && !texture->IsCompressedFormat()) || texture->width == 1280 ||
+		texture->format == Latte::E_GX2SURFFMT::R11_G11_B10_FLOAT || texture->overwriteInfo.hasResolutionOverwrite || texture->overwriteInfo.hasFormatOverwrite)
+		return;
+	uint32 count = 64;
+	for (sint32 level = texture->ps5FirstLevel; level < std::min(texture->mipLevels, texture->maxPossibleMipLevels); ++level, count = std::max<uint32>(count / 2, 2))
+	{
+		const sint32 slices = texture->Is3DTexture() ? std::max(1, texture->depth >> level) : texture->depth;
+		for (uint32 i = 0; i < count; ++i)
+		{
+			const LatteTextureSliceMipInfo* info = texture->GetSliceMipArrayEntry(static_cast<sint32>(i * 7) % slices, level);
+			// the range that the loader reads: what comes after a small level can be another thing's
+			const uint32 size = (info->estDataAddrEnd - info->estDataAddrStart) & ~7u;
+			if (size < 8)
+				continue;
+			const MPTR addr = (info->estDataAddrStart + static_cast<uint32>((static_cast<uint64>(size) * (2 * i + 1) / (2 * count)))) & ~7u;
+			texture->ps5Watched.push_back({addr, *reinterpret_cast<const uint64*>(memory_getPointerFromPhysicalOffset(addr))});
+		}
+	}
+	// a step through them that takes from every level early
+	const size_t n = texture->ps5Watched.size();
+	if (n > 8)
+	{
+		std::vector<LatteTexture::Ps5Watched> mixed;
+		mixed.reserve(n);
+		for (size_t start = 0; start < 8; ++start)
+			for (size_t i = start; i < n; i += 8)
+				mixed.push_back(texture->ps5Watched[i]);
+		texture->ps5Watched = std::move(mixed);
+	}
+}
+
+static bool ps5WatchedChanged(LatteTexture* texture)
+{
+	const uint32 n = static_cast<uint32>(texture->ps5Watched.size());
+	if (n == 0 || texture->isUpdatedOnGPU)
+		return false;
+	uint32 look = 4;
+	if (texture->ps5WatchAll)
+	{
+		look = n;
+		texture->ps5WatchAll = false;
+	}
+	else if (static_cast<sint32>(LatteGPUState.frameCounter - texture->ps5WatchFrame) < 0)
+		return false;
+	uint64 differs = 0;
+	for (uint32 i = 0; i < look; ++i)
+	{
+		const auto& w = texture->ps5Watched[texture->ps5WatchNext];
+		differs |= w.value ^ *reinterpret_cast<const uint64*>(memory_getPointerFromPhysicalOffset(w.addr));
+		texture->ps5WatchNext = texture->ps5WatchNext + 1 == n ? 0 : texture->ps5WatchNext + 1;
+	}
+	if (differs == 0)
+		return false;
+	// memory that goes on changing (a level the game has given up, and uses for other things) is looked at less and less
+	texture->ps5WatchReloads = std::min<uint32>(texture->ps5WatchReloads + 1, 8);
+	texture->ps5WatchFrame = LatteGPUState.frameCounter + (1u << texture->ps5WatchReloads);
+	return true;
+}
+#endif
+
 bool LatteTC_HasTextureChanged(LatteTexture* hostTexture, bool force)
 {
 	if (hostTexture->forceInvalidate)
@@ -254,6 +324,10 @@ bool LatteTC_HasTextureChanged(LatteTexture* hostTexture, bool force)
 		_botwLargeTexHax = 0;
 		return true;
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (!force && ps5WatchedChanged(hostTexture))
+		return true;
+#endif
 	return false;
 }
 

@@ -56,6 +56,8 @@
 // how many pictures they all had it and how long GX2DrawDone took.
 // "strips=1" (with any scene) covers a 320x192 colour buffer four times, clipped to all of it, none of it, its upper
 // two thirds and its upper third, and draws it at the top left (scene_strips below; run-gfx-test.py).
+// "levels=1" (with any scene) draws four textures whose levels come at different times, as in a game that streams them
+// (levels_* below; run-gfx-test.py).
 // The shaders are written in the GPU's own code (latte_asm.h): homebrew has no shader compiler.
 // This program is a test tool: it is never part of a release.
 
@@ -1356,9 +1358,92 @@ static void volume_draw(void)
 	GX2SetPixelTexture(&s_texture, 0);
 }
 
+// ---------------------------------------------------------------- textures that are streamed ("levels=1")
+// Each 128x128 and BC1, drawn at its own size, with the sampler kept to the levels that are there:
+//   0  no base level and no address for one, level 1 green: green, not what was bound before (red)
+//   1  no base level, level 1 not there yet (red), level 2 blue: blue; from frame 12 on level 1 is there, in white: white
+//   2  all levels blue; at frame 12 the smaller ones turn yellow, and GX2Invalidate says so with their address: yellow
+//   3  the same, but nothing tells the GPU: yellow all the same, a few pictures later
+
+#define LEVELS_TEXTURES 4
+static GX2Texture s_levels[LEVELS_TEXTURES], s_levelsRed;
+static GX2Sampler s_levelsFrom[3];
+
+static void one_color(uint8_t* p, uint32_t size, uint16_t color)
+{
+	const uint8_t block[8] = {(uint8_t)color, (uint8_t)(color >> 8), 0, 0, 0, 0, 0, 0};
+	for (uint32_t i = 0; i + 8 <= size; i += 8)
+		memcpy(p + i, block, 8);
+}
+
+static void level_fill(GX2Texture* t, uint32_t level, uint16_t color)
+{
+	const GX2Surface* sf = &t->surface;
+	if (level == 0)
+	{
+		one_color((uint8_t*)sf->image, sf->imageSize, color);
+		DCFlushRange(sf->image, sf->imageSize);
+		return;
+	}
+	const uint32_t from = level == 1 ? 0 : sf->mipLevelOffset[level - 1], to = level + 1 == sf->mipLevels ? sf->mipmapSize : sf->mipLevelOffset[level];
+	one_color((uint8_t*)sf->mipmaps + from, to - from, color);
+	DCFlushRange((uint8_t*)sf->mipmaps + from, to - from);
+}
+
+static void levels_make(void)
+{
+	static const uint16_t first[LEVELS_TEXTURES][3] = {{0xF800, 0x07E0, 0x07E0}, {0xF800, 0xF800, 0x001F}, {0x001F, 0x001F, 0x001F}, {0x001F, 0x001F, 0x001F}};
+	for (int i = 0; i <= LEVELS_TEXTURES; ++i)
+	{
+		GX2Texture* t = i < LEVELS_TEXTURES ? &s_levels[i] : &s_levelsRed;
+		texture_surface(t, GX2_SURFACE_DIM_TEXTURE_2D, 128, 1, 6, GX2_SURFACE_FORMAT_UNORM_BC1);
+		for (uint32_t level = 0; level < 6; ++level)
+			level_fill(t, level, i < LEVELS_TEXTURES ? first[i][level < 2 ? level : 2] : 0xF800);
+		GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, t->surface.image, t->surface.imageSize);
+		GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, t->surface.mipmaps, t->surface.mipmapSize);
+	}
+	s_levels[0].surface.image = s_levels[1].surface.image = NULL;
+	for (int i = 0; i < 3; ++i)
+	{
+		GX2InitSampler(&s_levelsFrom[i], GX2_TEX_CLAMP_MODE_WRAP, GX2_TEX_XY_FILTER_MODE_LINEAR);
+		GX2InitSamplerZMFilter(&s_levelsFrom[i], GX2_TEX_Z_FILTER_MODE_POINT, GX2_TEX_MIP_FILTER_MODE_LINEAR);
+		GX2InitSamplerLOD(&s_levelsFrom[i], (float)i, 13.f, 0.f);
+	}
+}
+
+static void levels_draw(const Program* sp, uint32_t frame)
+{
+	static const float whole[4] = {1.f, 1.f, 0.f, 0.f}, white[4] = {1.f, 1.f, 1.f, 1.f};
+	if (frame == 12)
+	{
+		GX2DrawDone();
+		level_fill(&s_levels[1], 1, 0xFFFF);
+		for (uint32_t level = 1; level < 6; ++level)
+		{
+			level_fill(&s_levels[2], level, 0xFFE0);
+			level_fill(&s_levels[3], level, 0xFFE0);
+		}
+		GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, s_levels[2].surface.mipmaps, s_levels[2].surface.mipmapSize);
+	}
+	blend(FALSE);
+	use_program(sp);
+	GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quad);
+	for (uint32_t i = 0; i < LEVELS_TEXTURES; ++i)
+	{
+		GX2SetPixelTexture(&s_levelsRed, 0);
+		GX2SetPixelSampler(&s_levelsFrom[1], 0);
+		sprite(16.f + 144.f * i, 160.f, 128.f, 32.f, white, whole);
+		GX2SetPixelTexture(&s_levels[i], 0);
+		GX2SetPixelSampler(&s_levelsFrom[i == 1 && frame < 12 ? 2 : 1], 0);
+		sprite(16.f + 144.f * i, 16.f, 128.f, 128.f, white, whole);
+	}
+	GX2SetPixelTexture(&s_texture, 0);
+	GX2SetPixelSampler(&s_sampler, 0);
+}
+
 int main(int argc, char** argv)
 {
-	int threeD = 0, capture = 0, defaults = 0, depthScene = 0, loop = 0, target = 0, copy = 0, drc = 0, readback = 0, query = 0, touch = 0, readRate = 0, relaunch = 0, volume = 0, passes = 0, leaves = 0, strips = 0;
+	int threeD = 0, capture = 0, defaults = 0, depthScene = 0, loop = 0, target = 0, copy = 0, drc = 0, readback = 0, query = 0, touch = 0, readRate = 0, relaunch = 0, volume = 0, passes = 0, leaves = 0, strips = 0, levels = 0;
 	uint32_t frames = 180, draws = 0;
 	for (int i = 1; i < argc; i++)
 	{
@@ -1382,6 +1467,8 @@ int main(int argc, char** argv)
 			leaves = atoi(argv[i] + 5);
 		else if (strcmp(argv[i], "strips=1") == 0)
 			strips = 1;
+		else if (strcmp(argv[i], "levels=1") == 0)
+			levels = 1;
 		else if (strcmp(argv[i], "volume=1") == 0)
 			volume = 1;
 		else if (strncmp(argv[i], "draws=", 6) == 0)
@@ -1499,6 +1586,8 @@ int main(int argc, char** argv)
 		make_defaults_scene(&sprites);
 	if (depthScene)
 		make_depth_scene(&sprites, &depth);
+	if (levels)
+		levels_make();
 	if (draws)
 		make_draws_scene(&sprites, draws);
 	GX2Surface linear;
@@ -1567,6 +1656,8 @@ int main(int argc, char** argv)
 			read_target(&sprites, &colour, target == 4 ? 1 : target);
 		if (volume && frame >= 2)
 			volume_draw();
+		if (levels)
+			levels_draw(&sprites, frame);
 		if (passes)
 			scene_passes(&sprites, &depth, passes);
 		if (strips)

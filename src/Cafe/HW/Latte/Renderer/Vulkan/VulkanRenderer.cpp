@@ -4199,6 +4199,17 @@ void VulkanRenderer::texture_loadSlice(LatteTexture* hostTexture, sint32 width, 
 	barrierSubresourceRange.baseArrayLayer = is3DTexture ? 0 : sliceIndex;
 	barrierSubresourceRange.layerCount = 1;
 	barrier_image<ANY_TRANSFER | IMAGE_READ | IMAGE_WRITE | HOST_WRITE, ANY_TRANSFER>(vkTexture, barrierSubresourceRange, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the levels that such a texture doesn't have are never loaded and never read, but they are in its view
+	for (sint32 level = 0; level < std::min(hostTexture->ps5FirstLevel, mipIndex); ++level)
+	{
+		VkImageSubresourceLayers absent = barrierSubresourceRange;
+		absent.mipLevel = level;
+		VkImageSubresource part{absent.aspectMask, absent.mipLevel, absent.baseArrayLayer};
+		if (vkTexture->GetImageLayout(part) == VK_IMAGE_LAYOUT_UNDEFINED)
+			barrier_image<ANY_TRANSFER, ANY_TRANSFER | IMAGE_READ>(vkTexture, absent, vkTexture->GetDefaultLayout());
+	}
+#endif
 
 	VkBufferImageCopy imageRegion[2]{};
 	sint32 imageRegionCount = 0;
