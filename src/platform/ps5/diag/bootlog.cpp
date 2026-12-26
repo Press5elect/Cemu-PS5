@@ -24,6 +24,7 @@
 
 #include <fcntl.h>
 #include <pthread.h>
+#include <sched.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -148,11 +149,83 @@ namespace
 	char s_lastWhen[96] = ""; // which session that was: its date and build, from the start of its log
 	bool s_lastEndSaid = false;
 
+	// The lines on their way to klog. sceKernelDebugOutText returns when the text is out, 43 microseconds a character (measured
+	// over 100,000 lines): 5 ms for a usual line. So a thread of the log's own calls it, and while a game runs nobody does.
+	constexpr size_t kKlog = size_t(64) << 10;
+	char s_klog[2][kKlog];
+	int s_klogFilling = 0;
+	size_t s_klogFilled = 0;
+	unsigned s_klogLost = 0;
+	pthread_mutex_t s_klogLock = PTHREAD_MUTEX_INITIALIZER;
+	pthread_cond_t s_klogWake = PTHREAD_COND_INITIALIZER;
+	bool s_klogRuns = false;
+	std::atomic<bool> s_klogOn{true}, s_klogAlways{false};
+
 	double Now()
 	{
 		struct timespec ts;
 		clock_gettime(CLOCK_MONOTONIC, &ts);
 		return static_cast<double>(ts.tv_sec) + static_cast<double>(ts.tv_nsec) / 1e9;
+	}
+
+	void* KlogMain(void*)
+	{
+#if defined(__PROSPERO__)
+		int policy = 0;
+		sched_param param{};
+		if (pthread_getschedparam(pthread_self(), &policy, &param) == 0)
+		{
+			param.sched_priority = 730; // behind everything that has a deadline (cpu/ThreadLayout.cpp)
+			(void)pthread_setschedparam(pthread_self(), policy, &param);
+		}
+#endif
+		for (;;)
+		{
+			pthread_mutex_lock(&s_klogLock);
+			while (s_klogFilled == 0)
+				(void)pthread_cond_wait(&s_klogWake, &s_klogLock);
+			char* line = s_klog[s_klogFilling];
+			char* const end = line + s_klogFilled;
+			const unsigned lost = s_klogLost;
+			s_klogFilling ^= 1;
+			s_klogFilled = 0;
+			s_klogLost = 0;
+			pthread_mutex_unlock(&s_klogLock);
+			while (line < end) // each with its own '\0'
+			{
+				(void)sceKernelDebugOutText(0, line);
+				line += std::strlen(line) + 1;
+			}
+			if (lost > 0)
+			{
+				char note[96];
+				std::snprintf(note, sizeof(note), "[Cemu] klog: %u lines are only in cemu-boot.log\n", lost);
+				(void)sceKernelDebugOutText(0, note);
+			}
+		}
+		return nullptr;
+	}
+
+	// One line, with its '\n' and '\0', for klog
+	void QueueKlog(const char* line, size_t n)
+	{
+		pthread_mutex_lock(&s_klogLock);
+		if (!s_klogRuns)
+		{
+			pthread_t thread;
+			s_klogRuns = pthread_create(&thread, nullptr, &KlogMain, nullptr) == 0;
+			if (s_klogRuns)
+				(void)pthread_detach(thread);
+		}
+		if (s_klogRuns && s_klogFilled + n + 1 <= kKlog)
+		{
+			std::memcpy(s_klog[s_klogFilling] + s_klogFilled, line, n + 1);
+			s_klogFilled += n + 1;
+			pthread_cond_signal(&s_klogWake);
+		}
+		else
+			s_klogLost++;
+		pthread_mutex_unlock(&s_klogLock);
 	}
 
 	void Write(const char* data, size_t n)
@@ -385,11 +458,30 @@ namespace ps5::bootlog
 
 		char line[1100];
 		int length = std::snprintf(line, sizeof(line), "[Cemu] %s\n", text);
-		if (length > 0)
-			(void)sceKernelDebugOutText(0, line);
+		if (length > 0 && s_direct.load())
+			(void)sceKernelDebugOutText(0, line); // after a crash there may be no thread left to do it
+		else if (length > 0 && (s_klogOn.load() || s_klogAlways.load()))
+			QueueKlog(line, std::min<size_t>(static_cast<size_t>(length), sizeof(line) - 1));
 		length = std::snprintf(line, sizeof(line), "[%8.3f] %s\n", Uptime(), text);
 		if (length > 0)
 			Write(line, std::min<size_t>(static_cast<size_t>(length), sizeof(line) - 1));
+	}
+
+	void KlogInGames()
+	{
+		s_klogAlways.store(true);
+	}
+
+	void GameRuns(bool runs)
+	{
+		if (s_klogAlways.load() || s_klogOn.load() == !runs)
+			return;
+		s_klogOn.store(!runs);
+		if (runs)
+		{
+			static constexpr char kNote[] = "[Cemu] klog: a game runs, its lines are only in cemu-boot.log\n";
+			QueueKlog(kNote, sizeof(kNote) - 1);
+		}
 	}
 
 	// After the file of this session is made (the last one's end is read as it is put aside)

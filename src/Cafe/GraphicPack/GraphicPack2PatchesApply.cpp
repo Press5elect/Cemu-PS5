@@ -543,6 +543,27 @@ bool _resolverPass(PatchContext_t& patchContext, std::vector<UnresolvedPatches_t
 	return numResolvedEntries;
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: a patch that writes a call (bl, bla) right in front of a function's return (blr). The call puts the address
+// after itself, which is that blr, into LR: once the called code is back, the blr jumps to itself for ever, on a
+// Wii U as well. Such a call can only be meant as a jump: the called code then returns to the function's own caller.
+// Only words the patch itself wrote are changed, and undoPatch puts the original ones back.
+static void _makeCallsBeforeReturnJumps(const std::string& groupName, PatchEntryInstruction& patch)
+{
+	const uint32 addr = patch.getRelocatedAddr();
+	for (uint32 offset = 0; addr != 0 && offset + 4 <= patch.getSize(); offset += 4)
+	{
+		const uint32 at = addr + offset;
+		const uint32 opcode = memory_readU32(at);
+		if ((opcode & 0xFC000001) != 0x48000001 || memory_readU32(at + 4) != 0x4E800020)
+			continue;
+		memory_writeU32(at, opcode & ~1u);
+		PPCRecompiler_invalidateRange(at, at + 4);
+		cemuLog_log(LogType::Force, "Patch group '{}': the call at {:08x} is right before a return, which would never end; it is made a jump", groupName, at);
+	}
+}
+#endif
+
 void GraphicPack2::ApplyPatchGroups(std::vector<PatchGroup*>& groups, const RPLModule* rpl)
 {
 	// init context information
@@ -645,6 +666,13 @@ void GraphicPack2::ApplyPatchGroups(std::vector<PatchGroup*>& groups, const RPLM
 				continue;
 			patchInstruction->applyPatch();
 		}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		for (auto& patch : patchGroup->list_patches) // once all of the group's words are written
+		{
+			if (auto* patchInstruction = dynamic_cast<PatchEntryInstruction*>(patch))
+				_makeCallsBeforeReturnJumps(patchGroup->name, *patchInstruction);
+		}
+#endif
 		
 		for (const auto& [name, type] : patchGroup->list_callbacks)
 		{

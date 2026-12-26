@@ -320,6 +320,8 @@ int main(int, char**)
 	const ps5::frontend::TestRequest request = ps5::frontend::TakeTestRequest(s_titleFolder);
 	// A run the harness asked for streams its log to the file from here on, so a hang or a kill
 	// still leaves it (the harness deleted the previous one before the launch).
+	if (request.present)
+		ps5::bootlog::KlogInGames();
 	if (request.present && !ps5::bootlog::Stream("asked by the test harness"))
 		std::fprintf(stderr, "boot log: could not be written to %s\n", s_titleFolder);
 

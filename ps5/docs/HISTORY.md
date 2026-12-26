@@ -18,6 +18,29 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-26 — The 60 FPS patch that froze its game, and slow first minutes (PC-tested; not run on the console yet)
+
+- **The freeze:** the console run of build 645d62da froze in the same game with the same community patch, 46 s after Play. The stuck core's report shows IP and LR at one address, whose instruction is `blr`. The patch writes `bla` over the instruction right
+  before that return, in a function that does not keep its return address: the call puts the `blr`'s own address into LR, and the `blr` then jumps to itself for ever, on a Wii U as well. It happens when the game takes that branch of the function. The
+  entry below took it for a loop that waits for another thread; that was wrong for this game, and its fixes could not help here.
+- **The fix (`GraphicPack2PatchesApply.cpp`):** once a patch group is written, a `bl` or `bla` of the patch with a `blr` right after it is made a jump (`b`, `ba`). The called code then returns to the function's caller. The log names each one.
+- **Test:** `patched` in `loops`: a pack like it on the CPU test program. The build before runs into the time limit in both CPU modes, this one passes.
+- **The boot log held up the game:** each line went to klog from the thread that wrote it, and `sceKernelDebugOutText` returns only after about 43 microseconds a character (100,000 pairs of lines in the console's logs: 3 ms for 50 to 99 characters,
+  38 to 42 ms for 900). In the log of one start, 16.9 of the 35 s from Play to the first picture were that. klog now has a thread of its own, and gets no lines while a game runs, but for one that says so. The file has them all, as before. Test runs with
+  the launch arguments keep klog in the game.
+- **Functions are compiled before the game reaches them:** up to 41,862 functions waited for the recompiler in the first 30 s of a game on the console, and run in the interpreter until they have their code. The second and third recompiler
+  threads now also take the functions of all loaded modules (where a `bl` leads to, and addresses in the data and in `lis` pairs), whenever nothing the game reached is waiting. Ones over 32 KiB are left out: one took 9.5 s, which leaving the game would have waited for.
+  Measured on the PC with a 37 MB executable, up to the same point: the game asked for 10,822 functions before, 875 with it, once all are compiled (30.2 s of work on two threads). No picture rate is claimed: that needs a console run.
+
+## 2026-12-26 — Console run of build 01f1ed54: the crash at the same scene is gone
+
+The log of the session before the one that froze (started 05:04 UTC, multi-core mode, 3840x2160, CPU Profiler off).
+
+- **The game that ended at the same scene (PS5_Mesa 0037):** the six logs of it kept here end 61 to 78 s after Play. This time it ran 386 s and was ended with Return to Library. It made the last shaders of the crashed run at 89 s and played on
+  for 298 s after them. No report of a crash in the log.
+- **The large game at 4K:** 669 s of play. The full minutes after the first: 57.88, 59.12, 58.53, 59.68, 59.67, 59.81, 59.81, 59.80, 59.79, 59.64 pictures a second, the pace 59.94. The last six have 3 to 16 late pictures a minute and no `slow:` line.
+  One Wii U core was 80 to 99% busy. Not the same walk as in earlier runs, and the profiler was on in the last one: no gain is counted from it.
+
 ## 2026-12-26 — A game that stopped for good, and took the way back to the library with it (PC-tested; not run on the console yet)
 
 The console test of build 01f1ed54: a game in Cemu's single-core mode, with its community 60 FPS patch, stopped after two minutes, and Return to Library never came back.

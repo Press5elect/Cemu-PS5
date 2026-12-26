@@ -165,6 +165,7 @@ void PPCRecompiler_allocateRange(uint32 startAddress, uint32 size);
 void PPCRecompiler_invalidateRange(uint32 startAddr, uint32 endAddr);
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void PPCRecompiler_ps5CompileAhead(); // PS5: once the title's modules are linked and its patches are in
 bool PPCRecompiler_ps5IsBusy(); // PS5: functions wait or are being compiled
 // PS5: the function that starts here is thrown away and from now on compiled with a look at the time slice at each jump
 // to an address in a register. False: that was done before.

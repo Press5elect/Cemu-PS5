@@ -11,7 +11,7 @@
 // exit, on a crash, or when asked (a write-out writes the whole log at once and the lines go on in
 // memory; only Stream sends the lines to the file as the session goes, from a thread of the log's own): the console's internal NVMe is not written to
 // during a normal run (write policy, ps5/docs/ARCHITECTURE.md 4.11 and 4.13). The previous run's log is
-// kept as cemu-boot.previous.log. Each line also goes to klog (sceKernelDebugOutText).
+// kept as cemu-boot.previous.log. Outside a game each line also goes to klog (sceKernelDebugOutText), from a thread of the log's own.
 #pragma once
 
 #include <cstddef>
@@ -25,8 +25,13 @@ namespace ps5::bootlog
 	// there from now on. Call before the log is first written out.
 	void SetTitleFolder(const char* titleFolder);
 
-	// One line, printf-style. Thread-safe; never waits for the file.
+	// One line, printf-style. Thread-safe; never waits for the file or for klog.
 	void Line(const char* format, ...) __attribute__((format(printf, 1, 2)));
+
+	// klog takes 5 ms for a usual line, so a game's lines don't go there: from its start (true) to its end (false).
+	void GameRuns(bool runs);
+	// For a run the test harness asked for: they do, it waits for them there.
+	void KlogInGames();
 
 	// How a session ended, from the last lines of its log: what the next session's log says of it.
 	void DescribeEnd(const char* tail, char* text, size_t room);

@@ -33,9 +33,22 @@ one() { # NAME EXPECTED-STATUS TEXT-IN-THE-LOG ARGS...
         done
         wait
     done
+    # a community patch that puts a call right in front of a function's return, as one that was released does
+    log="$work/jump-singlecore/log.txt $work/jump-singlecore.log"
+    at=$(cat $log | grep -aoP 'the patched function is at \K[0-9a-f]{8}' | head -1)
+    sum=$(cat $log | grep -aoP "Loaded module '.*' with checksum \K0x[0-9a-f]+" | head -1)
+    mkdir -p "$work/packs/call-before-return"
+    printf '[Definition]\ntitleIds = *\nname = Call before a return\npath = "Test/Call before a return"\nversion = 7\ndefault = true\n' \
+        > "$work/packs/call-before-return/rules.txt"
+    printf '[CallBeforeReturn]\nmoduleMatches = %s\nCodeCaveSize = 0x08\n_code = 0x00000000\n0x00000000 = lfs f1,4(r3)\n0x00000004 = blr\n0x%s = bla _code\n' \
+        "$sum" "$at" > "$work/packs/call-before-return/patches.txt"
+    for mode in singlecore multicore; do
+        one "patched-$mode" 0 "passed: " --mode "$mode" --args loops=patched --timeout 20 --graphic-pack-folder "$work/packs" &
+    done
+    wait
     one watch 0 "is compiled again, with a look at the time slice" --mode singlecore --args loops=return --stuck-watch --timeout 40 &
     one end 1 "taken out of the recompiled function" --mode singlecore --args loops=return --timeout 10 &
     one library 3 "the title.s end was given up" --mode singlecore --args loops=return --timeout 10 --hold-core-at 1000 &
     wait
 } | tee "$work/result.txt"
-[ "$(grep -c ': passed$' "$work/result.txt")" = 9 ]
+[ "$(grep -c ': passed$' "$work/result.txt")" = 11 ]

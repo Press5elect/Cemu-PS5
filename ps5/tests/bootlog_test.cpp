@@ -8,7 +8,8 @@
 // write-out writes them; the last run's log is kept as cemu-boot.previous.log once per session, not
 // replaced by this session's own earlier write-out; Stream sends the lines to the file from a thread of
 // the log's own, so a file whose writes take a second does not hold back the threads that log, and
-// StopStreaming keeps them in memory again; the crash reporter's descriptor takes each line at once.
+// StopStreaming keeps them in memory again; the crash reporter's descriptor takes each line at once; no
+// thread that logs waits for klog, and a game's lines are not sent there.
 #include "host_check.h"
 #include "diag/bootlog.h"
 
@@ -19,13 +20,25 @@
 #include <unistd.h>
 #include <vector>
 #include <fstream>
+#include <mutex>
 #include <sstream>
 #include <string>
 
-// libkernel's klog writer (ps5platform/klog.h): nothing on the PC
-extern "C" int sceKernelDebugOutText(int, const char*)
+// libkernel's klog writer (ps5platform/klog.h), at the console's speed: 43 microseconds a character
+static std::mutex s_klogLock;
+static std::string& s_klog = *new std::string; // the log's thread may still write as the test ends
+extern "C" int sceKernelDebugOutText(int, const char* text)
 {
+	const size_t n = std::string(text).size();
+	std::this_thread::sleep_for(std::chrono::microseconds(43 * n));
+	std::lock_guard lock(s_klogLock);
+	s_klog += text;
 	return 0;
+}
+static std::string Klog()
+{
+	std::lock_guard lock(s_klogLock);
+	return s_klog;
 }
 
 // The title's writes held back by the console: each takes this long (-Wl,--wrap=write)
@@ -76,9 +89,29 @@ int main(int argc, char** argv)
 	CHECK(Read(log) == "the last run's log\n", "nothing written before a write-out");
 	CHECK(!ps5::bootlog::WrittenOut() && !ps5::bootlog::Streaming(), "not written out, not streaming at the start");
 
+	{
+		const std::string wide(200, 'x');
+		const auto burst = [&wide](const char* what) { // as a game's start: hundreds of lines one after the other
+			const double began = Seconds();
+			for (int i = 0; i < 200; ++i)
+				ps5::bootlog::Line("%s %d %s", what, i, wide.c_str());
+			return Seconds() - began;
+		};
+		CHECK(burst("before a game") < 0.2, "200 lines before a game don't wait for klog (1.8 s of it)");
+		std::this_thread::sleep_for(std::chrono::milliseconds(3500));
+		CHECK(Klog().find("[Cemu] line one\n[Cemu] before a game 0 ") != std::string::npos && Klog().find("before a game 199 ") != std::string::npos, "and all are in klog, in order");
+		ps5::bootlog::GameRuns(true);
+		CHECK(burst("in a game") < 0.2, "nor do 200 lines in a game");
+		std::this_thread::sleep_for(std::chrono::milliseconds(300));
+		CHECK(Klog().find("a game runs") != std::string::npos && Klog().find("in a game ") == std::string::npos, "klog says a game runs and gets none of them");
+		ps5::bootlog::GameRuns(false);
+		ps5::bootlog::Line("after a game");
+		std::this_thread::sleep_for(std::chrono::milliseconds(300));
+		CHECK(Klog().find("after a game") != std::string::npos, "after it klog gets the lines again");
+	}
 	CHECK(ps5::bootlog::WriteOut("the first error"), "the first write-out");
 	const std::string first = Read(log);
-	CHECK(first.find("line one") != std::string::npos && first.find("the first error") != std::string::npos, "the log and why");
+	CHECK(first.find("line one") != std::string::npos && first.find("in a game 199 ") != std::string::npos && first.find("the first error") != std::string::npos, "the log and why");
 	CHECK(Read(previous) == "the last run's log\n", "the last run's log kept as .previous");
 	CHECK(ps5::bootlog::WrittenOut() && !ps5::bootlog::Streaming(), "written out, and back in memory");
 	CHECK(s_syncs == 1, "and forced to the disk");
@@ -204,6 +237,8 @@ int main(int argc, char** argv)
 	ps5::bootlog::Line("after a crash");
 	CHECK(Read(log).find("after a crash") != std::string::npos, "lines after a crash go to the file");
 	CHECK(Read(previous) == "the last run's log\n", "the crash does not replace .previous either");
+
+	CHECK(Klog().find("after a crash") != std::string::npos, "and to klog, without waiting for a thread that may be gone");
 
 	(void)!std::system(("rm -rf '" + folder + "'").c_str());
 	return CheckSummary("boot log");

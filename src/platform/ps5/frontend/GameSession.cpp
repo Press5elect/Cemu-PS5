@@ -475,6 +475,11 @@ namespace ps5::frontend
 			ps5::bootlog::Line("game: Play: title %016llx (%s)", static_cast<unsigned long long>(request.titleId), request.name.c_str());
 		else
 			ps5::bootlog::Line("game: the program %s (%s)", request.program.c_str(), request.arguments.c_str());
+		struct InGame
+		{
+			InGame() { ps5::bootlog::GameRuns(true); }
+			~InGame() { ps5::bootlog::GameRuns(false); }
+		} inGame; // klog gets none of its lines: 43 microseconds a character
 
 		// Cemu's settings for this run; a test program compiles each shader before its draw, so its pictures
 		// never miss one (Cemu's async_compile, restored after).

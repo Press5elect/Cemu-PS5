@@ -1,9 +1,12 @@
 #include "Cafe/HW/Espresso/Interpreter/PPCInterpreterInternal.h"
 #include "PPCFunctionBoundaryTracker.h"
+#include <numeric>
 #include "PPCRecompiler.h"
 #include "PPCRecompilerIml.h"
 #include "util/containers/RangeStore.h"
 #include "Cafe/OS/libs/coreinit/coreinit_CodeGen.h"
+#include "Cafe/OS/RPL/rpl.h"
+#include "Cafe/OS/RPL/rpl_structs.h"
 #include "config/ActiveSettings.h"
 #include "config/LaunchSettings.h"
 #include "Common/ExceptionHandler/ExceptionHandler.h"
@@ -74,6 +77,12 @@ struct
 	uint32 statLongestQueue{0};
 	uint64 statCompileUs{0};
 	uint64 statLongestUs{0};
+	// PS5: functions the game has not reached yet, compiled while nothing it has reached waits (PPCRecompiler_ps5CompileAhead)
+	std::vector<MPTR> ahead;
+	size_t aheadNext{0};
+	uint32 aheadCompiled{0};
+	uint64 aheadUs{0};
+	std::chrono::steady_clock::time_point aheadBegan;
 	std::vector<uint32> checkEveryJump; // PS5: PPCRecompiler_ps5CheckEveryJump, under recompilerSpinlock
 	// function storage
 	RangeStore<PPCRecFunction_t*, uint32, 7703, 0x2000> functionStorage;
@@ -89,7 +98,7 @@ PPCRecompilerInstanceData_t* ppcRecompilerInstanceData;
 static std::mutex s_singleRecompilationMutex;
 #endif
 
-void PPCRecompiler_recompileAtAddress(uint32 address, uint64 beganAt, size_t worker = 0, bool onlyThis = false);
+void PPCRecompiler_recompileAtAddress(uint32 address, uint64 beganAt, size_t worker = 0, bool onlyThis = false, uint32 mostBytes = 0xFFFFFFFF);
 
 // this function does never block and can fail if the recompiler lock cannot be acquired immediately
 void PPCRecompiler_visitAddressNoBlock(uint32 enterAddress)
@@ -552,7 +561,8 @@ static std::set<MPTR> PPCRecompiler_findJumpTableTargets(const std::vector<PPCFu
 }
 
 // onlyThis: without what its jump tables lead to
-void PPCRecompiler_recompileAtAddress(uint32 address, uint64 beganAt, size_t worker, bool onlyThis)
+// mostBytes: a longer one is left as if it had not been asked for
+void PPCRecompiler_recompileAtAddress(uint32 address, uint64 beganAt, size_t worker, bool onlyThis, uint32 mostBytes)
 {
 	// get size
 	PPCFunctionBoundaryTracker funcBoundaries;
@@ -583,7 +593,16 @@ void PPCRecompiler_recompileAtAddress(uint32 address, uint64 beganAt, size_t wor
 		}
 	}
 
+	const uint32 length = std::accumulate(ranges.begin(), ranges.end(), 0u, [](uint32 sum, const auto& r) { return sum + r.length; });
 	s_ppcRecompilerState.recompilerSpinlock.lock();
+	if (length > mostBytes)
+	{
+		auto& entry = ppcRecompilerInstanceData->ppcRecompilerDirectJumpTable[address / 4];
+		if (entry == PPCRecompiler_leaveRecompilerCode_visited)
+			entry = PPCRecompiler_leaveRecompilerCode_unvisited;
+		s_ppcRecompilerState.recompilerSpinlock.unlock();
+		return;
+	}
 	for (size_t i = 0; i < PPCREC_WORKER_COUNT; i++)
 	{
 		const auto& others = s_ppcRecompilerState.workerRanges[i];
@@ -668,6 +687,28 @@ static void PPCRecompiler_reportQueue(std::chrono::steady_clock::time_point& las
 }
 #endif
 
+// a longer function takes seconds, which the title's end would have to wait for: it gets its code when the game reaches it
+static constexpr uint32 PPCREC_AHEAD_MOST_BYTES = 32 * 1024;
+
+// the next function no code was made for yet, flagged as visited; the lock is held
+static MPTR PPCRecompiler_takeAhead()
+{
+	auto& state = s_ppcRecompilerState;
+	while (state.aheadNext < state.ahead.size())
+	{
+		const MPTR address = state.ahead[state.aheadNext++];
+		if (state.aheadNext == state.ahead.size())
+			cemuLog_log(LogType::Force, "[recompiler] ahead of the game: {} functions compiled in {:.1f} s, {:.1f} s of work; {} had code already", state.aheadCompiled,
+						std::chrono::duration<double>(std::chrono::steady_clock::now() - state.aheadBegan).count(), state.aheadUs / 1000000.0, state.ahead.size() - state.aheadCompiled);
+		auto& entry = ppcRecompilerInstanceData->ppcRecompilerDirectJumpTable[address / 4];
+		if (entry != PPCRecompiler_leaveRecompilerCode_unvisited)
+			continue;
+		entry = PPCRecompiler_leaveRecompilerCode_visited;
+		return address;
+	}
+	return MPTR_NULL;
+}
+
 void PPCRecompiler_thread(size_t worker)
 {
 	SetThreadName("PPCRecompiler");
@@ -692,13 +733,23 @@ void PPCRecompiler_thread(size_t worker)
 				PPCRecompiler_reportQueue(lastReport);
 #endif
 			s_ppcRecompilerState.recompilerSpinlock.lock();
-			if (s_ppcRecompilerState.targetQueue.empty())
+			MPTR enterAddress;
+			const bool isAhead = s_ppcRecompilerState.targetQueue.empty();
+			if (isAhead)
 			{
-				s_ppcRecompilerState.recompilerSpinlock.unlock();
-				break;
+				// the first thread stays free for what the game reaches
+				enterAddress = worker != 0 ? PPCRecompiler_takeAhead() : MPTR_NULL;
+				if (enterAddress == MPTR_NULL)
+				{
+					s_ppcRecompilerState.recompilerSpinlock.unlock();
+					break;
+				}
 			}
-			auto enterAddress = s_ppcRecompilerState.targetQueue.front();
-			s_ppcRecompilerState.targetQueue.pop();
+			else
+			{
+				enterAddress = s_ppcRecompilerState.targetQueue.front();
+				s_ppcRecompilerState.targetQueue.pop();
+			}
 
 			auto funcPtr = ppcRecompilerInstanceData->ppcRecompilerDirectJumpTable[enterAddress / 4];
 			if (funcPtr != PPCRecompiler_leaveRecompilerCode_visited)
@@ -712,7 +763,7 @@ void PPCRecompiler_thread(size_t worker)
 			s_ppcRecompilerState.recompilerSpinlock.unlock();
 
 			const auto start = std::chrono::steady_clock::now();
-			PPCRecompiler_recompileAtAddress(enterAddress, beganAt, worker);
+			PPCRecompiler_recompileAtAddress(enterAddress, beganAt, worker, false, isAhead ? PPCREC_AHEAD_MOST_BYTES : 0xFFFFFFFF);
 			const uint64 us = (uint64)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
 
 			s_ppcRecompilerState.recompilerSpinlock.lock();
@@ -728,6 +779,15 @@ void PPCRecompiler_thread(size_t worker)
 			}
 			s_ppcRecompilerState.workerWaiting[worker].clear();
 			PPCRecompiler_forgetOldInvalidations();
+			if (isAhead)
+			{
+				s_ppcRecompilerState.aheadCompiled++;
+				s_ppcRecompilerState.aheadUs += us;
+				s_ppcRecompilerState.recompilerSpinlock.unlock();
+				if (s_ppcRecompilerState.workerThreadStopSignal)
+					return;
+				continue;
+			}
 			s_ppcRecompilerState.statFunctions++;
 			s_ppcRecompilerState.statCompileUs += us;
 			s_ppcRecompilerState.statLongestUs = std::max(s_ppcRecompilerState.statLongestUs, us);
@@ -737,6 +797,86 @@ void PPCRecompiler_thread(size_t worker)
 		}
 	}
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: finds the functions of all loaded modules, for the recompiler to compile while the game loads. A function that gets its code
+// only once the game has reached it runs in the interpreter until then, and a game reaches tens of thousands in its first minutes.
+// They are where a BL in the code leads to, and an address in the data or one the code makes of two halves (ADDIS and ADDI or
+// ORI), from which a call through a register gets it.
+void PPCRecompiler_ps5CompileAhead()
+{
+	if (!s_ppcRecompilerState.initialized)
+		return;
+	const auto start = std::chrono::steady_clock::now();
+	struct Range
+	{
+		uint32 begin, end;
+	};
+	std::vector<Range> text, data;
+	for (const RPLModule* module : RPLLoader_GetModuleList())
+	{
+		text.push_back({module->regionMappingBase_text.GetMPTR(), module->regionMappingBase_text.GetMPTR() + module->regionSize_text});
+		data.push_back({module->regionMappingBase_data, module->regionMappingBase_data + module->regionSize_data});
+	}
+	const auto inText = [&text](uint32 address) {
+		return (address & 3) == 0 && std::any_of(text.begin(), text.end(), [address](const Range& range) { return address >= range.begin && address < range.end; });
+	};
+	const auto isCallable = [&inText](uint32 address) { // or an import's stub
+		return inText(address) || mmuRange_TRAMPOLINE_AREA.containsAddress(address);
+	};
+	std::vector<MPTR> functions;
+	const auto addPointer = [&](uint32 target) {
+		if (!inText(target) || !inText(target - 4))
+			return;
+		// a function starts after the end of another; the cases of a switch don't, and there are as many of them
+		const uint32 before = memory_readU32(target - 4);
+		if (before == 0x4E800020 || before == 0x4E800420 || before == 0x60000000 || before == 0 || (before & 0xFC000003) == 0x48000000) // BLR, BCTR, NOP, B
+			functions.push_back(target);
+	};
+	for (const Range& range : text)
+	{
+		std::array<uint32, 32> upper{}, upperAt{};
+		for (uint32 address = range.begin; address + 4 <= range.end; address += 4)
+		{
+			const uint32 opcode = memory_readU32(address);
+			const uint32 op = opcode >> 26, rD = (opcode >> 21) & 31, rA = (opcode >> 16) & 31;
+			if ((opcode & 0xFC000003) == 0x48000001) // BL
+			{
+				const uint32 target = address + (((sint32)(opcode << 6) >> 6) & ~3);
+				if (isCallable(target))
+					functions.push_back(target);
+			}
+			else if (op == 15 && rA == 0) // LIS
+			{
+				upper[rD] = opcode << 16;
+				upperAt[rD] = address;
+			}
+			else if (op == 14 && upperAt[rA] != 0 && address - upperAt[rA] <= 128) // ADDI
+				addPointer(upper[rA] + (uint32)(sint32)(sint16)opcode);
+			else if (op == 24 && upperAt[rD] != 0 && address - upperAt[rD] <= 128) // ORI, from rD
+				addPointer(upper[rD] | (opcode & 0xFFFF));
+		}
+	}
+	for (const Range& range : data)
+	{
+		for (uint32 address = range.begin; address + 4 <= range.end; address += 4)
+			addPointer(memory_readU32(address));
+	}
+	// what is no code (an import's stub that was never filled in, data that reads like a BL) is left to the game
+	std::erase_if(functions, [](MPTR address) { return memory_readU32(address) == 0; });
+	std::sort(functions.begin(), functions.end());
+	functions.erase(std::unique(functions.begin(), functions.end()), functions.end());
+	cemuLog_log(LogType::Force, "[recompiler] ahead of the game: {} functions found in {} modules in {} ms", functions.size(), text.size(),
+				std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
+	s_ppcRecompilerState.recompilerSpinlock.lock();
+	s_ppcRecompilerState.ahead = std::move(functions);
+	s_ppcRecompilerState.aheadNext = 0;
+	s_ppcRecompilerState.aheadCompiled = 0;
+	s_ppcRecompilerState.aheadUs = 0;
+	s_ppcRecompilerState.aheadBegan = std::chrono::steady_clock::now();
+	s_ppcRecompilerState.recompilerSpinlock.unlock();
+}
+#endif
 
 #define PPC_REC_ALLOC_BLOCK_SIZE	(4*1024*1024) // 4MB
 
@@ -1019,6 +1159,8 @@ void PPCRecompiler_Shutdown()
     while(!s_ppcRecompilerState.targetQueue.empty())
         s_ppcRecompilerState.targetQueue.pop();
     s_ppcRecompilerState.invalidationRanges.clear();
+	s_ppcRecompilerState.ahead.clear();
+	s_ppcRecompilerState.aheadNext = 0;
 	s_ppcRecompilerState.checkEveryJump.clear();
 	for (auto& waiting : s_ppcRecompilerState.workerWaiting)
 		waiting.clear();

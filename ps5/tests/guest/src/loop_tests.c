@@ -9,6 +9,8 @@
 //            code below it (a switch whose cases lie before it), compiled by the recompiler
 //   return   the same with BLR as the way back
 //   release  releases spin locks that another thread holds, and that nobody holds
+//   patched  a function that a community patch (run-loops-test.sh writes it) gives a call right in front of its
+//            return: the return would jump to itself for ever
 //   sound    waits for AXUserBegin to succeed while the sound thread is in the middle of a frame
 
 #include "report.h"
@@ -131,6 +133,34 @@ static void run_wait(const char* name, uint32_t (*wait)(const volatile uint32_t*
 	gt_check(name, slow == 0, "a wait took longer than half a second");
 }
 
+// The patch puts "bla" into the lfs's place, to code that loads the second value; the function keeps no return address.
+float gt_patched(const volatile float* value);
+__asm__(".section .text.gt_patched,\"ax\",@progbits\n"
+		".globl gt_patched\n"
+		".type gt_patched, @function\n"
+		"gt_patched: lfs 1, 0(3)\n"
+		"blr\n"
+		".size gt_patched, .-gt_patched\n"
+		".previous\n");
+static volatile float s_values[2] = {1.0f, 2.0f}; // the function's own, and the one the patch takes
+static volatile float s_got;
+
+static void call_patched(void)
+{
+	s_got = gt_patched(s_values);
+}
+
+static void run_patched(void)
+{
+	gt_line("calling the patched function");
+	call_patched();
+	gt_check("patched first", s_got == 2.0f, "not the patch's value");
+	gt_wait_compiled((const void*)gt_patched, call_patched, 5);
+	for (int i = 0; i < 1000; i++)
+		call_patched();
+	gt_check("patched", s_got == 2.0f, "not the patch's value");
+}
+
 static int owned(const OSSpinLock* lock, const OSThread* by)
 {
 	return *(OSThread* const volatile*)lock == by; // its first word
@@ -225,11 +255,13 @@ static void run_sound(void)
 
 void gt_run_loops(const char* kind)
 {
-	gt_line("loops %s", kind);
+	gt_line("loops %s; the patched function is at %08x", kind, (unsigned)(uintptr_t)gt_patched);
 	if (strcmp(kind, "jump") == 0)
 		run_wait("jump", wait_jump);
 	else if (strcmp(kind, "return") == 0)
 		run_wait("return", wait_return);
+	else if (strcmp(kind, "patched") == 0)
+		run_patched();
 	else if (strcmp(kind, "release") == 0)
 		run_release();
 	else if (strcmp(kind, "sound") == 0)

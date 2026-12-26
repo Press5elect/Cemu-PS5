@@ -484,6 +484,9 @@ void cemu_initForGame()
 	// load graphic packs
 	cemuLog_log(LogType::Force, "------- Activate graphic packs -------");
 	GraphicPack2::ActivateForCurrentTitle();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	PPCRecompiler_ps5CompileAhead();
+#endif
 	// print audio log
 	IAudioAPI::PrintLogging();
 	IAudioInputAPI::PrintLogging();
