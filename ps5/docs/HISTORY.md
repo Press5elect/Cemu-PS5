@@ -18,6 +18,30 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-26 — The crash found: a draw that read its indices before they were written (PC-tested; not run on the console yet)
+
+The console test of build 7b1079b6: the same game ends at the same scene, and this time the log names the shader and the buffer.
+
+**What crashed.** The console cannot run every geometry shader, so the driver runs them as compute: passes that write the vertices and the indices, then a draw with those indices. Cemu draws the Wii U's rectangles with such a shader.
+
+- The shader at the fault's program counter is the driver's own, the vertex shader of that last draw. The last entry's "it reads vertices or an indexed uniform block" was wrong.
+- The fault's address is that of an index value of 0x3F800000, which is 1.0, a vertex position. Counted back from there, the vertices begin 0x1000 into the 64 MiB buffer the driver keeps
+  for these passes, whose address the log has. The two older crashes give -1.0 and two places like it.
+- So the draw used what lay in the buffer before its indices were written.
+
+**Why.** The driver waited for the compute passes on the command processor's second half (the micro engine) only. The first half (the prefetch parser) reads a draw's indices and runs ahead of it. RADV holds it back for every application that
+writes indices on the GPU; the driver's code for these geometry shaders did not. As a rule the buffer still held the same draw's indices of the picture before, which are right, so nothing showed. When a scene's first draws changed,
+other values lay there.
+
+- **Fixed (`ps5/patches/PS5_Mesa/0037`):** the prefetch parser waits as well, before such a draw and before the passes and draws whose counts the GPU wrote.
+- **Test:** `ps5/tests/driver/run-index-wait-test.sh` records such draws in four ways (direct, indexed, primitive restart, indirect) and reads the driver's command stream. Of 48 packets that take what a compute pass wrote, 48 could run ahead
+  of the pass before, and none does now. A PC has no such GPU: that the game runs on is for the console to show.
+- Every game that draws rectangles takes this path, so single wrong or missing rectangles elsewhere can have had the same cause.
+
+**The demanding game at 4K**, the same log: 58.2 and 58.8 pictures a second over 60 and 51 s, where the two builds before had 50.2 and 52.6 (43 and 57 s; the same setting, not the same walk). It is not a steady 60 yet: the usual picture takes
+16.9 ms of the 16.7 there are, one of the emulated Wii U's processors is busy 98 to 99% of the time, the GPU thread 65 to 69% and the GPU 71 to 72%. The next gain has to come from the emulated processor.
+A game's first half minute is still uneven (52 late pictures, 35 of them waiting for the game's own commands).
+
 ## 2026-12-26 — The log a GPU crash needs; passes that draw on; earlier read-backs (PC-tested; not run on the console yet)
 
 The console test of build 4027e2e7: the same game still ends at the same scene, so the last entry's moment without memory was not the cause, or not the only one. The demanding game is still below
@@ -25,7 +49,7 @@ The console test of build 4027e2e7: the same game still ends at the same scene, 
 
 **The crash is not fixed.** What its two console logs say, and what I had wrong:
 
-- One wave of one vertex shader faults, at user priority 3, which only vertex shaders of the game's kind have. It reads vertices or an indexed uniform block. 56 of the 97 vertex shaders I could compile have such a
+- One wave of one vertex shader faults, at user priority 3, which only vertex shaders of the game's kind have. It reads vertices or an indexed uniform block (wrong: see the entry above). 56 of the 97 vertex shaders I could compile have such a
   read at the place in the code, so the logs so far cannot name it.
 - Both logs end the same way at 720p and at 4K: draws skipped while their pipelines compile, the game's first BC2 texture, the fault.
 - 0033's block did not reach that address: it ended 32 MiB past the highest buffer. 0034's 6 GiB does.

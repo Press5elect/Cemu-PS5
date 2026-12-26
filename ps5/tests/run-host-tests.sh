@@ -216,6 +216,7 @@ echo "== sound effects"
 run "sound effects" "$work/axfx_test"
 
 run "driver memory" "$here/driver/run-memory-test.sh" "$work/driver-memory"
+run "index wait" "$here/driver/run-index-wait-test.sh" "$work/index-wait"
 
 echo "== input"
 "$CXX" -std=c++20 -O1 "${common[@]}" -fsanitize=address,undefined -fno-sanitize-recover=all \

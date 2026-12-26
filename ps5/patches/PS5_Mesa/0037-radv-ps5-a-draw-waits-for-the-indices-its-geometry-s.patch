@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Press5elect <noreply@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 04:09:50 +0000
+Subject: [PATCH 37/37] radv/ps5: a draw waits for the indices its geometry shader
+ wrote
+
+A geometry shader run as compute writes the indices of the draw that
+follows, and with an indirect draw or primitive restart the counts of the
+draw and of its own later passes. Each of them waited for the compute
+shaders on the micro engine alone. The prefetch parser reads a draw's
+indices and the counts ahead of it, so it could take what was there before
+the pass: most often the same draw's indices of the picture before, and
+once the draws ahead of it had changed, vertex positions. An index of
+0x3f800000 is a read 80 GiB past the vertices, a GPU page fault that ends
+the title.
+
+The prefetch parser is held too now (PFP_SYNC_ME), as RADV does for every
+barrier to VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT and DRAW_INDIRECT_BIT.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/amd/vulkan/radv_cmd_buffer.c | 14 +++++++++++++-
+ 1 file changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/src/amd/vulkan/radv_cmd_buffer.c b/src/amd/vulkan/radv_cmd_buffer.c
+index 0432424eb03ef3cc07edcaedf0ee710be89f86b4..bd26e9d368fa92aba71e0ed5f9865e8d9865358a 100644
+--- a/src/amd/vulkan/radv_cmd_buffer.c
++++ b/src/amd/vulkan/radv_cmd_buffer.c
+@@ -15682,6 +15682,9 @@ radv_gs_compute_dispatch(struct radv_cmd_buffer *cmd_buffer, const struct radv_s
+       radv_emit_userdata_address(device, cs, shader, AC_UD_CS_GS_COMPUTE_VERTEX_BUFFERS, vb_va);
+    }
+ 
++   /* The workgroup counts were written by a pass before: the prefetch parser waits for them. */
++   if (indirect_va)
++      cmd_buffer->state.flush_bits |= AC_BARRIER_PFP_SYNC_ME;
+    radv_emit_cache_flush(cmd_buffer, false);
+ 
+    const struct radv_dispatch_info info = {
+@@ -15785,7 +15788,7 @@ radv_gs_compute_restore_streamout(struct radv_cmd_buffer *cmd_buffer, uint64_t o
+    struct radv_cmd_stream *cs = cmd_buffer->cs;
+ 
+    /* The passes are done with the offsets, and the prefetch parser waits. */
+-   cmd_buffer->state.flush_bits |= AC_BARRIER_SYNC_CS;
++   cmd_buffer->state.flush_bits |= AC_BARRIER_SYNC_CS | AC_BARRIER_PFP_SYNC_ME;
+    radv_emit_cache_flush(cmd_buffer, false);
+ 
+    radeon_check_space(device->ws, cs->b, MAX_SO_BUFFERS * 6);
+@@ -15926,6 +15929,14 @@ radv_gs_compute_rasterize(struct radv_cmd_buffer *cmd_buffer, const struct radv_
+    if (saved_view_mask)
+       state->render.view_mask = BITFIELD_BIT(state->gs_compute_view);
+ 
++   /* The passes wrote the indices, or the draw's counts, on the GPU: the prefetch parser, which runs
++    * ahead of the passes, waits for them, as for a barrier to VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT or
++    * DRAW_INDIRECT_BIT (radv_stage_flush). Without it the draw takes what the heap held before: most
++    * often the same draw's indices of the picture before, which hides it, and vertices once the draws
++    * before it are others. */
++   if (indexed || !direct)
++      state->flush_bits |= AC_BARRIER_PFP_SYNC_ME;
++
+    const struct radv_draw_info rast = {
+       .count = direct ? direct->index_count : 1,
+       .vertex_offset = 0,
+@@ -16124,6 +16135,7 @@ radv_gs_compute_meta_pass_indirect(struct radv_cmd_buffer *cmd_buffer, enum radv
+    radv_meta_bind_compute_pipeline(cmd_buffer, pipeline);
+    radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(args_va), &args_va);
+    const struct radv_dispatch_info info = {.indirect_va = groups_va};
++   cmd_buffer->state.flush_bits |= AC_BARRIER_PFP_SYNC_ME;
+    radv_compute_dispatch(cmd_buffer, &info);
+ 
+    cmd_buffer->state.flush_bits |=
