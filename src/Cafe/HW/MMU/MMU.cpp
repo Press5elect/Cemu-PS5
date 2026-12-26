@@ -162,6 +162,34 @@ void memory_init()
 	}
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: how long a read takes when each is in another page than the last. The 6000 lines read fit into the core's second
+// cache and their pages, unless they are large ones, not into its table of address translations: the time says
+// whether the kernel gave the game's memory large pages, which no call of the console's tells. About 2 ms.
+static void memory_ps5TimeReads(const MMURange& range)
+{
+	constexpr uint32 kLines = 6000, kRounds = 20;
+	const uint32 step = (range.getSize() / kLines) & ~0xFFFu;
+	if (!range.isMapped() || step == 0)
+		return;
+	const uint8* const base = memory_base + range.getBase();
+	uint64 best = UINT64_MAX;
+	uint32 line = 0;
+	for (uint32 round = 0; round < kRounds; round++)
+	{
+		const auto start = std::chrono::steady_clock::now();
+		for (uint32 i = 0; i < kLines; i++)
+		{
+			uint32 value = *(const volatile uint32*)(base + (size_t)line * step + line % 64 * 64);
+			asm volatile("andl $0, %0" : "+r"(value) : : "cc"); // the next address waits for this read, so no two overlap
+			line = (line + 2377 + value) % kLines;
+		}
+		best = std::min(best, (uint64)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count());
+	}
+	cemuLog_log(LogType::Force, "{} memory: {:.1f} ns for a read in another page ({} pages over {} MiB)", range.getName(), (double)best / kLines, kLines, range.getSize() >> 20);
+}
+#endif
+
 void memory_mapForCurrentTitle()
 {
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
@@ -216,6 +244,9 @@ void memory_mapForCurrentTitle()
 		if (!itr->isOptional() && !itr->isMappedEarly())
 			itr->mapMem();
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	memory_ps5TimeReads(mmuRange_MEM2);
+#endif
 }
 
 void memory_unmapForCurrentTitle()

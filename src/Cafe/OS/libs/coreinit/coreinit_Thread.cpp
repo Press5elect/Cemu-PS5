@@ -83,7 +83,17 @@ namespace coreinit
 	CafeStaticVar<OSThreadQueue> g_activeThreadQueue{coreinit::g_coreinitStaticData}; // list of all threads (can include non-detached inactive threads)
 
 	CafeStaticVar<OSThreadQueue, 3> g_coreRunQueue{coreinit::g_coreinitStaticData};
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: a core without a thread reads its count and the pause flag without a break. In a cache line with another
+	// core's count (or anything else that is written) it took that line away from the core that was changing threads.
+	struct alignas(128) PS5OwnLineCounter : CounterSemaphore {};
+	PS5OwnLineCounter g_coreRunQueueThreadCount[3];
+
+	struct alignas(128) PS5OwnLineFlag : std::atomic<bool> { using std::atomic<bool>::atomic; };
+	PS5OwnLineFlag s_ps5CoresPaused{false}; // the quick menu's pause (__OSPS5PauseGate)
+#else
 	CounterSemaphore g_coreRunQueueThreadCount[3];
+#endif
 
 	bool g_isMulticoreMode;
 
@@ -647,9 +657,65 @@ namespace coreinit
 		OSExitThread(exitCode);
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void __OSThreadStartTimeslice(OSThread_t* thread, PPCInterpreter_t* hCPU);
+
+	// PS5: a thread that yields while no other thread may take its place gets a new time slice where it stands.
+	// __OSThreadSwitchToNext comes to the same end, but stores and loads the whole thread, and the scheduler's lock,
+	// which the other cores need, is held for it: a thread that waits for another core in a loop of OSYieldThread
+	// kept that lock busy. False: the scheduler has to look, and its lock is held if it was asked for.
+	static bool __OSPS5YieldInPlace(bool& hasLock)
+	{
+		if (!g_isMulticoreMode || !sSchedulerActive.load(std::memory_order::relaxed) || s_ps5CoresPaused.load(std::memory_order::relaxed))
+			return false;
+		PPCInterpreter_t* const hCPU = PPCInterpreter_getCurrentInstance();
+		const uint32 coreIndex = PPCInterpreter_getCoreIndex(hCPU);
+		if (coreIndex == 1 || hCPU->coreInterruptMask == 0)
+			return false; // the main core's threads make room for sound and alarms
+		OSThread_t* const thread = OSGetCurrentThread();
+		if (!g_coreRunQueueThreadCount[coreIndex].isZeroNow())
+		{
+			__OSLockScheduler();
+			hasLock = true;
+			for (OSThread_t* other = g_coreRunQueue.GetPtr()[coreIndex].head.GetPtr(); other; other = other->linkRun[coreIndex].next.GetPtr())
+				if (other->effectivePriority <= thread->effectivePriority) // at the same priority it is the other's turn
+					return false;
+		}
+		if (thread->state != OSThread_t::THREAD_STATE::STATE_RUNNING || thread->suspendCounter != 0 || !thread->context.hasCoreAffinitySet(coreIndex))
+			return false;
+		if (hasLock)
+			__OSUnlockScheduler();
+		ps5::stuck::SliceEnded(coreIndex);
+		const sint64 ranCycles = (sint64)thread->quantumTicks - (sint64)hCPU->remainingCycles - (sint64)hCPU->skippedCycles;
+		if (ranCycles > 0)
+			thread->totalCycles = thread->totalCycles + (uint64)ranCycles;
+		hCPU->reservedMemAddr = MPTR_NULL;
+		hCPU->reservedMemValue = 0;
+		thread->quantumTicks = ppcThreadQuantum;
+		thread->wakeUpCount = thread->wakeUpCount + 1;
+		__OSThreadStartTimeslice(thread, hCPU);
+		return true;
+	}
+#endif
+
 	void OSYieldThread()
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		bool hasLock = false;
+		if (__OSPS5YieldInPlace(hasLock))
+			return;
+		if (hasLock)
+			PPCCore_switchToSchedulerWithLock();
+		else
+			PPCCore_switchToScheduler();
+		if (hasLock)
+			__OSUnlockScheduler();
+		// each yield starts a new time slice, so a loop of them would never come to the pause's gate
+		if (s_ps5CoresPaused.load(std::memory_order::relaxed))
+			PPCInterpreter_relinquishTimeslice();
+#else
 		PPCCore_switchToScheduler();
+#endif
 	}
 
 	void _OSSleepTicks_alarmHandler(uint64 currentTick, void* context)
@@ -1230,7 +1296,6 @@ namespace coreinit
 	// or in its idle loop, never inside an HLE call and never with the scheduler lock held, so every guest
 	// thread stays where it was and the scheduler's state is the one it had. OSSchedulerEnd wakes the
 	// cores, which then leave as at any other end.
-	std::atomic<bool> s_ps5CoresPaused{false};
 	std::mutex s_ps5PauseMtx;
 	std::condition_variable s_ps5PauseCv;
 	sint32 s_ps5PausedCores = 0;

@@ -13,7 +13,8 @@ the title is built from.
 
 `PS5_PayloadSDK/` is applied by `ps5/tools/setup-sdk.sh` to the pinned revision when it installs the SDK, and its digest is
 in the SDK's stamp. `0001`: the number of the title heap's arenas set at run time (from my RPCS3 port). `0002`:
-the heap's mapped bytes without the count of its blocks that `ps5_heap_stats` makes with the heap locked.
+the heap's mapped bytes without the count of its blocks that `ps5_heap_stats` makes with the heap locked. `0003`:
+memory committed 2 MiB or more at a time in blocks of 2 MiB, which can have large pages (tests in the patch).
 
 `PS5_Mesa/`:
 

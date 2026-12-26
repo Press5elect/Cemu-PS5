@@ -18,6 +18,31 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-26 — Less work for the emulated CPU (PC-tested; not run on the console yet)
+
+The large game at 4K misses 60 where two Wii U cores are at 99 to 100%. By the console's profile they are in the game's own translated code (68% and 84% of their time), with a flat profile: no function to fix, so the code of all of them has to
+get cheaper. Nothing here changes a result.
+
+- **The recompiler's x86 code:** a PowerPC compare writes up to four bits, and each was a compare of its own; it is one now (integer and floating point). A single-precision instruction writes both halves of its register, and the second half's
+  copy is left out where nothing reads it. Copies of doubles no longer wait for the old value of their target. Additions into another register are one instruction, as are multiplications by a constant.
+- **OSYieldThread on cores 0 and 2:** with no other thread to run, the thread goes on where it is, where before it was stored and loaded again with the scheduler's lock held. It was 8% of core 2's time.
+- **Thread changes:** an idle core reads its count of ready threads without a break. That count shared a cache line with the next core's, which had to get it back at each change of threads. The counts, the pause flag and the scheduler's lock have
+  lines of their own.
+- **Library calls:** the core's state is passed on, where before it was looked up through the console's emulated thread-local storage at each call.
+- **Memory (SDK patch `0003`):** the game's memory and the recompiler's jump table are in blocks of 2 MiB, so the kernel can give them large pages. Whether it does is not known: the boot log has a line for it ("MEM2 memory: ... ns for a read in another
+  page"). On the PC it is 23 to 24 ns without large pages and 8 to 10 ns with them.
+- **Measured on the PC** (`speed=1`, build 73821d4a and this one by turns, shortest times in ms, same checksums):
+
+  | Work | Before | Now |
+  |---|---|---|
+  | objects in a list | 23.6 to 25.3 | 19.6 to 21.6 |
+  | matrices | 19.9 to 23.8 | 15.5 to 15.9 |
+  | small functions, copies, library calls | | no difference beyond the spread |
+  | OSYieldThread, no other thread | 35 to 49 | 4.3 to 6.1 |
+  | OSYieldThread between two threads | 78 to 89 | 46 to 56 |
+
+  The code of 12,433 functions of a 37 MB game program is 5.5% smaller. The CPU tests give the 87 sums they gave before in both recompiler modes. What this is worth in pictures a second needs a console run.
+
 ## 2026-12-26 — A texture without a height ended a game (PC-tested; not run on the console yet)
 
 - **The console run of build d2ee1cec:** the freeze of the entry below is gone. The log names the corrected call, and the game went from its menus into play. About 90 s after Play the app ended: a division by zero (SIGFPE) in the driver's

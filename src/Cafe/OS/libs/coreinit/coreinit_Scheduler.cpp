@@ -18,7 +18,11 @@ thread_local sint32 s_schedulerLockCount = 0;
 CRITICAL_SECTION s_csSchedulerLock;
 #else
 #include <pthread.h>
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+alignas(128) pthread_mutex_t s_ptmSchedulerLock; // PS5: apart from what the cores only read
+#else
 pthread_mutex_t s_ptmSchedulerLock;
+#endif
 #endif
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
@@ -26,7 +30,7 @@ pthread_mutex_t s_ptmSchedulerLock;
 // to wake it: two system calls for a lock that is held for well under a microsecond and that all three cores
 // take at every thread switch (10% of the busiest core's time in the profile of 2026-12-24). So a thread
 // that finds it taken first watches s_ps5SchedulerHeld, which only reads, and takes the lock as it comes free.
-static std::atomic<bool> s_ps5SchedulerHeld{false};
+alignas(128) static std::atomic<bool> s_ps5SchedulerHeld{false};
 
 static void __OSPS5LockSchedulerSlow()
 {

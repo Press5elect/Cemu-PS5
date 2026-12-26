@@ -93,6 +93,9 @@ checksum X`. `sum`, `probe` and `value` lines must be the same in every run and 
   the program first waits until its code is compiled; the results are then `expected/pc-recompiler.txt`'s
   (checksum `5b79dad40bdea461`, 9 sums other than the interpreter's: the file's head says why). The console's
   CPU Test Program does this in the recompiler modes.
+- **How fast translated code is:** `--args speed=1` runs `src/speed_tests.c` alone: eight pieces of work, 25 times each, the
+  shortest time and a checksum of the results. It compares two builds on one quiet machine, run by turns; it says nothing
+  about the console. `--dump-code` writes each translated function to `WORK/dump/recompiler`.
 - **Results (2026-12-21, Linux x86-64, Cemu `2a7f632d`):** `pc-core` and `pc-ps5abi`, each in Single-core
   interpreter, Single-core recompiler and Multi-core recompiler: 25 checks, 0 failed, checksum
   `830e6fe893cae4df`, the 87 lines identical in all six runs, clock drift −0.2 to −9.4 ppm over 10 s.

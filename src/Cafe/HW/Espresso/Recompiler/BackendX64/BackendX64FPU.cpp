@@ -3,6 +3,18 @@
 #include "BackendX64.h"
 #include "Common/cpu_features.h"
 
+static void PPCRecompilerX64Gen_copyDouble(x64GenContext_t* x64GenContext, sint32 regR, sint32 regA)
+{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: a register holds one double, so all of it can be copied. MOVSD keeps the upper half of the register it writes
+	// and so waits for that register's last use; MOVAPS does not, and the CPU does it by renaming.
+	if (regR != regA)
+		x64Gen_movaps_xmmReg_xmmReg(x64GenContext, regR, regA);
+#else
+	x64Gen_movsd_xmmReg_xmmReg(x64GenContext, regR, regA);
+#endif
+}
+
 uint32 _regF64(IMLReg physReg);
 
 uint32 _regI32(IMLReg r)
@@ -87,14 +99,14 @@ bool PPCRecompilerX64Gen_imlInstruction_fpr_load(PPCRecFunction_t* PPCRecFunctio
 				x64Emit_mov_reg64_mem64(x64GenContext, REG_RESV_TEMP, REG_RESV_MEMBASE, REG_RESV_TEMP, imlInstruction->op_storeLoad.immS32+0);
 				x64GenContext->emitter->BSWAP_q(REG_RESV_TEMP);
 				x64Gen_movq_xmmReg_reg64(x64GenContext, REG_RESV_FPR_TEMP, REG_RESV_TEMP);
-				x64Gen_movsd_xmmReg_xmmReg(x64GenContext, realRegisterXMM, REG_RESV_FPR_TEMP);
+				PPCRecompilerX64Gen_copyDouble(x64GenContext, realRegisterXMM, REG_RESV_FPR_TEMP);
 			}
 			else
 			{
 				x64Emit_mov_reg64_mem64(x64GenContext, REG_RESV_TEMP, REG_RESV_MEMBASE, realRegisterMem, imlInstruction->op_storeLoad.immS32+0);
 				x64GenContext->emitter->BSWAP_q(REG_RESV_TEMP);
 				x64Gen_movq_xmmReg_reg64(x64GenContext, REG_RESV_FPR_TEMP, REG_RESV_TEMP);
-				x64Gen_movsd_xmmReg_xmmReg(x64GenContext, realRegisterXMM, REG_RESV_FPR_TEMP);
+				PPCRecompilerX64Gen_copyDouble(x64GenContext, realRegisterXMM, REG_RESV_FPR_TEMP);
 			}
 		}
 		else
@@ -314,7 +326,7 @@ void PPCRecompilerX64Gen_imlInstruction_fpr_r_r(PPCRecFunction_t* PPCRecFunction
 	uint32 regA = _regF64(imlInstruction->op_fpr_r_r.regA);
 	if( imlInstruction->operation == IMLOperation::OP_FPR_ASSIGN )
 	{
-		x64Gen_movsd_xmmReg_xmmReg(x64GenContext, regR, regA);
+		PPCRecompilerX64Gen_copyDouble(x64GenContext, regR, regA);
 	}
 	else if( imlInstruction->operation == IMLOperation::OP_FPR_MULTIPLY )
 	{
@@ -366,7 +378,7 @@ void PPCRecompilerX64Gen_imlInstruction_fpr_r_r_r(PPCRecFunction_t* PPCRecFuncti
 		}
 		else
 		{
-			x64Gen_movsd_xmmReg_xmmReg(x64GenContext, regR, regA);
+			PPCRecompilerX64Gen_copyDouble(x64GenContext, regR, regA);
 			x64Gen_mulsd_xmmReg_xmmReg(x64GenContext, regR, regB);
 		}
 	}
@@ -395,13 +407,13 @@ void PPCRecompilerX64Gen_imlInstruction_fpr_r_r_r(PPCRecFunction_t* PPCRecFuncti
 		}
 		else if( regR == regB )
 		{
-			x64Gen_movsd_xmmReg_xmmReg(x64GenContext, REG_RESV_FPR_TEMP, regA);
+			PPCRecompilerX64Gen_copyDouble(x64GenContext, REG_RESV_FPR_TEMP, regA);
 			x64Gen_subsd_xmmReg_xmmReg(x64GenContext, REG_RESV_FPR_TEMP, regB);
-			x64Gen_movsd_xmmReg_xmmReg(x64GenContext, regR, REG_RESV_FPR_TEMP);
+			PPCRecompilerX64Gen_copyDouble(x64GenContext, regR, REG_RESV_FPR_TEMP);
 		}
 		else
 		{
-			x64Gen_movsd_xmmReg_xmmReg(x64GenContext, regR, regA);
+			PPCRecompilerX64Gen_copyDouble(x64GenContext, regR, regA);
 			x64Gen_subsd_xmmReg_xmmReg(x64GenContext, regR, regB);
 		}
 	}
@@ -425,12 +437,12 @@ void PPCRecompilerX64Gen_imlInstruction_fpr_r_r_r_r(PPCRecFunction_t* PPCRecFunc
 		sint32 jumpInstructionOffset1 = x64GenContext->emitter->GetWriteIndex();
 		x64Gen_jmpc_near(x64GenContext, X86_CONDITION_UNSIGNED_BELOW, 0);
 		// select C
-		x64Gen_movsd_xmmReg_xmmReg(x64GenContext, regR, regC);
+		PPCRecompilerX64Gen_copyDouble(x64GenContext, regR, regC);
 		sint32 jumpInstructionOffset2 = x64GenContext->emitter->GetWriteIndex();
 		x64Gen_jmpc_near(x64GenContext, X86_CONDITION_NONE, 0);
 		// select B
 		PPCRecompilerX64Gen_redirectRelativeJump(x64GenContext, jumpInstructionOffset1, x64GenContext->emitter->GetWriteIndex());
-		x64Gen_movsd_xmmReg_xmmReg(x64GenContext, regR, regB);
+		PPCRecompilerX64Gen_copyDouble(x64GenContext, regR, regB);
 		// end
 		PPCRecompilerX64Gen_redirectRelativeJump(x64GenContext, jumpInstructionOffset2, x64GenContext->emitter->GetWriteIndex());
 	}

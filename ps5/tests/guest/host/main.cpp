@@ -205,6 +205,7 @@ namespace
 		bool noUpdate = false; // --title-test: the titles start without their updates (Game Settings, Use Update)
 		unsigned pauseAt = 0;  // the quick menu's pause (CafeSystem::PauseTitle) this long after the launch, in ms (0: none)
 		unsigned pauseFor = 0; // and for this long
+		bool dumpCode = false; // --dump-code: each translated function in the work folder's dump/recompiler/ppc_<address>.bin
 		bool stuckWatch = false; // --stuck-watch: a core that stays in one time slice is reported and helped (diag/StuckCore.h)
 		unsigned holdCoreAt = 0; // --hold-core-at: the first core stays in host code from this long after its start on, in ms
 		bool inputTest = false; // --input-test: the PS5 pad controller and its profile, with a stand-in pad
@@ -445,6 +446,11 @@ namespace
 			if (a == "--pause-at" && next(value))
 			{
 				o.pauseAt = static_cast<unsigned>(std::stoul(value));
+				continue;
+			}
+			if (a == "--dump-code")
+			{
+				o.dumpCode = true;
 				continue;
 			}
 			if (a == "--stuck-watch")
@@ -1567,6 +1573,11 @@ int main(int argc, char** argv)
 		return 2;
 	}
 
+	if (o.dumpCode)
+	{
+		fs::create_directories(ActiveSettings::GetUserDataPath("dump/recompiler"), ec);
+		ActiveSettings::EnableDumpRecompilerFunctions(true);
+	}
 	if (o.inputTest)
 		return InputTest();
 	if (o.play)

@@ -226,8 +226,33 @@ struct PS5LibCallToken
 	uint32 number = 0;
 };
 constexpr uint32 kPS5LibCallCount = 128;
-PS5LibCallToken PPCInterpreter_ps5LibCallBegin(const PPCInterpreter_t* hCPU);
-void PPCInterpreter_ps5LibCallEnd(PS5LibCallToken token, const PPCInterpreter_t* hCPU);
+struct alignas(64) PS5LibCallRing // a cache line that two cores write goes back and forth between them
+{
+	uint32 next;
+	alignas(64) PS5LibCall calls[kPS5LibCallCount];
+};
+extern PS5LibCallRing g_ps5LibCalls[3];
+
+inline PS5LibCallToken PPCInterpreter_ps5LibCallBegin(const PPCInterpreter_t* hCPU)
+{
+	const uint32 core = hCPU->spr.UPIR;
+	if (core >= 3)
+		return {};
+	const uint32 number = g_ps5LibCalls[core].next++;
+	g_ps5LibCalls[core].calls[number % kPS5LibCallCount] = {hCPU->instructionPointer, hCPU->spr.LR, hCPU->gpr[1], hCPU->gpr[3], hCPU->gpr[4], hCPU->gpr[5], 0, 0};
+	return {core, number};
+}
+
+// hCPU: the core the guest thread is on after the call. Nothing is written once the entry is another call's.
+inline void PPCInterpreter_ps5LibCallEnd(PS5LibCallToken token, const PPCInterpreter_t* hCPU)
+{
+	if (token.core >= 3 || g_ps5LibCalls[token.core].next - token.number > kPS5LibCallCount)
+		return;
+	PS5LibCall& call = g_ps5LibCalls[token.core].calls[token.number % kPS5LibCallCount];
+	call.result = hCPU->gpr[3];
+	call.returned = 1;
+}
+
 bool PPCInterpreter_ps5GetLibCall(uint32 core, uint32 back, PS5LibCall& call);
 #endif
 

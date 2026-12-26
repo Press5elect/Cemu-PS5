@@ -14,6 +14,7 @@
 //   elapsed <section> <n> us                 how long a section took on the guest's clock (not compared)
 //   clock rate <ticks a second>              the guest's timer clock (OSTimerClockSpeed)
 //   clock mark <n> <ticks, 16 hex digits>    OSGetTime at mark n (the host notes its own time)
+//   speed <name> <n> us                     how long a piece of work took ("speed=1"; not compared)
 //   check <name> FAIL <detail>               a self-check that failed
 //   system <name> <text>                     the system section's findings (not compared)
 //   end checks <n> failed <n> checksum <16 hex digits>
@@ -88,6 +89,7 @@ void gt_run_paired(void);
 void gt_run_probe(void);
 void gt_run_threads(void);
 void gt_run_loops(const char* kind);
+void gt_run_speed(void); // speed_tests.c
 void gt_run_timers(unsigned clockSeconds);
 void gt_run_system(int update, const char* aoc); // system_tests.c
 void gt_run_crash(void); // crash_tests.c: a deliberate guest null read ("crash=1")

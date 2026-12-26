@@ -1,0 +1,423 @@
+From: Press5elect
+Subject: [PATCH] platform: memory of 2 MiB and more in blocks that can have large pages
+
+ps5_vrange_commit backed each 64 KiB with an allocation and a mapping of its own, so a guest's gigabyte
+could never have a large page and took 16,384 allocations. 2 MiB at a multiple of 2 MiB that are committed
+at once are one allocation and one mapping now; their units are still protected and given back one by one.
+Executable regions of 2 MiB and more are placed at a multiple of 2 MiB. Where no such block is free, it is
+64 KiB units as before. Whether the console's kernel then uses large pages is for a title to measure.
+(Over PS5_PayloadSDK 88d6e41, 0001 and 0002.)
+---
+diff --git a/platform/src/exec.c b/platform/src/exec.c
+index 6c68bf1..098a10d 100644
+--- a/platform/src/exec.c
++++ b/platform/src/exec.c
+@@ -25,6 +25,14 @@
+ static atomic_uint_fast64_t live_regions;
+ static atomic_uint_fast64_t live_bytes;
+ 
++/* A region of large pages' size is placed so that it can have them: code spread over many functions
++ * needs an address translation for each page it runs in. */
++static size_t
++alignment_of(size_t bytes)
++{
++   return bytes >= PS5P_LARGE ? PS5P_LARGE : PS5P_DIRECT_UNIT;
++}
++
+ /* Maps the allocation where the request says, read-write. */
+ static int
+ place(const struct ps5_exec_request *request, int64_t start, size_t bytes, void **base)
+@@ -68,12 +76,12 @@ place(const struct ps5_exec_request *request, int64_t start, size_t bytes, void
+    if (request->flags & PS5_EXEC_NEAR) {
+       void *reserved = NULL;
+       const int result =
+-         ps5p_reserve_near(bytes, request->anchor, request->address, PS5_EXEC_NO_PLACE, &reserved);
++         ps5p_reserve_near(bytes, request->anchor, request->address, alignment_of(bytes), PS5_EXEC_NO_PLACE, &reserved);
+       if (result != 0)
+          return result;
+       void *at = reserved;
+       const int32_t mapped =
+-         sceKernelMapDirectMemory(&at, bytes, PROT_RW, PS5_KERNEL_MAP_FIXED, start, PS5P_DIRECT_UNIT);
++         sceKernelMapDirectMemory(&at, bytes, PROT_RW, PS5_KERNEL_MAP_FIXED, start, alignment_of(bytes));
+       if (mapped != 0 || at != reserved) {
+          if (mapped == 0)
+             sceKernelMunmap(at, bytes);
+@@ -103,7 +111,9 @@ ps5_exec_alloc(const struct ps5_exec_request *request, struct ps5_exec_region *r
+    if (exact && !ps5p_outside_gpu_window(request->address, bytes))
+       return PS5_EXEC_NO_PLACE;
+    int64_t start = -1;
+-   int32_t result = ps5p_allocate_direct(bytes, &start);
++   int32_t result = ps5p_allocate_direct_aligned(bytes, alignment_of(bytes), &start);
++   if (result != 0 && alignment_of(bytes) != PS5P_DIRECT_UNIT)
++      result = ps5p_allocate_direct(bytes, &start);
+    if (result != 0)
+       return result;
+    void *base = NULL;
+@@ -226,7 +236,7 @@ static int
+ kept_alloc(struct ps5_exec_request *request, struct ps5_exec_region *region)
+ {
+    if (request->flags & PS5_EXEC_NEAR)
+-      request->address = near_hint;
++      request->address = ps5p_round_up(near_hint, alignment_of(request->bytes));
+    const int result = ps5_exec_alloc(request, region);
+    if (result == 0 && (request->flags & PS5_EXEC_NEAR))
+       near_hint = (uintptr_t)region->base + region->bytes;
+diff --git a/platform/src/placement.c b/platform/src/placement.c
+index 32375b7..57adef7 100644
+--- a/platform/src/placement.c
++++ b/platform/src/placement.c
+@@ -25,18 +25,24 @@ int32_t sceKernelAllocateDirectMemoryForApp(int64_t search_start, int64_t search
+    __attribute__((weak));
+ 
+ int
+-ps5p_allocate_direct(size_t bytes, int64_t *start)
++ps5p_allocate_direct_aligned(size_t bytes, size_t alignment, int64_t *start)
+ {
+-   const int32_t result = sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), bytes, PS5P_DIRECT_UNIT,
++   const int32_t result = sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), bytes, alignment,
+                                                         PS5_KERNEL_DIRECT_TYPE_CPU, start);
+    if (result == 0 || !sceKernelAllocateDirectMemoryForApp)
+       return result;
+-   if (sceKernelAllocateDirectMemoryForApp(0, sceKernelGetDirectMemorySize(), bytes, PS5P_DIRECT_UNIT,
++   if (sceKernelAllocateDirectMemoryForApp(0, sceKernelGetDirectMemorySize(), bytes, alignment,
+                                            PS5_KERNEL_DIRECT_TYPE_CPU, start) == 0)
+       return 0;
+    return result;
+ }
+ 
++int
++ps5p_allocate_direct(size_t bytes, int64_t *start)
++{
++   return ps5p_allocate_direct_aligned(bytes, PS5P_DIRECT_UNIT, start);
++}
++
+ static uintptr_t
+ candidate(uintptr_t hint, unsigned attempt)
+ {
+@@ -105,10 +111,10 @@ ps5p_near_enough(uintptr_t base, size_t bytes, uintptr_t anchor)
+ }
+ 
+ static bool
+-try_reserve(uintptr_t at, size_t bytes, uintptr_t anchor, void **address)
++try_reserve(uintptr_t at, size_t bytes, uintptr_t anchor, size_t alignment, void **address)
+ {
+    void *placed = (void *)at;
+-   if (sceKernelReserveVirtualRange(&placed, bytes, 0, PS5P_DIRECT_UNIT) != 0)
++   if (sceKernelReserveVirtualRange(&placed, bytes, 0, alignment) != 0)
+       return false;
+    if (ps5p_near_enough((uintptr_t)placed, bytes, anchor)) {
+       *address = placed;
+@@ -119,23 +125,24 @@ try_reserve(uintptr_t at, size_t bytes, uintptr_t anchor, void **address)
+ }
+ 
+ int
+-ps5p_reserve_near(size_t bytes, uintptr_t anchor, uintptr_t hint, int no_place, void **address)
++ps5p_reserve_near(size_t bytes, uintptr_t anchor, uintptr_t hint, size_t alignment, int no_place,
++                  void **address)
+ {
+    if (bytes >= PS5P_NEAR_REACH)
+       return no_place;
+-   if (hint != 0 && ps5p_near_enough(hint, bytes, anchor) && try_reserve(hint, bytes, anchor, address))
++   if (hint != 0 && ps5p_near_enough(hint, bytes, anchor) && try_reserve(hint, bytes, anchor, alignment, address))
+       return 0;
+    const uintptr_t origin = anchor / PS5P_NEAR_GRANULE * PS5P_NEAR_GRANULE;
+    const unsigned steps = (unsigned)(PS5P_NEAR_REACH / PS5P_NEAR_GRANULE);
+    /* Above the anchor first, then below, nearest first on each side. */
+    for (unsigned step = 1; step <= steps; step++) {
+       const uintptr_t above = origin + step * PS5P_NEAR_GRANULE;
+-      if (ps5p_near_enough(above, bytes, anchor) && try_reserve(above, bytes, anchor, address))
++      if (ps5p_near_enough(above, bytes, anchor) && try_reserve(above, bytes, anchor, alignment, address))
+          return 0;
+       const uintptr_t distance = step * PS5P_NEAR_GRANULE + ps5p_round_up(bytes, PS5P_NEAR_GRANULE);
+       if (origin > distance) {
+          const uintptr_t below = origin - distance;
+-         if (ps5p_near_enough(below, bytes, anchor) && try_reserve(below, bytes, anchor, address))
++         if (ps5p_near_enough(below, bytes, anchor) && try_reserve(below, bytes, anchor, alignment, address))
+             return 0;
+       }
+    }
+diff --git a/platform/src/placement.h b/platform/src/placement.h
+index 5eb4d19..758a07c 100644
+--- a/platform/src/placement.h
++++ b/platform/src/placement.h
+@@ -25,6 +25,9 @@
+ #define PS5P_NEAR_REACH ((uintptr_t)0x7c000000ull)
+ #define PS5P_DIRECT_UNIT ((size_t)0x10000)
+ #define PS5P_PAGE ((size_t)0x4000)
++/* The processor's large page: a mapping can only have them where its address and
++ * its direct memory are both multiples of it. */
++#define PS5P_LARGE ((size_t)0x200000)
+ 
+ static inline size_t
+ ps5p_round_up(size_t value, size_t unit)
+@@ -53,12 +56,16 @@ int ps5p_reserve_placed(size_t bytes, uintptr_t hint, size_t alignment, int no_p
+  * plain call fails. Returns 0 and the physical start, or the plain call's result. */
+ int ps5p_allocate_direct(size_t bytes, int64_t *start);
+ 
++/* The same at a multiple of an alignment (of 64 KiB units). */
++int ps5p_allocate_direct_aligned(size_t bytes, size_t alignment, int64_t *start);
++
+ /* Whether every byte of [base, +bytes) is within PS5P_NEAR_REACH of the anchor,
+  * outside the GPU window and above the lowest 16 MiB. */
+ bool ps5p_near_enough(uintptr_t base, size_t bytes, uintptr_t anchor);
+ 
+ /* Reserves bytes of address space whose every byte is within PS5P_NEAR_REACH of
+  * the anchor, outside the GPU window; the hint, when given and suitable, first. */
+-int ps5p_reserve_near(size_t bytes, uintptr_t anchor, uintptr_t hint, int no_place, void **address);
++int ps5p_reserve_near(size_t bytes, uintptr_t anchor, uintptr_t hint, size_t alignment, int no_place,
++                      void **address);
+ 
+ #endif /* PS5PLATFORM_PLACEMENT_H */
+diff --git a/platform/src/shm.c b/platform/src/shm.c
+index 304602d..df8e60c 100644
+--- a/platform/src/shm.c
++++ b/platform/src/shm.c
+@@ -180,11 +180,24 @@ ps5_vrange_reserve_at(void *address, size_t bytes)
+ 
+ /* ---- committed units ------------------------------------------------------------
+  * Each backed 64 KiB unit, by address, in an open-addressed table: its direct
+- * memory, and the protection its last commit gave it. */
++ * memory, and the protection its last commit gave it.
++ *
++ * 2 MiB at a multiple of 2 MiB that are committed at once are one direct-memory
++ * allocation and one mapping, which is what the kernel needs to give them a
++ * large page: a guest's gigabyte in units of 64 KiB took an address translation
++ * for each of its 65,536 pages, more than the processor keeps. The units of such
++ * a block are still given back one by one, its memory with the last of them. */
++struct block {
++   int64_t direct_start;
++   unsigned units; /* still there */
++};
++#define BLOCK_UNITS ((unsigned)(PS5P_LARGE / PS5P_DIRECT_UNIT))
++
+ struct unit {
+    uintptr_t address; /* UNIT_EMPTY, UNIT_REMOVED, or the unit's address */
+    int64_t direct_start;
+    int protection;
++   struct block *block; /* NULL: memory of its own */
+ };
+ #define UNIT_EMPTY ((uintptr_t)0)
+ #define UNIT_REMOVED ((uintptr_t)1) /* a unit's address is a multiple of 64 KiB */
+@@ -213,17 +226,17 @@ unit_find(uintptr_t address)
+    }
+ }
+ 
+-/* Room for one more entry: at most half the table is used. */
++/* Room for more entries: at most half the table is used. */
+ static bool
+-unit_room(void)
++unit_room(size_t more)
+ {
+-   if (units && (unit_used + 1) * 2 <= unit_capacity)
++   if (units && (unit_used + more) * 2 <= unit_capacity)
+       return true;
+    size_t capacity = unit_capacity ? unit_capacity : 1024;
+    size_t live = 0;
+    for (size_t slot = 0; slot < unit_capacity; slot++)
+       live += units[slot].address > UNIT_REMOVED;
+-   while ((live + 1) * 4 > capacity)
++   while ((live + more) * 4 > capacity)
+       capacity *= 2;
+    struct unit *const table = calloc(capacity, sizeof(*table));
+    if (!table)
+@@ -244,13 +257,13 @@ unit_room(void)
+ }
+ 
+ static void
+-unit_insert(uintptr_t address, int64_t direct_start, int protection)
++unit_insert(uintptr_t address, int64_t direct_start, int protection, struct block *block)
+ {
+    size_t slot = unit_slot(address, unit_capacity);
+    while (units[slot].address > UNIT_REMOVED)
+       slot = (slot + 1) & (unit_capacity - 1);
+    unit_used += units[slot].address == UNIT_EMPTY;
+-   units[slot] = (struct unit){address, direct_start, protection};
++   units[slot] = (struct unit){address, direct_start, protection, block};
+ }
+ 
+ /* Gives a unit's memory back and leaves its range reserved, or not. */
+@@ -270,12 +283,63 @@ unit_release(struct unit *unit, bool keep_reserved)
+          result = PS5_SHM_NO_PLACE;
+       }
+    }
+-   sceKernelReleaseDirectMemory(unit->direct_start, PS5P_DIRECT_UNIT);
++   if (!unit->block) {
++      sceKernelReleaseDirectMemory(unit->direct_start, PS5P_DIRECT_UNIT);
++   } else if (--unit->block->units == 0) {
++      sceKernelReleaseDirectMemory(unit->block->direct_start, PS5P_LARGE);
++      free(unit->block);
++   }
+    unit->address = UNIT_REMOVED;
+    atomic_fetch_sub(&committed_bytes, PS5P_DIRECT_UNIT);
+    return result;
+ }
+ 
++/* Whether the 2 MiB at the address can be one block: none of them is backed. */
++static bool
++block_free(uintptr_t at)
++{
++   for (unsigned i = 0; i < BLOCK_UNITS; i++)
++      if (unit_find(at + i * PS5P_DIRECT_UNIT))
++         return false;
++   return true;
++}
++
++/* Backs [at, +bytes), one unit or one block, with memory that already holds the
++ * contents, or zeros, when it appears there. */
++static int32_t
++back(uintptr_t at, size_t bytes, int protection, const char *contents, int64_t *direct_start)
++{
++   int64_t start = -1;
++   int32_t result = ps5p_allocate_direct_aligned(bytes, bytes, &start);
++   if (result != 0)
++      return result;
++   /* Direct memory comes back with what it held before (docs/PROBE.md): it is filled through a
++    * view of its own first, so no thread sees the unit at its address before it holds zeros or
++    * the contents (a thread touching it until then faults, as on the reservation). */
++   void *fill = NULL;
++   result = ps5p_map_placed(start, bytes, 0, protection, PS5_SHM_NO_PLACE, &fill);
++   if (result == 0) {
++      if (contents)
++         memcpy(fill, contents, bytes);
++      else
++         memset(fill, 0, bytes);
++      sceKernelMunmap(fill, bytes);
++   }
++   void *mapped = (void *)at;
++   if (result == 0)
++      result = sceKernelMapDirectMemory(&mapped, bytes, protection, PS5_KERNEL_MAP_FIXED, start,
++                                        bytes == PS5P_LARGE ? PS5P_LARGE : PS5P_PAGE);
++   if (result == 0 && mapped != (void *)at) {
++      sceKernelMunmap(mapped, bytes);
++      result = PS5_SHM_NO_PLACE;
++   }
++   if (result != 0)
++      sceKernelReleaseDirectMemory(start, bytes);
++   else
++      *direct_start = start;
++   return result;
++}
++
+ /* contents: what the range's new units hold (from begin), or NULL for zeros. */
+ static int
+ vrange_commit(void *address, size_t bytes, int protection, const void *contents)
+@@ -299,39 +363,30 @@ vrange_commit(void *address, size_t bytes, int protection, const void *contents)
+          unit->protection = wanted;
+          continue;
+       }
+-      if (!unit_room()) {
+-         result = PS5_SHM_NO_PLACE;
+-         break;
+-      }
++      const char *const from = contents ? (const char *)contents + (at - begin) : NULL;
+       int64_t start = -1;
+-      result = ps5p_allocate_direct(PS5P_DIRECT_UNIT, &start);
+-      if (result != 0)
+-         break;
+-      /* Direct memory comes back with what it held before (docs/PROBE.md): it is filled through a
+-       * view of its own first, so no thread sees the unit at its address before it holds zeros or
+-       * the contents (a thread touching it until then faults, as on the reservation). */
+-      void *fill = NULL;
+-      result = ps5p_map_placed(start, PS5P_DIRECT_UNIT, 0, at_map, PS5_SHM_NO_PLACE, &fill);
+-      if (result == 0) {
+-         if (contents)
+-            memcpy(fill, (const char *)contents + (at - begin), PS5P_DIRECT_UNIT);
+-         else
+-            memset(fill, 0, PS5P_DIRECT_UNIT);
+-         sceKernelMunmap(fill, PS5P_DIRECT_UNIT);
++      if (at % PS5P_LARGE == 0 && at >= page_low && page_high - at >= PS5P_LARGE && block_free(at) &&
++          unit_room(BLOCK_UNITS)) {
++         struct block *const block = malloc(sizeof(*block));
++         if (block && back(at, PS5P_LARGE, at_map, from, &start) == 0) {
++            *block = (struct block){start, BLOCK_UNITS};
++            for (unsigned i = 0; i < BLOCK_UNITS; i++)
++               unit_insert(at + i * PS5P_DIRECT_UNIT, start + (int64_t)(i * PS5P_DIRECT_UNIT), wanted, block);
++            atomic_fetch_add(&committed_bytes, PS5P_LARGE);
++            at += PS5P_LARGE - PS5P_DIRECT_UNIT;
++            continue;
++         }
++         free(block); /* no 2 MiB in one piece: units */
+       }
+-      void *mapped = (void *)at;
+-      if (result == 0)
+-         result = sceKernelMapDirectMemory(&mapped, PS5P_DIRECT_UNIT, at_map, PS5_KERNEL_MAP_FIXED,
+-                                           start, PS5P_PAGE);
+-      if (result == 0 && mapped != (void *)at) {
+-         sceKernelMunmap(mapped, PS5P_DIRECT_UNIT);
++      if (!unit_room(1)) {
+          result = PS5_SHM_NO_PLACE;
+-      }
+-      if (result != 0) {
+-         sceKernelReleaseDirectMemory(start, PS5P_DIRECT_UNIT);
+          break;
+       }
+-      unit_insert(at, start, wanted);
++      result = back(at, PS5P_DIRECT_UNIT, at_map, from, &start);
++      if (result != 0)
++         break;
++      void *const mapped = (void *)at;
++      unit_insert(at, start, wanted, NULL);
+       atomic_fetch_add(&committed_bytes, PS5P_DIRECT_UNIT);
+       /* The unit's pages outside the range stay without access. */
+       if (at < page_low)
+diff --git a/platform/tests/test_platform.c b/platform/tests/test_platform.c
+index 74e2210..79a4ce8 100644
+--- a/platform/tests/test_platform.c
++++ b/platform/tests/test_platform.c
+@@ -567,6 +567,47 @@ test_shm(void)
+          "shm: a view of a destroyed object is refused");
+ }
+ 
++/* 2 MiB at a multiple of 2 MiB committed at once are one allocation at a multiple
++ * of 2 MiB; their units are given back one by one. */
++static void
++test_vrange_large(void)
++{
++   const size_t large = (size_t)2 << 20, unit = 0x10000;
++   uint8_t *range = NULL;
++   check(ps5_vrange_reserve(8 * large, NULL, large, (void **)&range) == 0 && (uintptr_t)range % large == 0,
++         "large: a range at a multiple of 2 MiB");
++   struct ps5_shm_stats stats;
++   const long long before = host_direct_allocations();
++   check(ps5_vrange_commit(range + unit, 3 * large, PS5_SHM_READ | PS5_SHM_WRITE) == 0, "large: committed");
++   ps5_shm_live(&stats);
++   check(stats.committed_bytes == 3 * large, "large: every byte asked for, and no more");
++   check(host_direct_allocations() - before == 31 + 2 + 1, "large: two blocks, and units at the ends");
++   bool zero = true;
++   for (size_t at = unit; at < unit + 3 * large; at += 64)
++      zero &= range[at] == 0;
++   check(zero, "large: reads zero");
++   memset(range + unit, 0x5a, 3 * large);
++   check(ps5_vrange_decommit(range + large + 3 * unit, 2 * unit) == 0 &&
++            !strcmp(host_protection(range + large + 3 * unit), "---") && range[large + 2 * unit] == 0x5a &&
++            range[large + 5 * unit] == 0x5a,
++         "large: two units out of a block, the others keep theirs");
++   ps5_shm_live(&stats);
++   check(stats.committed_bytes == 3 * large - 2 * unit, "large: counted by the unit");
++   check(ps5_vrange_commit(range + large, large, PS5_SHM_READ | PS5_SHM_WRITE) == 0 &&
++            range[large + 3 * unit] == 0 && range[large + 5 * unit] == 0x5a,
++         "large: a commit over it fills the gap alone");
++   check(ps5_vrange_decommit(range + large, large) == 0 &&
++            ps5_vrange_commit(range + large, large, PS5_SHM_READ | PS5_SHM_WRITE) == 0 && range[large + 5 * unit] == 0,
++         "large: a whole block given back and made again reads zero");
++   check(ps5_vrange_release(range, 8 * large) == 0 && nothing_live(), "large: nothing left");
++   /* No 2 MiB in one piece: the same bytes in units. */
++   check(ps5_vrange_reserve(2 * large, NULL, large, (void **)&range) == 0, "large: another range");
++   host_fail(HOST_CALL_ALLOCATE, 1);
++   check(ps5_vrange_commit(range, large, PS5_SHM_READ | PS5_SHM_WRITE) == 0 && range[large - 1] == 0,
++         "large: refused as a block, there as units");
++   check(ps5_vrange_release(range, 2 * large) == 0 && nothing_live(), "large: and nothing left of those");
++}
++
+ /* Committed memory in a reserved range: 64 KiB units of direct memory, backed
+  * at their first commit, given back when decommitted whole. */
+ static void
+@@ -1946,6 +1987,8 @@ main(void)
+    test_shm();
+    printf("%s\n", "test_vrange_commit");
+    test_vrange_commit();
++   printf("%s\n", "test_vrange_large");
++   test_vrange_large();
+    printf("%s\n", "test_libc_system");
+    test_libc_system();
+    printf("%s\n", "test_memfd");

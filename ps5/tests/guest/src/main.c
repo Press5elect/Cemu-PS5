@@ -15,6 +15,7 @@
 // "laps=N" (with compiled=1) then runs those sections for N guest seconds more, each lap's results against
 // the first's: something for a pause, or anything else from outside, to fall into.
 // "loops=KIND" runs only one of the loops of loop_tests.c.
+// "speed=1" runs only the measured work of speed_tests.c.
 // This program is a test tool: it is never part of a release.
 
 #include "report.h"
@@ -96,7 +97,7 @@ static void run_laps(unsigned seconds)
 int main(int argc, char** argv)
 {
 	unsigned clockSeconds = 10, laps = 0;
-	int system = 0, update = 0, crash = 0, compiled = 0;
+	int system = 0, update = 0, crash = 0, compiled = 0, speed = 0;
 	const char* aoc = NULL;
 	const char* loops = NULL;
 	for (int i = 1; i < argc; i++)
@@ -115,6 +116,8 @@ int main(int argc, char** argv)
 			crash = 1;
 		else if (strcmp(argv[i], "compiled=1") == 0)
 			compiled = 1;
+		else if (strcmp(argv[i], "speed=1") == 0)
+			speed = 1;
 		else if (strncmp(argv[i], "aoc=", 4) == 0)
 			aoc = argv[i] + 4;
 		else if (strncmp(argv[i], "loops=", 6) == 0)
@@ -130,6 +133,12 @@ int main(int argc, char** argv)
 	if (loops)
 	{
 		gt_run_loops(loops);
+		gt_end();
+		return 0;
+	}
+	if (speed)
+	{
+		gt_run_speed();
 		gt_end();
 		return 0;
 	}

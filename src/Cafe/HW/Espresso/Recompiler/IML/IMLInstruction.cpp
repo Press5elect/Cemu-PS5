@@ -11,6 +11,29 @@ bool IMLInstruction::HasSideEffects() const
 	if(type == IMLType::R_R || type == IMLType::R_R_S32 || type == IMLType::COMPARE || type == IMLType::COMPARE_S32)
 		hasSideEffects = false;
 	// todo - add more cases
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: these only make a register's new value too. A single-precision instruction writes both halves of its
+	// register, and the second is mostly written again before anything reads it.
+	switch (type)
+	{
+	case IMLType::R_S32:
+	case IMLType::R_R:
+		hasSideEffects = operation == IMLOperation::OP_X86_CMP; // it is there for the flags
+		break;
+	case IMLType::R_R_R:
+	case IMLType::R_R_R_CARRY:
+	case IMLType::R_R_S32_CARRY:
+	case IMLType::FPR_R:
+	case IMLType::FPR_R_R:
+	case IMLType::FPR_R_R_R:
+	case IMLType::FPR_R_R_R_R:
+	case IMLType::FPR_COMPARE:
+		hasSideEffects = false;
+		break;
+	default:
+		break;
+	}
+#endif
 	return hasSideEffects;
 }
 

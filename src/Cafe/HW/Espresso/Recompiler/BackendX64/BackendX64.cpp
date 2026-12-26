@@ -186,9 +186,11 @@ void* ATTR_MS_ABI PPCRecompiler_virtualHLE(PPCInterpreter_t* hCPU, uint32 hleFun
 	}
 	hCPU->rspTemp = prevRSPTemp;
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-	PPCInterpreter_t* const ps5CPU = PPCInterpreter_getCurrentInstance(); // once: a thread_local is a call on the console
-	PPCInterpreter_ps5LibCallEnd(ps5Call, ps5CPU);
-	return ps5CPU;
+	// PS5: a guest thread has one instance for its whole life (OSHostThread), whichever core it is on after the call,
+	// so there is no need to ask for it: a thread_local is a call into the runtime on the console
+	cemu_assert_debug(PPCInterpreter_getCurrentInstance() == hCPU);
+	PPCInterpreter_ps5LibCallEnd(ps5Call, hCPU);
+	return hCPU;
 #else
 	return PPCInterpreter_getCurrentInstance();
 #endif
@@ -675,6 +677,40 @@ bool PPCRecompilerX64Gen_imlInstruction_r_s32(PPCRecFunction_t* PPCRecFunction, 
 	return true;
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: LEA regR, [regA + imm]
+static void PPCRecompilerX64Gen_ps5Lea(x64GenContext_t* x64GenContext, uint32 regR, uint32 regA, sint32 imm)
+{
+	const bool isShort = imm == (sint8)imm;
+	if (regR >= 8 || regA >= 8)
+		x64Gen_writeU8(x64GenContext, 0x40 | (regR >= 8 ? 4 : 0) | (regA >= 8 ? 1 : 0));
+	x64Gen_writeU8(x64GenContext, 0x8D);
+	x64Gen_writeU8(x64GenContext, (isShort ? 0x40 : 0x80) | (regR & 7) << 3 | (regA & 7));
+	if ((regA & 7) == 4)
+		x64Gen_writeU8(x64GenContext, 0x24); // RSP and R12 as a base need a SIB byte
+	if (isShort)
+		x64Gen_writeU8(x64GenContext, (uint8)imm);
+	else
+		x64Gen_writeU32(x64GenContext, (uint32)imm);
+}
+
+// PS5: LEA regR, [regA + regB]
+static void PPCRecompilerX64Gen_ps5Lea2(x64GenContext_t* x64GenContext, uint32 regR, uint32 regA, uint32 regB)
+{
+	if ((regA & 7) == 5)
+		std::swap(regA, regB); // RBP and R13 as a base need an offset
+	const bool needsOffset = (regA & 7) == 5;
+	cemu_assert_debug(regB != X86_REG_RSP);
+	if (regR >= 8 || regA >= 8 || regB >= 8)
+		x64Gen_writeU8(x64GenContext, 0x40 | (regR >= 8 ? 4 : 0) | (regB >= 8 ? 2 : 0) | (regA >= 8 ? 1 : 0));
+	x64Gen_writeU8(x64GenContext, 0x8D);
+	x64Gen_writeU8(x64GenContext, (needsOffset ? 0x44 : 0x04) | (regR & 7) << 3);
+	x64Gen_writeU8(x64GenContext, (regB & 7) << 3 | (regA & 7));
+	if (needsOffset)
+		x64Gen_writeU8(x64GenContext, 0);
+}
+#endif
+
 bool PPCRecompilerX64Gen_imlInstruction_r_r_r(PPCRecFunction_t* PPCRecFunction, ppcImlGenContext_t* ppcImlGenContext, x64GenContext_t* x64GenContext, IMLInstruction* imlInstruction)
 {
 	auto rRegResult = _reg32(imlInstruction->op_r_r_r.regR);
@@ -694,9 +730,13 @@ bool PPCRecompilerX64Gen_imlInstruction_r_r_r(PPCRecFunction_t* PPCRecFunction, 
 		}
 		else
 		{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			PPCRecompilerX64Gen_ps5Lea2(x64GenContext, rRegResult, rRegOperand1, rRegOperand2);
+#else
 			// copy operand1 to destination register before doing addition
 			x64Gen_mov_reg64_reg64(x64GenContext, rRegResult, rRegOperand1);
 			x64Gen_add_reg64Low32_reg64Low32(x64GenContext, rRegResult, rRegOperand2);
+#endif
 		}
 	}
 	else if( imlInstruction->operation == IMLOperation::OP_SUB )
@@ -1017,9 +1057,166 @@ bool PPCRecompilerX64Gen_IsSameCompare(IMLInstruction* imlInstructionA, IMLInstr
 	return false;
 }
 
+void PPCRecompilerX64Gen_imlInstruction_r_name(PPCRecFunction_t* PPCRecFunction, ppcImlGenContext_t* ppcImlGenContext, x64GenContext_t* x64GenContext, IMLInstruction* imlInstruction);
+void PPCRecompilerX64Gen_imlInstruction_name_r(PPCRecFunction_t* PPCRecFunction, ppcImlGenContext_t* ppcImlGenContext, x64GenContext_t* x64GenContext, IMLInstruction* imlInstruction);
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: a PowerPC compare is one IML compare for each bit of its CR field, and the register allocator mostly puts them into
+// one register, with that register's store between two of them. None of what is between them changes the flags, so
+// the whole row needs one CMP (or UCOMISD), and registers cleared once: SETcc leaves the bytes above as they were.
+struct PS5CompareRow
+{
+	sint32 count = 1; // of instructions, from the first compare to the last
+	uint32 results = 0; // a bit for each register that gets a result
+	bool overwritesOperand = false; // the first one: it is compiled as before
+};
+
+static uint32 PPCRecompilerX64Gen_ps5CompareResult(const IMLInstruction& ins)
+{
+	return ins.type == IMLType::COMPARE ? ins.op_compare.regR.GetRegID() : ins.type == IMLType::COMPARE_S32 ? ins.op_compare_s32.regR.GetRegID() : ins.op_fpr_compare.regR.GetRegID();
+}
+
+static bool PPCRecompilerX64Gen_ps5IsSameCompare(const IMLInstruction& a, const IMLInstruction& b)
+{
+	if (a.type != b.type)
+		return false;
+	if (a.type == IMLType::COMPARE)
+		return a.op_compare.regA == b.op_compare.regA && a.op_compare.regB == b.op_compare.regB;
+	if (a.type == IMLType::COMPARE_S32)
+		return a.op_compare_s32.regA == b.op_compare_s32.regA && a.op_compare_s32.immS32 == b.op_compare_s32.immS32;
+	return a.op_fpr_compare.regA == b.op_fpr_compare.regA && a.op_fpr_compare.regB == b.op_fpr_compare.regB;
+}
+
+static PS5CompareRow PPCRecompilerX64Gen_ps5FindCompareRow(x64GenContext_t* x64GenContext, const IMLInstruction& first)
+{
+	constexpr sint32 kLongestRow = 24;
+	uint32 operands = 0; // general registers; a floating-point compare has none
+	if (first.type == IMLType::COMPARE)
+		operands = 1u << first.op_compare.regA.GetRegID() | 1u << first.op_compare.regB.GetRegID();
+	else if (first.type == IMLType::COMPARE_S32)
+		operands = 1u << first.op_compare_s32.regA.GetRegID();
+	PS5CompareRow row;
+	row.results = 1u << PPCRecompilerX64Gen_ps5CompareResult(first);
+	if (row.results & operands)
+	{
+		row.overwritesOperand = true;
+		return row;
+	}
+	uint32 used = 0; // read or written between the compares: such a register cannot be cleared before the row
+	for (sint32 i = 1; i < kLongestRow; i++)
+	{
+		const IMLInstruction* const ins = x64GenContext->GetNextInstruction(i);
+		if (!ins)
+			break;
+		if (ins->type == IMLType::COMPARE || ins->type == IMLType::COMPARE_S32 || ins->type == IMLType::FPR_COMPARE)
+		{
+			const uint32 result = 1u << PPCRecompilerX64Gen_ps5CompareResult(*ins);
+			if (!PPCRecompilerX64Gen_ps5IsSameCompare(first, *ins) || (result & operands) || (!(result & row.results) && (result & used)))
+				break;
+			row.results |= result;
+			row.count = i + 1;
+			continue;
+		}
+		const bool isCopy = ins->type == IMLType::R_R && ins->operation == IMLOperation::OP_ASSIGN;
+		if (ins->type != IMLType::NAME_R && ins->type != IMLType::R_NAME && !isCopy)
+			break;
+		IMLUsedRegisters usage;
+		ins->CheckRegisterUsage(&usage);
+		uint32 written = 0;
+		bool canPass = true;
+		usage.ForEachAccessedGPR([&](IMLReg reg, bool isWritten) {
+			if (reg.GetBaseFormat() != IMLRegFormat::I64)
+			{
+				canPass = canPass && !isWritten; // a store is fine; a load could change what is compared
+				return;
+			}
+			(isWritten ? written : used) |= 1u << reg.GetRegID();
+		});
+		if (!canPass || (written & (operands | row.results)))
+			break;
+		used |= written;
+	}
+	return row;
+}
+
+static void PPCRecompilerX64Gen_ps5CompareRow(PPCRecFunction_t* PPCRecFunction, ppcImlGenContext_t* ppcImlGenContext, x64GenContext_t* x64GenContext, IMLInstruction* first, const PS5CompareRow& row)
+{
+	auto* const emitter = x64GenContext->emitter;
+	const bool isFloat = first->type == IMLType::FPR_COMPARE;
+	for (uint32 reg = 0; reg < 16; reg++)
+		if (row.results >> reg & 1)
+			emitter->XOR_dd((x86Assembler64::GPR32)reg, (x86Assembler64::GPR32)reg);
+	if (isFloat)
+	{
+		emitter->XOR_dd((x86Assembler64::GPR32)REG_RESV_TEMP, (x86Assembler64::GPR32)REG_RESV_TEMP);
+		x64Gen_ucomisd_xmmReg_xmmReg(x64GenContext, _regF64(first->op_fpr_compare.regA), _regF64(first->op_fpr_compare.regB));
+	}
+	else if (first->type == IMLType::COMPARE)
+		emitter->CMP_dd(_reg32(first->op_compare.regA), _reg32(first->op_compare.regB));
+	else if (const sint32 imm = first->op_compare_s32.immS32; imm == 0)
+		emitter->TEST_dd(_reg32(first->op_compare_s32.regA), _reg32(first->op_compare_s32.regA)); // the same flags as CMP with 0
+	else if (imm == (sint8)imm)
+		emitter->CMP_di8(_reg32(first->op_compare_s32.regA), (sint8)imm);
+	else
+		emitter->CMP_di32(_reg32(first->op_compare_s32.regA), imm);
+	for (sint32 i = 0; i < row.count; i++)
+	{
+		IMLInstruction* const ins = x64GenContext->GetNextInstruction(i);
+		if (ins->type == IMLType::NAME_R)
+			PPCRecompilerX64Gen_imlInstruction_name_r(PPCRecFunction, ppcImlGenContext, x64GenContext, ins);
+		else if (ins->type == IMLType::R_NAME)
+			PPCRecompilerX64Gen_imlInstruction_r_name(PPCRecFunction, ppcImlGenContext, x64GenContext, ins);
+		else if (ins->type == IMLType::R_R)
+			PPCRecompilerX64Gen_imlInstruction_r_r(PPCRecFunction, ppcImlGenContext, x64GenContext, ins);
+		else if (!isFloat)
+			emitter->SETcc_b(_x86Cond(ins->type == IMLType::COMPARE ? ins->op_compare.cond : ins->op_compare_s32.cond), (x86Assembler64::GPR8_REX)PPCRecompilerX64Gen_ps5CompareResult(*ins));
+		else
+		{
+			const auto regR = _reg8(ins->op_fpr_compare.regR);
+			bool orUnordered = false; // the flag is also set for operands that have no order, where the result is 0
+			switch (ins->op_fpr_compare.cond)
+			{
+			case IMLCondition::UNORDERED_GT:
+				emitter->SETcc_b(X86_CONDITION_NBE, regR);
+				break;
+			case IMLCondition::UNORDERED_U:
+				emitter->SETcc_b(X86_CONDITION_PE, regR);
+				break;
+			case IMLCondition::UNORDERED_LT:
+				emitter->SETcc_b(X86_CONDITION_B, regR);
+				orUnordered = true;
+				break;
+			case IMLCondition::UNORDERED_EQ:
+				emitter->SETcc_b(X86_CONDITION_Z, regR);
+				orUnordered = true;
+				break;
+			default:
+				cemu_assert_unimplemented();
+			}
+			if (orUnordered)
+			{
+				// CMOVPE regR, 0: unlike AND it leaves the flags to the next result
+				x64Gen_writeU8(x64GenContext, 0x40 | (regR >= 8 ? 4 : 0) | (REG_RESV_TEMP >= 8 ? 1 : 0));
+				x64Gen_writeU8(x64GenContext, 0x0F);
+				x64Gen_writeU8(x64GenContext, 0x4A);
+				x64Gen_writeU8(x64GenContext, 0xC0 | (regR & 7) << 3 | (REG_RESV_TEMP & 7));
+			}
+		}
+	}
+}
+#endif
+
 bool PPCRecompilerX64Gen_imlInstruction_compare_x(PPCRecFunction_t* PPCRecFunction, ppcImlGenContext_t* ppcImlGenContext, x64GenContext_t* x64GenContext, IMLInstruction* imlInstruction, sint32& extraInstructionsProcessed)
 {
 	extraInstructionsProcessed = 0;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (const PS5CompareRow row = PPCRecompilerX64Gen_ps5FindCompareRow(x64GenContext, *imlInstruction); !row.overwritesOperand)
+	{
+		PPCRecompilerX64Gen_ps5CompareRow(PPCRecFunction, ppcImlGenContext, x64GenContext, imlInstruction, row);
+		extraInstructionsProcessed = row.count - 1;
+		return true;
+	}
+#endif
 	boost::container::static_vector<IMLInstruction*, 4> compareInstructions;
 	compareInstructions.push_back(imlInstruction);
 	for(sint32 i=1; i<4; i++)
@@ -1108,6 +1305,13 @@ bool PPCRecompilerX64Gen_imlInstruction_r_r_s32(PPCRecFunction_t* PPCRecFunction
 	if( imlInstruction->operation == IMLOperation::OP_ADD )
 	{
 		uint32 immU32 = (uint32)imlInstruction->op_r_r_s32.immS32;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (regR != regA)
+		{
+			PPCRecompilerX64Gen_ps5Lea(x64GenContext, regR, regA, (sint32)immU32);
+			return true;
+		}
+#endif
 		if(regR != regA)
 			x64Gen_mov_reg64Low32_reg64Low32(x64GenContext, regR, regA);
 		x64Gen_add_reg64Low32_imm32(x64GenContext, regR, (uint32)immU32);
@@ -1135,6 +1339,13 @@ bool PPCRecompilerX64Gen_imlInstruction_r_r_s32(PPCRecFunction_t* PPCRecFunction
 	{
 		// registerResult = registerOperand * immS32
 		sint32 immS32 = (uint32)imlInstruction->op_r_r_s32.immS32;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (immS32 == (sint8)immS32)
+			x64GenContext->emitter->IMUL_ddi8(regR, regA, (sint8)immS32);
+		else
+			x64GenContext->emitter->IMUL_ddi32(regR, regA, immS32);
+		return true;
+#endif
 		x64Gen_mov_reg64_imm64(x64GenContext, REG_RESV_TEMP, (sint64)immS32); // todo: Optimize
 		if( regR != regA )
 			x64Gen_mov_reg64Low32_reg64Low32(x64GenContext, regR, regA);
@@ -1581,7 +1792,13 @@ bool PPCRecompiler_generateX64Code(PPCRecFunction_t* PPCRecFunction, ppcImlGenCo
 			}
 			else if (imlInstruction->type == IMLType::FPR_COMPARE)
 			{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				const PS5CompareRow row = PPCRecompilerX64Gen_ps5FindCompareRow(&x64GenContext, *imlInstruction);
+				PPCRecompilerX64Gen_ps5CompareRow(PPCRecFunction, ppcImlGenContext, &x64GenContext, imlInstruction, row);
+				i += row.count - 1;
+#else
 				PPCRecompilerX64Gen_imlInstruction_fpr_compare(PPCRecFunction, ppcImlGenContext, &x64GenContext, imlInstruction);
+#endif
 			}
 			else
 			{
