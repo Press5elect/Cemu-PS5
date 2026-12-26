@@ -696,7 +696,7 @@ private:
 		uint64 last = 0; // the command buffer the picture ended in
 		std::vector<Pass> passes;
 		// what the GPU was given between two passes, and the layout moves (PS5_ToLoopLayout) in the picture
-		enum Between : uint32 { Submitted = 1, Cleared = 2, Copied = 4, Moved = 8, WaitedToRead = 16, WaitedToWrite = 32 };
+		enum Between : uint32 { Submitted = 1, Cleared = 2, Copied = 4, Moved = 8, WaitedToRead = 16, WaitedToWrite = 32, DrawnOn = 64, Uploaded = 128 };
 		uint32 between = 0, moves = 0, movesTimed = 0;
 		uint32 loops = 0, loopsTimed = 0; // times a draw that reads what it writes was set up in the picture
 		std::vector<uint32> betweens; // before each pass
@@ -704,6 +704,7 @@ private:
 	} m_ps5PassTimes;
 	void PS5_TimePass(bool begins);
 	void PS5_NextPictureTimes();
+	void PS5_DrawOnBarrier(bool color, bool depth);
 	uint32 m_ps5AfterIdle{0}; // PS5: command buffers still to be submitted early (WaitForNextFinishedCommandBuffer)
 #endif
 

@@ -1259,9 +1259,69 @@ void VulkanRenderer::sync_inputTexturesChanged(bool withinFeedbackLoopRenderPass
 	}
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: which part of a texture a render pass draws into, and through which of its color buffers (8: as the depth buffer)
+static uint64 PS5_TargetOf(const LatteTextureView* view, uint32 slot)
+{
+	return ((uint64)static_cast<const LatteTextureViewVk*>(view)->GetFormat() << 32) | ((uint64)(view->firstSlice & 0xFFFF) << 16) | ((view->firstMip & 0xFF) << 8) | (slot + 1);
+}
+
+// PS5: the barrier before a render pass that draws on where earlier ones drew, when no shader is involved. The GPU
+// draws into a buffer in the order of the draws, across render passes too, so the driver has nothing to wait for and
+// to flush here (PS5_Mesa 0036); one that doesn't know that waits for the buffers alone
+void VulkanRenderer::PS5_DrawOnBarrier(bool color, bool depth)
+{
+	VkMemoryBarrier barriers[2]{};
+	uint32 count = 0;
+	VkPipelineStageFlags stages = 0;
+	if (color)
+	{
+		stages |= VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+		barriers[count++] = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT};
+	}
+	if (depth)
+	{
+		stages |= VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+		barriers[count++] = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT};
+	}
+	vkCmdPipelineBarrier(m_state.currentCommandBuffer, stages, stages, 0, count, barriers, 0, nullptr, 0, nullptr);
+	m_ps5PassTimes.between |= PS5PassTimes::DrawnOn;
+}
+#endif
+
 void VulkanRenderer::sync_RenderPassLoadTextures(CachedFBOVk* fboVk)
 {
 	bool readFlushRequired = false;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: Cemu waits for everything and empties every cache whenever a pass draws on where an earlier one drew, as
+	// the many short passes of a deferred renderer do. That is needed when a shader read the texture or will, or when
+	// it is drawn into as something else than before; not to draw on
+	bool drawsOnColor = false, drawsOnDepth = false;
+	const uint64 flushIndex = m_state.currentFlushIndex; // always called after sync_inputTexturesChanged()
+	auto look = [&](LatteTextureView* view, uint32 slot) {
+		if (!view)
+			return;
+		auto* const texture = static_cast<LatteTextureVk*>(view->baseTexture);
+		const uint64 target = PS5_TargetOf(view, slot);
+		if (texture->m_vkFlushIndex_write == flushIndex)
+		{
+			if (texture->m_ps5DrawnAs != target || (slot == 8 && m_ps5DepthReadPass)) // the latter: the draw's shaders may read it too
+				readFlushRequired = true;
+			(slot == 8 ? drawsOnDepth : drawsOnColor) = true;
+		}
+		if (slot == 8 && m_ps5DepthReadPass)
+			return; // only read, by the depth test and the shaders
+		if (texture->m_vkFlushIndex_read == flushIndex)
+			readFlushRequired = true;
+		texture->m_vkFlushIndex_write = flushIndex;
+		texture->m_ps5DrawnAs = target;
+	};
+	for (uint32 i = 0; i < 8; ++i)
+		look(fboVk->colorBuffer[i].texture, i);
+	look(fboVk->depthBuffer.texture, 8);
+	if (!readFlushRequired && (drawsOnColor || drawsOnDepth))
+		PS5_DrawOnBarrier(drawsOnColor, drawsOnDepth); // the texture's writes are still to be made visible to shaders
+#else
 	// always called after draw_inputTexturesChanged()
 	for (auto& tex : fboVk->GetTextures())
 	{
@@ -1269,16 +1329,13 @@ void VulkanRenderer::sync_RenderPassLoadTextures(CachedFBOVk* fboVk)
 		// write-before-write
 		if (texVk->m_vkFlushIndex_write == m_state.currentFlushIndex)
 			readFlushRequired = true;
-#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-		if (texVk->isDepth && m_ps5DepthReadPass)
-			continue; // PS5: only read, by the depth test and the shaders
-#endif
 
 		texVk->m_vkFlushIndex_write = m_state.currentFlushIndex;
 		// todo - also check for write-before-write ?
 		if (texVk->m_vkFlushIndex_read == m_state.currentFlushIndex)
 			readFlushRequired = true;
 	}
+#endif
 	// barrier here
 	if (readFlushRequired)
 	{
@@ -1576,8 +1633,12 @@ void VulkanRenderer::draw_setRenderPass()
 		return;
 	}
 	draw_endRenderPass();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	sync_inputTexturesChanged(); // PS5: also with the last draw's textures, which the barrier below no longer covers by chance
+#else
 	if (m_state.descriptorSetsChanged)
 		sync_inputTexturesChanged();
+#endif
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	m_ps5DepthReadPass = ps5ReadPass;
@@ -1812,6 +1873,12 @@ void VulkanRenderer::draw_beginSequence()
 		if (!LatteGPUState.repeatTextureInitialization)
 			break;
 	}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: what the game's CPU gets back goes to the GPU now, not with the next draws
+	if (LatteRenderTarget_ps5StartLeftReadbacks())
+		SubmitCommandBuffer();
+#endif
 
 	// apply render target
 	LatteMRT::ApplyCurrentState();

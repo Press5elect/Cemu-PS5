@@ -40,7 +40,7 @@ namespace ps5::bootlog
 	// Returns false if the file could not be written.
 	bool WriteOut(const char* why);
 
-	// As WriteOut, then every later line goes to the file within about a second (Debug > Boot Log: Always, a run
+	// As WriteOut, then every later line goes to the file within about a tenth of a second (Debug > Boot Log: Always, a run
 	// the test harness asked for, a GPU that has not finished its work for 10 s): a hang or a power-off
 	// still leaves the log (it is forced to the disk every five seconds). Returns false if the file could not be written.
 	bool Stream(const char* why);
@@ -52,6 +52,9 @@ namespace ps5::bootlog
 	// While streaming: waits until the lines logged so far are in the file and on the disk, for at most this long (false:
 	// they are not). For the title's end, and before what may take the console down.
 	bool Flush(double seconds);
+
+	// While streaming: the lines logged so far go to the file now, not with the next write; does not wait.
+	void Hurry();
 
 	// Lines go to the file as the session goes (Stream), or at once (the crash reporter).
 	bool Streaming();

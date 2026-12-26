@@ -2310,6 +2310,11 @@ void VulkanRenderer::ImguiEnd()
 	ImGui::Render();
 	ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), m_state.currentCommandBuffer);
 	vkCmdEndRenderPass(m_state.currentCommandBuffer);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: ImGui bound its own buffers. A game that draws on before the submit (its GamePad picture after the TV's) has to bind its own again
+	m_state.currentVertexBinding[0].offset = 0xFFFFFFFF;
+	m_state.activeIndexType = Renderer::INDEX_TYPE::NONE;
+#endif
 
 	// restore viewport and scissor box
 	vkCmdSetViewport(m_state.currentCommandBuffer, 0, 1, &m_state.currentViewport);
@@ -2516,9 +2521,10 @@ void VulkanRenderer::PS5_NextPictureTimes()
 				p.colors ? fmt::format(", format {}", (uint32)p.format) : "", p.compressed, p.depth ? ", depth" : "");
 		}
 		// the time between them, by the first of these that lies there
-		struct { uint32 what; const char* name; double ms; uint32 count; } gaps[] = {{PS5PassTimes::Moved, "a decompression", 0.0, 0}, {PS5PassTimes::Copied, "a copy", 0.0, 0},
+		struct { uint32 what; const char* name; double ms; uint32 count; } gaps[] = {{PS5PassTimes::Moved, "a decompression", 0.0, 0}, {PS5PassTimes::Copied, "a copy", 0.0, 0}, {PS5PassTimes::Uploaded, "vertices or uniforms brought up to date", 0.0, 0},
 			{PS5PassTimes::Cleared, "a clear", 0.0, 0}, {PS5PassTimes::Submitted, "the next submit", 0.0, 0},
-			{PS5PassTimes::WaitedToRead, "a wait to read a target", 0.0, 0}, {PS5PassTimes::WaitedToWrite, "a wait to write one again", 0.0, 0}, {~0u, "nothing", 0.0, 0}};
+			{PS5PassTimes::WaitedToRead, "a wait to read a target", 0.0, 0}, {PS5PassTimes::WaitedToWrite, "a wait to write one again", 0.0, 0},
+			{PS5PassTimes::DrawnOn, "another pass into the same ones", 0.0, 0}, {~0u, "nothing", 0.0, 0}};
 		for (size_t i = 1; i < times.passes.size(); ++i)
 		{
 			auto* gap = gaps;
@@ -4578,6 +4584,9 @@ void VulkanRenderer::bufferCache_init(const sint32 bufferSize)
 void VulkanRenderer::bufferCache_upload(uint8* buffer, sint32 size, uint32 bufferOffset)
 {
 	draw_endRenderPass();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	m_ps5PassTimes.between |= PS5PassTimes::Uploaded;
+#endif
 
 	VKRSynchronizedRingAllocator& vkMemAllocator = memoryManager->getStagingAllocator();
 

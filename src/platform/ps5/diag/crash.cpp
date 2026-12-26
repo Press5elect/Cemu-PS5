@@ -328,6 +328,7 @@ void ExceptionHandler_Init()
 extern "C" void ps5_title_breadcrumb(const char* text)
 {
 	ps5::bootlog::Line("radv: %s", text ? text : "");
+	ps5::bootlog::Hurry(); // where a shader is, before the GPU runs it (PS5_Mesa 0035)
 }
 
 extern "C" void ps5_title_thread_named(const char* name)

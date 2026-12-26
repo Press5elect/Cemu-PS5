@@ -87,7 +87,7 @@ namespace ps5::ui
 	};
 
 	// Debug > Graphics Driver Test: one of the graphics driver's optimizations off for a test run (RADV_DEBUG /
-	// ACO_DEBUG / RADV_THREADED_RECORDING, set before Vulkan starts: vulkan/RadvEnv.cpp). None is the driver as it ships.
+	// ACO_DEBUG / RADV_THREADED_RECORDING / RADV_PS5_DRAW_ON, set before Vulkan starts: vulkan/RadvEnv.cpp). None is the driver as it ships.
 	enum class GraphicsDriverTest : uint8_t
 	{
 		None, // default
@@ -97,6 +97,7 @@ namespace ps5::ui
 		FullSynchronization,
 		NoShaderOptimizations,
 		NoThreadedRecording,
+		WaitBetweenPasses,
 	};
 
 	// Debug > Shader Multiplication: Cemu's accurateShaderMul for every game (Game Profile: the game's own, as Cemu)

@@ -63,6 +63,32 @@ bool LatteTextureReadback_Update(bool forceStart)
 	return hasStartedTransfer;
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: before a draw into `targets`: starts the transfers of textures the game has left, that is, which the draw does
+// not draw into. Cemu starts them five draws later, and the game, which waits for them in GX2DrawDone, waits for those
+// draws too: whole-screen ones in 4K. A texture the game comes back to within the same few draws is left to Cemu's rule
+// from then on. Returns true if at least one transfer was started
+bool LatteTextureReadback_ps5StartLeft(const LatteTextureView* const* targets, sint32 targetCount)
+{
+	bool hasStartedTransfer = false;
+	for (size_t i = 0; i < sTextureScheduledReadbacks.size(); i++)
+	{
+		const LatteTextureReadbackQueueEntry entry = sTextureScheduledReadbacks[i];
+		LatteTexture* const texture = entry.textureView->baseTexture;
+		if (texture->ps5ReadbackTooEarly || std::any_of(targets, targets + targetCount, [&](const LatteTextureView* view) { return view->baseTexture == texture; }))
+			continue;
+		if (ps5::perf::s_timeline)
+			ps5::perf::s_timeline->ReadBack(texture->width, texture->height, (uint32)texture->format, LatteGPUState.drawCallCounter - entry.lastUpdateDrawcallIndex);
+		texture->ps5ReadbackStartedAt = LatteGPUState.drawCallCounter;
+		LatteTextureReadback_StartTransfer(entry.textureView);
+		vectorRemoveByIndex(sTextureScheduledReadbacks, i);
+		i--;
+		hasStartedTransfer = true;
+	}
+	return hasStartedTransfer;
+}
+#endif
+
 /*
  * Called when a texture is deleted
  */
@@ -119,6 +145,14 @@ void LatteTextureReadback_Initate(LatteTextureView* textureView)
 			return;
 		}
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: drawn into again soon after it was read back (LatteTextureReadback_ps5StartLeft)
+	if (LatteTexture* const texture = textureView->baseTexture; !texture->ps5ReadbackTooEarly && texture->ps5ReadbackStartedAt != 0 && LatteGPUState.drawCallCounter - texture->ps5ReadbackStartedAt < 10)
+	{
+		texture->ps5ReadbackTooEarly = true;
+		cemuLog_log(LogType::Force, "Texture {:08x} {}x{} fmt {:04x} is drawn into again after it was read back: from now on it is read back five draws later", texture->physAddress, texture->width, texture->height, (uint32)texture->format);
+	}
+#endif
 	// queue
 	LatteTextureReadbackQueueEntry queueEntry;
 	queueEntry.initiateTime = HighResolutionTimer().now().getTick();

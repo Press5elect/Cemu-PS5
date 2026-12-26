@@ -100,6 +100,9 @@ void LatteTextureLoader_estimateAccessedDataRange(LatteTexture* texture, sint32 
 void LatteRenderTarget_updateScissorBox();
 
 void LatteRenderTarget_trackUpdates();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+bool LatteRenderTarget_ps5StartLeftReadbacks(); // PS5
+#endif
 
 void LatteRenderTarget_getScreenImageArea(sint32* x, sint32* y, sint32* width, sint32* height, sint32* fullWidth, sint32* fullHeight, bool padView = false);
 void LatteRenderTarget_copyToBackbuffer(LatteTextureView* textureView, bool isPadView);
@@ -138,6 +141,9 @@ void LatteTC_UnloadAllTextures();
 void LatteTextureReadback_Initate(LatteTextureView* textureView);
 void LatteTextureReadback_StartTransfer(LatteTextureView* textureView);
 bool LatteTextureReadback_Update(bool forceStart = false);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+bool LatteTextureReadback_ps5StartLeft(const LatteTextureView* const* targets, sint32 targetCount); // PS5
+#endif
 void LatteTextureReadback_NotifyTextureDeletion(LatteTexture* texture);
 void LatteTextureReadback_UpdateFinishedTransfers(bool forceFinish);
 bool LatteTextureReadback_ReadbackToLinearBlocking(LatteTextureView* sourceView, uint8* dstPtr, uint32 dstWidth, uint32 dstHeight, uint32 dstPitch);

@@ -95,6 +95,9 @@ public:
 
 	uint64 m_vkFlushIndex_read{};
 	uint64 m_vkFlushIndex_write{};
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	uint64 m_ps5DrawnAs{}; // PS5: the part and the color buffer it was last drawn into as
+#endif
 
 	uint32 m_selfDependencyCheckIndex{}; // used to track if texture is being both sampled and output to during drawcall
 	VkImageAspectFlags m_selfDependencyCheckAspectMask{};

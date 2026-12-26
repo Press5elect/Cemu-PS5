@@ -18,6 +18,33 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-26 — The log a GPU crash needs; passes that draw on; earlier read-backs (PC-tested; not run on the console yet)
+
+The console test of build 4027e2e7: the same game still ends at the same scene, so the last entry's moment without memory was not the cause, or not the only one. The demanding game is still below
+60 pictures a second at 4K.
+
+**The crash is not fixed.** What its two console logs say, and what I had wrong:
+
+- One wave of one vertex shader faults, at user priority 3, which only vertex shaders of the game's kind have. It reads vertices or an indexed uniform block. 56 of the 97 vertex shaders I could compile have such a
+  read at the place in the code, so the logs so far cannot name it.
+- Both logs end the same way at 720p and at 4K: draws skipped while their pipelines compile, the game's first BC2 texture, the fault.
+- 0033's block did not reach that address: it ended 32 MiB past the highest buffer. 0034's 6 GiB does.
+- Ruled out: miscompiled code in the driver's own shaders, scratch memory, the layout of the render targets, an index below zero, and the overlay's vertex buffer.
+- **Added (`ps5/patches/PS5_Mesa/0035`):** the boot log says where each shader is before the GPU runs it, every buffer of 32 MiB and more made and given back, and each place the readable block could not be put.
+  With the address and the program counter from the console's log, the next crash names its shader and the buffer it left.
+- **Changed:** the boot log's lines are in its file after a tenth of a second, not a second, and the driver's at once. The system ends a title for a GPU fault without asking it, and what was not written was lost.
+
+**Faster passes.** These are for the demanding game; none of it is measured on the console.
+
+- **Passes that draw on (`ps5/patches/PS5_Mesa/0036`):** a pass that only goes on in the targets of the one before no longer waits for it and empties no cache. Twenty pictures of 60 passes: 219 cache flushes
+  instead of 1,419, 90 emptied second-level caches instead of 1,289 (counted in the command stream on the PC). It relies on the render backends keeping the order of draws across passes, as they do inside one. Mesa's OpenGL driver
+  relies on it for depth; for colour with these targets it is not proven on this console. Debug > Graphics Driver Test has "Wait Between Render Passes" to put the waits back.
+- **Read-backs begin at the next draw**, not five draws later, when the game has left the texture. `GX2DrawDone()` with six full-screen draws after it: 14.4 ms before, 4.1 ms now (median of five alternating runs, the PC's software renderer).
+- My estimate for the console is 0.8 to 1.8 ms a picture. That is not enough for a steady 60: in the logged session the game's own processor work took 17.3 ms in one picture, more than the 16.7 there are.
+- **Fixed on the way:** Cemu's overlay binds its own vertex and index buffers, and what the renderer remembered as bound was still the game's. A game that drew on before the submit could draw from the overlay's.
+- **New in the log:** the `[gpu]` line counts passes into the same targets and uploads.
+- Tests: `gfx passes and readbacks` (fails on the last build, passes now); `boot log` for the tenth of a second.
+
 ## 2026-12-25 — The same crash again: a moment without memory (PC-tested; not run on the console yet)
 
 The console tests of build 53c9ca2f: the same game ended the title twice more, 22 s and 11 s into the scene instead of 4 s. The console log of the last one names `0x40e6a01000`.

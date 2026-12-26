@@ -38,7 +38,7 @@ namespace ps5::ui
 		// Debug > Graphics Driver Test, in GraphicsDriverTest's order
 		constexpr const char* kDriverTestChoices[] = {"None (recommended)", "No NGG Culling", "No Image Compression",
 													  "No Fast Clears", "Full Synchronization", "No Shader Optimizations",
-													  "No Threaded Recording"};
+													  "No Threaded Recording", "Wait Between Render Passes"};
 		// Debug > Shader Multiplication, in ShaderMultiplication's order
 		constexpr const char* kShaderMulChoices[] = {"Game Profile (recommended)", "Accurate", "IEEE"};
 		// Cemu's CPU modes, word for word (src/gui/wxgui/GameProfileWindow.cpp:60), and the CPUMode value

@@ -50,6 +50,9 @@
 # expected/gfx-target-N.png). And the stored pipelines: at a second start each is the very one the
 # scene asks for, those with other vertex offsets too.
 #
+# Then sixty render passes into one colour buffer and textures the CPU gets back (passes_and_readbacks;
+# expected/gfx-passes.png).
+#
 # Then the FSR1 upscale filter (needs NumPy): what a larger TV shows against AMD's definition, worked out here.
 #
 # The reference pictures are lavapipe's of the version in expected/lavapipe.txt; the version found here is
@@ -328,6 +331,42 @@ def color_buffers(host, rpx, work, expected):
         return 0 if ok else 1
 
     return sum(run(n, 2 if n == 1 else 0) for n in (1, 2, 3))
+
+
+def passes_and_readbacks(host, rpx, work, expected):
+    """passes=60: sixty render passes into one colour buffer, which wait for nothing but the buffers' own order (the log's
+    "[gpu]" line of picture 1200). left=1: a texture the CPU gets back goes to the GPU before the next draw, not five
+    later; left=2: one drawn into again soon is noticed once, and the CPU still has the last colour. The reference picture
+    is of Cemu with a full wait before every pass. The validation layer checks the synchronization in the shorter runs."""
+    work.mkdir(parents=True, exist_ok=True)
+    failed = 0
+    for n, frames in ((1, 1205), (1, FRAMES), (2, FRAMES)):
+        name = f"passes-left-{n}-{frames}"
+        folder, out, log = work / f"cemu-{name}", work / f"{name}.ppm", work / f"{name}.log"
+        out.unlink(missing_ok=True)
+        env = dict(os.environ)
+        if HAVE_LAYER and frames == FRAMES:
+            env.update(VK_INSTANCE_LAYERS="VK_LAYER_KHRONOS_validation", VK_LAYER_ENABLES="VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT")
+        with open(log, "w") as f:
+            try:
+                status = subprocess.run([str(host), "--rpx", str(rpx), "--mode", "multicore", "--args", f"scene=2d passes=60 left={n} frames={frames}", "--capture", str(PICTURE),
+                                         "--capture-out", str(out), "--work", str(folder), "--timeout", "240"], stdout=f, stderr=subprocess.STDOUT, env=env, timeout=300).returncode
+            except subprocess.TimeoutExpired:
+                status = "a HANG (killed at the time limit)"
+        text = log.read_text(errors="replace")
+        cemu = (folder / "log.txt").read_text(errors="replace") if (folder / "log.txt").exists() else ""
+        messages = [line for line in text.splitlines() if "VUID-" in line or "SYNC-HAZARD" in line]
+        result = difference(load(expected / "gfx-passes.png"), load(out)) if out.exists() else None
+        right = f"the last colour in {frames} of {frames} pictures" in text
+        again = cemu.count("is drawn into again after it was read back")
+        ok = status == 0 and result is not None and result[0] == 0 and not messages and right and again == int(n == 2)
+        if frames > FRAMES:
+            on = re.search(r"(\d+)x another pass into the same ones", cemu)
+            ok = ok and on is not None and int(on[1]) >= 59 and "read back, 0 draws later" in cemu
+        failed += not ok
+        print(f"gfx: passes=60 left={n}, {frames} pictures: status {status}, against the reference: {describe(result)}, the CPU's texture {'right' if right else 'WRONG'}, "
+              f"noticed as drawn into again {again} times (wanted {int(n == 2)}), {len(messages)} validation messages: {'passed' if ok else 'FAILED'} ({log})")
+    return failed
 
 
 def color_buffer_returns(host, rpx, work):
@@ -877,6 +916,7 @@ def main():
         failed += volume_copies(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-volume")
         failed += depth_buffers(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-depth", expected)
         failed += color_buffers(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-color", expected)
+        failed += passes_and_readbacks(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-passes", expected)
         failed += color_buffer_returns(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-color")
         failed += gamepad_screen(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-gamepad", expected, a.update and i == 0)
         failed += graphic_packs(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-packs", expected, a.update and i == 0)

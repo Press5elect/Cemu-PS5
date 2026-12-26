@@ -712,6 +712,12 @@ void LatteRenderTarget_trackUpdates()
 }
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: before a draw, its render targets known: reads back the textures the game no longer draws into
+bool LatteRenderTarget_ps5StartLeftReadbacks()
+{
+	return LatteTextureReadback_ps5StartLeft(sLatteRenderTargetState.rtUpdateList, sLatteRenderTargetState.rtUpdateListCount);
+}
+
 void LatteRenderTarget_ps5HoldScreen(); // PS5: below
 // PS5: Capture Frame (src/platform/ps5/vulkan/DrawCapture.cpp), null unless one is asked for: called on the
 // GPU thread as the game ends a frame, and with each TV picture before it is drawn on the screen

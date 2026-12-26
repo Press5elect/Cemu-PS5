@@ -121,7 +121,7 @@ namespace
 	// writes the file, and is taken first.
 	pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
 	pthread_mutex_t s_fileLock = PTHREAD_MUTEX_INITIALIZER;
-	// Streaming: each line also goes to the file, about a second later at most (Stream), or at once
+	// Streaming: each line also goes to the file, about a tenth of a second later at most (Stream), or at once
 	// (the crash reporter). Otherwise the lines are only in memory, and WriteOut writes the whole log to
 	// the file at that moment.
 	std::atomic<bool> s_inMemory{true};
@@ -131,7 +131,7 @@ namespace
 	std::atomic<unsigned long long> s_bytesWritten{0};
 	// The lines on their way to the file: one buffer takes them while the other is written.
 	constexpr size_t kStream = size_t(512) << 10;
-	constexpr long kWriteEveryMs = 1000;
+	constexpr long kWriteEveryMs = 100; // a GPU fault ends the title from outside: what is not written then is lost
 	constexpr double kSyncEverySeconds = 5.0; // a console that goes down loses what is only in its file cache
 	char s_stream[2][kStream];
 	int s_filling = 0;
@@ -212,7 +212,12 @@ namespace
 			{
 				struct timespec until;
 				clock_gettime(CLOCK_REALTIME, &until);
-				until.tv_sec += kWriteEveryMs / 1000;
+				until.tv_nsec += kWriteEveryMs * 1000000;
+				if (until.tv_nsec >= 1000000000)
+				{
+					until.tv_nsec -= 1000000000;
+					until.tv_sec++;
+				}
 				(void)pthread_cond_timedwait(&s_wake, &s_lock, &until);
 			}
 			s_hurry = false;
@@ -402,7 +407,7 @@ namespace ps5::bootlog
 		Line("boot log: written to %s/cemu-boot.log (%s)%s", s_titleFolder, why ? why : "asked",
 			 s_inMemory.load() ? "; later lines are kept in memory until the next write-out or the exit" : "");
 		if (!s_inMemory.load())
-			return Flush(5.0) && s_fd.load() >= 0; // streaming: only the last second is missing
+			return Flush(5.0) && s_fd.load() >= 0; // streaming: only the last moment is missing
 		pthread_mutex_lock(&s_fileLock);
 		const bool stillInMemory = s_inMemory.load();
 		const int fd = stillInMemory ? OpenLogFile() : s_fd.load();
@@ -417,7 +422,7 @@ namespace ps5::bootlog
 
 	bool Stream(const char* why)
 	{
-		Line("boot log: written to %s/cemu-boot.log (%s); later lines follow within a second", s_titleFolder, why ? why : "asked");
+		Line("boot log: written to %s/cemu-boot.log (%s); later lines follow within a tenth of a second", s_titleFolder, why ? why : "asked");
 		pthread_mutex_lock(&s_fileLock);
 		if (s_inMemory.load())
 		{
@@ -437,6 +442,16 @@ namespace ps5::bootlog
 		pthread_mutex_unlock(&s_fileLock);
 		SayLastEnd();
 		return open;
+	}
+
+	void Hurry()
+	{
+		if (s_inMemory.load() || s_direct.load())
+			return;
+		pthread_mutex_lock(&s_lock);
+		s_hurry = true;
+		pthread_cond_signal(&s_wake);
+		pthread_mutex_unlock(&s_lock);
 	}
 
 	bool Flush(double seconds)

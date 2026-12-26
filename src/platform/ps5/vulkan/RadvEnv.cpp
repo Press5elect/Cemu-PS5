@@ -44,6 +44,7 @@ namespace
 		const char* radvDebug;
 		const char* acoDebug;
 		bool threadedRecording = true;
+		bool drawsOn = true;
 	};
 	constexpr DriverTest kDriverTests[] = {
 		{"None", nullptr, nullptr},
@@ -53,6 +54,7 @@ namespace
 		{"Full Synchronization", "fullsync", nullptr},
 		{"No Shader Optimizations", "nocache", "noopt"},
 		{"No Threaded Recording", nullptr, nullptr, false},
+		{"Wait Between Render Passes", nullptr, nullptr, true, false},
 	};
 
 	// name=words, appended to what the title's environment already has
@@ -146,6 +148,10 @@ namespace ps5::vulkan
 		ps5::bootlog::Line("driver: threaded recording %s", test.threadedRecording ? "on" : "off");
 		// An address no buffer has can be read (PS5_Mesa 0033): the console ends the title for such a read by a shader.
 		setenv("RADV_PS5_STRAY_READS", "1", 1);
+		// Each shader's place in the boot log (PS5_Mesa 0035): the console names a GPU fault by the shader's address alone.
+		setenv("RADV_PS5_SHADER_PLACES", "1", 1);
+		// Passes that draw on where earlier ones drew don't wait (PS5_Mesa 0036; VulkanRenderer::PS5_DrawOnBarrier).
+		setenv("RADV_PS5_DRAW_ON", test.drawsOn ? "1" : "0", 1);
 		const char* radv = std::getenv("RADV_DEBUG");
 		const char* aco = std::getenv("ACO_DEBUG");
 		ps5::bootlog::Line("driver: Debug > Graphics Driver Test: %s; RADV_DEBUG=%s, ACO_DEBUG=%s", test.name, radv ? radv : "(not set)",

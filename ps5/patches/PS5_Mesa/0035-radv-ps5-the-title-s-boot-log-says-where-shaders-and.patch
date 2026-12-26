@@ -1,0 +1,289 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Press5elect <noreply@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 00:43:13 +0000
+Subject: [PATCH 35/36] radv/ps5: the title's boot log says where shaders and
+ large buffers are
+
+The console's log names a GPU fault by the wave's PC and the address it read,
+and nothing said what was at either. The addresses of buffers of 32 MiB and
+more, made and given back, went to stderr, which a title's boot log does not
+hold; they are in it now, with the block's mappings that failed, which were
+silent. With RADV_PS5_SHADER_PLACES=1 it also has each shader's stage, address
+range and the start of its hash, written before the submission that may run it.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/amd/vulkan/radv_queue.c                   |  2 +
+ src/amd/vulkan/radv_shader.c                  | 49 ++++++++++++
+ src/amd/vulkan/radv_shader.h                  |  3 +
+ src/amd/vulkan/winsys/ps5/radv_ps5_platform.c | 78 ++++++++++++++++---
+ 4 files changed, 122 insertions(+), 10 deletions(-)
+
+diff --git a/src/amd/vulkan/radv_queue.c b/src/amd/vulkan/radv_queue.c
+index 077ebb87d85d4ba3650974e65adc7f2f02c61e30..7b117cdbafd4de32925c5dde6aa1e0b84993dc59 100644
+--- a/src/amd/vulkan/radv_queue.c
++++ b/src/amd/vulkan/radv_queue.c
+@@ -2049,6 +2049,8 @@ radv_queue_submit(struct vk_queue *vqueue, struct vk_queue_submit *submission)
+    if (!submission->command_buffer_count && !submission->wait_count && !submission->signal_count)
+       return VK_SUCCESS;
+ 
++   radv_shader_places_write();
++
+    if (!submission->command_buffer_count) {
+       result = radv_queue_submit_empty(queue, submission);
+    } else {
+diff --git a/src/amd/vulkan/radv_shader.c b/src/amd/vulkan/radv_shader.c
+index bfb866d306bc8560a8969d755d75d020ab964f6e..a6b4425b6bf72d6155768c1c30b1dc5f03d5106c 100644
+--- a/src/amd/vulkan/radv_shader.c
++++ b/src/amd/vulkan/radv_shader.c
+@@ -2510,6 +2510,52 @@ radv_parse_binary_debug_info(const struct radv_compiler_info *compiler_info, con
+    return dbg;
+ }
+ 
++/* PS5: the console's log names a wave that faulted by its PC alone. With RADV_PS5_SHADER_PLACES=1 the title's
++ * boot log says where each shader is: stage (n: NGG), first and last address, start of the hash. A line holds
++ * several; radv_queue_submit writes the last one out, so that every shader the GPU may run is in the log. */
++extern void ps5_title_breadcrumb(const char *text) __attribute__((weak));
++
++static simple_mtx_t radv_shader_places_lock = SIMPLE_MTX_INITIALIZER;
++static char radv_shader_places[900];
++static unsigned radv_shader_places_length;
++
++static void
++radv_shader_places_write_locked(void)
++{
++   if (radv_shader_places_length)
++      ps5_title_breadcrumb(radv_shader_places);
++   p_atomic_set(&radv_shader_places_length, 0);
++}
++
++void
++radv_shader_places_write(void)
++{
++   if (!p_atomic_read(&radv_shader_places_length))
++      return;
++   simple_mtx_lock(&radv_shader_places_lock);
++   radv_shader_places_write_locked();
++   simple_mtx_unlock(&radv_shader_places_lock);
++}
++
++static void
++radv_shader_note_place(const char *stage, bool ngg, uint64_t va, uint32_t size, const uint8_t *hash)
++{
++   if (!ps5_title_breadcrumb || !debug_get_bool_option("RADV_PS5_SHADER_PLACES", false))
++      return;
++   char text[80];
++   const int length = snprintf(text, sizeof(text), " %s%s %" PRIx64 "-%" PRIx64 " %02x%02x%02x%02x", stage,
++                               ngg ? "/n" : "", va, va + size, hash[0], hash[1], hash[2], hash[3]);
++   simple_mtx_lock(&radv_shader_places_lock);
++   if (radv_shader_places_length + length >= sizeof(radv_shader_places))
++      radv_shader_places_write_locked();
++   unsigned at = radv_shader_places_length;
++   if (!at)
++      at = snprintf(radv_shader_places, sizeof(radv_shader_places), "shaders:");
++   memcpy(radv_shader_places + at, text, length + 1);
++   p_atomic_set(&radv_shader_places_length, at + length);
++   simple_mtx_unlock(&radv_shader_places_lock);
++}
++
+ VkResult
+ radv_shader_create_uncached(struct radv_device *device, const struct radv_shader_binary *binary, bool replayable,
+                             struct radv_serialized_shader_arena_block *replay_block, struct radv_shader_debug_info *dbg,
+@@ -2587,6 +2633,8 @@ radv_shader_create_uncached(struct radv_device *device, const struct radv_shader
+    /* Precompute register values for faster emission. */
+    radv_precompute_registers(device, shader);
+ 
++   radv_shader_note_place(_mesa_shader_stage_to_abbrev(shader->info.stage), shader->info.is_ngg, shader->va,
++                          shader->code_size, shader->hash);
+    *out_shader = shader;
+ 
+ out:
+@@ -2666,6 +2714,7 @@ radv_shader_part_create(struct radv_device *device, struct radv_shader_part_bina
+    if (!radv_shader_part_binary_upload(device, binary, shader_part))
+       goto fail;
+ 
++   radv_shader_note_place("part", false, shader_part->va, shader_part->code_size, (const uint8_t[4]){0});
+    return shader_part;
+ 
+ fail:
+diff --git a/src/amd/vulkan/radv_shader.h b/src/amd/vulkan/radv_shader.h
+index 1056a9169281954c039403dd97832027fd8dad48..9cf6785898e3e5582ae8a8338b9634fa968dec6b 100644
+--- a/src/amd/vulkan/radv_shader.h
++++ b/src/amd/vulkan/radv_shader.h
+@@ -765,6 +765,9 @@ struct radv_shader_binary_debug_info radv_parse_binary_debug_info(const struct r
+ 
+ void radv_free_binary_debug_info(struct radv_shader_binary_debug_info *dbg);
+ 
++/* PS5: the shaders' places not in the title's boot log yet (radv_shader_note_place) */
++void radv_shader_places_write(void);
++
+ VkResult radv_shader_create_uncached(struct radv_device *device, const struct radv_shader_binary *binary,
+                                      bool replayable, struct radv_serialized_shader_arena_block *replay_block,
+                                      struct radv_shader_debug_info *dbg, struct radv_shader **out_shader);
+diff --git a/src/amd/vulkan/winsys/ps5/radv_ps5_platform.c b/src/amd/vulkan/winsys/ps5/radv_ps5_platform.c
+index bcee14166be24d5a0967c0c35ed05afec583d753..097b997f9fa85fd82b5fb983908b766995e2c60f 100644
+--- a/src/amd/vulkan/winsys/ps5/radv_ps5_platform.c
++++ b/src/amd/vulkan/winsys/ps5/radv_ps5_platform.c
+@@ -13,6 +13,7 @@ extern void ps5_title_breadcrumb(const char *text) __attribute__((weak));
+ #include <assert.h>
+ #include <errno.h>
+ #include <inttypes.h>
++#include <stdarg.h>
+ #include <stdlib.h>
+ #include <stdio.h>
+ #include <string.h>
+@@ -158,6 +159,7 @@ radv_ps5_granules_give(struct radv_ps5_granules *g, uint32_t first, uint32_t cou
+  * (PS5_Vulkan R86-R88). */
+ #define RADV_PS5_REGION_BASE UINT64_C(0x4000000000)
+ #define RADV_PS5_REPORT_BYTES (UINT64_C(32) << 20) /* a buffer from this size on is reported */
++#define RADV_PS5_REPORT_LINES 256u
+ #define RADV_PS5_REGION_BYTES (UINT64_C(256) << 30)
+ 
+ static struct radv_ps5_granules radv_ps5_region;
+@@ -253,6 +255,35 @@ radv_ps5_window_contains(uint64_t address, uint64_t bytes)
+ 
+ /* ------------------------------------------------------------------ console */
+ 
++/* A line in the title's boot log, or on stderr for a title without one. */
++static void PRINTFLIKE(1, 2)
++radv_ps5_say(const char *format, ...)
++{
++   char text[200];
++   va_list args;
++   va_start(args, format);
++   vsnprintf(text, sizeof(text), format, args);
++   va_end(args);
++   if (ps5_title_breadcrumb)
++      ps5_title_breadcrumb(text);
++   else
++      fprintf(stderr, "radv/ps5: %s\n", text);
++}
++
++/* The console's log names a fault by its address alone: where the large buffers are, and were. */
++static void
++radv_ps5_report_buffer(const char *what, uint64_t bytes, const void *address)
++{
++   static uint32_t reported;
++   if (bytes < RADV_PS5_REPORT_BYTES)
++      return;
++   const uint32_t n = p_atomic_inc_return(&reported);
++   if (n <= RADV_PS5_REPORT_LINES)
++      radv_ps5_say("memory: %s 0x%" PRIx64 "-0x%" PRIx64 " (%" PRIu64 " MiB)%s", what, (uint64_t)(uintptr_t)address,
++                   (uint64_t)(uintptr_t)address + bytes, bytes >> 20,
++                   n == RADV_PS5_REPORT_LINES ? "; no more are told" : "");
++}
++
+ /* GPU-visible direct memory as ps5vk and the test runner allocate it: type 12,
+  * mapped for CPU and GPU read and write. */
+ #define RADV_PS5_DIRECT_TYPE 12
+@@ -525,10 +556,7 @@ radv_ps5_memory_alloc(uint64_t bytes, uint64_t alignment, bool window32, struct
+       .granules = granules,
+    };
+    radv_ps5_stray_tail(granule, granules, bytes, replaces);
+-   /* The console's log names a fault by its address alone: where the large buffers are. */
+-   static uint32_t reported;
+-   if (bytes >= RADV_PS5_REPORT_BYTES && p_atomic_inc_return(&reported) <= 64)
+-      fprintf(stderr, "radv/ps5: %" PRIu64 " MiB at %p\n", bytes >> 20, address);
++   radv_ps5_report_buffer("buffer", bytes, address);
+    return true;
+ }
+ 
+@@ -780,18 +808,35 @@ radv_ps5_granule_address(uint32_t granule)
+    return (uint8_t *)(uintptr_t)(RADV_PS5_REGION_BASE + (uint64_t)granule * RADV_PS5_LARGE_BYTES);
+ }
+ 
++/* The block's mappings that did not come about: an address there still faults. The lock is held. */
++static uint32_t radv_ps5_stray_failures;
++
++static void
++radv_ps5_stray_failed(const char *what, const void *at, int32_t result, const void *address)
++{
++   if (++radv_ps5_stray_failures > 8)
++      return;
++   uint32_t there = 0;
++   for (uint32_t i = 0; i < ARRAY_SIZE(radv_ps5_stray_mapped); i++)
++      there += util_bitcount64(radv_ps5_stray_mapped[i]);
++   radv_ps5_say("memory: stray reads: %s at %p FAILED (result 0x%08x, placed at %p), %u places have the block", what,
++                at, (unsigned)result, address, there);
++}
++
+ /* The block at a granule nothing is mapped at; the lock is held. */
+ static void
+ radv_ps5_stray_map(uint32_t granule)
+ {
+    void *const at = radv_ps5_granule_address(granule);
+    void *address = at;
+-   if (sceKernelMapDirectMemory(&address, RADV_PS5_LARGE_BYTES, RADV_PS5_PROTECTION, 0, radv_ps5_zero_block(),
+-                                RADV_PS5_LARGE_BYTES) != 0)
+-      return;
+-   if (address == at)
++   const int32_t result = sceKernelMapDirectMemory(&address, RADV_PS5_LARGE_BYTES, RADV_PS5_PROTECTION, 0,
++                                                   radv_ps5_zero_block(), RADV_PS5_LARGE_BYTES);
++   if (result == 0 && address == at) {
+       radv_ps5_stray_mapped[granule / 64] |= UINT64_C(1) << (granule % 64);
+-   else
++      return;
++   }
++   radv_ps5_stray_failed("a mapping", at, result, address);
++   if (result == 0)
+       sceKernelMunmap(address, RADV_PS5_LARGE_BYTES);
+ }
+ 
+@@ -818,6 +863,7 @@ radv_ps5_stray_open(uint32_t first, uint32_t count)
+       }
+    }
+    const uint32_t past = MIN2(MAX2(end + RADV_PS5_STRAY_PAST, RADV_PS5_STRAY_LEAST), RADV_PS5_STRAY_GRANULES);
++   const bool first_time = radv_ps5_stray_end == 0;
+    for (; radv_ps5_stray_end < past; radv_ps5_stray_end++) {
+       /* One that is taken gets the block when it is given back. */
+       simple_mtx_lock(&radv_ps5_region.lock);
+@@ -826,6 +872,13 @@ radv_ps5_stray_open(uint32_t first, uint32_t count)
+       if (free)
+          radv_ps5_stray_map(radv_ps5_stray_end);
+    }
++   if (first_time) {
++      uint32_t there = 0;
++      for (uint32_t i = 0; i < ARRAY_SIZE(radv_ps5_stray_mapped); i++)
++         there += util_bitcount64(radv_ps5_stray_mapped[i]);
++      radv_ps5_say("memory: stray reads: the block is at %u places of 2 MiB up to %p, %u failed", there,
++                   (void *)radv_ps5_granule_address(radv_ps5_stray_end), radv_ps5_stray_failures);
++   }
+    simple_mtx_unlock(&radv_ps5_stray_lock);
+    return all;
+ }
+@@ -887,8 +940,10 @@ radv_ps5_stray_close(uint32_t first, uint32_t count)
+    for (uint32_t i = first; i <= last; i++) {
+       if (radv_ps5_map_fixed(radv_ps5_granule_address(i), RADV_PS5_LARGE_BYTES, radv_ps5_zero_block()))
+          radv_ps5_stray_mapped[i / 64] |= UINT64_C(1) << (i % 64);
+-      else
++      else {
++         radv_ps5_stray_failed("the change back", radv_ps5_granule_address(i), -1, NULL);
+          sceKernelMunmap(radv_ps5_granule_address(i), RADV_PS5_LARGE_BYTES);
++      }
+    }
+    simple_mtx_unlock(&radv_ps5_stray_lock);
+    radv_ps5_granules_give(&radv_ps5_region, first, count);
+@@ -961,6 +1016,7 @@ radv_ps5_memory_alloc_chunked(uint64_t bytes, uint64_t alignment, struct radv_ps
+    static uint32_t reported;
+    if (p_atomic_inc_return(&reported) <= 16)
+       fprintf(stderr, "radv/ps5: %" PRIu64 " MiB in %u pieces (no single free range)\n", bytes >> 20, count);
++   radv_ps5_report_buffer("buffer in pieces", bytes, base);
+    *out = (struct radv_ps5_memory){
+       .cpu = base,
+       .bytes = bytes,
+@@ -1067,6 +1123,7 @@ radv_ps5_vrange_reserve(uint64_t bytes, bool window32, bool replayable, uint64_t
+       radv_ps5_region_give(granule, granules);
+       return false;
+    }
++   radv_ps5_report_buffer("sparse range", span, va);
+    *out = (struct radv_ps5_memory){.cpu = va, .bytes = span, .physical = -1, .granule = granule, .granules = granules};
+    return true;
+ }
+@@ -1104,6 +1161,7 @@ radv_ps5_memory_free(struct radv_ps5_memory *memory)
+       *memory = (struct radv_ps5_memory){.physical = -1};
+       return;
+    }
++   radv_ps5_report_buffer("given back", memory->bytes, memory->cpu);
+    if (memory->chunks) {
+       if (radv_ps5_stray_close(memory->granule, memory->granules)) {
+          for (uint32_t i = 0; i < memory->chunk_count; i++)

@@ -692,7 +692,8 @@
       "No Fast Clears",
       "Full Synchronization",
       "No Shader Optimizations",
-      "No Threaded Recording"
+      "No Threaded Recording",
+      "Wait Between Render Passes"
     ]
   },
   {

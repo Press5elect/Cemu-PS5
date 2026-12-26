@@ -48,6 +48,12 @@
 // pictures alone, and no picture but the first clears the buffer: a draw covers it. 5 is 4 without the draw that reads it.
 // "volume=1" (with any scene) copies four cleared color buffers into the four slices of a 3D texture and one into a
 // 1D texture (GX2CopySurface), none of them used before, and draws them (volume_* below; run-gfx-test.py).
+// "passes=N" (with any scene) draws N see-through squares on one another, every second one with the depth buffer: a
+// render pass each, all into the same colour buffer (scene_passes below; run-gfx-test.py).
+// "left=N" (with any scene) draws into a small linear colour buffer, which Cemu reads back to the CPU, then six times into
+// the scene's: 1 leaves it at that, 2 comes back to the small one after the first of the six, 3 is 1 with six draws over
+// the whole screen. After GX2DrawDone the CPU counts the texels with this picture's last colour, and says at the end in
+// how many pictures they all had it and how long GX2DrawDone took.
 // The shaders are written in the GPU's own code (latte_asm.h): homebrew has no shader compiler.
 // This program is a test tool: it is never part of a release.
 
@@ -514,6 +520,82 @@ static void scene_draws(uint32_t frame)
 	}
 	GX2SetShaderModeEx(GX2_SHADER_MODE_UNIFORM_REGISTER, 48, 64, 0, 0, 200, 192);
 	GX2SetPixelTexture(&s_texture, 0);
+}
+
+// "passes=N" (above)
+static void scene_passes(const Program* sp, GX2DepthBuffer* depth, uint32_t count)
+{
+	static const float whole[4] = {1.f, 1.f, 0.f, 0.f};
+	use_program(sp);
+	GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quad);
+	blend(TRUE);
+	GX2SetDepthBuffer(depth);
+	for (uint32_t i = 0; i < count; ++i)
+	{
+		const float tint[4] = {(i % 3) * 0.5f, (i % 5) * 0.25f, (i % 7) / 6.f, 0.4f};
+		GX2SetDepthOnlyControl(i % 2, i % 2, i % 2 ? GX2_COMPARE_FUNC_LEQUAL : GX2_COMPARE_FUNC_ALWAYS);
+		sprite(200.f + (i % 40) * 11.f, 120.f + (i % 23) * 9.f, 260.f, 200.f, tint, whole);
+	}
+	GX2SetDepthOnlyControl(FALSE, FALSE, GX2_COMPARE_FUNC_ALWAYS);
+	blend(FALSE);
+}
+
+// "left=N" (above)
+#define LEFT_SIZE 64
+static uint32_t s_leftRight;
+static OSTime s_leftWaited;
+static void scene_left(const Program* sp, GX2ColorBuffer* colour, uint32_t frame, int how)
+{
+	static GX2ColorBuffer small;
+	static const float whole[4] = {1.f, 1.f, 0.f, 0.f};
+	if (!small.surface.image)
+	{
+		small = *colour;
+		small.surface.width = LEFT_SIZE;
+		small.surface.height = LEFT_SIZE;
+		small.surface.use = GX2_SURFACE_USE_TEXTURE | GX2_SURFACE_USE_COLOR_BUFFER;
+		small.surface.tileMode = GX2_TILE_MODE_LINEAR_ALIGNED;
+		GX2CalcSurfaceSizeAndAlignment(&small.surface);
+		GX2InitColorBufferRegs(&small);
+		small.surface.image = galloc(small.surface.alignment, small.surface.imageSize);
+		to_gpu(small.surface.image, small.surface.imageSize, GX2_INVALIDATE_MODE_COLOR_BUFFER);
+	}
+	const uint8_t want = (uint8_t)(frame * 5 + 1);
+	use_program(sp);
+	GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quad);
+	blend(FALSE);
+	int back = how == 2;
+	for (int i = 0; i < 7; ++i)
+	{
+		if (i == 0 || (i == 2 && back))
+		{
+			const float value = (back && i == 0 ? (uint8_t)~want : want) / 255.f, tint[4] = {value, value, value, value};
+			GX2SetColorBuffer(&small, GX2_RENDER_TARGET_0);
+			GX2SetViewport(0.f, 0.f, LEFT_SIZE, LEFT_SIZE, 0.f, 1.f);
+			GX2SetScissor(0, 0, LEFT_SIZE, LEFT_SIZE);
+			sprite(0.f, 0.f, s_viewW, s_viewH, tint, kWhiteTexel);
+			GX2SetColorBuffer(colour, GX2_RENDER_TARGET_0);
+			GX2SetViewport(0.f, 0.f, (float)TV_W, (float)TV_H, 0.f, 1.f);
+			GX2SetScissor(0, 0, TV_W, TV_H);
+		}
+		if (i)
+		{
+			const float tint[4] = {i / 6.f, 0.3f, 0.6f, 1.f};
+			if (how == 3)
+				sprite(0.f, 0.f, TV_W, TV_H, tint, whole);
+			else
+				sprite(300.f + i * 30.f, 60.f, 28.f, 28.f, tint, whole);
+		}
+	}
+	const OSTime before = OSGetSystemTime();
+	GX2DrawDone();
+	s_leftWaited += OSGetSystemTime() - before;
+	DCInvalidateRange(small.surface.image, small.surface.imageSize);
+	uint32_t right = 0;
+	for (uint32_t y = 0; y < LEFT_SIZE; ++y)
+		for (uint32_t x = 0; x < LEFT_SIZE * 4; ++x)
+			right += ((const uint8_t*)small.surface.image)[y * small.surface.pitch * 4 + x] == want;
+	s_leftRight += right == LEFT_SIZE * LEFT_SIZE * 4;
 }
 
 static void frame_bars(const Program* sp, uint32_t frame)
@@ -1232,7 +1314,7 @@ static void volume_draw(void)
 
 int main(int argc, char** argv)
 {
-	int threeD = 0, capture = 0, defaults = 0, depthScene = 0, loop = 0, target = 0, copy = 0, drc = 0, readback = 0, query = 0, touch = 0, readRate = 0, relaunch = 0, volume = 0;
+	int threeD = 0, capture = 0, defaults = 0, depthScene = 0, loop = 0, target = 0, copy = 0, drc = 0, readback = 0, query = 0, touch = 0, readRate = 0, relaunch = 0, volume = 0, passes = 0, leaves = 0;
 	uint32_t frames = 180, draws = 0;
 	for (int i = 1; i < argc; i++)
 	{
@@ -1250,6 +1332,10 @@ int main(int argc, char** argv)
 			loop = 1;
 		else if (strncmp(argv[i], "target=", 7) == 0)
 			target = atoi(argv[i] + 7);
+		else if (strncmp(argv[i], "passes=", 7) == 0)
+			passes = atoi(argv[i] + 7);
+		else if (strncmp(argv[i], "left=", 5) == 0)
+			leaves = atoi(argv[i] + 5);
 		else if (strcmp(argv[i], "volume=1") == 0)
 			volume = 1;
 		else if (strncmp(argv[i], "draws=", 6) == 0)
@@ -1435,6 +1521,10 @@ int main(int argc, char** argv)
 			read_target(&sprites, &colour, target == 4 ? 1 : target);
 		if (volume && frame >= 2)
 			volume_draw();
+		if (passes)
+			scene_passes(&sprites, &depth, passes);
+		if (leaves)
+			scene_left(&sprites, &colour, frame, leaves);
 		frame_bars(&sprites, frame);
 		if (query)
 		{
@@ -1487,6 +1577,9 @@ int main(int argc, char** argv)
 		GX2WaitForVsync();
 	}
 	GX2DrawDone();
+	if (leaves)
+		OSReport("gfx: left: the CPU had the last colour in %u of %u pictures, GX2DrawDone took %u us\n", (unsigned)s_leftRight, (unsigned)frames,
+				 (unsigned)(OSTicksToMicroseconds(s_leftWaited) / frames));
 	if (relaunch)
 	{
 		// "relaunch=1", the last argument: the program asks to be started again with the arguments before it

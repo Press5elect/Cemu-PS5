@@ -120,8 +120,20 @@ int main(int argc, char** argv)
 	ps5::bootlog::Line("a streamed line");
 	CHECK(ps5::bootlog::Flush(5.0) && Read(log).find("a streamed line") != std::string::npos, "a streamed line is in the file after a flush");
 	ps5::bootlog::Line("not flushed");
-	std::this_thread::sleep_for(std::chrono::milliseconds(1400));
-	CHECK(Read(log).find("not flushed") != std::string::npos, "and by itself after a second");
+	std::this_thread::sleep_for(std::chrono::milliseconds(300));
+	CHECK(Read(log).find("not flushed") != std::string::npos, "and by itself after a tenth of a second");
+	{
+		int there = 0;
+		for (int i = 0; i < 20; ++i)
+		{
+			const std::string line = "hurried " + std::to_string(i) + "\n";
+			ps5::bootlog::Line("hurried %d", i);
+			ps5::bootlog::Hurry();
+			std::this_thread::sleep_for(std::chrono::milliseconds(20));
+			there += Read(log).find(line) != std::string::npos;
+		}
+		CHECK(there >= 18, "a hurried line is in the file at once, not with the next write");
+	}
 	{
 		const int before = s_syncs;
 		for (int i = 0; i < 65; ++i)
@@ -155,7 +167,7 @@ int main(int argc, char** argv)
 		for (std::thread& thread : threads)
 			thread.join();
 		CHECK(longest < 200000, "a file that takes 0.9 s a write does not hold back a thread that logs");
-		CHECK(s_writes <= 6, "the lines go out together, about once a second");
+		CHECK(s_writes <= 6, "the lines go out together, one write after the other");
 		const double began = Seconds();
 		CHECK(!ps5::bootlog::Flush(0.1) || Seconds() - began < 0.3, "a flush gives up when its time is over");
 		CHECK(ps5::bootlog::Flush(5.0), "and waits for them when it has the time");

@@ -152,6 +152,12 @@ public:
 	// state
 	bool isUpdatedOnGPU{ false }; // set if any GPU-side operation modified this texture and strict one-way RAM->VRAM memory mirroring no longer applies
 	bool enableReadback{ false }; // if true, texture will be mirrored back to CPU RAM under specific circumstances
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: read back as soon as the game draws elsewhere (LatteTextureReadback_ps5StartLeft), the draw it was at, and
+	// whether the game went on drawing into it after that
+	uint32 ps5ReadbackStartedAt{ 0 };
+	bool ps5ReadbackTooEarly{ false };
+#endif
 	// invalidation
 	bool forceInvalidate{};
 	// cache control

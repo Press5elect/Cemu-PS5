@@ -1,0 +1,147 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Press5elect <noreply@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 01:00:00 +0000
+Subject: [PATCH 36/36] radv/ps5: render passes that draw on don't wait
+ (RADV_PS5_DRAW_ON)
+
+Every vkCmdBeginRenderPass of a pass with a self-dependency was a full wait
+for the GPU with its caches emptied: the runtime took a dependency of subpass
+0 on itself for one to run at the pass's begin. It only allows a barrier
+inside the pass. Skipped now, for every title.
+
+With RADV_PS5_DRAW_ON, a memory barrier that only orders color and depth
+buffer accesses after color and depth buffer writes, outside a render pass
+and without an image, puts nothing in the command stream: the render backends
+take a queue's draws in order. Its flushes are kept for the next barrier, the
+caches' next flush or the command buffer's end. Off unless the title asks.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/amd/vulkan/radv_cmd_buffer.c    | 62 +++++++++++++++++++++++++++++
+ src/amd/vulkan/radv_cmd_buffer.h    |  3 ++
+ src/vulkan/runtime/vk_render_pass.c |  4 ++
+ 3 files changed, 69 insertions(+)
+
+diff --git a/src/amd/vulkan/radv_cmd_buffer.c b/src/amd/vulkan/radv_cmd_buffer.c
+index aac2a508a72f320eaacc81a3e8e9ccd588fc28df..0432424eb03ef3cc07edcaedf0ee710be89f86b4 100644
+--- a/src/amd/vulkan/radv_cmd_buffer.c
++++ b/src/amd/vulkan/radv_cmd_buffer.c
+@@ -9174,6 +9174,8 @@ radv_EndCommandBuffer(VkCommandBuffer commandBuffer)
+        */
+       cmd_buffer->state.flush_bits |= cmd_buffer->state.pending_query_flush_bits;
+ 
++      cmd_buffer->state.flush_bits |= cmd_buffer->state.draw_on_flush_bits;
++
+       /* Flush noncoherent images when needed so we can assume they're clean on the start of a
+        * command buffer.
+        */
+@@ -18662,6 +18664,7 @@ radv_emit_cache_flush(struct radv_cmd_buffer *cmd_buffer, bool pws_defer_allowed
+     */
+    cmd_buffer->state.pending_query_flush_bits &= ~cmd_buffer->state.flush_bits;
+    cmd_buffer->state.pending_timestamp_flush_bits &= ~cmd_buffer->state.flush_bits;
++   cmd_buffer->state.draw_on_flush_bits &= ~cmd_buffer->state.flush_bits;
+ 
+    cmd_buffer->state.flush_bits = 0;
+    cmd_buffer->state.pws_acquire_point = AC_PWS_ACQUIRE_POINT_NONE;
+@@ -18757,6 +18760,55 @@ radv_get_barrier_info(struct radv_cmd_buffer *cmd_buffer, uint32_t dep_count, co
+    return info;
+ }
+ 
++static bool radv_draw_on = false;
++static once_flag radv_draw_on_once = ONCE_FLAG_INIT;
++
++static void
++radv_draw_on_configure(void)
++{
++   radv_draw_on = debug_get_bool_option("RADV_PS5_DRAW_ON", false);
++}
++
++/* A barrier that only orders attachment accesses after attachment writes, with no image named. The render backends
++ * take the draws of a queue in order, across render passes too, through the same colour and depth caches, so there is
++ * nothing to wait for; a change of mip level is flushed by radv_emit_fb_mip_change_flush. */
++static bool
++radv_is_draw_on_barrier(const struct radv_cmd_buffer *cmd_buffer, uint32_t dep_count,
++                        const VkDependencyInfo *dep_infos)
++{
++   const VkPipelineStageFlags2 stages = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT |
++                                        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
++                                        VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
++   const VkAccessFlags2 writes =
++      VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
++   const VkAccessFlags2 accesses =
++      writes | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
++
++   call_once(&radv_draw_on_once, radv_draw_on_configure);
++   if (!radv_draw_on || cmd_buffer->qf != RADV_QUEUE_GENERAL || cmd_buffer->vk.runtime_rp_barrier ||
++       cmd_buffer->state.render.active || cmd_buffer->state.meta.inside_meta_op)
++      return false;
++
++   for (uint32_t d = 0; d < dep_count; d++) {
++      const VkDependencyInfo *dep_info = &dep_infos[d];
++
++      if (dep_info->pNext || dep_info->bufferMemoryBarrierCount || dep_info->imageMemoryBarrierCount ||
++          !dep_info->memoryBarrierCount)
++         return false;
++
++      for (uint32_t i = 0; i < dep_info->memoryBarrierCount; i++) {
++         const VkMemoryBarrier2 *barrier = &dep_info->pMemoryBarriers[i];
++
++         if (barrier->pNext || !barrier->srcStageMask || (barrier->srcStageMask & ~stages) ||
++             (barrier->dstStageMask & ~stages) || (barrier->srcAccessMask & ~writes) ||
++             (barrier->dstAccessMask & ~accesses))
++            return false;
++      }
++   }
++
++   return dep_count > 0;
++}
++
+ static void
+ radv_barrier(struct radv_cmd_buffer *cmd_buffer, uint32_t dep_count, const VkDependencyInfo *dep_infos,
+              enum rgp_barrier_reason reason)
+@@ -18764,6 +18816,16 @@ radv_barrier(struct radv_cmd_buffer *cmd_buffer, uint32_t dep_count, const VkDep
+    if (cmd_buffer->state.render.active)
+       radv_mark_noncoherent_rb(cmd_buffer);
+ 
++   if (radv_is_draw_on_barrier(cmd_buffer, dep_count, dep_infos)) {
++      /* The next barrier may rely on this one having made the writes available. */
++      const struct radv_barrier_info left_out = radv_get_barrier_info(cmd_buffer, dep_count, dep_infos);
++      cmd_buffer->state.draw_on_flush_bits |= left_out.src_flush_bits | AC_BARRIER_SYNC_PS;
++      return;
++   }
++
++   cmd_buffer->state.flush_bits |= cmd_buffer->state.draw_on_flush_bits;
++   cmd_buffer->state.draw_on_flush_bits = 0;
++
+    radv_describe_barrier_start(cmd_buffer, reason);
+    radv_suspend_conditional_rendering(cmd_buffer);
+ 
+diff --git a/src/amd/vulkan/radv_cmd_buffer.h b/src/amd/vulkan/radv_cmd_buffer.h
+index 6b81b79f4496f457207502178c7c8684f988829e..a6be3137cf98b516fa5a508183e31d29736dd57b 100644
+--- a/src/amd/vulkan/radv_cmd_buffer.h
++++ b/src/amd/vulkan/radv_cmd_buffer.h
+@@ -378,6 +378,9 @@ struct radv_cmd_state {
+    /* Flush bits required to wait for pending queries. */
+    enum ac_barrier_flags pending_query_flush_bits;
+ 
++   /* Flush bits of barriers between attachment writes that were left out (RADV_PS5_DRAW_ON). */
++   enum ac_barrier_flags draw_on_flush_bits;
++
+    /* Earliest PWS acquire point required by the currently pending flush_bits*/
+    enum ac_pws_acquire_point pws_acquire_point;
+    unsigned active_occlusion_queries;
+diff --git a/src/vulkan/runtime/vk_render_pass.c b/src/vulkan/runtime/vk_render_pass.c
+index 14a3325e083fd0845eb25a2d9f82702c804e7b8c..c481628fc1a57cb935f31eeef9cf98c5f32e9fce 100644
+--- a/src/vulkan/runtime/vk_render_pass.c
++++ b/src/vulkan/runtime/vk_render_pass.c
+@@ -2264,6 +2264,10 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
+    bool external_dependency = false;
+    for (uint32_t d = 0; d < pass->dependency_count; d++) {
+       const struct vk_subpass_dependency *dep = &pass->dependencies[d];
++      /* A self-dependency only allows vkCmdPipelineBarrier() inside the subpass: nothing waits at its begin. */
++      if (dep->src_subpass == dep->dst_subpass)
++         continue;
++
+       if (dep->dst_subpass != subpass_idx)
+          continue;
+ 
