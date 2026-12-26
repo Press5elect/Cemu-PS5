@@ -28,7 +28,7 @@ one() { # NAME EXPECTED-STATUS TEXT-IN-THE-LOG ARGS...
 
 {
     for mode in singlecore multicore; do
-        for kind in jump release sound; do
+        for kind in jump release entered sound; do
             one "$kind-$mode" 0 "passed: " --mode "$mode" --args "loops=$kind" --timeout 30 &
         done
         wait
@@ -52,4 +52,4 @@ one() { # NAME EXPECTED-STATUS TEXT-IN-THE-LOG ARGS...
     one library 3 "the title.s end was given up" --mode singlecore --args loops=return --timeout 10 --hold-core-at 1000 &
     wait
 } | tee "$work/result.txt"
-[ "$(grep -c ': passed$' "$work/result.txt")" = 12 ]
+[ "$(grep -c ': passed$' "$work/result.txt")" = 14 ]

@@ -1734,6 +1734,10 @@ int main(int argc, char** argv)
 			return pausePoll && pausePoll();
 		};
 	ps5::stuck::g_neverEnds = [] {
+		// The log has a thread of its own. When that takes the second line, it has written all that came before the first.
+		cemuLog_waitForFlush();
+		cemuLog_log(LogType::Force, "the title's end was given up");
+		cemuLog_waitForFlush();
 		std::fprintf(stderr, "cemu-guest-host: the title's end was given up\n");
 		std::fflush(nullptr);
 		_exit(3);

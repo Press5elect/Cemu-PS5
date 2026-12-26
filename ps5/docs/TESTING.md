@@ -247,7 +247,8 @@ values and the PS button's menu.
   Then a wait whose only way back is a return, which the recompiler does not check at first: `--stuck-watch` must report
   the core and end the loop while the title runs, and without it the title's end must take the core out of the loop.
   `--hold-core-at` keeps the core in host code: the title's end must give up instead of waiting.
-  `patched` runs a function that a community patch gives a call right in front of its return.
+  `patched` runs a function that a community patch gives a call right in front of its return. `entered` has functions that are
+  entered at a conditional branch with every register in use: the recompiler's thread must come back from them, or the title's end waits for it.
 - `input profile` (`cemu-guest-host --input-test`) also sets player 2 to each emulated controller on a
   stand-in DualSense: the Pro Controller, the Classic Controller (Cemu's SDL layout, a press), and the
   Wiimote (no extension at first, A, B, 1 and 2, the D-pad turned for sideways play, the touch pad as the

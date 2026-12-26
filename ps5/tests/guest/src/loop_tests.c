@@ -11,6 +11,9 @@
 //   release  releases spin locks that another thread holds, and that nobody holds
 //   patched  a function that a community patch (run-loops-test.sh writes it) gives a call right in front of its
 //            return: the return would jump to itself for ever
+//   entered  a function entered at a conditional branch, whose two ways both lead into a loop that uses more registers
+//            than the PC's processor has: the recompiler's thread never came back from giving them out, and the
+//            title's end waited for that thread
 //   sound    waits for AXUserBegin to succeed while the sound thread is in the middle of a frame
 
 #include "report.h"
@@ -253,6 +256,60 @@ static void run_sound(void)
 	gt_check("sound", slow * 20 < waited, "one wait in 20 or more took longer than 2 ms");
 }
 
+// The recompiler finds the entry (it is in the data, after a NOP) and compiles from there on, as it does where a game gets into
+// a function at that place. EXTRA: more registers for the loop. What they hold is not known, so nothing of them gets into the
+// result.
+#define ENTERED(NAME, EXTRA) \
+	uint32_t NAME(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e, uint32_t f, uint32_t g, uint32_t rounds); \
+	__asm__(".section .text\n" \
+			".global " #NAME "\n" #NAME ":\n" \
+			"mtctr 10\n" \
+			"cmpwi 10, 5\n" \
+			"nop\n" \
+			"3: beq 2f\n" \
+			"xori 3, 3, 0\n" \
+			"2: add 3, 3, 4\n" \
+			"add 4, 4, 5\n" \
+			"add 5, 5, 6\n" \
+			"add 6, 6, 7\n" \
+			"add 7, 7, 8\n" \
+			"add 8, 8, 9\n" \
+			"add 9, 9, 3\n" EXTRA \
+			"bdnz 2b\n" \
+			"blr\n" \
+			".section .data\n" \
+			".balign 4\n" \
+			".long 3b\n" \
+			".previous\n");
+
+ENTERED(gt_entered0, "")
+ENTERED(gt_entered1, "add 11, 11, 3\n")
+ENTERED(gt_entered2, "add 11, 11, 12\n")
+ENTERED(gt_entered3, "add 11, 11, 12\nadd 0, 0, 11\n")
+ENTERED(gt_entered4, "add 11, 11, 12\nadd 0, 0, 1\n")
+ENTERED(gt_entered5, "add 11, 11, 12\nadd 0, 0, 1\nadd 12, 12, 13\n")
+ENTERED(gt_entered6, "add 11, 11, 12\nadd 0, 0, 1\nadd 12, 12, 13\nadd 11, 11, 2\n")
+
+static void run_entered(void)
+{
+	static uint32_t (*const functions[])(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t) = {
+		gt_entered0, gt_entered1, gt_entered2, gt_entered3, gt_entered4, gt_entered5, gt_entered6};
+	uint32_t r[7] = {1, 2, 3, 4, 5, 6, 7};
+	for (int round = 0; round < 1000; round++)
+	{
+		for (int i = 0; i < 6; i++)
+			r[i] += r[i + 1];
+		r[6] += r[0];
+	}
+	int wrong = 0;
+	const OSTime until = OSGetTime() + (OSTime)OSSecondsToTicks(2); // the recompiler has them well before that
+	while (OSGetTime() < until)
+		for (unsigned i = 0; i < sizeof(functions) / sizeof(functions[0]); i++)
+			if (functions[i](1, 2, 3, 4, 5, 6, 7, 1000) != r[0])
+				wrong++;
+	gt_check("entered", wrong == 0, "a wrong result");
+}
+
 void gt_run_loops(const char* kind)
 {
 	gt_line("loops %s; the patched function is at %08x", kind, (unsigned)(uintptr_t)gt_patched);
@@ -264,6 +321,8 @@ void gt_run_loops(const char* kind)
 		run_patched();
 	else if (strcmp(kind, "release") == 0)
 		run_release();
+	else if (strcmp(kind, "entered") == 0)
+		run_entered();
 	else if (strcmp(kind, "sound") == 0)
 		run_sound();
 	else

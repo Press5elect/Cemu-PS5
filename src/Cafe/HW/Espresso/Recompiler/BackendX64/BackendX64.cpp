@@ -1589,7 +1589,7 @@ std::mutex mtx_allocExecutableMemory;
 static std::vector<std::pair<uint8*, size_t>> s_codeMemoryBlocks;
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-// PS5: the code memory of titles that ended, for the next one. The titles that gave it back hung at a game's end.
+// PS5: the code memory of titles that ended, for the next one
 static std::vector<std::pair<uint8*, size_t>> s_ps5SpareCodeBlocks;
 #endif
 

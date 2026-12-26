@@ -1127,6 +1127,49 @@ void IMLRA_FilterReservedFixedRegisterRequirementsForCluster(IMLRegisterAllocato
 	IMLRA_FilterReservedFixedRegisterRequirementsForSegment(ctx, currentRange, candidatePhysRegSet);
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: whether the last resort of IMLRA_AssignSegmentRegisters would make the same range again, for ever. The function
+// below is only used then, so all other functions get the code they always got.
+static bool IMLRA_ps5ExplodeChangesNothing(const raLivenessRange* range)
+{
+	if (range->interval.ExtendsPreviousSegment() || range->interval.ExtendsIntoNextSegment() || range->list_accessLocations.empty())
+		return false;
+	return range->interval.start == range->list_accessLocations.front().pos && range->interval.end == range->list_accessLocations.back().pos;
+}
+
+// PS5: the strategies only look at the ranges that are live where the one without a register starts. Ranges that start at
+// the same place and already have a register (from another segment) come after it in the list, so none of the
+// strategies saw them: where a function is entered at a conditional branch and every register is loaded there for the
+// next segment, nothing changed and the allocation went on for ever. This gives back the cheapest of them.
+static bool IMLRA_ps5ExplodeOverlappingRange(ppcImlGenContext_t* ppcImlGenContext, IMLSegment* imlSegment, raLivenessRange* currentRange, const IMLPhysRegisterSet& allowedRegs)
+{
+	raLivenessRange* best = nullptr;
+	sint32 bestCost = INT_MAX;
+	for (raLivenessRange* range = imlSegment->raInfo.linkedList_allSubranges; range; range = range->link_allSegmentRanges.next)
+	{
+		if (range == currentRange || !range->HasPhysicalRegister() || !allowedRegs.IsAvailable(range->GetPhysicalRegister()))
+			continue;
+		if (!range->interval.ExtendsPreviousSegment() && !range->interval.ExtendsIntoNextSegment())
+			continue; // it is needed right here
+		if (!range->interval.IsOverlapping(currentRange->interval))
+			continue;
+		const auto cluster = range->GetAllSubrangesInCluster();
+		if (std::any_of(cluster.begin(), cluster.end(), [](const raLivenessRange* part) { return !part->list_fixedRegRequirements.empty(); }))
+			continue; // these keep their register
+		const sint32 cost = IMLRA_CalculateAdditionalCostOfRangeExplode(range);
+		if (cost < bestCost)
+		{
+			bestCost = cost;
+			best = range;
+		}
+	}
+	if (!best)
+		return false;
+	IMLRA_ExplodeRangeCluster(ppcImlGenContext, best);
+	return true;
+}
+#endif
+
 bool IMLRA_AssignSegmentRegisters(IMLRegisterAllocatorContext& ctx, ppcImlGenContext_t* ppcImlGenContext, IMLSegment* imlSegment)
 {
 	// sort subranges ascending by start index
@@ -1249,6 +1292,11 @@ bool IMLRA_AssignSegmentRegisters(IMLRegisterAllocatorContext& ctx, ppcImlGenCon
 		{
 			selectedStrategy->Apply(ppcImlGenContext, imlSegment, subrangeItr);
 		}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		else if (IMLRA_ps5ExplodeChangesNothing(subrangeItr) && IMLRA_ps5ExplodeOverlappingRange(ppcImlGenContext, imlSegment, subrangeItr, allowedRegs))
+		{
+		}
+#endif
 		else
 		{
 			// none of the evulated strategies can be applied, this should only happen if the segment extends into the next segment(s) for which we have no good strategy
@@ -1261,7 +1309,8 @@ bool IMLRA_AssignSegmentRegisters(IMLRegisterAllocatorContext& ctx, ppcImlGenCon
 	return true;
 }
 
-void IMLRA_AssignRegisters(IMLRegisterAllocatorContext& ctx, ppcImlGenContext_t* ppcImlGenContext)
+// returns false if there is no end to it (PS5)
+bool IMLRA_AssignRegisters(IMLRegisterAllocatorContext& ctx, ppcImlGenContext_t* ppcImlGenContext)
 {
 	// start with frequently executed segments first
 	sint32 maxLoopDepth = 0;
@@ -1289,8 +1338,20 @@ void IMLRA_AssignRegisters(IMLRegisterAllocatorContext& ctx, ppcImlGenContext_t*
 	}
 #endif
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: each attempt ends with a range split or cut up. The most that any of a game's 48,000 functions took was
+	// one for every eight instructions. A thread that never got out of here took a processor's time for the rest of the
+	// game, and the title's end waited for it for ever.
+	size_t ps5Attempts = 0, ps5MostAttempts = 1000;
+	for (const IMLSegment* segIt : ppcImlGenContext->segmentList2)
+		ps5MostAttempts += segIt->imlList.size() * 8;
+#endif
 	while (true)
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (++ps5Attempts > ps5MostAttempts)
+			return false;
+#endif
 		bool done = false;
 		for (sint32 d = maxLoopDepth; d >= 0; d--)
 		{
@@ -1308,6 +1369,7 @@ void IMLRA_AssignRegisters(IMLRegisterAllocatorContext& ctx, ppcImlGenContext_t*
 		if (done)
 			break;
 	}
+	return true;
 }
 
 void IMLRA_ReshapeForRegisterAllocation(ppcImlGenContext_t* ppcImlGenContext)
@@ -2249,7 +2311,7 @@ static void DbgVerifyAllRanges(IMLRegisterAllocatorContext& ctx)
 #endif
 }
 
-void IMLRegisterAllocator_AllocateRegisters(ppcImlGenContext_t* ppcImlGenContext, IMLRegisterAllocatorParameters& raParam)
+bool IMLRegisterAllocator_AllocateRegisters(ppcImlGenContext_t* ppcImlGenContext, IMLRegisterAllocatorParameters& raParam)
 {
 	IMLRALivenessRangePoolScope rangePool(ppcImlGenContext);
 	IMLRegisterAllocatorContext ctx;
@@ -2262,10 +2324,15 @@ void IMLRegisterAllocator_AllocateRegisters(ppcImlGenContext_t* ppcImlGenContext
 	ctx.perSegmentMergeState.resize(ppcImlGenContext->segmentList2.size());
 	IMLRA_CalculateLivenessRanges(ctx);
 	IMLRA_ProcessFlowAndCalculateLivenessRanges(ctx);
-	IMLRA_AssignRegisters(ctx, ppcImlGenContext);
+	if (!IMLRA_AssignRegisters(ctx, ppcImlGenContext))
+	{
+		IMLRA_DeleteAllRanges(ppcImlGenContext);
+		return false;
+	}
 	DbgVerifyAllRanges(ctx);
 	IMLRA_AnalyzeRangeDataFlow(ppcImlGenContext);
 	IMLRA_GenerateMoveInstructions(ctx);
 
 	IMLRA_DeleteAllRanges(ppcImlGenContext);
+	return true;
 }

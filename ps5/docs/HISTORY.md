@@ -18,6 +18,21 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-26 — Return to Library: the recompiler never finished one function (console run of e312d1d2)
+
+- **What the log says:** the title's end waited in `the recompiler's threads`, and the return address there is behind the join of the third of the three threads. Two had ended. The memory, which I had taken for the cause twice (cef0f098, e312d1d2), is only touched after that.
+- **The cause:** the register allocator never came back from one function. Where a function is entered at a conditional branch, and every register of the PC's processor is loaded there for the code after it, the branch's own condition finds no register
+  free. The allocator looks for a value to put back into memory among those that live already where the condition is needed. The loaded ones start at the same place, come after it in the list, and were never looked at. So nothing changed and it tried again, for ever.
+  Upstream has the same code. It is rare: one of 48,000 places in a game's program that I had it start at.
+- **Why now:** since d2ee1cec every function of a game is compiled before the game reaches it, not only those it runs, and c025c7cc changed what the allocator is given. The run of d2ee1cec that ended the same game well had only the first. Which function of which game it is, no log says.
+- **It cost more than the exit:** the thread worked at that function for the rest of the game, on the processors the game's other threads use.
+- **The fix:** the allocator also looks at the values that start at the same place, and puts the cheapest back. And it has an end now: a function that takes 8 attempts for each instruction stays with the interpreter and gets a line in the log. The most
+  attempts any function of a whole game took was one for every eight instructions.
+- **Tests:** `loops=entered` (`run-loops-test.sh`, both modes): the build before stops at the title's end in the same step as the console, this one ends in a few ms and its results are right. A game's program compiled from 50,000 of its conditional branches, and again
+  with 15% of its instructions exchanged at random: no thread stuck, no function left to the interpreter. The new way is only taken where the old one changed nothing, so no other function's code changes.
+- **The large game at 3840x2160 in the same run, 563 s:** 58.83 pictures a second in the first 46 s, then 59.88, 59.95, 59.95, 59.93, 59.95, 59.80, 59.40 and 59.84 in the minutes after (the pace is 59.94). In the slowest minute the third Wii U core was at 92%.
+- What e312d1d2 changed stays: a game's memory is kept for the next one, and an end that does not come closes the app. Not run on the console yet.
+
 ## 2026-12-26 — Return to Library still hung with build 5eb79480 (console run)
 
 - **Where:** the log's last line is `title's end: the recompiler`. What follows there: its threads are joined, its functions deleted, and its code memory and jump table given back. The system's log has no crash. All four logs that end this way are from builds since

@@ -332,7 +332,7 @@ PPCRecFunction_t* PPCRecompiler_recompileFunction(PPCFunctionBoundaryTracker::PP
 	return ppcRecFunc;
 }
 
-void PPCRecompiler_NativeRegisterAllocatorPass(ppcImlGenContext_t& ppcImlGenContext)
+bool PPCRecompiler_NativeRegisterAllocatorPass(ppcImlGenContext_t& ppcImlGenContext)
 {
 	IMLRegisterAllocatorParameters raParam;
 
@@ -385,7 +385,7 @@ void PPCRecompiler_NativeRegisterAllocatorPass(ppcImlGenContext_t& ppcImlGenCont
 		fprPhysPool.SetAvailable(i);
 #endif
 
-	IMLRegisterAllocator_AllocateRegisters(&ppcImlGenContext, raParam);
+	return IMLRegisterAllocator_AllocateRegisters(&ppcImlGenContext, raParam);
 }
 
 bool PPCRecompiler_ApplyIMLPasses(ppcImlGenContext_t& ppcImlGenContext)
@@ -403,7 +403,11 @@ bool PPCRecompiler_ApplyIMLPasses(ppcImlGenContext_t& ppcImlGenContext)
 
 	IMLOptimizer_OptimizeSinglePrecisionStores(ppcImlGenContext);
 
-	PPCRecompiler_NativeRegisterAllocatorPass(ppcImlGenContext);
+	if (!PPCRecompiler_NativeRegisterAllocatorPass(ppcImlGenContext))
+	{
+		cemuLog_log(LogType::Force, "[recompiler] {:08x} stays with the interpreter: its registers could not be allocated", ppcImlGenContext.debug_entryPPCAddress);
+		return false;
+	}
 
 	return true;
 }

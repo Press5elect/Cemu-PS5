@@ -175,8 +175,8 @@ namespace ps5::memory
 		}
 
 		// A block of 2 MiB that is decommitted whole stays mapped as it is, readable and writable, and the next commit clears
-		// it. The titles that gave such blocks back at a game's end hung there on the console, whether in pieces or whole; and
-		// a change of protection may cost the block its large page.
+		// it: giving back and taking gigabytes again at each game costs time, and a change of protection may cost the block its
+		// large page.
 		bool Keep(Reservation& in, uintptr_t at)
 		{
 			constexpr unsigned kWhole = (Unit::kThere | kRead | kWrite) * 0x1111u;
