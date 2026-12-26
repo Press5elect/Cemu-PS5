@@ -9,7 +9,7 @@
 //   AllocateMemory from a reservation   committed 16 KiB pages (direct memory in 64 KiB units)
 //   AllocateMemory with P_EXECUTE   ps5_exec_allocate near the title's code (BackendX64's code)
 //   AllocateMemory otherwise        a reservation of its own, committed
-//   FreeMemory from a reservation   decommitted: no access, zero at the next commit
+//   FreeMemory from a reservation   decommitted: no access (blocks of 2 MiB stay mapped), zero at the next commit
 //   FreeMemory otherwise / FreeReservation   given back
 // Decommitted pages come back zero, as Windows' MEM_DECOMMIT gives them; Unix's MemMapper only takes
 // their access away. Cemu commits before it reads, on both.

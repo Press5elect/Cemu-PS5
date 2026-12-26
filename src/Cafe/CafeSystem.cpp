@@ -1,4 +1,7 @@
 #include "Cafe/OS/common/OSCommon.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "platform/ps5/diag/StuckCore.h"
+#endif
 #include "WindowSystem.h"
 #include "Cafe/GameProfile/GameProfile.h"
 #include "Cafe/HW/Espresso/Interpreter/PPCInterpreterInternal.h"
@@ -1297,14 +1300,6 @@ namespace CafeSystem
 	}
 #endif
 
-#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-	// PS5: a line before each part of a title's end that can wait for something, so that a log that stops there says in which
-	static void _PS5ShutdownStep(const char* what)
-	{
-		cemuLog_log(LogType::Force, "title's end: {}", what);
-	}
-#endif
-
 	void ShutdownTitle()
 	{
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
@@ -1313,6 +1308,7 @@ namespace CafeSystem
 		if(!sSystemRunning)
 			return;
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		const ps5::stuck::TitleEndWatch ps5EndWatch;
 		// PS5: the launch thread first: it ends at its wait for the GPU thread's start, or has already
 		// started the scheduler (OSSchedulerEnd stops that), or ended on an executable it could not load
 		s_ps5LaunchStop = true;
@@ -1336,7 +1332,7 @@ namespace CafeSystem
 		GX2::_GX2DriverReset();
 		nn::save::ResetToDefaultState();
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-		_PS5ShutdownStep("threads and modules");
+		ps5::stuck::TitleEndStep("threads and modules");
 #endif
 		coreinit::__OSDeleteAllActivePPCThreads();
 		RPLLoader_UnloadAll();
@@ -1350,11 +1346,11 @@ namespace CafeSystem
 #endif
 		// reset Cemu subsystems
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-		_PS5ShutdownStep("the recompiler");
+		ps5::stuck::TitleEndStep("the recompiler's threads");
 #endif
 		PPCRecompiler_Shutdown();
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-		_PS5ShutdownStep("files and folders");
+		ps5::stuck::TitleEndStep("files and folders");
 #endif
 		GraphicPack2::Reset();
 		UnmountCurrentTitle();
@@ -1362,11 +1358,11 @@ namespace CafeSystem
 		MlcStorageUnmountAllTitles();
 		UnmountBaseDirectories();
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-		_PS5ShutdownStep("the game's memory");
+		ps5::stuck::TitleEndStep("the game's memory");
 #endif
 		DestroyMemorySpace();
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-		_PS5ShutdownStep("done");
+		ps5::stuck::TitleEndStep("done");
 #endif
 		LaunchSettings::ClearCosArgstr();
 		sSystemRunning = false;

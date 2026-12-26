@@ -117,12 +117,12 @@ namespace ps5::frontend
 {
 	namespace
 	{
-		// The title's end never comes: a core stays in a library function (diag/StuckCore.h). The app closes through the
+		// The title's end never comes: a core stays in a library function, or a part of it takes too long (diag/StuckCore.h). The app closes through the
 		// shell, as at its own exit; the library and a new start of the app work again after that.
 		void CloseApp()
 		{
 			ps5::bootlog::Line("game: the title cannot be ended; asking the shell to close the app");
-			ps5::bootlog::WriteOut("an emulated core cannot be stopped");
+			ps5::bootlog::WriteOut("the title cannot be ended");
 			(void)ps5::bootlog::Flush(3.0);
 			(void)sceSystemServiceLoadExec("exit", nullptr);
 			for (;;)

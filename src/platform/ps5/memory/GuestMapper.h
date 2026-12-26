@@ -18,6 +18,8 @@
 // in part leaves the platform layer's idea of the protection on all of it. What each page should be is therefore kept
 // here, and put right after such a decommit: no access to the page that went, and its neighbours as they were.
 //
+// Whole blocks of 2 MiB that are decommitted stay mapped, for the next game: they are cleared when they are committed again.
+//
 // Executable memory is ps5_exec_allocate's, near the title's code; mmap gives none.
 #pragma once
 

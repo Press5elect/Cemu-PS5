@@ -20,11 +20,14 @@
 #include "Cemu/Logging/CemuLogging.h"
 #include "diag/GuestCrash.h"
 #include "diag/PerfStats.h"
+#include "util/helpers/helpers.h"
 
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <string_view>
 #include <thread>
 
@@ -192,6 +195,48 @@ namespace ps5::stuck
 			return s_answered.load(std::memory_order_acquire) || s_ask.exchange(Ask::Nothing) == Ask::Nothing;
 		}
 
+		void WriteAnswer()
+		{
+			std::string_view rest(s_text, s_textSize);
+			while (!rest.empty())
+			{
+				const size_t end = rest.find('\n');
+				cemuLog_log(LogType::Force, "{}", rest.substr(0, end));
+				rest = end == std::string_view::npos ? std::string_view() : rest.substr(end + 1);
+			}
+		}
+
+		// the title's end
+		std::mutex s_endLock;
+		std::condition_variable s_endChanged;
+		std::thread s_endThread;
+		bool s_ending = false;
+		const char* s_endStep = "";
+		uint32 s_endSteps = 0;
+		pthread_t s_endsOn{};
+
+		void WatchEnd()
+		{
+			SetThreadName("TitleEndWatch");
+			std::unique_lock lock(s_endLock);
+			while (s_ending)
+			{
+				const uint32 step = s_endSteps;
+				const int limit = g_titleEndLimitMs.load();
+				if (s_endChanged.wait_for(lock, std::chrono::milliseconds(limit), [&] { return !s_ending || s_endSteps != step; }))
+					continue;
+				cemuLog_log(LogType::Force, "==== title's end: {} s without an end in: {} ====", limit / 1000, s_endStep);
+				if (AskThread(s_endsOn, Ask::Report))
+					WriteAnswer();
+				else
+					cemuLog_log(LogType::Force, "  its thread does not answer: it is in the kernel");
+				cemuLog_log(LogType::Force, "==== end of the report ====");
+				if (g_neverEnds)
+					g_neverEnds();
+				return;
+			}
+		}
+
 		void WriteReport(int core, const char* when)
 		{
 			const auto& threads = coreinit::OSGetSchedulerThreads();
@@ -202,15 +247,7 @@ namespace ps5::stuck
 				s_functionSize = 0;
 			}
 			else
-			{
-				std::string_view rest(s_text, s_textSize);
-				while (!rest.empty())
-				{
-					const size_t end = rest.find('\n');
-					cemuLog_log(LogType::Force, "{}", rest.substr(0, end));
-					rest = end == std::string_view::npos ? std::string_view() : rest.substr(end + 1);
-				}
-			}
+				WriteAnswer();
 			cemuLog_log(LogType::Force, "==== end of the report ====");
 		}
 
@@ -218,6 +255,40 @@ namespace ps5::stuck
 		{
 			return static_cast<int>(std::min<size_t>(coreinit::OSGetSchedulerThreads().size(), kCores));
 		}
+	}
+
+	TitleEndWatch::TitleEndWatch()
+	{
+		{
+			std::lock_guard lock(s_endLock);
+			s_ending = true;
+			s_endStep = "the cores and the GPU thread";
+			s_endsOn = pthread_self();
+		}
+		s_endThread = std::thread(WatchEnd);
+	}
+
+	TitleEndWatch::~TitleEndWatch()
+	{
+		{
+			std::lock_guard lock(s_endLock);
+			s_ending = false;
+		}
+		s_endChanged.notify_all();
+		s_endThread.join();
+	}
+
+	void TitleEndStep(const char* what)
+	{
+		cemuLog_log(LogType::Force, "title's end: {}", what);
+		{
+			std::lock_guard lock(s_endLock);
+			s_endStep = what;
+			++s_endSteps;
+		}
+		s_endChanged.notify_all();
+		if (g_titleEndStepHook)
+			g_titleEndStepHook(what);
 	}
 
 	void CoresStarted()

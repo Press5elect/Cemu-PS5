@@ -7,7 +7,7 @@
 # Loops and library calls that kept an emulated core for ever (guest/src/loop_tests.c), in both recompiler modes,
 # and what the emulator does about a core that is stuck all the same (src/platform/ps5/diag/StuckCore.h): the loop is
 # reported and ended while the title runs, the title ends with a core in such a loop, and a core that stays in a
-# library function does not keep the title's end waiting for ever.
+# library function does not keep the title's end waiting for ever; nor does a part of that end that never comes back.
 set -u
 work=$1 host=$2 rpx=$3
 mkdir -p "$work"
@@ -48,7 +48,8 @@ one() { # NAME EXPECTED-STATUS TEXT-IN-THE-LOG ARGS...
     wait
     one watch 0 "is compiled again, with a look at the time slice" --mode singlecore --args loops=return --stuck-watch --timeout 40 &
     one end 1 "taken out of the recompiled function" --mode singlecore --args loops=return --timeout 10 &
+    one title-end 3 "1 s without an end in: files and folders" --mode multicore --args loops=jump --timeout 30 --hold-title-end "files and folders" &
     one library 3 "the title.s end was given up" --mode singlecore --args loops=return --timeout 10 --hold-core-at 1000 &
     wait
 } | tee "$work/result.txt"
-[ "$(grep -c ': passed$' "$work/result.txt")" = 11 ]
+[ "$(grep -c ': passed$' "$work/result.txt")" = 12 ]

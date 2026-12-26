@@ -32,6 +32,21 @@ namespace ps5::stuck
 	void EndCores();
 	extern void (*g_neverEnds)();
 
+	// A title's end as a whole (CafeSystem::ShutdownTitle has one of these, on the thread that ends the title). TitleEndStep writes a
+	// line before each part that can wait for something. A part that takes longer than the limit is written up, with
+	// where the thread is, and g_neverEnds is called: a closed app instead of one that shows its last picture for ever.
+	class TitleEndWatch
+	{
+	public:
+		TitleEndWatch();
+		~TitleEndWatch();
+		TitleEndWatch(const TitleEndWatch&) = delete;
+		TitleEndWatch& operator=(const TitleEndWatch&) = delete;
+	};
+	void TitleEndStep(const char* what);
+	inline std::atomic<int> g_titleEndLimitMs{20'000};
+	inline void (*g_titleEndStepHook)(const char* what) = nullptr; // the PC's test
+
 	// While a title runs, once a frame and not while it is paused.
 	class Watch
 	{

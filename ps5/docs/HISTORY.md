@@ -18,6 +18,16 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-26 — Return to Library still hung with build 5eb79480 (console run)
+
+- **Where:** the log's last line is `title's end: the recompiler`. What follows there: its threads are joined, its functions deleted, and its code memory and jump table given back. The system's log has no crash. All four logs that end this way are from builds since
+  c025c7cc; that build put the code memory and the table in blocks of 2 MiB. cef0f098 changed how the table and the game's memory go back, not the code memory, so its explanation was at best half of it. Which call hangs is still not known.
+- **The change:** nothing of the three is unmapped any more. The code blocks, the jump table and the game's memory stay for the next game: `BackendX64.cpp` takes an earlier title's code blocks first, and GuestMapper keeps whole blocks of 2 MiB and clears them at the next commit.
+  A game's memory therefore stays in use in the library, which has gigabytes to spare.
+- **If it is something else:** `title's end:` has a line for each part of the recompiler's end now, and a part that takes over 20 s is written up with where its thread is; then the app closes through the shell (`TitleEndWatch`, diag/StuckCore.h).
+- **Also in the log:** a read in another page of the game's memory takes 12.9 ns. The PC has 23 to 24 ns without large pages and 8 to 10 ns with them, so the blocks probably have large pages; the two processors differ, so this is not certain.
+- **Tests:** the mapper's (295 checks), a title's end that is held on purpose (`run-loops-test.sh`, title-end). Not run on the console yet.
+
 ## 2026-12-26 — Textures of a game that streams them
 
 A game's characters changed color from picture to picture, in red, green, yellow and white. A capture of one frame shows

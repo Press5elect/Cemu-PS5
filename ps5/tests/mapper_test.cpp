@@ -109,9 +109,27 @@ namespace
 		// Given back at a title's end (memory_unmapForCurrentTitle) and committed again: zero.
 		std::memset(s_guest + 0xF4000000, 0x5a, 0x10000);
 		CHECK(Decommit(s_guest + 0xF4000000, 0x2000000), "MEM1 given back");
-		CHECK(!CanRead(s_guest + 0xF4000000), "MEM1 no access after");
+		CHECK(CanWrite(s_guest + 0xF4000000), "MEM1's blocks stay mapped");
+		CHECK(GetStats().committedBytes == 0x40000000ull, "but are not committed");
+		CHECK(Decommit(s_guest + 0xF4000000, 0x2000000) && GetStats().committedBytes == 0x40000000ull, "given back twice");
+		const auto calls = mock_counts();
 		CHECK(Commit(s_guest + 0xF4000000, 0x2000000, kRead | kWrite), "MEM1 again");
+		CHECK(mock_counts().commits == calls.commits && mock_counts().decommits == calls.decommits, "without a call of the layer");
 		CHECK(AllZero(s_guest + 0xF4000000, 0x10000), "MEM1 zero again");
+		CHECK(GetStats().committedBytes == 0x40000000ull + 0x2000000ull, "and committed");
+
+		// Kept blocks of which the next commit wants a part, or another protection.
+		uint8_t* const mem1 = s_guest + 0xF4000000;
+		std::memset(mem1, 0x5a, 0x2000000);
+		CHECK(Decommit(mem1, 0x2000000), "MEM1 given back again");
+		CHECK(Commit(mem1 + 0x4000, 0x4000, kRead | kWrite), "one page of a kept block");
+		CHECK(!CanRead(mem1) && CanWrite(mem1 + 0x4000) && !CanRead(mem1 + 0x8000) && !CanRead(mem1 + kBlock - 1), "only that page has access");
+		CHECK(AllZero(mem1 + 0x4000, 0x4000), "and is zero");
+		CHECK(Commit(mem1 + kBlock, kBlock, kRead), "a kept block, read-only");
+		CHECK(CanRead(mem1 + kBlock) && !CanWrite(mem1 + kBlock) && !CanWrite(mem1 + 2 * kBlock - 1) && AllZero(mem1 + kBlock, kBlock), "is read-only and zero");
+		CHECK(Commit(mem1, 0x2000000, kRead | kWrite), "all of MEM1");
+		CHECK(CanWrite(mem1) && CanWrite(mem1 + kBlock) && CanWrite(mem1 + 0x1FFFFFF) && AllZero(mem1, 0x2000000), "is writable and zero");
+		CHECK(GetStats().committedBytes == 0x40000000ull + 0x2000000ull, "and counted once");
 	}
 
 	void CasePartialUnit()
@@ -426,16 +444,16 @@ namespace
 		CHECK(AllZero(range + 0x10000, 0x20000), "units 1 and 2 zero");
 		CHECK(range[0] == 0x33, "page 0 kept");
 
-		// Whole blocks of 2 MiB go back in one call each: the layer keeps the memory of one it is asked for in pieces.
+		// Whole blocks of 2 MiB are kept; the units at both ends go back.
 		{
 			uint8_t* const blocks = static_cast<uint8_t*>(Reserve(nullptr, 4 * kBlock));
 			uint8_t* const first = reinterpret_cast<uint8_t*>((reinterpret_cast<uintptr_t>(blocks) + kBlock - 1) / kBlock * kBlock);
 			CHECK(Commit(first + kUnit, 2 * kBlock, kRead | kWrite), "two blocks' size, a unit off");
 			const auto calls = mock_counts().decommits;
 			CHECK(Decommit(first + kUnit, 2 * kBlock), "decommitted");
-			CHECK(mock_counts().decommits - calls == 1 + 31 + 1, "one whole block, and units at both ends: %lld calls",
+			CHECK(mock_counts().decommits - calls == 31 + 1, "units at both ends alone: %lld calls",
 				  (long long)(mock_counts().decommits - calls));
-			CHECK(!CanRead(first + kUnit) && !CanRead(first + kBlock) && !CanRead(first + 2 * kBlock), "all of it gone");
+			CHECK(!CanRead(first + kUnit) && CanWrite(first + kBlock) && !CanRead(first + 2 * kBlock), "all but the block gone");
 			CHECK(Release(blocks, 4 * kBlock), "released");
 		}
 

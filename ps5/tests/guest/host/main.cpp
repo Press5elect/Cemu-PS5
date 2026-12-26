@@ -458,6 +458,17 @@ namespace
 				o.stuckWatch = true;
 				continue;
 			}
+			if (a == "--hold-title-end" && next(value)) // stays in this part of the title's end; its limit is one second then
+			{
+				static std::string s_part;
+				s_part = value;
+				ps5::stuck::g_titleEndLimitMs = 1000;
+				ps5::stuck::g_titleEndStepHook = [](const char* what) {
+					while (s_part == what)
+						::pause();
+				};
+				continue;
+			}
 			if (a == "--hold-core-at" && next(value))
 			{
 				o.holdCoreAt = static_cast<unsigned>(std::stoul(value));

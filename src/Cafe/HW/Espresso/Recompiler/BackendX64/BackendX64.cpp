@@ -1588,6 +1588,11 @@ sint32 codeMemoryBlockSize = 0;
 std::mutex mtx_allocExecutableMemory;
 static std::vector<std::pair<uint8*, size_t>> s_codeMemoryBlocks;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: the code memory of titles that ended, for the next one. The titles that gave it back hung at a game's end.
+static std::vector<std::pair<uint8*, size_t>> s_ps5SpareCodeBlocks;
+#endif
+
 uint8* PPCRecompilerX86_allocateExecutableMemory(sint32 size)
 {
 	std::lock_guard<std::mutex> lck(mtx_allocExecutableMemory);
@@ -1596,6 +1601,17 @@ uint8* PPCRecompilerX86_allocateExecutableMemory(sint32 size)
 		// allocate new block
 		codeMemoryBlockSize = std::max(1024*1024*4, size+1024); // 4MB (or more if the function is larger than 4MB)
 		codeMemoryBlockIndex = 0;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: one an earlier title used, if there is one of this size
+		const auto spare = std::find_if(s_ps5SpareCodeBlocks.begin(), s_ps5SpareCodeBlocks.end(), [](const auto& block) { return block.second >= (size_t)codeMemoryBlockSize; });
+		if (spare != s_ps5SpareCodeBlocks.end())
+		{
+			codeMemoryBlock = spare->first;
+			codeMemoryBlockSize = (sint32)spare->second;
+			s_ps5SpareCodeBlocks.erase(spare);
+		}
+		else
+#endif
 		codeMemoryBlock = (uint8*)MemMapper::AllocateMemory(nullptr, codeMemoryBlockSize, MemMapper::PAGE_PERMISSION::P_RWX);
 		s_codeMemoryBlocks.emplace_back(codeMemoryBlock, (size_t)codeMemoryBlockSize);
 	}
@@ -1614,8 +1630,12 @@ uint8* PPCRecompilerX86_allocateExecutableMemory(sint32 size)
 void PPCRecompilerX64_freeExecutableMemory()
 {
 	std::lock_guard<std::mutex> lck(mtx_allocExecutableMemory);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	s_ps5SpareCodeBlocks.insert(s_ps5SpareCodeBlocks.begin(), s_codeMemoryBlocks.begin(), s_codeMemoryBlocks.end());
+#else
 	for (auto& [block, size] : s_codeMemoryBlocks)
 		MemMapper::FreeMemory(block, size, false);
+#endif
 	s_codeMemoryBlocks.clear();
 	codeMemoryBlock = nullptr;
 	codeMemoryBlockIndex = 0;

@@ -12,6 +12,7 @@
 #include <ps5platform/shm.h>
 
 #include <algorithm>
+#include <cstring>
 #include <iterator>
 #include <map>
 #include <mutex>
@@ -42,6 +43,7 @@ namespace ps5::memory
 			static constexpr unsigned kThere = 8; // committed; the other three bits are its protection
 			uint16_t bits = 0;
 			bool backed = false; // the layer has memory in it, if only for a page that has since been decommitted
+			bool kept = false;	 // of a block of 2 MiB that was decommitted whole: readable and writable, for the next commit
 
 			unsigned Page(unsigned page) const { return bits >> page * 4 & 15; }
 			void SetPage(unsigned page, unsigned state) { bits = static_cast<uint16_t>((bits & ~(15u << page * 4)) | state << page * 4); }
@@ -172,6 +174,71 @@ namespace ps5::memory
 			return 0;
 		}
 
+		// A block of 2 MiB that is decommitted whole stays mapped as it is, readable and writable, and the next commit clears
+		// it. The titles that gave such blocks back at a game's end hung there on the console, whether in pieces or whole; and
+		// a change of protection may cost the block its large page.
+		bool Keep(Reservation& in, uintptr_t at)
+		{
+			constexpr unsigned kWhole = (Unit::kThere | kRead | kWrite) * 0x1111u;
+			Unit* const units = &in.units[(at - in.base) / kUnit];
+			if (!std::all_of(units, units + kBlock / kUnit, [](const Unit& unit) { return unit.backed && unit.bits == kWhole; }))
+				return false;
+			for (Unit* unit = units; unit != units + kBlock / kUnit; ++unit)
+			{
+				unit->bits = 0;
+				unit->kept = true;
+			}
+			return true;
+		}
+
+		// The kept blocks that [begin, end) touches, before it is committed: cleared. One that is not used whole, or not as it
+		// is, becomes a block whose pages have no access, like any other that was decommitted. 0, or the kernel's error.
+		int TakeKept(Reservation& in, uintptr_t begin, uintptr_t end, int protection)
+		{
+			for (uintptr_t at = Down(begin, kBlock); at < end; at += kBlock)
+			{
+				if (at < in.base || at + kBlock > in.End())
+					continue;
+				Unit* const units = &in.units[(at - in.base) / kUnit];
+				if (!units->kept)
+					continue;
+				std::memset(reinterpret_cast<void*>(at), 0, kBlock);
+				if (at < begin || at + kBlock > end || protection != (kRead | kWrite))
+					if (const int error = sceKernelMprotect(reinterpret_cast<const void*>(at), kBlock, 0))
+						return error;
+				for (Unit* unit = units; unit != units + kBlock / kUnit; ++unit)
+					unit->kept = false;
+			}
+			return 0;
+		}
+
+		// Commits in the layer, but for the blocks that were kept as they are wanted.
+		int CommitInLayer(Reservation& in, uintptr_t begin, uintptr_t end, int protection)
+		{
+			const auto isKept = [&](uintptr_t at) {
+				return at % kBlock == 0 && at + kBlock <= end && protection == (kRead | kWrite) && in.units[(at - in.base) / kUnit].kept;
+			};
+			std::vector<Span> rest;
+			for (uintptr_t at = begin; at < end;)
+			{
+				if (isKept(at))
+				{
+					at += kBlock;
+					continue;
+				}
+				const uintptr_t from = at;
+				while (at < end && !isKept(at))
+					at = std::min(Down(at, kBlock) + kBlock, end);
+				rest.push_back({from, at});
+			}
+			if (const int error = TakeKept(in, begin, end, protection))
+				return error;
+			for (const Span& span : rest)
+				if (const int error = ps5_vrange_commit(reinterpret_cast<void*>(span.begin), span.end - span.begin, protection))
+					return error;
+			return 0;
+		}
+
 		void CountPages(Reservation& in, int64_t pages)
 		{
 			in.committedPages += static_cast<uint64_t>(pages);
@@ -293,7 +360,7 @@ namespace ps5::memory
 			s_say("memory: commit of %zu KiB at %p outside every reservation", size >> 10, address);
 			return false;
 		}
-		if (const int error = ps5_vrange_commit(reinterpret_cast<void*>(begin), end - begin, protection))
+		if (const int error = CommitInLayer(*in, begin, end, protection))
 		{
 			// It may have come part of the way. Units that had nothing before go back; the others get their pages' protection again.
 			bool whole = true;
@@ -333,9 +400,16 @@ namespace ps5::memory
 		// A unit at a time, so that what is kept here stays true when one of them fails.
 		int failed = 0, unprotected = 0;
 		int64_t gone = 0;
-		// But whole blocks of 2 MiB first: the layer gives one back only when it is asked for all of it at once.
+		// But whole blocks of 2 MiB first: they are kept, or the layer gets one back only when it is asked for all of it at once.
 		for (uintptr_t at = Up(begin, kBlock); at + kBlock <= end; at += kBlock)
 		{
+			if (in->units[(at - in->base) / kUnit].kept)
+				continue;
+			if (Keep(*in, at))
+			{
+				gone += kBlock / kPage;
+				continue;
+			}
 			if (const int error = ps5_vrange_decommit(reinterpret_cast<void*>(at), kBlock))
 			{
 				failed = error;
@@ -351,7 +425,7 @@ namespace ps5::memory
 			});
 		}
 		in->ForUnits(begin, end, [&](Unit& unit, uintptr_t at, unsigned first, unsigned last) {
-			if (!unit.backed)
+			if (!unit.backed || unit.kept)
 				return;
 			if (const int error = ps5_vrange_decommit(reinterpret_cast<void*>(at + first * kPage), (last - first) * kPage))
 			{
