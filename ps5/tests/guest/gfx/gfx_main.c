@@ -58,6 +58,8 @@
 // two thirds and its upper third, and draws it at the top left (scene_strips below; run-gfx-test.py).
 // "levels=1" (with any scene) draws four textures whose levels come at different times, as in a game that streams them
 // (levels_* below; run-gfx-test.py).
+// "high=1" (with any scene) has all buffers, textures and targets above 0x50000000, as a game with a community patch
+// that gives it more memory; only with such a patch (gfx-pack-memory).
 // "rewrite=1" (with any scene) draws sixteen squares from one uniform block, which the GPU itself changes between the
 // draws: each must have its own place and colour (scene_rewrite below; run-gfx-test.py).
 // The shaders are written in the GPU's own code (latte_asm.h): homebrew has no shader compiler.
@@ -110,9 +112,17 @@ BOOL GX2QueryGetOcclusionResult(void* query, uint64_t* result);
 // The size of the picture being drawn (the TV's, or the GamePad's): sprite() places in its pixels.
 static float s_viewW = TV_W, s_viewH = TV_H;
 
+static uint8_t* s_high; // "high=1": the next free byte above the 1 GiB of main memory a Wii U has
 static void* galloc(size_t align, size_t size)
 {
-	void* p = memalign(align, (size + align - 1) & ~(align - 1));
+	void* p;
+	if (s_high)
+	{
+		p = (void*)(((uintptr_t)s_high + align - 1) & ~(uintptr_t)(align - 1));
+		s_high = (uint8_t*)p + size;
+	}
+	else
+		p = memalign(align, (size + align - 1) & ~(align - 1));
 	if (p)
 		memset(p, 0, size);
 	return p;
@@ -1514,6 +1524,8 @@ int main(int argc, char** argv)
 			leaves = atoi(argv[i] + 5);
 		else if (strcmp(argv[i], "strips=1") == 0)
 			strips = 1;
+		else if (strcmp(argv[i], "high=1") == 0)
+			s_high = (uint8_t*)0x50000000;
 		else if (strcmp(argv[i], "rewrite=1") == 0)
 			rewrite = 1;
 		else if (strcmp(argv[i], "levels=1") == 0)

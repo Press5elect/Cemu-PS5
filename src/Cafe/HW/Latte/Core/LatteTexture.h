@@ -372,9 +372,10 @@ void LatteTexture_Invalidate(uint32 physAddr, uint32 size);
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 // PS5: a texture whose base level isn't in memory. A game that streams its textures gives such a one no base address, only
-// the mip chain's, and has the sampler keep to the levels that are there. Its place in the cache is then an address made
-// from the mip chain's, in a range where the Wii U has no memory: it is never read
-constexpr MPTR kPs5BaselessBegin = 0x50000000, kPs5BaselessMem1 = 0x90000000, kPs5BaselessEnd = 0x92000000;
+// the mip chain's, and has the sampler keep to the levels that are there. Its place in the cache is then an address of
+// its own for each mip chain, in the range of the programs' code, where no texture is: it is never read. (Not above main
+// memory: a graphic pack's [RAM] can have that go up to 0xA0000000, and the memory after it up to 0xE0000000)
+constexpr MPTR kPs5BaselessBegin = 0x02000000, kPs5BaselessEnd = 0x0E000000, kPs5BaselessStep = 0x800;
 inline bool LatteTexture_ps5IsBaseless(MPTR physAddr)
 {
 	return physAddr >= kPs5BaselessBegin && physAddr < kPs5BaselessEnd;

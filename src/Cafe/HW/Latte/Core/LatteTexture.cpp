@@ -10,6 +10,7 @@
 #include "Cafe/GraphicPack/GraphicPack2.h"
 
 #include <boost/container/small_vector.hpp>
+#include <unordered_map>
 
 struct TexMemOccupancyEntry
 {
@@ -243,6 +244,14 @@ void LatteTexture_InitSliceAndMipInfo(LatteTexture* texture)
 			LatteTextureSliceMipInfo* sliceMipInfo = texture->sliceMipInfo + texture->GetSliceMipArrayIndex(sliceIndex, mipIndex);
 			sliceMipInfo->addrStart = calcSliceAddr;
 			sliceMipInfo->addrEnd = calcSliceAddr + calcSliceSize;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			if (mipIndex == 0 && LatteTexture_ps5IsBaseless(texture->physAddress))
+			{
+				// PS5: there is no such level: it is found by its address and takes no memory that another texture could have
+				sliceMipInfo->addrStart = texture->physAddress;
+				sliceMipInfo->addrEnd = texture->physAddress + kPs5BaselessStep;
+			}
+#endif
 			sliceMipInfo->subIndex = calcSubSliceIndex;
 			sliceMipInfo->dataChecksum = 0;
 			sliceMipInfo->sliceIndex = sliceIndex;
@@ -1276,11 +1285,28 @@ sint32 s_ps5NewFirstLevel = 1; // PS5: the first level of the texture without a 
 MPTR LatteTexture_ps5BaselessAddress(MPTR physMipAddr)
 {
 	physMipAddr &= ~0x7FF; // a macro-tiled chain's swizzle, and what the base address of one can't have
-	if (mmuRange_MEM2.containsAddress(physMipAddr))
-		return kPs5BaselessBegin + (physMipAddr - mmuRange_MEM2.getBase());
-	if (mmuRange_MEM1.containsAddress(physMipAddr))
-		return kPs5BaselessMem1 + (physMipAddr - mmuRange_MEM1.getBase());
-	return MPTR_NULL;
+	if (!mmuRange_MEM2.containsAddress(physMipAddr) && !mmuRange_MEM1.containsAddress(physMipAddr) && !(mmuRange_OVERLAY_AREA.isMapped() && mmuRange_OVERLAY_AREA.containsAddress(physMipAddr)))
+		return MPTR_NULL;
+	static std::unordered_map<MPTR, MPTR> s_addresses; // the GPU thread's
+	static MPTR s_next = kPs5BaselessBegin;
+	const auto [it, isNew] = s_addresses.try_emplace(physMipAddr, s_next);
+	if (!isNew)
+		return it->second;
+	std::vector<LatteTexture*> there;
+	for (LatteTC_LookupTexturesByPhysAddr(s_next, there); !there.empty(); LatteTC_LookupTexturesByPhysAddr(s_next, there))
+	{
+		// once around: a texture that is still here keeps its address
+		there.clear();
+		s_next = s_next + kPs5BaselessStep < kPs5BaselessEnd ? s_next + kPs5BaselessStep : kPs5BaselessBegin;
+	}
+	const MPTR address = it->second = s_next;
+	s_next += kPs5BaselessStep;
+	if (s_next >= kPs5BaselessEnd)
+	{
+		s_next = kPs5BaselessBegin;
+		s_addresses.clear();
+	}
+	return address;
 }
 #endif
 
@@ -1380,7 +1406,7 @@ LatteTexture::LatteTexture(Latte::E_DIM dim, MPTR physAddress, MPTR physMipAddre
 	if (LatteTexture_ps5IsBaseless(physAddress))
 	{
 		this->enableReadback = false;
-		this->ps5FirstLevel = s_ps5NewFirstLevel;
+		this->ps5FirstLevel = std::min<sint32>(s_ps5NewFirstLevel, mipLevels - 1);
 	}
 #endif
 

@@ -18,6 +18,17 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-27 — A game with more memory than a Wii U no longer crashes at a small texture (PC-tested; not run on the console yet)
+
+- **The report.** With a community patch that gives a game more main memory, the app crashes when a saved game is loaded.
+- **The cause was mine.** A texture without a base level (a game that streams its textures) got a made-up address between 0x50000000 and 0x92000000 in Cemu's texture cache,
+  where a Wii U has no memory. Such a patch puts memory there. A real texture at one of these addresses was then taken for one without a base level: nothing was loaded, its
+  image never got memory, and the driver crashed when it was drawn to.
+- **Now.** The made-up addresses are in the range of the programs' code, where no texture is; each mip chain has one of its own, also one in the memory that such a patch adds.
+  And the first level of a texture is never past its last, so every image gets its memory.
+- **On the PC.** The graphics test program with everything above 0x50000000 crashed the same way (signal 11) with the code before, in both scenes tried. After: the pictures are the
+  same to the byte as in a Wii U's own memory, no validation message (`more_memory` in run-gfx-test.py). TESTING 5.67.
+
 ## 2026-12-27 — New vertices and uniforms without a copy between two draws (PC-tested; not run on the console yet)
 
 - **Before.** Cemu copies changed vertices and uniforms into its buffer between two draws: the render pass ends, the GPU finishes, copies, begins the pass again. A

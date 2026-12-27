@@ -52,6 +52,8 @@
 #
 # Then draws into one colour buffer whose clip is all of it, nothing and parts of it (clipped_draws).
 #
+# Then everything above the Wii U's own memory (more_memory), as with a community patch for more of it.
+#
 # Then a uniform block the GPU changes between draws (rewritten_blocks), with each way new data gets into the buffer.
 #
 # Then sixty render passes into one colour buffer and textures the CPU gets back (passes_and_readbacks;
@@ -939,6 +941,31 @@ def rewritten_blocks(host, rpx, work):
     return failed
 
 
+def more_memory(host, rpx, work):
+    """high=1 with a graphic pack that gives the title main memory up to 0xA0000000: every buffer, target and texture is above
+    the 1 GiB that a Wii U has, among them textures without a base level (levels=1). The same pictures as from below it"""
+    work.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ, **({"VK_INSTANCE_LAYERS": "VK_LAYER_KHRONOS_validation"} if HAVE_LAYER else {}))
+    failed = 0
+    for scene in ("strips=1", "levels=1"):
+        runs = {}
+        for where in ("", " high=1"):
+            name = (scene + where).replace(" ", "-").replace("=1", "")
+            (work / f"{name}.ppm").unlink(missing_ok=True)
+            with open(work / f"{name}.log", "w") as f:
+                runs[name] = subprocess.Popen([str(host), "--rpx", str(rpx), "--mode", "multicore", "--args", f"scene=2d {scene}{where} frames=70", "--capture", "60",
+                                               "--capture-out", str(work / f"{name}.ppm"), "--work", str(work / f"cemu-{name}"), "--graphic-pack-folder",
+                                               str(HERE / "gfx-pack-memory"), "--timeout", "80"], stdout=f, stderr=subprocess.STDOUT, env=env)
+        ended = [run.wait() for run in runs.values()]
+        pictures = [load(work / f"{name}.ppm").tobytes() for name in runs if (work / f"{name}.ppm").exists()]
+        messages = sum((work / f"{name}.log").read_text(errors="replace").count("VUID-") for name in runs)
+        ok = not any(ended) and len(pictures) == 2 and pictures[0] == pictures[1] and not messages
+        print(f"gfx: more memory than a Wii U's, {scene}: status {ended}, {len(pictures)} pictures, {'the same' if len(set(pictures)) == 1 else 'DIFFERENT'}, "
+              f"{messages} validation messages: {'passed' if ok else 'FAILED'} ({work})")
+        failed += not ok
+    return failed
+
+
 def main():
     ap = argparse.ArgumentParser(description="Cemu-PS5 graphics test")
     ap.add_argument("work", nargs="?")
@@ -1041,6 +1068,7 @@ def main():
         print(f"gfx: stored pipelines: {text}: {'passed' if ok else 'FAILED'}")
         failed += volume_copies(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-volume")
         failed += streamed_levels(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-levels")
+        failed += more_memory(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-memory")
         failed += rewritten_blocks(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-uniforms")
         failed += clipped_draws(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-strips")
         failed += depth_buffers(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-depth", expected)

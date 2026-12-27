@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Press5elect
+# Cemu-PS5 - a graphic pack for the host tests (run-gfx-test.py, more_memory), for every title: main memory up to
+# 0xA0000000, as a community patch for more memory gives it.
+[Definition]
+titleIds = *
+name = More Memory
+path = "Cemu-PS5 tests/More Memory"
+description = Main memory up to 0xA0000000 in place of 0x50000000, for run-gfx-test.py
+version = 6
+default = true
+
+[RAM]
+mapping0 = 0x10000000-0xA0000000
