@@ -43,6 +43,7 @@
 #include "frontend/GameSession.h"
 #include "frontend/GraphicPackServices.h"
 #include "frontend/ModServices.h"
+#include "frontend/SaveServices.h"
 #include "frontend/RealRemotes.h"
 #include "frontend/ShaderCacheServices.h"
 #include "frontend/TitleTest.h"
@@ -500,6 +501,7 @@ int main(int, char**)
 	ps5::frontend::StopGraphicPackDownload(true);
 	ps5::frontend::StopShaderCacheDownload(true);
 	ps5::frontend::StopModWork();
+	ps5::frontend::StopSaveWork();
 	ps5::frontend::StopGameUpdate(true);
 	ps5::frontend::StopTitleUpdates();
 	ps5::frontend::StopRealRemotes(); // they are switched off, and the adapter or the console's Bluetooth is let go

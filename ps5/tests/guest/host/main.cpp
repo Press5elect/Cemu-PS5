@@ -233,6 +233,7 @@ namespace
 		std::string settings;		// --settings: the settings.xml to start with
 		std::string live;			// --live: a setting changed while the title of --games runs (live_settings.cpp)
 		std::string update;			// --update: Game Update for a title of --games (launcher_updates.cpp)
+		bool savesTest = false; // --saves-test, with --games
 		unsigned play = 0;			// --play: the title of --games for this many seconds (play.cpp)
 		std::string net;			// --net: a network share mounted for --games
 		std::string phone;			// --phone: Phone GamePad with this key
@@ -511,6 +512,11 @@ namespace
 				o.settings = value;
 				continue;
 			}
+			if (a == "--saves-test")
+			{
+				o.savesTest = true;
+				continue;
+			}
 			if (a == "--update" && next(o.update))
 				continue;
 			if (a == "--live" && next(o.live))
@@ -583,7 +589,7 @@ namespace
 			return false;
 		if (o.inputTest)
 			return true;
-		return o.titleTest ? !o.games.empty() : !o.rpx.empty();
+		return o.titleTest || o.savesTest ? !o.games.empty() : !o.rpx.empty();
 	}
 
 	const char* ProfileMode(const std::string& mode)
@@ -2034,6 +2040,7 @@ namespace
 }
 
 int UpdateTest(const std::string& what); // launcher_updates.cpp
+int SavesTest(); // launcher_saves.cpp
 
 int main(int argc, char** argv)
 {
@@ -2088,6 +2095,8 @@ int main(int argc, char** argv)
 	}
 	if (!o.update.empty())
 		return UpdateTest(o.update);
+	if (o.savesTest)
+		return SavesTest();
 	if (!o.live.empty())
 	{
 		CafeTitleList::JoinRefresh();

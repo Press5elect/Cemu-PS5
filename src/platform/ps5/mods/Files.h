@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Press5elect
 // Additional term (GPL-3.0 section 7(b)): keep the attribution "Cemu-PS5 by Press5elect"; see ps5/notices/NOTICE.
 //
-// Cemu-PS5 - how mods/ reaches files: a mod may come from a network share, and what is written goes through
+// Cemu-PS5 - how mods/ and saves/ reach files: a mod may come from a network share, and what is written goes through
 // the console's rules for writes. The console's are made in frontend/ModServices.cpp; HostFiles are the
 // system's own, for the PC test.
 #pragma once
@@ -45,4 +45,17 @@ namespace ps5::mods
 		std::function<std::string(const std::string& path, uint64_t titleId)> checkPackage;
 	};
 	Files HostFiles();
+
+	std::string Lower(std::string s); // ASCII only
+	// What a PC leaves beside the files it packs.
+	bool Litter(const std::string& name);
+	std::string Amount(uint64_t bytes); // "12 MB"
+	std::vector<std::string> Split(const std::string& path);
+	std::string Join(const std::vector<std::string>& parts, size_t from, size_t to);
+	// A name every drive takes (exFAT), of one line.
+	std::string FolderName(std::string name);
+	bool IsFolder(const std::string& path);
+	bool MakeFolders(const std::string& path);
+	// A link is taken away, not followed.
+	bool RemoveAll(const std::string& path);
 }

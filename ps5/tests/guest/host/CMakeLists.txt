@@ -45,8 +45,12 @@ add_executable(cemu-guest-host
 	"${_ps5}/storage/SaveFile.cpp"
 	"${_ps5}/storage/WriteHelper.cpp"
 	launcher_mods.cpp # frontend/ModServices.cpp
+	launcher_saves.cpp # frontend/SaveServices.cpp
 	launcher_updates.cpp # frontend/UpdateServices.cpp
 	"${_ps5}/updates/Package.cpp"
+	"${_ps5}/saves/Saves.cpp"
+	"${_ps5}/saves/ZipWriter.cpp"
+	"${_ps5}/mods/Files.cpp"
 	"${_ps5}/mods/Mods.cpp"
 	"${_ps5}/mods/ZipFile.cpp"
 	"${_ps5}/storage/DataFolder.cpp"

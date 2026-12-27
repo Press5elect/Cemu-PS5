@@ -76,6 +76,7 @@ namespace ps5::ui
 		s.update.Bind(env.updates);
 		s.systemUpdates.Bind(env.systemUpdates, env.graphicPacks, env.requestQuit, env.quitUser);
 		s.mods.Bind(env.mods, &s.folders);
+		s.saves.Bind(env.saves, &s.folders);
 		s.phonePad.Bind(env.phonePad);
 		s.started = s.settings;
 		if (env.library)
@@ -256,6 +257,8 @@ namespace ps5::ui
 			PageShift shift(s.theme, -60.f, 30.f, 24.f);
 			if (s.mods.Active() && !s.folders.Active())
 				s.mods.Draw(s.ctx, s.theme);
+			if (s.saves.Active() && !s.folders.Active())
+				s.saves.Draw(s.ctx, s.theme);
 			if (s.folders.Active())
 				s.folders.Draw(s.ctx, s.theme, s.fonts, dt);
 			if (s.controllers.Active())
@@ -331,7 +334,7 @@ namespace ps5::ui
 
 	bool Launcher::Impl::PageOpen() const
 	{
-		return folders.Active() || packs.Active() || gameSettings.Active() || mods.Active() || update.Active() || systemUpdates.Active() ||
+		return folders.Active() || packs.Active() || gameSettings.Active() || mods.Active() || saves.Active() || update.Active() || systemUpdates.Active() ||
 			   controllers.Active() || shaderCaches.Active() || phonePad.Active();
 	}
 
@@ -456,6 +459,11 @@ namespace ps5::ui
 		if (mods.Active()) // under the browser it opens
 		{
 			mods.Input(in, dt);
+			return;
+		}
+		if (saves.Active())
+		{
+			saves.Input(in);
 			return;
 		}
 		if (controllers.Active())
@@ -628,6 +636,10 @@ namespace ps5::ui
 					if (Selected())
 						mods.Open(Selected()->titleId, Selected()->name);
 					break;
+				case GameAction::Saves:
+					if (Selected())
+						saves.Open(Selected()->titleId, Selected()->name);
+					break;
 				case GameAction::Update:
 					if (Selected())
 						update.Open(Selected()->titleId, Selected()->name);
@@ -750,6 +762,8 @@ namespace ps5::ui
 			actions.push_back(GameAction::Update);
 		if (env.shaderCaches)
 			actions.push_back(GameAction::ShaderCaches);
+		if (env.saves)
+			actions.push_back(GameAction::Saves);
 		return actions;
 	}
 
@@ -794,6 +808,11 @@ namespace ps5::ui
 			mods.Hints(ctx, theme);
 			return;
 		}
+		if (saves.Active())
+		{
+			saves.Hints(ctx, theme);
+			return;
+		}
 		if (controllers.Active())
 		{
 			controllers.Hints(ctx, theme);
@@ -830,6 +849,8 @@ namespace ps5::ui
 		if (tab == Tab::Library && library.view == 1)
 		{
 			items[count++] = {Glyph::DPad, "Navigate"};
+			if (env.saves && !system.saves.empty())
+				items[count++] = {Glyph::Cross, "Save Options"};
 			items[count++] = {Glyph::Circle, "Back"};
 		}
 		else if (tab == Tab::Library)
@@ -948,6 +969,7 @@ namespace ps5::ui
 				case GameAction::Settings: tiles.push_back({"Game Settings", "Settings for this game only", Icon::Gear}); break;
 				case GameAction::Patches: tiles.push_back({"Community Patches", "60 FPS, resolution, fixes", Icon::Display}); break;
 				case GameAction::Mods: tiles.push_back({"Mods", "Add mods, turn them on or off", Icon::Star}); break;
+				case GameAction::Saves: tiles.push_back({"Saves", "Copy, import, export, delete", Icon::Folder}); break;
 				case GameAction::Update: tiles.push_back({"Game Update", "Get the newest update", Icon::Download}); break;
 				case GameAction::ShaderCaches: tiles.push_back({"Shader Caches", "For less stutter while playing", Icon::Chip}); break;
 				}

@@ -14,6 +14,7 @@
 #include "ui/Folders.h"
 #include "ui/Launcher.h"
 #include "ui/ModsPage.h"
+#include "ui/SavesPage.h"
 #include "ui/SystemUpdates.h"
 #include "ui/UpdatePage.h"
 #include "ui/Widgets.h"
@@ -138,6 +139,7 @@ namespace ps5::ui
 		Mods,
 		Update,
 		ShaderCaches,
+		Saves,
 	};
 
 	struct Launcher::Impl
@@ -166,6 +168,7 @@ namespace ps5::ui
 		GameSettingsUI gameSettings; // a game's own settings: the same
 		GraphicPacksUI packs;	   // a game's Graphic Packs (its options) and the community packs' download: the same
 		ModsUI mods;			   // a game's mods: the same
+		SavesUI saves;			   // a game's saves: the same
 		UpdateUI update;		   // a game's update: the same
 		SystemUpdatesUI systemUpdates; // System Updates (the dock): the same
 		bool newPatches = false;   // the community patches the start's check found: not looked at yet

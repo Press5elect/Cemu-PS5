@@ -8,12 +8,15 @@
 // Boot-log lines start with "mods:".
 #pragma once
 
+#include "mods/Files.h"
 #include "ui/ModsPage.h"
 
 #include <cstddef>
 
 namespace ps5::frontend
 {
+	// Files as the console wants them: read from network shares too, written with the write helper. Saves use them as well.
+	ps5::mods::Files ConsoleFiles();
 	ps5::ui::IMods& Mods();
 	// How many mods the running game has.
 	size_t ActiveMods();

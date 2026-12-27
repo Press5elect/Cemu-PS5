@@ -312,6 +312,11 @@ namespace ps5::ui
 				l.saveSelected = std::max(0, l.saveSelected - visible);
 			else if (in.Repeat(kR2))
 				l.saveSelected = std::min(saves - 1, l.saveSelected + visible);
+			else if (in.Pressed(kCross))
+			{
+				const SaveEntry& save = system.saves[static_cast<size_t>(std::min(l.saveSelected, saves - 1))];
+				this->saves.Open(save.titleId, save.name.empty() ? "Unknown title" : save.name);
+			}
 			return;
 		}
 		const int n = static_cast<int>(entries.size());

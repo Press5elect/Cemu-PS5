@@ -21,6 +21,7 @@
 #include "FakeGraphicPacks.h"
 #include "FakePhonePad.h"
 #include "FakeMods.h"
+#include "FakeSaves.h"
 #include "FakeUpdates.h"
 #include "FakeSystemUpdates.h"
 #include "FakeShaderCaches.h"
@@ -325,6 +326,7 @@ namespace
 		ps5::preview::FakeFolderServices folders;
 		ps5::preview::FakeGraphicPacks packs;
 		ps5::preview::FakeMods mods;
+		ps5::preview::FakeSaves saves;
 		ps5::preview::FakeUpdates updates;
 		ps5::preview::FakeSystemUpdates system;
 		ps5::preview::FakeShaderCaches shaderCaches;
@@ -427,6 +429,7 @@ namespace
 			env.gameSettings = &gameSettings;
 			env.graphicPacks = &packs;
 			env.mods = &mods;
+			env.saves = &saves;
 			env.updates = &updates;
 			env.systemUpdates = &system;
 			env.shaderCaches = &shaderCaches;
@@ -1523,7 +1526,7 @@ static int Shots(Harness& h)
 		m.rows = {{"Orchestral Music", true}, {"Free Camera.cemod", false, true}, {"HD Textures", true}};
 		h.Press(kCircle);
 		h.Press(kSquare);
-		h.Press(kDown, 3);
+		h.Press(kRight, 3);
 		h.Press(kCross);
 		h.Press(kDown);
 		h.Shot("mods-cemod.png");
@@ -1656,6 +1659,101 @@ static int Shots(Harness& h)
 	h.Press(kRight); // the saves
 	h.Press(kDown, 2);
 	h.Shot("library-saves.png");
+	int saveFailures = 0;
+	{
+		using Stage = ps5::ui::SaveWork::Stage;
+		auto check = [&saveFailures](bool ok, const char* what) {
+			std::printf("saves: %s: %s\n", what, ok ? "ok" : "FAILED");
+			if (!ok)
+				++saveFailures;
+		};
+		auto& v = h.saves;
+		const auto end = [&](Stage stage, const char* message) {
+			v.work = {stage, 1.f, message};
+			h.Step(0);
+			v.work = {};
+			h.Step(0);
+		};
+		h.Press(kCross);
+		h.Shot("saves.png");
+		h.Press(kCross);
+		h.Shot("saves-actions.png");
+		h.Press(kCross);
+		h.Shot("saves-copy.png");
+		h.Press(kCross); // Guest has one
+		check(v.did.empty(), "copying over another save asks first");
+		h.Shot("saves-replace.png");
+		h.Press(kCircle);
+		check(v.did.empty(), "Circle: nothing is copied");
+		h.Press(kDown);
+		h.Press(kCross); // Family has none
+		check(v.did == "copy 1 3", "to an account without one: at once");
+		v.work.progress = 0.6f;
+		h.Shot("saves-copying.png");
+		h.Press(kCircle);
+		check(v.cancels == 1, "Circle cancels");
+		end(Stage::Done, "The save was copied.");
+		h.Shot("saves-copied.png");
+		h.Press(kCross);
+		h.Press(kCross);
+		h.Press(kDown);
+		h.Press(kCross); // Export: the places
+		h.Shot("saves-export-place.png");
+		h.Press(kDown);
+		h.Press(kCross);
+		h.Press(kCross); // Choose This Folder
+		check(v.did.rfind("export 1 /mnt/usb0 ", 0) == 0 && v.did.size() > 11 && v.did.substr(v.did.size() - 9) == " - Player", "Export: a folder on the USB drive, the game's and the account's name");
+		end(Stage::Done, "Exported to /mnt/usb0/A Game - Player 2026-12-27.zip.");
+		h.Shot("saves-exported.png");
+		h.Press(kCross);
+		h.Press(kDown);
+		h.Press(kCross);
+		h.Shot("saves-delete.png");
+		h.Press(kCircle);
+		check(v.did.rfind("export", 0) == 0, "Delete asks first");
+		h.Press(kCross);
+		h.Press(kCross);
+		check(v.did == "delete 1", "and deletes it");
+		end(Stage::Done, "The save was deleted.");
+		h.Press(kCross);
+		h.Press(kDown, 2);
+		h.Press(kCross); // the shared files
+		h.Shot("saves-shared.png");
+		h.Press(kCircle);
+		h.Press(kDown, 5);
+		h.Shot("saves-import-row.png");
+		h.Press(kCross);
+		h.Press(kDown);
+		h.Press(kCross);
+		h.Press(kDown, 3);
+		h.Press(kCross);
+		h.Press(kDown, 4);
+		h.Press(kCross);
+		h.Shot("saves-import-to.png");
+		h.Press(kDown, 2);
+		h.Press(kCross);
+		check(v.did == "import 3 /mnt/usb0/mods/Voices.ZIP", "Import: a ZIP file, for an account without a save");
+		end(Stage::OtherGame, "This save is of another game, or of the same game from another region: its title ID is 0005000010AABC00, and this game's is 0005000010AABB00.");
+		h.Shot("saves-other-game.png");
+		h.Press(kCross);
+		check(v.did == "import 3 /mnt/usb0/mods/Voices.ZIP anyway", "another game's: only when it is said again");
+		end(Stage::Failed, "The ZIP file is damaged.");
+		h.Shot("saves-import-failed.png");
+		h.Press(kCross);
+		h.Press(kCircle);
+		h.Press(kCircle);
+		check(v.did.find("anyway") != std::string::npos, "and back in the Library");
+		// from the game's menu, one that has no save yet
+		h.Press(kLeft);
+		h.Press(kSquare);
+		h.Press(kDown, 2);
+		h.Shot("game-menu-saves.png");
+		v.rows.clear();
+		h.Press(kCross);
+		h.Shot("saves-none.png");
+		h.Press(kCircle);
+		h.Press(kRight);
+	}
 	h.Press(kLeft); // back to the games
 	// The next category, and into its rows: Left and Right turn the categories.
 	const auto category = [&](int steps) {
@@ -2379,7 +2477,7 @@ static int Shots(Harness& h)
 	const bool playRight = PlayShots(h);
 	std::printf("controllers: %s\n", controllerFailures == 0 ? "all checks passed" : "FAILED");
 	std::printf("account: %s\n", accountFailures == 0 ? "all checks passed" : "FAILED");
-	return (writesRight && g_badTextures == 0 && settingsFailures == 0 && folderFailures == 0 && controllerFailures == 0 && accountFailures == 0 && gameSettingsFailures == 0 && shaderCacheFailures == 0 && modFailures == 0 && updateFailures == 0 && playRight) ? 0 : 2;
+	return (writesRight && g_badTextures == 0 && settingsFailures == 0 && folderFailures == 0 && controllerFailures == 0 && accountFailures == 0 && gameSettingsFailures == 0 && shaderCacheFailures == 0 && modFailures == 0 && saveFailures == 0 && updateFailures == 0 && playRight) ? 0 : 2;
 }
 
 static int Bench(Harness& h)

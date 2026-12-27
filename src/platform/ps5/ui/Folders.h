@@ -288,7 +288,7 @@ namespace ps5::ui
 		// False when there is nothing to ask.
 		bool OpenAccountQuestion();
 		// The browser alone, for another page: a folder, or a file whose name ends in `fileType` (".zip", or ".zip;.cemod"). `picked`
-		// gets the path; nothing is called when it is left.
+		// gets the path; nothing is called when it is left. "": a folder to write to, so no network share.
 		void OpenPicker(const std::string& fileType, std::function<void(const std::string&)> picked);
 		void Close();
 		// Returns false when it has closed itself (the launcher returns to the Settings screen).

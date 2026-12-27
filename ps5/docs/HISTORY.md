@@ -18,6 +18,16 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-27 — Saves copied, exported, imported and deleted (PC-tested; not run on the console yet)
+
+- **What.** Library › Saves only listed the saves. Now each account's save can be copied to another account, exported to a ZIP file, imported and deleted, from there or from a game's menu.
+- **The ZIP file is PC Cemu's**, in both directions. Folders and a Wii U's backups can be imported as well, also from a network share.
+- **Not as on the PC.** PC Cemu deletes the save that is there before it unpacks the new one, and leaves out empty files. Here the new save is written completely first and changes places with the old one then;
+  one that was moved aside when the app ended comes back when the page is opened.
+- **On the PC.** `saves` in the host tests: 44 checks, with a full drive, a damaged ZIP file, names that lead out of the folder and an app that ended half way.
+  `saves service` does every action once on Cemu itself (`--saves-test`). The pages are in the preview. TESTING 5.72.
+- **Save states** are on the roadmap, after the saves: research/08.
+
 ## 2026-12-27 — The GamePad's motion: tilting up and down, and slow aiming (PC-tested; not run on the console yet)
 
 - **The report.** In a game played with the GamePad's motion, some of it does nothing, such as raising and lowering the controller.

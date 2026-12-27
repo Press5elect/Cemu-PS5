@@ -56,30 +56,7 @@ namespace ps5::frontend
 
 		ps5::mods::Store Store()
 		{
-			ps5::mods::Files files = ps5::mods::HostFiles();
-			files.list = [](const std::string& path, std::vector<ps5::mods::FileEntry>& out) {
-				std::vector<ps5::vfs::Entry> entries;
-				std::error_code ec;
-				if (!ps5::vfs::ListFolder(_utf8ToPath(path), entries, ec))
-					return false;
-				for (const ps5::vfs::Entry& e : entries)
-					out.push_back({e.name, e.isDirectory, e.size});
-				return true;
-			};
-			files.open = [host = files.open](const std::string& path) -> std::unique_ptr<ps5::mods::Reader> {
-				if (!ps5::vfs::IsVirtual(_utf8ToPath(path)))
-					return host(path);
-				auto file = ps5vfs_open_reader(path.c_str());
-				if (!file)
-					return nullptr;
-				return std::make_unique<ShareReader>(std::move(file));
-			};
-			files.write = ps5::writehelper::Write; // a mod can be larger than what the console lets a title write at speed
-			files.replace = [](const std::string& from, const std::string& to) {
-				std::error_code ec;
-				return ps5::vfs::ReplaceFile(_utf8ToPath(from), _utf8ToPath(to), ec);
-			};
-			files.free = ps5::storage::DataFolder::FreeBytes;
+			ps5::mods::Files files = ConsoleFiles();
 			files.checkPackage = [](const std::string& path, uint64_t titleId) { return cemod::Look(_utf8ToPath(path), titleId).error; };
 			std::string root = _pathToUtf8(ActiveSettings::GetUserDataPath());
 			while (root.size() > 1 && root.back() == '/')
@@ -281,6 +258,35 @@ namespace ps5::frontend
 			return *services;
 		}
 		size_t s_active = 0;
+	}
+
+	ps5::mods::Files ConsoleFiles()
+	{
+		ps5::mods::Files files = ps5::mods::HostFiles();
+		files.list = [](const std::string& path, std::vector<ps5::mods::FileEntry>& out) {
+			std::vector<ps5::vfs::Entry> entries;
+			std::error_code ec;
+			if (!ps5::vfs::ListFolder(_utf8ToPath(path), entries, ec))
+				return false;
+			for (const ps5::vfs::Entry& e : entries)
+				out.push_back({e.name, e.isDirectory, e.size});
+			return true;
+		};
+		files.open = [host = files.open](const std::string& path) -> std::unique_ptr<ps5::mods::Reader> {
+			if (!ps5::vfs::IsVirtual(_utf8ToPath(path)))
+				return host(path);
+			auto file = ps5vfs_open_reader(path.c_str());
+			if (!file)
+				return nullptr;
+			return std::make_unique<ShareReader>(std::move(file));
+		};
+		files.write = ps5::writehelper::Write; // a mod can be larger than what the console lets a title write at speed
+		files.replace = [](const std::string& from, const std::string& to) {
+			std::error_code ec;
+			return ps5::vfs::ReplaceFile(_utf8ToPath(from), _utf8ToPath(to), ec);
+		};
+		files.free = ps5::storage::DataFolder::FreeBytes;
+		return files;
 	}
 
 	ps5::ui::IMods& Mods() { return Services(); }

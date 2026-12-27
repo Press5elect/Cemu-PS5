@@ -88,7 +88,7 @@ allocations.
 | Settings > General (Theme, Animated Logo, Clock, Motion, Automatically check for updates, the CPU mode, Active account, System Updates), Graphics (Display Resolution, Refresh Rate, Variable Refresh Rate (VRR), Screen Layout, Second Screen Position, Second Screen Size, Cemu's Upscale filter with FSR1, Async shader compile and Full sync at GX2DrawDone()), Audio (M7: Cemu's Latency, and Device, Channels and Volume for the TV and the Gamepad), Controls (M7: Input settings, Phone GamePad, In-Game Menu Button), Folders and Debug (Boot Log, Platform Self-Test, Denormals Are Zero, Capability Dump, Graphics Driver Test, Shader Multiplication, Shader Dump, CPU Profiler, CPU Test Program, Title Mount Test, Graphics Test Program, Guest Crash Test): saved on leaving the category | — |
 | About: logo, version, build, licences, trademark note | — |
 | Game Information overlay, the game's menu (Square) and the menu (Options), both as tiles that say what each is for | Game Settings and Manage Updates are hidden until they work |
-| Library › Saves, Settings › General › Active account, Game Information › Contents (M5) | the account is edited, chosen, made and deleted; saves are read only: no import, export or delete yet |
+| Library › Saves, Settings › General › Active account, Game Information › Contents (M5) | — |
 | Play (M6, built only): Starting (with the download of the game's shader caches when there are new ones), the game on Cemu's renderer, the In-Game Menu (Resume, Return to Library), back to the library on the same tab and game, a message when the game stopped on an error | M7: the game gets the DualSense as Cemu's controllers, the menu pauses it, the PS button's menu opens it, and its second entry shows the GamePad's screen on the TV; no quick save yet |
 | `CemuLibrary` (rows, artwork from the game's `meta/`) | compiled and linked; it needs the core started (M2), so it is not run yet |
 
@@ -293,9 +293,24 @@ still as Cemu made it. It does not come while the data folder's drive is not the
 under the header). Saves lists each save in `mlc01/usr/save` (Cemu's save list): icon, name (or "not in
 the game list" for a game that is not there), title ID, the accounts it holds by Mii name, its size and
 when it last changed. A save whose game is not listed shows the icon kept in the save
-(`meta/iconTex.tga`). Nothing in it can be changed yet: Cemu's save import, export and delete come later.
+(`meta/iconTex.tga`).
 
 ![Library, Saves](frontend/library-saves.png)
+
+Cross on a save, or **Saves** in a game's menu (also for a game without a save yet), opens the game's **Saves** page
+(`ui/SavesPage`, `frontend/SaveServices`, `saves/Saves`): each account's save with its size and date, the files all accounts share, and
+Import Save.
+
+- **Copy to Another Account** leaves the first one as it is. PC Cemu's Transfer moves it instead.
+- **Export** writes PC Cemu's ZIP file (the save's files and `cemu_meta`) to a folder on the console or a USB drive. It never replaces a file. Network shares are only read, so they are not offered.
+- **Import** takes such a ZIP file, a folder with a save's files, or a Wii U's backup (`<title ID>/<slot>/<account>`), from a network share too. A save of another game, or of the game from another region, is asked about first.
+- **Delete** removes one account's save. With its last files the game's whole save folder goes; the game makes it again.
+- Replacing and deleting ask first. A new save is written completely beside the old one and changes places with it then, so a full drive, a drive taken out, a damaged
+  file or an app that ends leaves the old save. The accounts' own folder (`usr/save/system`) is not touched.
+
+![A game's saves](frontend/saves.png)
+
+![What can be done with one](frontend/saves-actions.png)
 
 **Game Information › Contents** (M5). The overlay shows Save data (its size, or none), and a Contents list:
 each part the game has (base, update, DLC) with its version, format, path, and where Cemu mounts it

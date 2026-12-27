@@ -129,6 +129,8 @@ namespace ps5::ui
 	{
 		m_browseFoldersOnly = foldersOnly;
 		m_places = m_services->Places();
+		if (m_picked && m_pickType.empty())
+			std::erase_if(m_places, [](const FolderPlace& place) { return place.kind == FolderPlace::Share; }); // they are only read
 		OpenBrowseFolder(startPath);
 		View v;
 		v.kind = View::Kind::Browser;

@@ -26,6 +26,7 @@
 #include "frontend/RendererLifetime.h"
 #include "frontend/LauncherConfig.h"
 #include "frontend/ModServices.h"
+#include "frontend/SaveServices.h"
 #include "frontend/TitleUpdateServices.h"
 #include "frontend/UpdateServices.h"
 #include "frontend/WindowSystemPS5.h"
@@ -385,6 +386,7 @@ namespace ps5::frontend
 		env.folders = &folders;
 		env.graphicPacks = &ps5::frontend::GraphicPacks();
 		env.mods = &ps5::frontend::Mods();
+		env.saves = &ps5::frontend::Saves();
 		env.updates = &ps5::frontend::GameUpdates();
 		StartTitleUpdates(options.titleFolder, options.version);
 		env.systemUpdates = &TitleUpdates();

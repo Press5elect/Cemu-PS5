@@ -36,6 +36,7 @@
 #             title's own), the guest's flip plan
 #   mods      mods/Mods.cpp and ZipFile.cpp: a game's mods, their order, what they replace, and adding one
 #             from a folder or a ZIP file (mods-zips.py makes those)
+#   saves     saves/Saves.cpp: a game's saves copied, exported, imported and deleted, and what stays when that fails
 #   gfxpack   gfxpack/MiniJson.cpp and MiniZip.cpp, the graphic packs' download readers: a release
 #             answer as GitHub gives it, broken JSON refused; a ZIP made here (stored and deflated
 #             entries, CRC-32 checked, Cemu's skipped names and sizes, nothing written outside the folder);
@@ -268,8 +269,25 @@ run gfxpack "$work/gfxpack_test" "$work"
 echo "== mods"
 python3 "$here/mods-zips.py" "$work/mods/zips"
 "$CXX" -std=c++20 -O1 "${common[@]}" -fsanitize=address,undefined -fno-sanitize-recover=all \
-    "$here/mods_test.cpp" "$port/mods/Mods.cpp" "$port/mods/ZipFile.cpp" -lz -o "$work/mods_test"
+    "$here/mods_test.cpp" "$port/mods/Mods.cpp" "$port/mods/Files.cpp" "$port/mods/ZipFile.cpp" -lz -o "$work/mods_test"
 run mods "$work/mods_test" "$work"
+
+echo "== saves"
+"$CXX" -std=c++20 -O1 "${common[@]}" -fsanitize=address,undefined -fno-sanitize-recover=all \
+    "$here/saves_test.cpp" "$port/saves/Saves.cpp" "$port/saves/ZipWriter.cpp" "$port/mods/Files.cpp" "$port/mods/ZipFile.cpp" -lz -lpugixml -o "$work/saves_test"
+run saves "$work/saves_test" "$work"
+# another reader's opinion of the exported ZIP file: names, sizes, checksums and contents
+python3 - "$work/saves/usb" <<'PY'
+import sys, zipfile
+from pathlib import Path
+path = Path(sys.argv[1]) / "A Game_ Two - Player.zip"
+with zipfile.ZipFile(path) as z:
+    assert z.testzip() is None
+    assert sorted(z.namelist()) == ["0/", "0/game.sav", "cemu_meta", "empty/", "zero.bin", "\u00fc.sav"], z.namelist()
+    assert len(z.read("0/game.sav")) == 3_000_000 and z.read("zero.bin") == b"" and z.read("\u00fc.sav") == b"umlaut"
+    assert z.getinfo("0/game.sav").date_time[0] >= 2025
+print("saves: ok   Python's zipfile reads the exported file")
+PY
 
 echo "== cemod"
 if [ -n "${CEMU_HOST_PREFIX:-}" ]; then # fmt from there, as the pc-core preset takes it
@@ -415,6 +433,8 @@ if [ -x "${DEVKITPRO:-/opt/devkitpro}/devkitPPC/bin/powerpc-eabi-gcc" ]; then
     run "titles guest" bash "$root/ps5/tests/guest/build.sh" "$work/titles-guest"
     run titles python3 "$here/titles/run-title-test.py" "$work/titles" --host "$root/build/pc-core/guest-test-host/cemu-guest-host" \
         --rpx "$work/titles-guest/cemu-guest-test.rpx" --zarchive "$root/build/pc-core/dependencies/ZArchive/zarchive"
+    rm -rf "$work/saves-service"
+    run "saves service" "$root/build/pc-core/guest-test-host/cemu-guest-host" --saves-test --games "$work/titles/titles/games" --work "$work/saves-service"
     run "game update" python3 "$here/titles/run-update-test.py" "$work/updates-titles" --host "$root/build/pc-core/guest-test-host/cemu-guest-host" \
         --rpx "$work/titles-guest/cemu-guest-test.rpx"
 else
