@@ -44,6 +44,10 @@ add_executable(cemu-guest-host
 	"${_ps5}/storage/CacheFile.cpp" # under Cemu's FileCache
 	"${_ps5}/storage/SaveFile.cpp"
 	"${_ps5}/storage/WriteHelper.cpp"
+	launcher_mods.cpp # frontend/ModServices.cpp
+	"${_ps5}/mods/Mods.cpp"
+	"${_ps5}/mods/ZipFile.cpp"
+	"${_ps5}/storage/DataFolder.cpp"
 	launcher_loading.cpp # frontend/LoadingScreen.cpp
 	${_ps5Ui}
 	"${CMAKE_SOURCE_DIR}/ps5/third_party/qrcodegen/qrcodegen.cpp"

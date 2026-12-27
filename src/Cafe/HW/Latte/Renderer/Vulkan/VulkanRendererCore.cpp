@@ -2421,7 +2421,14 @@ void VulkanRenderer::draw_endSequence()
 		LatteRenderTarget_trackUpdates();
 	bool hasReadback = LatteTextureReadback_Update();
 	m_recordedDrawcalls++;
-	if (m_recordedDrawcalls >= m_submitThreshold || hasReadback)
+	bool submitNow = m_recordedDrawcalls >= m_submitThreshold || hasReadback;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the GPU has nothing left while the next draws are recorded; a game that then waits for its last draws
+	// waits for all the time lost here (see PS5_GpuIsIdle)
+	if (!submitNow && m_recordedDrawcalls >= kPS5DrawsForIdleGpu && m_recordedDrawcalls % 16 == 0)
+		submitNow = PS5_GpuIsIdle();
+#endif
+	if (submitNow)
 	{
 		SubmitCommandBuffer();
 	}

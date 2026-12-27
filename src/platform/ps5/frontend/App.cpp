@@ -42,6 +42,7 @@
 #include "frontend/CpuTest.h"
 #include "frontend/GameSession.h"
 #include "frontend/GraphicPackServices.h"
+#include "frontend/ModServices.h"
 #include "frontend/ShaderCacheServices.h"
 #include "frontend/TitleTest.h"
 #include "frontend/GuestRun.h"
@@ -493,6 +494,7 @@ int main(int, char**)
 	// PS5: a community graphic packs download still running is cancelled and its thread joined
 	ps5::frontend::StopGraphicPackDownload(true);
 	ps5::frontend::StopShaderCacheDownload(true);
+	ps5::frontend::StopModWork();
 	if (started)
 	{
 		// ARCHITECTURE.md 4.1 step 4: the core shut down, after the title list's refresh (and the

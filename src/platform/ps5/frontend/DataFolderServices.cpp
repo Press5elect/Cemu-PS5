@@ -8,6 +8,7 @@
 #include "diag/bootlog.h"
 #include "frontend/CemuLibrary.h" // AccountsLock
 #include "frontend/GraphicPackServices.h"
+#include "frontend/ModServices.h"
 #include "frontend/ShaderCacheServices.h"
 #include "frontend/Init.h"
 #include "frontend/LauncherConfig.h"
@@ -222,6 +223,7 @@ namespace ps5::frontend
 		GraphicPacks().Save();
 		StopGraphicPackDownload(false);
 		StopShaderCacheDownload(false);
+		StopModWork();
 	}
 
 	void UseDataFolder()
@@ -229,6 +231,7 @@ namespace ps5::frontend
 		GraphicPacks().Save();
 		StopGraphicPackDownload(false);
 		StopShaderCacheDownload(false);
+		StopModWork();
 		s_choice.status.stage = DataFolderStage::Using;
 	}
 

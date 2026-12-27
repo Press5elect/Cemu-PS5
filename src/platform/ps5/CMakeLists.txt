@@ -42,6 +42,7 @@ add_library(CemuPS5Ui STATIC
 	ui/GraphicPacks.cpp
 	ui/PhonePad.cpp
 	ui/ShaderCaches.cpp
+	ui/ModsPage.cpp
 	"${CMAKE_SOURCE_DIR}/ps5/third_party/qrcodegen/qrcodegen.cpp"
 	ui/Icons.cpp
 	ui/Image.cpp
@@ -133,6 +134,13 @@ add_library(CemuPS5 STATIC
 	gfxpack/PackInstall.cpp
 	shadercache/CacheInstall.cpp
 	shadercache/CacheInstall.h
+	frontend/ModServices.cpp
+	frontend/ModServices.h
+	mods/Files.h
+	mods/Mods.cpp
+	mods/Mods.h
+	mods/ZipFile.cpp
+	mods/ZipFile.h
 	frontend/GameSession.h
 	frontend/GameSettingsFile.cpp
 	frontend/GameSettingsFile.h

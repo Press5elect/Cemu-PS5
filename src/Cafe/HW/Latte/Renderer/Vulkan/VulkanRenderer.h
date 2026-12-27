@@ -705,6 +705,10 @@ private:
 	void PS5_TimePass(bool begins);
 	void PS5_NextPictureTimes();
 	void PS5_DrawOnBarrier(bool color, bool depth);
+	// Whether all that was submitted has run. A command buffer goes out early then: not before 96 draws, as each
+	// costs the GPU thread some microseconds (the driver's own thread ends and submits it: PS5_Mesa 0038)
+	bool PS5_GpuIsIdle() const;
+	static constexpr uint32 kPS5DrawsForIdleGpu = 96;
 	uint32 m_ps5AfterIdle{0}; // PS5: command buffers still to be submitted early (WaitForNextFinishedCommandBuffer)
 #endif
 

@@ -18,6 +18,22 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-27 — Mods, and draws that reach the GPU sooner (PC-tested; not run on the console yet)
+
+The console's log of 286965f0, a large game at 3840x2160 for 300 s: 58.80 pictures a second, five minutes of 59.08, 59.77, 58.92, 58.73 and 57.56. In
+the slow stretches (55.6 to 56.6) a picture takes 17.8 ms: the GPU has nothing to do for 4.4 to 5.8 ms of it while the next draws are recorded, then the last 7 ms of
+its work are left, and the game waits for them in `GX2DrawDone`. The GPU as a whole is at 67 to 69%.
+
+- **A submit costs the GPU thread a quarter (`PS5_Mesa/0038`).** `vkEndCommandBuffer` waited for the driver's recording thread. That thread now ends the command buffer and
+  submits it, in order. One submit of the 1500-draw scene on the PC, median of 2000, two runs each: 81,936 and 83,782 cycles before, 21,814 and 20,810 now.
+  The command streams of four scenes are the same (`driver-recording.py check`).
+- **Early submits are back.** They were taken out on 2026-12-25 because each cost about 85 us on the console. Now, once the GPU has run all it was given, what is recorded goes out from 96
+  draws on, not at 300. How much of the 4.4 to 5.8 ms this wins is the console's to say.
+- **CPU Profiler:** the library functions a game calls have their names ("the game's call of coreinit::..."); all 3183 of them were one name, `cafeExportCallWrapper<>`.
+- **Mods:** a page for each game (Square, Mods) that adds a mod from a folder or a ZIP file, turns it on or off, orders and deletes it; FRONTEND, "Mods".
+- Tests: `mods` (37 checks: the list, order, ZIP files with every kind of damage, ZIP64, refusals), `gfx` (a program reads the mod's file, the higher one of two, and the game's own again
+  after the title's end), the UI preview in both themes.
+
 ## 2026-12-27 — The first start asks who plays
 
 - **Create Your Account** comes after the data folder's question and before the community patches: Mii name, Mii, birthday, gender, country, then Skip or Done. It edits the account Cemu makes by itself, through the same code as Settings › General › Active account.

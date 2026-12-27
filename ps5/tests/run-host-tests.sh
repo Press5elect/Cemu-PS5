@@ -34,6 +34,8 @@
 #             again never carries what was known of its last file
 #   refresh   vulkan/Refresh.h: param.json's 120 Hz declaration as the driver reads it (and the
 #             title's own), the guest's flip plan
+#   mods      mods/Mods.cpp and ZipFile.cpp: a game's mods, their order, what they replace, and adding one
+#             from a folder or a ZIP file (mods-zips.py makes those)
 #   gfxpack   gfxpack/MiniJson.cpp and MiniZip.cpp, the graphic packs' download readers: a release
 #             answer as GitHub gives it, broken JSON refused; a ZIP made here (stored and deflated
 #             entries, CRC-32 checked, Cemu's skipped names and sizes, nothing written outside the folder);
@@ -245,6 +247,12 @@ echo "== gfxpack"
 "$CXX" -std=c++20 -O1 "${common[@]}" -fsanitize=address,undefined -fno-sanitize-recover=all \
     "$here/gfxpack_test.cpp" "$port/gfxpack/MiniJson.cpp" "$port/gfxpack/MiniZip.cpp" "$port/gfxpack/PackInstall.cpp" -lz -o "$work/gfxpack_test"
 run gfxpack "$work/gfxpack_test" "$work"
+
+echo "== mods"
+python3 "$here/mods-zips.py" "$work/mods/zips"
+"$CXX" -std=c++20 -O1 "${common[@]}" -fsanitize=address,undefined -fno-sanitize-recover=all \
+    "$here/mods_test.cpp" "$port/mods/Mods.cpp" "$port/mods/ZipFile.cpp" -lz -o "$work/mods_test"
+run mods "$work/mods_test" "$work"
 
 echo "== shader caches"
 "$CXX" -std=c++20 -O1 "${common[@]}" -fsanitize=address,undefined -fno-sanitize-recover=all \

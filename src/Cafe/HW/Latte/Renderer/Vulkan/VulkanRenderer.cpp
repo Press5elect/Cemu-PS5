@@ -2763,6 +2763,23 @@ void VulkanRenderer::SubmitCommandBuffer(VkSemaphore signalSemaphore, VkSemaphor
 	m_submitOnIdle = false;
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+bool VulkanRenderer::PS5_GpuIsIdle() const
+{
+	if (m_ps5Faulted)
+		return false;
+#if defined(CEMU_GUEST_TEST_HOST)
+	static const bool s_never = getenv("CEMU_TEST_NO_EARLY_SUBMITS") != nullptr; // the same submits in every run (driver-recording.py check)
+	if (s_never)
+		return false;
+#endif
+	if (m_commandBufferSyncIndex == m_commandBufferIndex)
+		return true;
+	const size_t last = (m_commandBufferIndex + m_commandBuffers.size() - 1) % m_commandBuffers.size();
+	return vkGetFenceStatus(m_logicalDevice, m_cmdBufferFences[last]) == VK_SUCCESS;
+}
+#endif
+
 // submit within next 10 drawcalls
 void VulkanRenderer::RequestSubmitSoon()
 {

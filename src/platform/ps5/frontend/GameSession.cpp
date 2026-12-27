@@ -14,6 +14,7 @@
 
 #include "diag/bootlog.h"
 #include "frontend/GraphicPackServices.h"
+#include "frontend/ModServices.h"
 #include "frontend/ShaderCacheServices.h"
 #include "frontend/GuestRun.h"
 #include "frontend/InGameServices.h"
@@ -471,6 +472,7 @@ namespace ps5::frontend
 		GameResult result;
 		StopGraphicPackDownload(false); // the packs do not change once a game loads them
 		StopShaderCacheDownload(false);
+		StopModWork();
 		if (request.titleId)
 			ps5::bootlog::Line("game: Play: title %016llx (%s)", static_cast<unsigned long long>(request.titleId), request.name.c_str());
 		else

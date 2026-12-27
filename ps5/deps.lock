@@ -52,13 +52,13 @@ PS5_VULKAN=f5f17b5ed13b0d5334f58fcfb7b0d0af1237337b
 PS5_MESA_URL=https://github.com/mihawk-99/PS5_Mesa.git
 PS5_MESA_MAIN=25771336e69cad54f8d8a6dacdfa198fd00cf9a9
 PS5_MESA_UPSTREAM_MAIN=80b500ce96678ba025c26a8e80e5eef0956897f2
-PS5_MESA=796b8b4d3b2d4d14164dcb60022c54620c72d7c1
+PS5_MESA=f659ee66df7b388bf1a6899124339359af3f6ea8
 PS5_MESA_SERIES_BASE=c9a92597421d43b83483a1b840a276f152b19f7e
 # The public bases the series apply to (ps5/patches/*/BASE): the corresponding source of the
 # driver and of PS5_Vulkan's build is each base on GitHub plus this tree's ps5/patches.
 PS5_MESA_BASE=75238ae4db3249803df3deeba47340f6de27962e
 PS5_VULKAN_BASE=7f492b4c6f67a4e8c8c67a4272cfeef22abea9cc
-PS5_MESA_TREE=879149365d2300224f2e8a0cd7ac3b637ac09eb8
+PS5_MESA_TREE=86424b300d28db379eaf46431b4668d9a0e03dca
 PS5_VULKAN_TREE=799ebcc4ddee7cc655ead915d4362b9fdb4f6f0b
 
 # PS5_VulkanTemplate: main (2026-10-10), the newest; the reference for the PS5 layer (Q13 open).

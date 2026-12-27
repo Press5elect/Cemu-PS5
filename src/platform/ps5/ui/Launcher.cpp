@@ -78,6 +78,7 @@ namespace ps5::ui
 		s.packs.Bind(env.graphicPacks);
 		s.gameSettings.Bind(env.gameSettings, env.controllers);
 		s.shaderCaches.Bind(env.shaderCaches);
+		s.mods.Bind(env.mods, &s.folders);
 		s.phonePad.Bind(env.phonePad);
 		s.started = s.settings;
 		if (env.library)
@@ -215,7 +216,7 @@ namespace ps5::ui
 				s.folders.OpenAccountQuestion();
 			}
 			std::string notice;
-			if (s.accountAsked && s.env.graphicPacks && !s.folders.Active() && !s.packs.Active() && !s.gameSettings.Active() && !s.shaderCaches.Active() && !s.phonePad.Active() && s.toastTime <= 0.f && s.env.graphicPacks->AutomaticUpdate(notice))
+			if (s.accountAsked && s.env.graphicPacks && !s.folders.Active() && !s.packs.Active() && !s.gameSettings.Active() && !s.mods.Active() && !s.shaderCaches.Active() && !s.phonePad.Active() && s.toastTime <= 0.f && s.env.graphicPacks->AutomaticUpdate(notice))
 				s.ShowToast(notice.c_str(), 4.f);
 		}
 
@@ -243,6 +244,8 @@ namespace ps5::ui
 		}
 		{
 			PageShift shift(s.theme, -60.f, 30.f, 24.f);
+			if (s.mods.Active() && !s.folders.Active())
+				s.mods.Draw(s.ctx, s.theme);
 			if (s.folders.Active())
 				s.folders.Draw(s.ctx, s.theme, s.fonts, dt);
 			if (s.controllers.Active())
@@ -431,6 +434,11 @@ namespace ps5::ui
 			folders.Input(in, dt);
 			return;
 		}
+		if (mods.Active()) // under the browser it opens
+		{
+			mods.Input(in, dt);
+			return;
+		}
 		if (controllers.Active())
 		{
 			controllers.Input(in, dt);
@@ -566,6 +574,10 @@ namespace ps5::ui
 					if (Selected())
 						packs.Open(Selected()->titleId, Selected()->name);
 					break;
+				case GameAction::Mods:
+					if (Selected())
+						mods.Open(Selected()->titleId, Selected()->name);
+					break;
 				case GameAction::ShaderCaches:
 					if (Selected())
 						shaderCaches.Open(Selected()->titleId, Selected()->name);
@@ -678,6 +690,8 @@ namespace ps5::ui
 			actions.push_back(GameAction::Settings);
 		if (env.graphicPacks)
 			actions.push_back(GameAction::Patches);
+		if (env.mods)
+			actions.push_back(GameAction::Mods);
 		if (env.shaderCaches)
 			actions.push_back(GameAction::ShaderCaches);
 		return actions;
@@ -700,6 +714,11 @@ namespace ps5::ui
 		if (folders.Active())
 		{
 			folders.Hints(ctx, theme);
+			return;
+		}
+		if (mods.Active())
+		{
+			mods.Hints(ctx, theme);
 			return;
 		}
 		if (controllers.Active())
@@ -831,6 +850,7 @@ namespace ps5::ui
 				case GameAction::Information: items[count++] = {"Game Information", Icon::Info}; break;
 				case GameAction::Settings: items[count++] = {"Game Settings", Icon::Gear}; break;
 				case GameAction::Patches: items[count++] = {"Community Patches", Icon::Display}; break;
+				case GameAction::Mods: items[count++] = {"Mods", Icon::Star}; break;
 				case GameAction::ShaderCaches: items[count++] = {"Shader Caches", Icon::Chip}; break;
 				}
 		}

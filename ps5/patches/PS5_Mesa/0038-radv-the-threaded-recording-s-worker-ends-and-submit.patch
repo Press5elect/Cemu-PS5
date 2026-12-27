@@ -1,0 +1,393 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Press5elect <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 04:00:00 +0000
+Subject: [PATCH 38/38] radv: the threaded recording's worker ends and submits
+ command buffers
+
+vkEndCommandBuffer waited until the worker had recorded all that was queued,
+and the thread that submits stood still for it: 63 of the 82 thousand cycles
+an emulator's submit took on a PC were that wait and the submit itself. A
+renderer that hands work over in small pieces to keep the GPU busy lost more
+to the waits than it won.
+
+The worker now ends primary command buffers and makes the submits, behind
+what it still has to record, in the application's order. The same submit
+takes 21 thousand cycles. Presents, waits for idle, sparse binds,
+vkQueueSubmit2 and submits with a pNext chain wait for the worker first. A
+submit that fails there loses the device.
+
+The command streams are the same as before.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/amd/vulkan/layers/radv_threaded_layer.c   | 203 ++++++++++++++++--
+ src/amd/vulkan/layers/radv_threaded_layer.h   |   7 +-
+ .../vulkan/layers/radv_threaded_layer_gen.py  |  21 +-
+ 3 files changed, 208 insertions(+), 23 deletions(-)
+
+diff --git a/src/amd/vulkan/layers/radv_threaded_layer.c b/src/amd/vulkan/layers/radv_threaded_layer.c
+index d2198e4b7de89156025233e04d7dee7e4bc8f701..540b51680da9a13ddcd7f4e8b2e3d1b77d021e97 100644
+--- a/src/amd/vulkan/layers/radv_threaded_layer.c
++++ b/src/amd/vulkan/layers/radv_threaded_layer.c
+@@ -11,8 +11,20 @@
+  * the command buffer through the layer's own dispatch table (the rest of
+  * RADV). A command buffer is only ever recorded by one thread at a time: the
+  * worker while it has batches of it, the application's thread otherwise
+- * (vkBeginCommandBuffer, vkEndCommandBuffer, resets and frees, and the few
+- * commands the layer records directly, all wait for the worker first).
++ * (vkBeginCommandBuffer, resets and frees, and the few commands the layer
++ * records directly, all wait for the worker first).
++ *
++ * vkEndCommandBuffer of a primary command buffer and vkQueueSubmit are the
++ * worker's too: it ends and submits in the order the application did, behind
++ * what it still has to record. Waiting for it there cost the application's
++ * thread tens of microseconds a submit, and a renderer that keeps the GPU fed
++ * with many small submits lost more to the waits than it won. A fence or a
++ * semaphore of a submit the worker still has is not pending yet: waits and
++ * status queries see it as any driver with a submit thread shows it. What
++ * depends on the queue's order (presents, waits for idle, sparse binds,
++ * vkQueueSubmit2, a vkQueueSubmit with a pNext chain) first waits for the
++ * worker. The worker's failed submit loses the device, as nobody is there to
++ * take the result.
+  *
+  * What the queue copies is what a command's arguments point to, not the
+  * objects they name. The application may destroy one of those while the
+@@ -26,12 +38,15 @@
+ #include "radv_cmd_buffer.h"
+ #include "radv_device.h"
+ #include "radv_entrypoints.h"
++#include "radv_queue.h"
+ 
+ #include "util/list.h"
++#include "util/log.h"
+ #include "util/os_misc.h"
+ #include "util/u_atomic.h"
+ #include "c11/threads.h"
+ #include "vk_cmd_queue.h"
++#include "vk_alloc.h"
+ #include "vk_command_pool.h"
+ 
+ /* Queued commands a kick point hands over; fewer wait for the next one. */
+@@ -46,7 +61,18 @@
+ struct radv_threaded_batch {
+    struct list_head link;
+    struct list_head cmds;
+-   struct radv_cmd_buffer *cmd_buffer;
++   struct radv_cmd_buffer *cmd_buffer; /* NULL for a submit */
++   bool end;                           /* the command buffer ends after these commands */
++   struct radv_threaded_submit *submit;
++};
++
++/* A vkQueueSubmit the worker makes: the arguments copied, in one allocation. */
++struct radv_threaded_submit {
++   struct radv_threaded_batch batch;
++   VkQueue queue;
++   VkFence fence;
++   uint32_t submit_count;
++   VkSubmitInfo *submits;
+ };
+ 
+ struct radv_threaded_recorder {
+@@ -142,13 +168,40 @@ radv_threaded_worker(void *opaque)
+       mtx_unlock(&rec->lock);
+ 
+       struct radv_cmd_buffer *cmd_buffer = batch->cmd_buffer;
+-      struct vk_cmd_queue queue = {0};
+-      list_replace(&batch->cmds, &queue.cmds);
+-      vk_cmd_queue_execute(&queue, radv_cmd_buffer_to_handle(cmd_buffer), &device->layer_dispatch.threaded);
++      struct radv_threaded_submit *submit = batch->submit;
++      if (submit) {
++         const VkResult result = device->layer_dispatch.threaded.QueueSubmit(submit->queue, submit->submit_count,
++                                                                             submit->submits, submit->fence);
++         if (result != VK_SUCCESS && result != VK_ERROR_DEVICE_LOST)
++            vk_device_set_lost(&device->vk, "a submit of the recording thread failed: %d", result);
++      } else {
++         const VkCommandBuffer handle = radv_cmd_buffer_to_handle(cmd_buffer);
++         if (!list_is_empty(&batch->cmds)) {
++            struct vk_cmd_queue queue = {0};
++            list_replace(&batch->cmds, &queue.cmds);
++            vk_cmd_queue_execute(&queue, handle, &device->layer_dispatch.threaded);
++         }
++         if (batch->end) {
++            const VkResult result = device->layer_dispatch.threaded.EndCommandBuffer(handle);
++            if (result != VK_SUCCESS)
++               mesa_loge("radv: a command buffer ended with an error on the recording thread: %d", result);
++         }
++      }
+ 
++      bool wake = false;
+       mtx_lock(&rec->lock);
+       rec->recorded++;
+-      if (p_atomic_dec_zero(&cmd_buffer->threaded.pending) || rec->barriers)
++      if (submit) {
++         for (uint32_t i = 0; i < submit->submit_count; i++) {
++            for (uint32_t j = 0; j < submit->submits[i].commandBufferCount; j++)
++               wake |= p_atomic_dec_zero(
++                  &radv_cmd_buffer_from_handle(submit->submits[i].pCommandBuffers[j])->threaded.pending);
++         }
++         vk_free(&device->vk.alloc, submit);
++      } else {
++         wake = p_atomic_dec_zero(&cmd_buffer->threaded.pending);
++      }
++      if (wake || rec->barriers)
+          cnd_broadcast(&rec->done);
+    }
+    mtx_unlock(&rec->lock);
+@@ -203,6 +256,18 @@ radv_threaded_device_finish(struct radv_device *device)
+ 
+ static void radv_threaded_wait(struct radv_cmd_buffer *cmd_buffer);
+ 
++static void
++radv_threaded_hand_over(struct radv_threaded_recorder *rec, struct radv_threaded_batch *batch)
++{
++   mtx_lock(&rec->lock);
++   list_addtail(&batch->link, &rec->batches);
++   rec->kicked++;
++   p_atomic_inc(&rec->queued);
++   if (rec->sleeping)
++      cnd_signal(&rec->work);
++   mtx_unlock(&rec->lock);
++}
++
+ /* Hands what is queued on the command buffer to the worker. */
+ static void
+ radv_threaded_kick(struct radv_cmd_buffer *cmd_buffer)
+@@ -227,18 +292,40 @@ radv_threaded_kick(struct radv_cmd_buffer *cmd_buffer)
+    }
+ 
+    batch->cmd_buffer = cmd_buffer;
++   batch->end = false;
++   batch->submit = NULL;
+    list_replace(&queue->cmds, &batch->cmds);
+    list_inithead(&queue->cmds);
+ 
+    p_atomic_inc(&cmd_buffer->threaded.pending);
++   radv_threaded_hand_over(rec, batch);
++}
+ 
+-   mtx_lock(&rec->lock);
+-   list_addtail(&batch->link, &rec->batches);
+-   rec->kicked++;
+-   p_atomic_inc(&rec->queued);
+-   if (rec->sleeping)
+-      cnd_signal(&rec->work);
+-   mtx_unlock(&rec->lock);
++/* The end of a command buffer, with what is still queued on it, for the
++ * worker. False when there is no memory for it. */
++static bool
++radv_threaded_kick_end(struct radv_cmd_buffer *cmd_buffer)
++{
++   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
++   struct vk_cmd_queue *queue = &cmd_buffer->vk.cmd_queue;
++   struct radv_threaded_batch *batch = queue->ctx ? linear_alloc_child(queue->ctx, sizeof(*batch)) : NULL;
++   if (!batch)
++      return false;
++
++   cmd_buffer->threaded.queued = 0;
++   batch->cmd_buffer = cmd_buffer;
++   batch->end = true;
++   batch->submit = NULL;
++   if (list_is_empty(&queue->cmds)) {
++      list_inithead(&batch->cmds);
++   } else {
++      list_replace(&queue->cmds, &batch->cmds);
++      list_inithead(&queue->cmds);
++   }
++
++   p_atomic_inc(&cmd_buffer->threaded.pending);
++   radv_threaded_hand_over(device->threaded, batch);
++   return true;
+ }
+ 
+ void
+@@ -516,8 +603,7 @@ fail:
+    return true;
+ }
+ 
+-/* The command buffer lifecycle: an end records what is queued first; a
+- * begin, a reset or a free drops it (radv_threaded_discard). */
++/* The command buffer lifecycle: an end goes behind what is queued; a begin, a reset or a free drops it (radv_threaded_discard). */
+ 
+ VKAPI_ATTR VkResult VKAPI_CALL
+ threaded_BeginCommandBuffer(VkCommandBuffer commandBuffer, const VkCommandBufferBeginInfo *pBeginInfo)
+@@ -541,10 +627,95 @@ threaded_EndCommandBuffer(VkCommandBuffer commandBuffer)
+    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
+    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+ 
++   /* A secondary one is read by the primary that executes it, on whatever
++    * thread that is recorded: it is ended here. */
++   if (!radv_threaded_on_worker && cmd_buffer->vk.level == VK_COMMAND_BUFFER_LEVEL_PRIMARY &&
++       radv_threaded_kick_end(cmd_buffer))
++      return VK_SUCCESS;
++
+    radv_threaded_drain(cmd_buffer);
+    return device->layer_dispatch.threaded.EndCommandBuffer(commandBuffer);
+ }
+ 
++/* The submits copied for the worker, or NULL when they cannot be: an extending
++ * structure, or no memory. */
++static struct radv_threaded_submit *
++radv_threaded_copy_submits(struct radv_device *device, uint32_t submitCount, const VkSubmitInfo *pSubmits)
++{
++   uint32_t semaphores = 0, stages = 0, cmd_buffers = 0;
++   for (uint32_t i = 0; i < submitCount; i++) {
++      if (pSubmits[i].pNext)
++         return NULL;
++      semaphores += pSubmits[i].waitSemaphoreCount + pSubmits[i].signalSemaphoreCount;
++      stages += pSubmits[i].waitSemaphoreCount;
++      cmd_buffers += pSubmits[i].commandBufferCount;
++   }
++
++   VK_MULTIALLOC(ma);
++   VK_MULTIALLOC_DECL(&ma, struct radv_threaded_submit, submit, 1);
++   VK_MULTIALLOC_DECL(&ma, VkSubmitInfo, infos, submitCount);
++   VK_MULTIALLOC_DECL(&ma, VkSemaphore, semaphore, semaphores);
++   VK_MULTIALLOC_DECL(&ma, VkCommandBuffer, cmd_buffer, cmd_buffers);
++   VK_MULTIALLOC_DECL(&ma, VkPipelineStageFlags, stage, stages);
++   if (!vk_multialloc_alloc(&ma, &device->vk.alloc, VK_SYSTEM_ALLOCATION_SCOPE_DEVICE))
++      return NULL;
++
++   for (uint32_t i = 0; i < submitCount; i++) {
++      const VkSubmitInfo *const from = &pSubmits[i];
++      VkSubmitInfo *const to = &infos[i];
++      *to = *from;
++      typed_memcpy(semaphore, from->pWaitSemaphores, from->waitSemaphoreCount);
++      to->pWaitSemaphores = semaphore;
++      semaphore += from->waitSemaphoreCount;
++      typed_memcpy(stage, from->pWaitDstStageMask, from->waitSemaphoreCount);
++      to->pWaitDstStageMask = stage;
++      stage += from->waitSemaphoreCount;
++      typed_memcpy(cmd_buffer, from->pCommandBuffers, from->commandBufferCount);
++      to->pCommandBuffers = cmd_buffer;
++      cmd_buffer += from->commandBufferCount;
++      typed_memcpy(semaphore, from->pSignalSemaphores, from->signalSemaphoreCount);
++      to->pSignalSemaphores = semaphore;
++      semaphore += from->signalSemaphoreCount;
++   }
++   submit->submit_count = submitCount;
++   submit->submits = infos;
++   return submit;
++}
++
++VKAPI_ATTR VkResult VKAPI_CALL
++threaded_QueueSubmit(VkQueue _queue, uint32_t submitCount, const VkSubmitInfo *pSubmits, VkFence fence)
++{
++   VK_FROM_HANDLE(radv_queue, queue, _queue);
++   struct radv_device *device = radv_queue_device(queue);
++
++   if (vk_device_is_lost(&device->vk))
++      return VK_ERROR_DEVICE_LOST;
++
++   struct radv_threaded_submit *submit =
++      radv_threaded_on_worker ? NULL : radv_threaded_copy_submits(device, submitCount, pSubmits);
++   if (!submit) {
++      radv_threaded_barrier(device);
++      return device->layer_dispatch.threaded.QueueSubmit(_queue, submitCount, pSubmits, fence);
++   }
++
++   submit->queue = _queue;
++   submit->fence = fence;
++   submit->batch.cmd_buffer = NULL;
++   submit->batch.end = false;
++   submit->batch.submit = submit;
++   list_inithead(&submit->batch.cmds);
++
++   /* The worker still reads a command buffer after its fence is signaled: a
++    * reset of it waits for the submit's end as it does for a batch's. */
++   for (uint32_t i = 0; i < submitCount; i++) {
++      for (uint32_t j = 0; j < submit->submits[i].commandBufferCount; j++)
++         p_atomic_inc(&radv_cmd_buffer_from_handle(submit->submits[i].pCommandBuffers[j])->threaded.pending);
++   }
++
++   radv_threaded_hand_over(device->threaded, &submit->batch);
++   return VK_SUCCESS;
++}
++
+ VKAPI_ATTR VkResult VKAPI_CALL
+ threaded_ResetCommandBuffer(VkCommandBuffer commandBuffer, VkCommandBufferResetFlags flags)
+ {
+diff --git a/src/amd/vulkan/layers/radv_threaded_layer.h b/src/amd/vulkan/layers/radv_threaded_layer.h
+index 340f3b72538b9a52b7580723ee94d574f82d537d..7565aa78cf768eef1205ccc91b5c535ec42af8c9 100644
+--- a/src/amd/vulkan/layers/radv_threaded_layer.h
++++ b/src/amd/vulkan/layers/radv_threaded_layer.h
+@@ -17,9 +17,10 @@ struct radv_device;
+ /* Threaded recording (RADV_THREADED_RECORDING=1): an application's vkCmd*
+  * calls are queued on the command buffer (the runtime's vk_cmd_queue, the
+  * arguments copied) and a worker thread of the device records them, batch by
+- * batch, while the application goes on; vkEndCommandBuffer returns once the
+- * worker has recorded everything queued. The application's thread spends
+- * what copying the arguments costs instead of what recording does. */
++ * batch, while the application goes on. The worker also ends the command
++ * buffers and makes the submits, in the application's order. The
++ * application's thread spends what copying the arguments costs instead of
++ * what recording does. */
+ 
+ bool radv_threaded_recording_enabled(void);
+ VkResult radv_threaded_device_init(struct radv_device *device);
+diff --git a/src/amd/vulkan/layers/radv_threaded_layer_gen.py b/src/amd/vulkan/layers/radv_threaded_layer_gen.py
+index aa5a98520965cd33c621d6d72e7344021c315532..11f40d37925825c6b3eb36c03a1d485831da4d72 100644
+--- a/src/amd/vulkan/layers/radv_threaded_layer_gen.py
++++ b/src/amd/vulkan/layers/radv_threaded_layer_gen.py
+@@ -55,6 +55,14 @@ DIRECT_COMMANDS = [
+ # Destroys and frees the layer implements itself (the command buffer's own).
+ LAYER_DESTROYS = ['DestroyDevice', 'DestroyCommandPool', 'FreeCommandBuffers']
+ 
++# What needs the worker's ends and submits made first: the queue's order, or
++# the payload of a fence or a semaphore, matters to them.
++QUEUE_ORDER_COMMANDS = [
++    'QueueSubmit2', 'QueueBindSparse', 'QueuePresentKHR', 'QueueWaitIdle',
++    'DeviceWaitIdle', 'GetFenceFdKHR', 'GetSemaphoreFdKHR',
++    'ImportFenceFdKHR', 'ImportSemaphoreFdKHR',
++]
++
+ # Commands after which the layer may hand what is queued to its worker.
+ KICK_COMMANDS = [
+     'CmdDraw', 'CmdDrawIndexed', 'CmdDrawIndirect', 'CmdDrawIndexedIndirect',
+@@ -74,6 +82,7 @@ TEMPLATE = Template(COPYRIGHT + """
+ #include "radv_cmd_buffer.h"
+ #include "radv_device.h"
+ #include "radv_entrypoints.h"
++#include "radv_queue.h"
+ #include "layers/radv_threaded_layer.h"
+ #include "vk_cmd_enqueue_entrypoints.h"
+ 
+@@ -116,7 +125,8 @@ threaded_${c.name}(${c.decl_params()})
+ % endif
+ % endfor
+ 
+-/* Destroys and frees: a batch handed to the worker may name the object. */
++/* Destroys and frees: a batch handed to the worker may name the object. And
++ * what depends on the submits the worker still has. */
+ % for d in destroys:
+ % if d.guard is not None:
+ #ifdef ${d.guard}
+@@ -124,7 +134,7 @@ threaded_${c.name}(${c.decl_params()})
+ VKAPI_ATTR ${d.return_type} VKAPI_CALL
+ threaded_${d.name}(${d.decl_params()})
+ {
+-   struct radv_device *radv_device = radv_device_from_handle(${d.params[0].name});
++   struct radv_device *radv_device = ${'radv_queue_device(radv_queue_from_handle(' + d.params[0].name + '))' if d.params[0].type == 'VkQueue' else 'radv_device_from_handle(' + d.params[0].name + ')'};
+ 
+    radv_threaded_barrier(radv_device);
+    ${'return ' if d.return_type != 'void' else ''}radv_device->layer_dispatch.threaded.${d.name}(${d.call_params()});
+@@ -160,6 +170,9 @@ def main():
+            e.is_device_entrypoint() and e.name not in LAYER_DESTROYS:
+             destroys.append(e)
+             continue
++        if e.name in QUEUE_ORDER_COMMANDS:
++            destroys.append(e)
++            continue
+         if not e.name.startswith('Cmd'):
+             continue
+         if e.return_type != "void":
+@@ -168,8 +181,8 @@ def main():
+ 
+     # A name in the lists that matches no command (a rename in the registry)
+     # would silently get the runtime's enqueue, wrong for these commands.
+-    known = set(c.name for c in commands) | set(NO_ENQUEUE_COMMANDS)
+-    for name in LAYER_QUEUED_COMMANDS + LAYER_QUEUED_OR_DIRECT_COMMANDS + DIRECT_COMMANDS + KICK_COMMANDS:
++    known = set(c.name for c in commands) | set(d.name for d in destroys) | set(NO_ENQUEUE_COMMANDS)
++    for name in LAYER_QUEUED_COMMANDS + LAYER_QUEUED_OR_DIRECT_COMMANDS + DIRECT_COMMANDS + KICK_COMMANDS + QUEUE_ORDER_COMMANDS:
+         if name not in known:
+             print('radv_threaded_layer_gen.py: no command named ' + name, file=sys.stderr)
+             sys.exit(1)

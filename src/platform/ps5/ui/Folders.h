@@ -18,6 +18,7 @@
 #include "ui/Widgets.h" // Ctx
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -286,6 +287,9 @@ namespace ps5::ui
 		// The account's page as the first start asks it: the name, the Mii, the birthday, the gender and the country.
 		// False when there is nothing to ask.
 		bool OpenAccountQuestion();
+		// The browser alone, for another page: a folder, or a file whose name ends in `fileType` (".zip"). `picked`
+		// gets the path; nothing is called when it is left.
+		void OpenPicker(const std::string& fileType, std::function<void(const std::string&)> picked);
 		void Close();
 		// Returns false when it has closed itself (the launcher returns to the Settings screen).
 		bool Input(const NavFrame& in, float dt);
@@ -332,6 +336,8 @@ namespace ps5::ui
 		std::string m_browsePath;   // "" at the places list
 		std::string m_browseError;
 		bool m_browseFoldersOnly = true;
+		std::function<void(const std::string&)> m_picked; // OpenPicker's
+		std::string m_pickType;
 		int m_listJob = -1;         // a folder on a share being listed (a job): "Reading the folder..." meanwhile
 
 		// the share form being edited
@@ -373,7 +379,7 @@ namespace ps5::ui
 		// Restore and Remove ask first: Square once names what goes, Square again within a few seconds does it
 		std::string m_confirmRestore;
 		bool SquareAgain(const std::string& what, const std::string& question); // true the second time
-		int BrowseHead() const { return m_browseFoldersOnly ? 2 : 1; } // the browser's rows above a folder's entries
+		int BrowseHead() const { return m_browseFoldersOnly || m_picked ? 2 : 1; } // the browser's rows above a folder's entries
 		float m_confirmTime = 0.f;
 
 		// the data folder's page

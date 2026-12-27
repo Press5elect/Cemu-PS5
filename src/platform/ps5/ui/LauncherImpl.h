@@ -13,6 +13,7 @@
 #include "ui/ShaderCaches.h"
 #include "ui/Folders.h"
 #include "ui/Launcher.h"
+#include "ui/ModsPage.h"
 #include "ui/Widgets.h"
 
 #include <vector>
@@ -120,6 +121,7 @@ namespace ps5::ui
 		Information,
 		Settings,
 		Patches,
+		Mods,
 		ShaderCaches,
 	};
 
@@ -148,6 +150,7 @@ namespace ps5::ui
 		ControllersUI controllers; // Settings > Controls > Input settings: the same, for Cemu's input settings
 		GameSettingsUI gameSettings; // a game's own settings: the same
 		GraphicPacksUI packs;	   // a game's Graphic Packs (its options) and the community packs' download: the same
+		ModsUI mods;			   // a game's mods: the same
 		PhonePadUI phonePad; // Phone GamePad: the same as the next
 		ShaderCachesUI shaderCaches; // a game's Shader Caches: drawn over the launcher while open
 		HomeState home;

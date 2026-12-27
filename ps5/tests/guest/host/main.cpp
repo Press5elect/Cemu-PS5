@@ -218,6 +218,7 @@ namespace
 		bool overlay = false;		// --overlay: Cemu's overlay at the top left (FPS, draw calls)
 		std::string shownPausedOut; // --shown-paused-out: the fifth TV image while paused
 		std::string packFolder;		// --graphic-pack-folder: a folder of graphic packs besides graphicPacks/
+		std::string readFile;		// --read: a file of the game (/vol/content/...), read while it runs and said
 		std::string nextPreset;		// --next-preset: chosen in every pack after the first run
 		std::string settings;		// --settings: the settings.xml to start with
 		std::string live;			// --live: a setting changed while the title of --games runs (live_settings.cpp)
@@ -482,6 +483,11 @@ namespace
 			if (a == "--graphic-pack-folder" && next(value))
 			{
 				o.packFolder = value;
+				continue;
+			}
+			if (a == "--read" && next(value))
+			{
+				o.readFile = value;
 				continue;
 			}
 			if (a == "--next-preset" && next(value))
@@ -1002,6 +1008,13 @@ namespace
 					packFileSeen = packFileSeen || fsc_doesFileExist(kPackFile);
 					return inner();
 				};
+			std::string readText = "not there";
+			if (!o.readFile.empty())
+				run.poll = [inner = run.poll, &readText, &o] {
+					if (const auto data = fsc_extractFile(o.readFile.c_str()))
+						readText.assign(data->begin(), data->end());
+					return inner();
+				};
 			if (o.showGamePad)
 			{
 				// the In-Game Menu's screen switch, from the first poll on (Cemu's toggle screen)
@@ -1115,6 +1128,9 @@ namespace
 							native >> 16, native & 0xFFFF, rendered >> 16, rendered & 0xFFFF, packFileSeen ? "there" : "not there",
 							fsc_doesFileExist(kPackFile) ? "there" : "not there");
 			}
+			if (!o.readFile.empty())
+				std::printf("cemu-guest-host: title %016llx read %s: %s; %s after the title's end\n", static_cast<unsigned long long>(CafeSystem::GetForegroundTitleId()),
+							o.readFile.c_str(), readText.c_str(), fsc_doesFileExist(o.readFile.c_str()) ? "there" : "not there");
 			if (!o.nextPreset.empty() && cycle == 1)
 				for (const auto& pack : GraphicPack2::GetGraphicPacks())
 					pack->SetActivePreset(o.nextPreset);

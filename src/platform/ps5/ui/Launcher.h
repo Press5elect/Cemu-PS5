@@ -39,6 +39,7 @@ namespace ps5::ui
 	class IFolderServices; // Settings > Folders (ui/Folders.h): game paths, the MLC folder, shares, system files
 	class IGameSettings; // a game's own settings (ui/GameSettings.h)
 	class IPhonePad; // Phone GamePad (ui/PhonePad.h)
+	class IMods; // a game's mods (ui/ModsPage.h)
 	class IShaderCaches; // a game's shader caches and their download (ui/ShaderCaches.h)
 	class IGraphicPacks; // a game's Graphic Packs and the community packs' download (ui/GraphicPacks.h)
 
@@ -65,6 +66,7 @@ namespace ps5::ui
 		IGameSettings* gameSettings = nullptr; // a game's Game Settings; may be null (not offered)
 		IGraphicPacks* graphicPacks = nullptr; // a game's Graphic Packs, Settings > Graphics' download; may be null (not offered)
 		IPhonePad* phonePad = nullptr; // Settings > Controls > Phone GamePad; may be null (not offered)
+		IMods* mods = nullptr; // a game's Mods; may be null (not offered)
 		IShaderCaches* shaderCaches = nullptr; // a game's Shader Caches; may be null (not offered)
 		std::string resourceFolder;			// <title>/resources: ui/cemu-banner.png, ui/cemu-button.png, fonts/
 		Fonts::FallbackFn fallbackFont = nullptr;

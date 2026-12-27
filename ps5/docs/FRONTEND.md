@@ -45,6 +45,7 @@ the main interface.
 | `ui/GraphicPacks.*` | a game's Community Patches page and the community packs' download window (`IGraphicPacks`) |
 | `frontend/GraphicPackServices.*` | `IGraphicPacks` with Cemu's `GraphicPack2`; the download's thread (libcurl) |
 | `ui/ShaderCaches.*`, `frontend/ShaderCacheServices.*`, `shadercache/CacheInstall.*` | a game's Shader Caches page (`IShaderCaches`), its download, and the merge into Cemu's cache files |
+| `ui/ModsPage.*`, `frontend/ModServices.*`, `mods/*` | a game's Mods page (`IMods`), its work and the files given to Cemu, and the mods' folder: the list, the order, folders and ZIP files copied in |
 | `frontend/HttpFetch.*` | a file over HTTPS into memory (libcurl), for both downloads |
 | `frontend/InGameServices.*` | the In-Game Menu's facts and pages with Cemu's state (packs, the game's own settings, overlay, volume, controllers) |
 | `ui/GameSettings.*`, `ui/GameSettingsPage.cpp`, `frontend/GameSettingsServices.*` | a game's own settings: the values, the page, and Cemu's profile and config behind them |
@@ -891,6 +892,27 @@ How the install works:
   this can take minutes. Later starts take the result from the driver's cache.
 - Boot-log lines start with `shadercache:`; the `[cache]` line of the next start says how many were compiled and how long
   it took.
+
+### Mods
+
+![A game's Mods](frontend/mods.png)
+
+Square on a game, **Mods**: files that take the place of the game's own. Cross turns a mod on or off, L1 and R1 move it up and down,
+Square deletes it after a question. Two mods with the same file: the one higher in the list wins, and the line below the list says how many
+files that are. A change counts from the game's next start.
+
+- **Add Mod...** opens the browser of Settings › Folders: a mod's folder or its ZIP file, on the console, a USB drive or a share. It is copied
+  into the data folder (`mods/<title id>/<mod>/`) beside the others and gets its name only once it is whole; a copy that fails or is
+  cancelled leaves nothing.
+- **What a mod is:** a folder with `content`, `aoc` (add-on content) or `code` in it, however deep it lies in what was chosen. A download with a
+  `rules.txt` is a graphic pack and goes to `graphicPacks`, where Community Patches lists it. Refused with the reason: a whole game,
+  a mod for another title ID, a ZIP with a password, a mod that is there already, a drive without the room.
+- **By hand:** a folder put into `mods/<title id>/` over FTP is on at the next look. `mods.txt` there has the order and what is off.
+  The layout of SDCafiine is read too (`sdcard/wiiu/sdcafiine/<title id>/<mod>/`); those are off until turned on.
+- **How the game sees it:** Cemu's own file redirection (`fscDeviceRedirect`), which graphic packs use. A mod's file wins over a graphic pack's.
+  The game's own files are never written.
+- **Not supported:** plugins of a console's homebrew (`.wps`, `.cemod`): they are programs, not files.
+- The boot log's `mods:` lines name each mod in use with its files, and the In-Game Menu shows how many are on.
 
 ## Next (F-M2..F-M5)
 

@@ -29,7 +29,9 @@ namespace ps5::preview
 			m_tree["/data"] = {{"cemu", true, 0}, {"system", true, 0}};
 			m_tree["/data/cemu"] = {{"games", true, 0}, {"mlc01", true, 0}, {"keys.txt", false, 92}};
 			m_tree["/data/cemu/games"] = {{"New Super Mario Bros U [ARPE01]", true, 0}, {"Game.wua", false, 1572864000ull}};
-			m_tree["/mnt/usb0"] = {{"wiiu", true, 0}, {"keys", true, 0}};
+			m_tree["/mnt/usb0"] = {{"wiiu", true, 0}, {"keys", true, 0}, {"mods", true, 0}};
+			m_tree["/mnt/usb0/mods"] = {{"HD Textures", true, 0}, {"New Courses.zip", false, 734003200ull}, {"readme.txt", false, 300}, {"Voices.ZIP", false, 52428800ull}};
+			m_tree["/mnt/usb0/mods/HD Textures"] = {{"content", true, 0}};
 			m_tree["/mnt/usb0/wiiu"] = {{"games", true, 0}};
 			m_tree["/mnt/usb0/keys"] = {{"keys.txt", false, 92}, {"otp.bin", false, 1024}, {"seeprom.bin", false, 512}};
 			m_tree["/smb/nas"] = {{"WiiU", true, 0}};

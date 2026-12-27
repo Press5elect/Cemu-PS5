@@ -24,6 +24,7 @@
 #include "frontend/InputSetup.h"
 #include "frontend/RendererLifetime.h"
 #include "frontend/LauncherConfig.h"
+#include "frontend/ModServices.h"
 #include "frontend/WindowSystemPS5.h"
 #include "imgui/imgui_impl_vulkan.h"
 #include "storage/WritePolicy.h"
@@ -379,6 +380,7 @@ namespace ps5::frontend
 		env.settings = &store;
 		env.folders = &folders;
 		env.graphicPacks = &ps5::frontend::GraphicPacks();
+		env.mods = &ps5::frontend::Mods();
 		env.shaderCaches = &ps5::frontend::ShaderCaches();
 		env.phonePad = &ps5::frontend::PhonePad();
 		ps5::frontend::StartPhonePad();

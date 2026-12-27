@@ -10,6 +10,7 @@
 #include "frontend/GraphicPackServices.h"
 #include "frontend/GuestRun.h" // CpuModeName
 #include "frontend/LauncherConfig.h"
+#include "frontend/ModServices.h"
 #include "frontend/PhoneServices.h"
 
 #include "Cafe/GraphicPack/GraphicPack2.h"
@@ -120,6 +121,8 @@ namespace ps5::frontend
 		std::snprintf(rate, sizeof(rate), "%.1f FPS (paced to %.0f)", m_facts.frameRate, m_facts.pacing);
 		facts.push_back(Row(MenuRow::Kind::Info, "Frame rate", rate, m_facts.pacing > 100.0));
 		facts.push_back(Row(MenuRow::Kind::Info, "Community Patches", Detail("packs")));
+		if (const size_t mods = ActiveMods())
+			facts.push_back(Row(MenuRow::Kind::Info, "Mods", std::to_string(mods) + " active"));
 		facts.push_back(Row(MenuRow::Kind::Info, "CPU", CpuModeName()));
 		char id[32];
 		std::snprintf(id, sizeof(id), "%08X-%08X", static_cast<unsigned>(m_titleId >> 32), static_cast<unsigned>(m_titleId));

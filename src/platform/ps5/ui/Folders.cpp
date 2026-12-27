@@ -40,6 +40,7 @@ namespace ps5::ui
 		if (!m_services)
 			return;
 		m_stack.clear();
+		m_picked = nullptr;
 		m_dataAsked = false;
 		m_accountAsked = false;
 		m_messageTime = 0.f; // what the page before said
@@ -51,6 +52,19 @@ namespace ps5::ui
 		m_stack.push_back(v);
 	}
 
+	void FoldersUI::OpenPicker(const std::string& fileType, std::function<void(const std::string&)> picked)
+	{
+		if (!m_services)
+			return;
+		Close();
+		m_dataAsked = false;
+		m_accountAsked = false;
+		m_messageTime = 0.f;
+		m_picked = std::move(picked);
+		m_pickType = fileType;
+		PushBrowser("", false, "");
+	}
+
 	void FoldersUI::Close()
 	{
 		if (m_job >= 0 && m_services)
@@ -59,6 +73,7 @@ namespace ps5::ui
 			m_services->CancelJob(m_listJob);
 		m_job = -1;
 		m_listJob = -1;
+		m_picked = nullptr;
 		m_stack.clear();
 		m_editTarget = nullptr;
 		m_confirmRestore.clear();
@@ -151,6 +166,12 @@ namespace ps5::ui
 
 	void FoldersUI::SortBrowseEntries()
 	{
+		if (m_picked) // the folders, and the files it takes
+			std::erase_if(m_browseEntries, [this](const FsEntry& e) {
+				const size_t n = m_pickType.size();
+				return !e.isDirectory && (e.name.size() < n || !std::equal(m_pickType.begin(), m_pickType.end(), e.name.end() - static_cast<std::ptrdiff_t>(n),
+																		   [](char a, char b) { return a == (b >= 'A' && b <= 'Z' ? b + 32 : b); }));
+			});
 		std::sort(m_browseEntries.begin(), m_browseEntries.end(), [](const FsEntry& a, const FsEntry& b) {
 			if (a.isDirectory != b.isDirectory)
 				return a.isDirectory > b.isDirectory;
@@ -571,12 +592,22 @@ namespace ps5::ui
 			return;
 		}
 
+		const auto pick = [this](const std::string& path) {
+			const auto picked = std::move(m_picked);
+			Close();
+			picked(path);
+		};
 		const int upRow = BrowseHead() - 1;
 		const int chooseRow = upRow - 1; // a folder picker's
 		const int entry = view.focus - BrowseHead();
 		if (view.focus == chooseRow)
 		{
 			// "Choose this folder" (folder picker) or nothing for a file picker
+			if (m_picked)
+			{
+				pick(m_browsePath);
+				return;
+			}
 			if (m_browseFoldersOnly)
 			{
 				// which page asked?
@@ -642,6 +673,11 @@ namespace ps5::ui
 			{
 				OpenBrowseFolder(child);
 				view.focus = 0;
+			}
+			else if (m_picked)
+			{
+				pick(child);
+				return;
 			}
 			else if (!m_browseFoldersOnly)
 			{
@@ -987,7 +1023,7 @@ namespace ps5::ui
 		}
 
 		int row = 0;
-		if (m_browseFoldersOnly)
+		if (m_browseFoldersOnly || m_picked)
 			RowText(ctx, theme, DrawListRow(ctx, theme, row++, view.focus, view.scroll), "Choose This Folder", "");
 		RowText(ctx, theme, DrawListRow(ctx, theme, row++, view.focus, view.scroll), "Up One Folder", "");
 		if (m_listJob >= 0)

@@ -145,8 +145,15 @@ def collapse_templates(name: str) -> str:
     return "".join(out)
 
 
+# Cemu's wrapper around each library function a game calls, one instantiation a function: "...<&(coreinit::OSYieldThread()), ...>"
+OS_CALL = re.compile(r"\bcafeExportCallWrapper<&\(?([\w:~{}]+)")
+
+
 def short_name(demangled: str) -> str:
     """The name without its return type and parameter list, short enough for a log line."""
+    call = OS_CALL.search(demangled.replace("(anonymous namespace)", "{anon}"))
+    if call:
+        return f"the game's call of {call.group(1)}"[:NAME_LIMIT]
     text = demangled.replace("(anonymous namespace)", "{anon}")
     # Operators whose names hold brackets are set aside while brackets are counted.
     operators = []

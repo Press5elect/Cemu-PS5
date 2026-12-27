@@ -635,6 +635,38 @@ def between_games(host, rpx, work):
     return 0 if ok else 1
 
 
+def mods(host, rpx, work):
+    """A file two mods and a graphic pack replace, read by the running game: without mods the pack's, with them the
+    one of the mod that is higher in the list; one that is off changes nothing (frontend/ModServices.cpp).
+    Returns the number of failures."""
+    name = host.parent.parent.name
+    cemu = work / "cemu-mods"
+    work.mkdir(parents=True, exist_ok=True)
+
+    def read(tag):
+        log = work / f"mods-{tag}.log"
+        cmd = [str(host), "--rpx", str(rpx), "--mode", "multicore", "--args", "scene=2d frames=30", "--work", str(cemu), "--graphic-pack-folder",
+               str(HERE / "gfx-pack-games"), "--timeout", "60", "--capture", "20", "--capture-out",
+               str(work / f"mods-{tag}.ppm"), "--read", "/vol/content/pack-file.txt"]
+        with open(log, "w") as f:
+            subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, timeout=240)
+        found = re.search(r"title ([0-9a-f]{16}) read /vol/content/pack-file.txt: (.*?)\s*; not there after", open(log, errors="replace").read(), re.S)
+        return found.groups() if found else ("", f"nothing ({log})")
+
+    title, plain = read("none")
+    folder = cemu / "mods" / title.upper()
+    for mod in ("First", "Second", "Third"):
+        (folder / mod / "content").mkdir(parents=True, exist_ok=True)
+        (folder / mod / "content" / "Pack-File.txt").write_text(f"of {mod}")
+    (folder / "mods.txt").write_text("off Third\non Second\non First\n")
+    results = [plain, read("order")[1]]
+    (folder / "mods.txt").write_text("off Third\noff Second\noff First\n")
+    results.append(read("off")[1])
+    ok = title != "" and results == ["Cemu-PS5: a file only the test pack has", "of Second", "Cemu-PS5: a file only the test pack has"]
+    print(f"gfx: {name} a file two mods and a pack replace, read by the game without mods, with them and with them off: {results}: {'passed' if ok else 'FAILED'}")
+    return 0 if ok else 1
+
+
 def overlay(host, rpx, work):
     """Cemu's overlay at the top left of a 1280x720 and of a 3840x2160 TV picture: its box must take the same
     share of both (WindowSystemPS5.cpp, OutputScale). Returns the number of failures."""
@@ -902,6 +934,7 @@ def main():
             failed += gamepad_screen(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-gamepad", expected, a.update and i == 0)
             failed += graphic_packs(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-packs", expected, a.update and i == 0)
             failed += between_games(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-packs")
+            failed += mods(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-packs")
             failed += overlay(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-packs")
             failed += upscale_filter(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-fsr1", expected, i == 0)
             failed += screen_layouts(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-layouts", expected)
@@ -977,6 +1010,7 @@ def main():
         failed += gamepad_screen(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-gamepad", expected, a.update and i == 0)
         failed += graphic_packs(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-packs", expected, a.update and i == 0)
         failed += between_games(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-packs")
+        failed += mods(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-packs")
         failed += overlay(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-packs")
         failed += upscale_filter(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-fsr1", expected, i == 0)
         failed += screen_layouts(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-layouts", expected)

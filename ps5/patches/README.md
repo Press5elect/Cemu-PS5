@@ -72,6 +72,8 @@ memory committed 2 MiB or more at a time in blocks of 2 MiB, which can have larg
   only draws on where earlier ones drew does not wait for the GPU or empty its caches.
 - `0037`, my own: a draw waits, in the command processor's prefetch parser too, for the indices and counts that its geometry shader's
   compute passes wrote. `ps5/tests/driver/run-index-wait-test.sh` reads it from the command stream.
+- `0038`, my own: the threaded recording's worker also ends the command buffers and makes the submits, so a submit costs the
+  thread that draws a quarter of what it did. `ps5/tests/guest/driver-recording.py check` finds the same command streams.
 
 Each folder's `EXPECTED_TREE` is the tree the series gives. Everything compares trees, never
 commit ids: the series give the same trees on every machine. `ps5/tools/build-radv.sh`

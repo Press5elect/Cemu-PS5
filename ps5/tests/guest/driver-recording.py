@@ -52,7 +52,7 @@ def stream(text):
 def check(host, rpx, work):
     failed = False
     for name, args in SCENES.items():
-        runs = [start(host, rpx, work, name, threaded, args, {"RADV_DEBUG": "dumpibs"}) for threaded in (False, True)]
+        runs = [start(host, rpx, work, name, threaded, args, {"RADV_DEBUG": "dumpibs", "CEMU_TEST_NO_EARLY_SUBMITS": "1"}) for threaded in (False, True)]
         direct, threaded = (stream(text_of(*run)) for run in runs)
         draws = sum(1 for line in direct if re.match(r"[0-9a-f]{8} DRAW_", line))
         wrong, address = [], {}

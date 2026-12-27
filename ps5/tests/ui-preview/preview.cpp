@@ -20,6 +20,7 @@
 #include "FakeFolderServices.h"
 #include "FakeGraphicPacks.h"
 #include "FakePhonePad.h"
+#include "FakeMods.h"
 #include "FakeShaderCaches.h"
 #include "FakeInGameServices.h"
 #include "XmlSettingsStore.h"
@@ -321,6 +322,7 @@ namespace
 		std::function<void(ImDrawList*)> custom;
 		ps5::preview::FakeFolderServices folders;
 		ps5::preview::FakeGraphicPacks packs;
+		ps5::preview::FakeMods mods;
 		ps5::preview::FakeShaderCaches shaderCaches;
 		ps5::preview::FakePhonePad phonePad;
 		ps5::preview::FakeControllerSettings controllers;
@@ -418,6 +420,7 @@ namespace
 			env.folders = &folders;
 			env.gameSettings = &gameSettings;
 			env.graphicPacks = &packs;
+			env.mods = &mods;
 			env.shaderCaches = &shaderCaches;
 			env.phonePad = &phonePad;
 			env.controllers = &controllers;
@@ -1332,7 +1335,92 @@ static int Shots(Harness& h)
 	h.Press(kCross);
 	h.Press(kCircle); // the page closes, the settings written once
 	std::printf("community patches: saved %d time(s) on leaving: %s\n", h.packs.saves, h.packs.saves == 1 ? "ok" : "FAILED");
-	// the game's Shader Caches (the fourth item)
+	// the game's Mods (the fourth item)
+	int modFailures = 0;
+	{
+		using Stage = ps5::ui::ModWork::Stage;
+		auto check = [&modFailures](bool ok, const char* what) {
+			std::printf("mods: %s: %s\n", what, ok ? "ok" : "FAILED");
+			if (!ok)
+				++modFailures;
+		};
+		auto& m = h.mods;
+		h.Press(kSquare);
+		h.Press(kDown, 3);
+		h.Shot("game-menu.png");
+		h.Press(kCross);
+		h.Press(kDown);
+		h.Shot("mods.png");
+		h.Press(kCross);
+		check(!m.rows[1].enabled, "Cross turns a mod off");
+		h.Press(kCross);
+		h.Press(ps5::ui::kL1);
+		h.Press(ps5::ui::kL1);
+		check(m.rows[0].name == "HD Textures" && m.rows[1].name == "Orchestral Music", "L1 moves it up, not past the top");
+		h.Press(ps5::ui::kR1);
+		check(m.rows[1].name == "HD Textures", "R1 moves it down");
+		h.Press(kDown, 5);
+		h.Shot("mods-add-row.png");
+		h.Press(kCross); // the places
+		h.Press(kDown);
+		h.Press(kCross); // USB Drive 1: choose, up, keys, mods, wiiu
+		h.Press(kDown, 3);
+		h.Press(kCross);
+		h.Press(kDown, 3);
+		h.Shot("mods-browser.png"); // the folder and the ZIP files, no readme.txt
+		h.Press(kCircle);
+		check(m.added.empty(), "the browser left: nothing is added");
+		h.Press(kCross);
+		h.Press(kDown);
+		h.Press(kCross);
+		h.Press(kDown, 3);
+		h.Press(kCross);
+		h.Press(kDown, 4);
+		h.Press(kCross);
+		check(m.added == "/mnt/usb0/mods/Voices.ZIP", "a ZIP file is taken, whatever the case of its name");
+		m.work.progress = 0.4f;
+		h.Shot("mods-adding.png");
+		h.Press(kCircle);
+		check(m.cancels == 1, "Circle cancels");
+		m.rows.push_back({"New Courses", true});
+		m.work = {Stage::Done, 1.f, "New Courses is added and on."};
+		h.Step(0);
+		h.Step(0);
+		h.Shot("mods-added.png");
+		h.Press(kCross);
+		h.Press(kDown, 5);
+		h.Press(kCross);
+		h.Press(kDown);
+		h.Press(kCross);
+		h.Press(kDown, 3);
+		h.Press(kCross);
+		h.Press(kDown, 2);
+		h.Press(kCross);
+		h.Press(kCross); // Choose This Folder
+		check(m.added == "/mnt/usb0/mods/HD Textures", "a folder is taken");
+		m.work = {Stage::Failed, 0.f, "No mod was found in it. A mod has a folder called content (or aoc) with the files it replaces."};
+		h.Step(0);
+		h.Step(0);
+		h.Shot("mods-failed.png");
+		h.Press(kCross);
+		h.Press(kUp);
+		h.Press(kSquare);
+		h.Shot("mods-delete.png");
+		h.Press(kCircle);
+		check(m.rows.size() == 4, "Delete asks first");
+		h.Press(kSquare);
+		h.Press(kCross);
+		h.Step(0);
+		check(m.rows.size() == 3, "and deletes it");
+		m.rows.clear();
+		h.Press(kCircle);
+		h.Press(kSquare);
+		h.Press(kDown, 3);
+		h.Press(kCross);
+		h.Shot("mods-none.png");
+		h.Press(kCircle);
+	}
+	// the game's Shader Caches (the fifth item)
 	int shaderCacheFailures = 0;
 	{
 		using ps5::ui::CacheDownloadStage;
@@ -1343,7 +1431,7 @@ static int Shots(Harness& h)
 		};
 		auto& c = h.shaderCaches;
 		h.Press(kSquare);
-		h.Press(kDown, 3);
+		h.Press(kDown, 4);
 		h.Press(kCross);
 		h.Shot("shader-caches.png"); // what is cached, Download and Remove
 		h.Press(kCross);
@@ -1984,7 +2072,7 @@ static int Shots(Harness& h)
 	const bool playRight = PlayShots(h);
 	std::printf("controllers: %s\n", controllerFailures == 0 ? "all checks passed" : "FAILED");
 	std::printf("account: %s\n", accountFailures == 0 ? "all checks passed" : "FAILED");
-	return (writesRight && g_badTextures == 0 && settingsFailures == 0 && folderFailures == 0 && controllerFailures == 0 && accountFailures == 0 && gameSettingsFailures == 0 && shaderCacheFailures == 0 && playRight) ? 0 : 2;
+	return (writesRight && g_badTextures == 0 && settingsFailures == 0 && folderFailures == 0 && controllerFailures == 0 && accountFailures == 0 && gameSettingsFailures == 0 && shaderCacheFailures == 0 && modFailures == 0 && playRight) ? 0 : 2;
 }
 
 static int Bench(Harness& h)
