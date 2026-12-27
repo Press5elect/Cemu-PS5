@@ -261,7 +261,7 @@ under it are for information. The page has the rows of Cemu's Account tab and ac
 - Mii: Cemu cannot draw or edit a face, and neither can the launcher. Cross picks a Mii file from any folder,
   USB drive or share (`.ffsd` or `.cfsd`: the Wii U's 96 bytes, its checksum checked) and gives the account
   its face and name. Square, twice, gives back Cemu's own. Whether a game draws the face is not proven;
-- Birthday, Gender, Email, Country;
+- Birthday, Gender, Email, Country (by name, where Cemu lists the codes);
 - Create new account (12 at most, as in Cemu) and Delete the active account, which asks first. Its saves
   stay in the MLC.
 
@@ -269,6 +269,14 @@ A game reads the account when it starts, so a change is there in the next one. T
 as `account.dat.bak` and is put back if a save was cut short. An `account.dat` that cannot be read (damaged, or
 another user's) is never written over: Cemu uses a default account in memory for that start and says so in
 the log. Neither names nor addresses go into the log.
+
+The first start asks for the account too, after the data folder's question and before the community patches: Create
+Your Account, with the Mii name, the Mii, the birthday, the gender and the country. It sets up the account Cemu makes by
+itself, so no second one is there, and each row is saved as on the page above. The last row ends it (Skip while nothing is
+set, Done after that), and it never comes again. It also comes once in an installation from before, when its only account is
+still as Cemu made it. It does not come while the data folder's drive is not there.
+
+![The first start's account](frontend/start-account.png)
 
 ![Account settings](frontend/account.png)
 

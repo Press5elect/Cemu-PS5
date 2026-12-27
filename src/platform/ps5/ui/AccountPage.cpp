@@ -6,7 +6,7 @@
 // use, its Mii name (the profile name), Mii, birthday, gender, email and country, and making and deleting
 // accounts, in Cemu's words (GeneralSettings2.cpp, wxCreateAccountDialog.cpp). Cemu cannot edit a Mii; here a
 // Mii file (.ffsd or .cfsd, the 96 bytes the Wii U and the 3DS store) can be given to the account. Every
-// change is saved at once, as in Cemu.
+// change is saved at once, as in Cemu. The first start opens it too, with the rows a player begins with.
 #include "ui/Folders.h"
 
 #include "ui/Icons.h"
@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <numeric>
 
 namespace ps5::ui
 {
@@ -33,6 +34,7 @@ namespace ps5::ui
 			kRowCountry,
 			kRowCreate,
 			kRowDelete,
+			kRowDone, // the first start's page only
 			kRowCount
 		};
 
@@ -42,6 +44,49 @@ namespace ps5::ui
 			std::snprintf(id, sizeof(id), " (%08x)", a.persistentId);
 			return a.miiName + id;
 		}
+
+		// Cemu has the countries' codes only (ncrypto.cpp's table)
+		constexpr struct
+		{
+			const char* code;
+			const char* name;
+		} kCountryNames[] = {
+			{"AD", "Andorra"}, {"AE", "United Arab Emirates"}, {"AG", "Antigua and Barbuda"}, {"AI", "Anguilla"}, {"AL", "Albania"},
+			{"AN", "Netherlands Antilles"}, {"AO", "Angola"}, {"AR", "Argentina"}, {"AT", "Austria"}, {"AU", "Australia"}, {"AW", "Aruba"},
+			{"AZ", "Azerbaijan"}, {"BA", "Bosnia and Herzegovina"}, {"BB", "Barbados"}, {"BE", "Belgium"}, {"BG", "Bulgaria"}, {"BH", "Bahrain"},
+			{"BM", "Bermuda"}, {"BO", "Bolivia"}, {"BR", "Brazil"}, {"BS", "Bahamas"}, {"BW", "Botswana"}, {"BZ", "Belize"}, {"CA", "Canada"},
+			{"CH", "Switzerland"}, {"CL", "Chile"}, {"CN", "China"}, {"CO", "Colombia"}, {"CR", "Costa Rica"}, {"CY", "Cyprus"},
+			{"CZ", "Czech Republic"}, {"DE", "Germany"}, {"DJ", "Djibouti"}, {"DK", "Denmark"}, {"DM", "Dominica"}, {"DO", "Dominican Republic"},
+			{"EC", "Ecuador"}, {"EE", "Estonia"}, {"EG", "Egypt"}, {"ER", "Eritrea"}, {"ES", "Spain"}, {"FI", "Finland"}, {"FR", "France"},
+			{"GB", "United Kingdom"}, {"GD", "Grenada"}, {"GF", "French Guiana"}, {"GG", "Guernsey"}, {"GH", "Ghana"}, {"GI", "Gibraltar"},
+			{"GP", "Guadeloupe"}, {"GR", "Greece"}, {"GT", "Guatemala"}, {"GY", "Guyana"}, {"HK", "Hong Kong"}, {"HN", "Honduras"},
+			{"HR", "Croatia"}, {"HT", "Haiti"}, {"HU", "Hungary"}, {"ID", "Indonesia"}, {"IE", "Ireland"}, {"IM", "Isle of Man"}, {"IN", "India"},
+			{"IS", "Iceland"}, {"IT", "Italy"}, {"JE", "Jersey"}, {"JM", "Jamaica"}, {"JO", "Jordan"}, {"JP", "Japan"},
+			{"KN", "Saint Kitts and Nevis"}, {"KR", "South Korea"}, {"KW", "Kuwait"}, {"KY", "Cayman Islands"}, {"LC", "Saint Lucia"},
+			{"LI", "Liechtenstein"}, {"LS", "Lesotho"}, {"LT", "Lithuania"}, {"LU", "Luxembourg"}, {"LV", "Latvia"}, {"MC", "Monaco"},
+			{"ME", "Montenegro"}, {"MK", "North Macedonia"}, {"ML", "Mali"}, {"MO", "Macau"}, {"MQ", "Martinique"}, {"MR", "Mauritania"},
+			{"MS", "Montserrat"}, {"MT", "Malta"}, {"MX", "Mexico"}, {"MY", "Malaysia"}, {"MZ", "Mozambique"}, {"NA", "Namibia"}, {"NE", "Niger"},
+			{"NG", "Nigeria"}, {"NI", "Nicaragua"}, {"NL", "Netherlands"}, {"NO", "Norway"}, {"NZ", "New Zealand"}, {"OM", "Oman"},
+			{"PA", "Panama"}, {"PE", "Peru"}, {"PH", "Philippines"}, {"PL", "Poland"}, {"PT", "Portugal"}, {"PY", "Paraguay"}, {"QA", "Qatar"},
+			{"RO", "Romania"}, {"RS", "Serbia"}, {"RU", "Russia"}, {"SA", "Saudi Arabia"}, {"SD", "Sudan"}, {"SE", "Sweden"}, {"SG", "Singapore"},
+			{"SI", "Slovenia"}, {"SK", "Slovakia"}, {"SM", "San Marino"}, {"SO", "Somalia"}, {"SR", "Suriname"}, {"SV", "El Salvador"},
+			{"SY", "Syria"}, {"SZ", "Eswatini"}, {"TC", "Turks and Caicos Islands"}, {"TD", "Chad"}, {"TH", "Thailand"}, {"TR", "Turkey"},
+			{"TT", "Trinidad and Tobago"}, {"TW", "Taiwan"}, {"US", "United States"}, {"UY", "Uruguay"}, {"VA", "Vatican City"},
+			{"VC", "Saint Vincent and the Grenadines"}, {"VE", "Venezuela"}, {"VG", "Virgin Islands (UK)"}, {"VI", "Virgin Islands (US)"},
+			{"ZA", "South Africa"}, {"ZM", "Zambia"}, {"ZW", "Zimbabwe"},
+		};
+		std::string CountryName(const std::string& code)
+		{
+			if (code == "NN")
+				return "Not set";
+			for (const auto& country : kCountryNames)
+				if (code == country.code)
+					return country.name;
+			return code;
+		}
+
+		// As Cemu makes it: nobody has given it anything
+		bool Untouched(const AccountRow& a) { return a.miiName == "default" && a.birthday.empty() && !a.ownMii && a.gender == 0 && a.country == 0; }
 	}
 
 	const AccountRow* FoldersUI::ActiveAccount() const
@@ -52,7 +97,25 @@ namespace ps5::ui
 		return nullptr;
 	}
 
-	int FoldersUI::AccountRows() const { return kRowCount; }
+	std::vector<int> FoldersUI::AccountRowIds() const
+	{
+		if (m_accountAsked)
+			return {kRowName, kRowMii, kRowBirthday, kRowGender, kRowCountry, kRowDone};
+		std::vector<int> rows(kRowDone);
+		std::iota(rows.begin(), rows.end(), 0);
+		return rows;
+	}
+
+	int FoldersUI::AccountRows() const { return static_cast<int>(AccountRowIds().size()); }
+
+	bool FoldersUI::OpenAccountQuestion()
+	{
+		if (!m_services || !m_services->DataFolder().missing.empty() || !m_services->AccountQuestion())
+			return false;
+		Open(Page::Account);
+		m_accountAsked = true;
+		return true;
+	}
 
 	void FoldersUI::ReloadAccounts()
 	{
@@ -148,18 +211,25 @@ namespace ps5::ui
 			return;
 		}
 		if (in.Repeat(kDown))
-			view.focus = std::min(view.focus + 1, kRowCount - 1);
+			view.focus = std::min(view.focus + 1, AccountRows() - 1);
 		if (in.Repeat(kUp))
 			view.focus = std::max(view.focus - 1, 0);
-		if (in.Pressed(kCircle))
+		if (in.Pressed(kCircle) && !m_accountAsked)
 		{
 			m_stack.pop_back();
+			return;
+		}
+		const int row = AccountRowIds()[static_cast<size_t>(view.focus)];
+		if (row == kRowDone && in.Pressed(kCross))
+		{
+			m_services->AccountAnswered();
+			Close();
 			return;
 		}
 		const AccountRow* active = ActiveAccount();
 		if (!active)
 			return;
-		if (view.focus == kRowMii && in.Pressed(kSquare) && active->ownMii)
+		if (row == kRowMii && in.Pressed(kSquare) && active->ownMii)
 		{
 			if (!SquareAgain("mii", "Press Square again to go back to Cemu's own Mii.")) // a Mii from a Wii U may be nowhere else
 				return;
@@ -167,7 +237,7 @@ namespace ps5::ui
 			AccountChanged(m_services->DefaultMii(active->persistentId, error), error, "The Mii is Cemu's own again.");
 			return;
 		}
-		if (view.focus == kRowGender && (in.Pressed(kCross) || in.Pressed(kLeft) || in.Pressed(kRight)))
+		if (row == kRowGender && (in.Pressed(kCross) || in.Pressed(kLeft) || in.Pressed(kRight)))
 		{
 			AccountRow account = *active;
 			account.gender = account.gender ? 0 : 1;
@@ -178,7 +248,7 @@ namespace ps5::ui
 		if (!in.Pressed(kCross))
 			return;
 		m_accountError.clear();
-		switch (view.focus)
+		switch (row)
 		{
 		case kRowActive:
 		{
@@ -195,7 +265,7 @@ namespace ps5::ui
 			break;
 		}
 		case kRowName:
-			m_accountText = active->miiName;
+			m_accountText = m_accountAsked && active->miiName == "default" ? "" : active->miiName;
 			PushKeyboard("Mii name", m_accountText, false, EditCommit::MiiName, kMiiNameMax);
 			break;
 		case kRowMii:
@@ -213,11 +283,14 @@ namespace ps5::ui
 		case kRowCountry:
 		{
 			m_countries = m_services->Countries();
+			std::ranges::sort(m_countries, [](const CountryRow& a, const CountryRow& b) { // "Not set", then by name
+				return (a.code == "NN") != (b.code == "NN") ? a.code == "NN" : CountryName(a.code) < CountryName(b.code);
+			});
 			std::vector<std::string> rows;
 			int focus = 0;
 			for (size_t i = 0; i < m_countries.size(); ++i)
 			{
-				rows.push_back(m_countries[i].code);
+				rows.push_back(CountryName(m_countries[i].code));
 				if (m_countries[i].index == active->country)
 					focus = static_cast<int>(i);
 			}
@@ -260,7 +333,7 @@ namespace ps5::ui
 		}
 
 		// Cemu's box
-		widget::PageTitle(ctx, Icon::Person, "Account settings");
+		widget::PageTitle(ctx, Icon::Person, m_accountAsked ? "Create Your Account" : "Account settings");
 		if (!active)
 			return;
 		const bool reading = m_job >= 0 && m_jobKind == FolderJobKind::ReadMii;
@@ -270,33 +343,44 @@ namespace ps5::ui
 			const char* label;
 			std::string value;
 			const char* help;
-		} rows[kRowCount] = {
+		} all[kRowCount] = {
 			{"Active account", Name(*active), "Selects the account games use. Each account has its own saves; the number is their folder's name."},
-			{"Mii name", active->miiName, "The mii name is the profile name. Games show it. At most 10 characters."},
+			{"Mii name", m_accountAsked && active->miiName == "default" ? "Not set" : active->miiName, "The mii name is the profile name. Games show it. At most 10 characters."},
 			{"Mii", reading ? "Reading the file\xE2\x80\xA6" : active->ownMii ? "From a file" : "Cemu's own",
 			 active->ownMii ? "Cross chooses a Mii file (.ffsd, .cfsd); its name becomes the Mii name. Square goes back to Cemu's own Mii."
 							: "Cross chooses a Mii file (.ffsd, .cfsd); its name becomes the Mii name."},
 			{"Birthday", set(active->birthday), "Year, month and day."},
 			{"Gender", active->gender ? "Male" : "Female", ""},
 			{"Email", set(active->email), ""},
-			{"Country", active->countryCode, ""},
+			{"Country", CountryName(active->countryCode), ""},
 			{"Create new account", std::to_string(m_accounts.size()) + " of 12", "Makes an account with its own saves, and selects it."},
 			{"Delete the active account", "", "Deletes the account after a question. Its saves stay in the MLC."},
+			{Untouched(*active) ? "Skip" : "Done", "", ""},
 		};
-		for (int i = 0; i < kRowCount; ++i)
+		float firstRow = kFirstRow;
+		if (m_accountAsked)
 		{
-			const float y = kFirstRow + static_cast<float>(i) * kRowH;
+			firstRow = 300.f;
+			kit::TextWrapped(dl, regular, size, theme.P(kX, 200.f), theme.S(kW), p.textSecondary,
+							 "Games show your name and use your Mii. It is all optional, and you can change it later in Settings.");
+		}
+		const std::vector<int> ids = AccountRowIds();
+		for (size_t at = 0; at < ids.size(); ++at)
+		{
+			const int i = ids[at];
+			const auto& row = all[i];
+			const float y = firstRow + static_cast<float>(at) * kRowH;
 			const Rect r = ctx.R(kX, y, kX + kW, y + kRowH - 10.f);
-			const bool focus = i == view.focus;
+			const bool focus = static_cast<int>(at) == view.focus;
 			widget::Row(ctx, r, focus);
 			const float ty = r.Centre().y - size * 0.6f;
 			const bool enabled = i != kRowDelete || m_accounts.size() > 1;
-			kit::Text(dl, bold, size, ImVec2(r.x0 + theme.S(28.f), ty), enabled ? p.text : p.disabled, rows[i].label);
-			const float w = std::min(kit::TextSize(regular, size, rows[i].value.c_str()).x, r.W() * 0.6f);
+			kit::Text(dl, bold, size, ImVec2(r.x0 + theme.S(28.f), ty), enabled ? p.text : p.disabled, row.label);
+			const float w = std::min(kit::TextSize(regular, size, row.value.c_str()).x, r.W() * 0.6f);
 			kit::TextEllipsis(dl, regular, size, ImVec2(r.x1 - theme.S(28.f) - w, ty), r.W() * 0.6f, i < kRowCreate ? p.accentText : p.textSecondary,
-							  rows[i].value.c_str());
+							  row.value.c_str());
 		}
-		const char* line = m_accountError.empty() ? rows[std::clamp(view.focus, 0, kRowCount - 1)].help : m_accountError.c_str();
+		const char* line = m_accountError.empty() ? all[ids[static_cast<size_t>(std::clamp(view.focus, 0, static_cast<int>(ids.size()) - 1))]].help : m_accountError.c_str();
 		kit::Text(dl, small, smallSize, theme.P(kX, kBottomY - 30.f), m_accountError.empty() ? p.textSecondary : p.bad, line);
 	}
 
@@ -317,10 +401,12 @@ namespace ps5::ui
 			return;
 		}
 		hint(Glyph::DPad, "Navigate");
-		hint(Glyph::Cross, "Change");
+		const int row = m_stack.empty() ? kRowActive : AccountRowIds()[static_cast<size_t>(m_stack.back().focus)];
+		hint(Glyph::Cross, row == kRowDone ? "Choose" : "Change");
 		const AccountRow* active = ActiveAccount();
-		if (!m_stack.empty() && m_stack.back().focus == kRowMii && active && active->ownMii)
+		if (row == kRowMii && active && active->ownMii)
 			hint(Glyph::Square, "Restore");
-		hint(Glyph::Circle, "Back");
+		if (!m_accountAsked)
+			hint(Glyph::Circle, "Back");
 	}
 }

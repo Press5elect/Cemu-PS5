@@ -18,6 +18,13 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-27 — The first start asks who plays
+
+- **Create Your Account** comes after the data folder's question and before the community patches: Mii name, Mii, birthday, gender, country, then Skip or Done. It edits the account Cemu makes by itself, through the same code as Settings › General › Active account.
+- It comes once: `Launcher/AccountAsked` in `settings.xml` keeps the answer. It also comes in an older installation whose only account is still as Cemu made it, and not while the data folder's drive is not there.
+- The countries are listed by name, sorted; Cemu knows only their codes.
+- Tests: the UI preview (first start, missing drive, later start) and `--input-test` with the real accounts and `settings.xml` (84 checks). Not run on the console yet.
+
 ## 2026-12-27 — Recompiler: translates 2.3 times as fast, and its code is smaller and returns faster
 
 - **Why:** the console's log of e312d1d2 has 71,003 functions of a large game reached in its first 30 s, with up to 19,785 of them waiting for the recompiler. In the busy places later the third Wii U core is at 92 to 96% in translated code, spread over

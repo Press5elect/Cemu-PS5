@@ -1302,6 +1302,7 @@ namespace
 		// the accounts
 		auto list = Accounts();
 		check(list.size() == 1 && list[0].active && list[0].miiName == "default" && !list[0].ownMii && list[0].birthday.empty(), "Cemu's default account");
+		check(AccountQuestion(), "the first start asks for it");
 		auto nameInMii = [] {
 			const auto& mii = Account::GetCurrentAccount().GetMiiData();
 			std::string name;
@@ -1319,6 +1320,7 @@ namespace
 		list = Accounts();
 		check(list[0].miiName == "Player One" && list[0].birthday == "2001-05-12" && list[0].gender == 1 && list[0].email == "someone@example.org" && list[0].country == 49,
 			  "every setting is read back from account.dat");
+		check(!AccountQuestion(), "an account someone has set up is not asked for");
 		check(nameInMii() == "Player One" && !list[0].ownMii, "the name is in the Mii data too, where games read it");
 		const auto renamed = Account::GetCurrentAccount().GetMiiData();
 		edited.birthday = "2001/2/30";
@@ -1368,6 +1370,16 @@ namespace
 		edited.persistentId = firstId + 1;
 		check(!SaveAccount(edited, error), "an account.dat that cannot be read is not written over");
 		check(CreateAccount("Third", error) && Accounts()[0].persistentId != firstId + 1 && FileStream::LoadIntoMemory(file)->size() == 14, "nor by a new account");
+		// one as Cemu makes it again: asked until it was answered, which settings.xml keeps
+		for (const auto& account : Accounts())
+			fs::remove_all(Account::GetFileName(account.persistentId).parent_path(), ec);
+		fs::remove_all(file.parent_path(), ec);
+		Account::RefreshAccounts();
+		check(AccountQuestion(), "a default account again: asked");
+		AccountAnswered();
+		check(!AccountQuestion(), "answered: not asked again");
+		GetConfigHandle().Load();
+		check(!AccountQuestion(), "nor after the settings are read again");
 	}
 
 	int InputTest()

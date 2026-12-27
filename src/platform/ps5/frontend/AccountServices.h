@@ -22,6 +22,9 @@ namespace ps5::frontend
 	std::vector<ps5::ui::CountryRow> Countries();
 	bool ChooseAccount(uint32_t persistentId, std::string& error);
 	bool CreateAccount(const std::string& miiName, std::string& error);
+	// The first start's question (ui/AccountPage.cpp): asked while the only account is as Cemu made it, until answered once
+	bool AccountQuestion();
+	void AccountAnswered();
 	bool DeleteAccount(uint32_t persistentId, std::string& error);
 	bool SaveAccount(const ps5::ui::AccountRow& account, std::string& error);
 	bool SetMii(uint32_t persistentId, std::span<const uint8_t> mii, std::string& error);

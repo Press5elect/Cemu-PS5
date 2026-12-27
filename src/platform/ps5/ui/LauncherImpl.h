@@ -163,6 +163,7 @@ namespace ps5::ui
 		float toastTime = 0.f;
 		bool startNoticeShown = false;
 		bool dataAsked = false; // the start's question about the data folder, looked at once
+		bool accountAsked = false; // and for the account after it
 		bool messageShown = false;
 		uint64_t pendingFocus = 0;	// env.focusTitleId until the library has it
 		bool starting = false;		// Play taken: the "Starting" screen

@@ -69,6 +69,8 @@ namespace ps5::frontend
 		std::vector<ps5::ui::CountryRow> Countries() override;
 		bool ChooseAccount(uint32_t persistentId, std::string& error) override;
 		bool CreateAccount(const std::string& miiName, std::string& error) override;
+		bool AccountQuestion() override;
+		void AccountAnswered() override;
 		bool DeleteAccount(uint32_t persistentId, std::string& error) override;
 		bool SaveAccount(const ps5::ui::AccountRow& account, std::string& error) override;
 		bool DefaultMii(uint32_t persistentId, std::string& error) override;

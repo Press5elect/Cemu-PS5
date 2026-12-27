@@ -632,13 +632,14 @@ static bool PlayShots(const Harness& base)
 		h.Close();
 	}
 	{
-		// The first start: where the data goes, then the community graphic packs' check.
+		// The first start: where the data goes, who plays, then the community graphic packs' check.
 		Harness h;
 		fresh(h);
 		h.skipSplash = true;
 		h.atStart = true;
 		h.folders.data = {"/data/cemu", "412 GB free", false, ""};
 		h.folders.dataHave = 0; // a new installation
+		h.folders.askAccount = true;
 		h.packs.automaticNotices = {"Downloading the community patches..."};
 		if (!h.Init(false))
 			return false;
@@ -653,6 +654,29 @@ static bool PlayShots(const Harness& base)
 		check(h.folders.data.chosen && h.folders.dataUses == 1 && h.folders.dataMoves == 0, "the first start's question is not left with Circle, and Cross answers it");
 		h.Shot("start-data-folder-done.png");
 		h.Press(kCross); // OK
+		h.Settle();
+		h.Shot("start-account.png");
+		check(h.packs.automaticCalls == 0 && h.folders.accountAnswers == 0, "the account comes next, and the community patches wait for it");
+		h.Press(kCircle);
+		h.Press(kCross); // Mii name: "default" is not there to delete
+		h.Press(kTriangle);
+		h.Press(kDown);
+		h.Press(kCross); // Q
+		h.Press(ps5::ui::kR1);
+		check(h.folders.accounts.size() == 1 && h.folders.accounts[0].miiName == "Q", "Circle does not leave it; the name goes to the account that is there");
+		h.Press(kDown, 3); // Gender
+		h.Press(kCross);
+		h.Press(kDown); // Country, by name: Not set, Japan, Poland
+		h.Press(kCross);
+		h.Press(kDown, 2);
+		h.Shot("start-account-country.png");
+		h.Press(kCross);
+		check(h.folders.accounts[0].gender == 1 && h.folders.accounts[0].countryCode == "PL", "the gender and the country are the ones chosen");
+		h.Press(kDown);
+		h.Settle();
+		h.Shot("start-account-done.png");
+		h.Press(kCross); // Done
+		check(h.folders.accountAnswers == 1, "Done answers it once");
 		for (int i = 0; i < 20; ++i)
 			h.Step(0);
 		h.Step(0, true, "start-graphic-packs.png");
@@ -666,6 +690,7 @@ static bool PlayShots(const Harness& base)
 		h.skipSplash = true;
 		h.atStart = true;
 		h.folders.data = {"/data/cemu", "412 GB free", true, "/mnt/usb0/Cemu"};
+		h.folders.askAccount = true;
 		if (!h.Init(false))
 			return false;
 		h.library->WaitForScan();
@@ -676,6 +701,7 @@ static bool PlayShots(const Harness& base)
 		h.Press(kDown);
 		h.Press(kCross); // Continue Without It
 		h.Settle();
+		check(h.folders.accountAnswers == 0 && h.packs.automaticCalls > 0, "no account is asked for while the data is not there");
 		check(h.folders.dataForNow == 1 && h.folders.data.missing == "/mnt/usb0/Cemu" && h.packs.automaticCalls > 0, "Continue Without It goes on, the choice kept");
 		h.Close();
 	}
@@ -1629,7 +1655,7 @@ static int Shots(Harness& h)
 	accountCheck(account().gender == 1, "Gender: Male");
 	h.Press(kDown, 2); // Country
 	h.Press(kCross);
-	h.Press(kDown, 3);
+	h.Press(kDown, 2); // by name: Not set, Japan, Poland, United Kingdom, United States
 	h.Shot("account-country.png");
 	h.Press(kCross);
 	accountCheck(account().countryCode == "PL", "Country picked from Cemu's list");

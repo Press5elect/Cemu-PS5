@@ -81,6 +81,7 @@ namespace
 		std::vector<std::string> packFolders;
 		std::string quickMenu;
 		ps5::frontend::PhonePadConfig phonePad;
+		bool accountAsked = false;
 
 		void Load(XMLConfigParser& parser)
 		{
@@ -114,6 +115,7 @@ namespace
 			quickMenu = launcher.get("QuickMenu", "");
 			phonePad.on = launcher.get<sint32>("PhoneGamePad", 0) == 1;
 			phonePad.key = launcher.get("PhoneGamePadKey", "");
+			accountAsked = launcher.get<sint32>("AccountAsked", 0) == 1;
 		}
 
 		void Save(XMLConfigParser& parser)
@@ -148,6 +150,7 @@ namespace
 					section.set("QuickMenu", quickMenu.c_str());
 					section.set<sint32>("PhoneGamePad", phonePad.on ? 1 : 0);
 					section.set("PhoneGamePadKey", phonePad.key.c_str());
+					section.set<sint32>("AccountAsked", accountAsked ? 1 : 0);
 				}
 			}
 		}
@@ -262,6 +265,23 @@ namespace ps5::frontend
 			if (s_config.Data().quickMenu == line)
 				return true;
 			s_config.Data().quickMenu = line;
+		}
+		return s_config.Save();
+	}
+
+	bool AccountAsked()
+	{
+		auto lock = s_config.Lock();
+		return s_config.Data().accountAsked;
+	}
+
+	bool SetAccountAsked()
+	{
+		{
+			auto lock = s_config.Lock();
+			if (s_config.Data().accountAsked)
+				return true;
+			s_config.Data().accountAsked = true;
 		}
 		return s_config.Save();
 	}

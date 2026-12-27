@@ -41,6 +41,10 @@ namespace ps5::frontend
 	std::string QuickMenuLayout();
 	bool SetQuickMenuLayout(const std::string& line);
 
+	// The first start's account page (ui/AccountPage.cpp) was answered; Set saves settings.xml.
+	bool AccountAsked();
+	bool SetAccountAsked();
+
 	// Phone GamePad (ui/PhonePad.h): on or off, and the key its QR code carries. Set saves settings.xml when one changed.
 	struct PhonePadConfig
 	{

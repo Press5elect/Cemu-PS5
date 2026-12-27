@@ -41,6 +41,7 @@ namespace ps5::ui
 			return;
 		m_stack.clear();
 		m_dataAsked = false;
+		m_accountAsked = false;
 		m_messageTime = 0.f; // what the page before said
 		m_confirmRestore.clear();
 		ReloadFor(page);

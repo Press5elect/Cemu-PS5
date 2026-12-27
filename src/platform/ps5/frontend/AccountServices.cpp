@@ -7,6 +7,7 @@
 
 #include "diag/bootlog.h"
 #include "frontend/CemuLibrary.h" // AccountsLock, AccountsChanged
+#include "frontend/LauncherConfig.h"
 
 #include "Cafe/Account/Account.h"
 #include "Cemu/ncrypto/ncrypto.h"
@@ -150,6 +151,20 @@ namespace ps5::frontend
 				rows.push_back({i, code});
 		}
 		return rows;
+	}
+
+	bool AccountQuestion()
+	{
+		if (AccountAsked())
+			return false;
+		const std::vector<AccountRow> rows = Accounts();
+		return rows.size() == 1 && rows[0].miiName == "default" && rows[0].birthday.empty() && !rows[0].ownMii && Writable(rows[0].persistentId);
+	}
+
+	void AccountAnswered()
+	{
+		SetAccountAsked();
+		ps5::bootlog::Line("account: the first start's page was answered");
 	}
 
 	bool ChooseAccount(uint32_t persistentId, std::string& error)

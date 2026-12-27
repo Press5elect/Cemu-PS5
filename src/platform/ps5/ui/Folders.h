@@ -230,6 +230,9 @@ namespace ps5::ui
 		virtual bool DeleteAccount(uint32_t persistentId, std::string& error) = 0;
 		virtual bool SaveAccount(const AccountRow& account, std::string& error) = 0;
 		virtual bool DefaultMii(uint32_t persistentId, std::string& error) = 0;
+		// Whether the start asks for an account: the only one is still as Cemu made it, and it was not asked before.
+		virtual bool AccountQuestion() = 0;
+		virtual void AccountAnswered() = 0;
 
 		// Background jobs. StartJob returns a token (>=0) or -1; PollJob gives the result once, when done.
 		//   TestShare / ListShares: the share is job.share.
@@ -280,6 +283,9 @@ namespace ps5::ui
 		// The data folder's page as the start asks it: the first start's question, or the folder that is not there.
 		// False when there is nothing to ask.
 		bool OpenDataQuestion();
+		// The account's page as the first start asks it: the name, the Mii, the birthday, the gender and the country.
+		// False when there is nothing to ask.
+		bool OpenAccountQuestion();
 		void Close();
 		// Returns false when it has closed itself (the launcher returns to the Settings screen).
 		bool Input(const NavFrame& in, float dt);
@@ -390,6 +396,8 @@ namespace ps5::ui
 		std::string m_accountText;	// the text being typed for it
 		std::string m_accountError; // why the last change was not made
 		uint32_t m_deleteAccount = 0; // the account the question asks about
+		bool m_accountAsked = false;  // opened by the start: fewer rows, and the last one ends it
+		std::vector<int> AccountRowIds() const; // the page's rows, from top to bottom
 		const AccountRow* ActiveAccount() const;
 		int AccountRows() const;
 		void ReloadAccounts();

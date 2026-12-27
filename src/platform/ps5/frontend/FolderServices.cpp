@@ -478,6 +478,8 @@ namespace ps5::frontend
 	std::vector<ps5::ui::CountryRow> FolderServices::Countries() { return ps5::frontend::Countries(); }
 	bool FolderServices::ChooseAccount(uint32_t id, std::string& error) { return ps5::frontend::ChooseAccount(id, error); }
 	bool FolderServices::CreateAccount(const std::string& miiName, std::string& error) { return ps5::frontend::CreateAccount(miiName, error); }
+	bool FolderServices::AccountQuestion() { return ps5::frontend::AccountQuestion(); }
+	void FolderServices::AccountAnswered() { ps5::frontend::AccountAnswered(); }
 	bool FolderServices::DeleteAccount(uint32_t id, std::string& error) { return ps5::frontend::DeleteAccount(id, error); }
 	bool FolderServices::SaveAccount(const ps5::ui::AccountRow& account, std::string& error) { return ps5::frontend::SaveAccount(account, error); }
 	bool FolderServices::DefaultMii(uint32_t id, std::string& error) { return ps5::frontend::DefaultMii(id, error); }

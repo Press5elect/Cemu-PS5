@@ -200,7 +200,7 @@ namespace ps5::ui
 			s.ShowToast(s.env.startNotice, 6.f);
 		}
 
-		// The player's start: where the data goes (the first start, or its drive is not there), then the
+		// The player's start: where the data goes (the first start, or its drive is not there), who plays, then the
 		// community graphic packs, while nothing else is open or said.
 		if (s.env.atStart && s.splash <= 0.f && !s.starting && s.overlay == Overlay::None)
 		{
@@ -209,8 +209,13 @@ namespace ps5::ui
 				s.dataAsked = true;
 				s.folders.OpenDataQuestion();
 			}
+			else if (!s.accountAsked && !s.folders.Active())
+			{
+				s.accountAsked = true;
+				s.folders.OpenAccountQuestion();
+			}
 			std::string notice;
-			if (s.env.graphicPacks && !s.folders.Active() && !s.packs.Active() && !s.gameSettings.Active() && !s.shaderCaches.Active() && !s.phonePad.Active() && s.toastTime <= 0.f && s.env.graphicPacks->AutomaticUpdate(notice))
+			if (s.accountAsked && s.env.graphicPacks && !s.folders.Active() && !s.packs.Active() && !s.gameSettings.Active() && !s.shaderCaches.Active() && !s.phonePad.Active() && s.toastTime <= 0.f && s.env.graphicPacks->AutomaticUpdate(notice))
 				s.ShowToast(notice.c_str(), 4.f);
 		}
 

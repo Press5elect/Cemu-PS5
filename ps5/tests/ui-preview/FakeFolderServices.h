@@ -227,6 +227,10 @@ namespace ps5::preview
 			++accountChanges;
 			return true;
 		}
+		bool askAccount = false; // a first start
+		int accountAnswers = 0;
+		bool AccountQuestion() override { return askAccount && accountAnswers == 0; }
+		void AccountAnswered() override { ++accountAnswers; }
 		bool DefaultMii(uint32_t id, std::string&) override
 		{
 			AccountOf(id)->ownMii = false;
