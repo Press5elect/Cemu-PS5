@@ -2,9 +2,6 @@
 
 <img width="1280" height="640" alt="cemu-ps5-banner-A-1280x640" src="https://github.com/user-attachments/assets/cb677ac5-698a-4329-9b5d-a405b05889c1" />
 
-
-**The Wii U, on your PS5.**
-
 Cemu PS5 is an unofficial port of [Cemu](https://github.com/cemu-project/Cemu), the Wii U emulator, packaged as a native homebrew title (`PPSA99250`) for jailbroken PlayStation 5 consoles. The port is developed by **Press5elect**.
 
 ![Cemu PS5 library interface](ps5/docs/frontend/wiiu-home.png)
