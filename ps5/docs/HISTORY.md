@@ -23,6 +23,8 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 - **What it is.** A small Bluetooth host of my own for one kind of device: a USB adapter is driven over HCI, a Wii Remote is found, paired (SYNC or 1+2) and connected, and
   Cemu's own Wiimote code gets its reports. FRONTEND, "Real Wii Remotes", has the player's side.
 - **Adapters.** Those that work without firmware (CSR8510). One that needs a firmware file is named and not used; I ship no such files.
+- **The console's own chip** is a second way, off until the player turns it on, because the system uses the chip for the DualSense at the same time. TESTING 5.62 has the
+  careful order for the first run.
 - **In Cemu.** Its Wiimote provider sleeps until a report comes, starts its threads with the first Remote, and turns a MotionPlus on when the player's Wii Remote has one (Cemu
   detects it and reads nothing from it). A PC build is as before.
 - **Read, not copied.** NOTICE names the projects I learned from. No code of theirs is in it.

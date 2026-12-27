@@ -1828,6 +1828,17 @@ static int Shots(Harness& h)
 		real.places[0] = {true, true, false, 1};
 		real.places[1] = {false, true, false, -1};
 		h.Shot("controllers-real-connected.png");
+		h.Press(kDown);
+		h.Press(kCross);
+		controllerCheck(!real.consoleRadio, "the console's Bluetooth: a question first");
+		h.Shot("controllers-real-console.png");
+		h.Press(kCircle);
+		controllerCheck(h.launcher.ControllersOpen() && !real.consoleRadio, "Circle leaves it off");
+		h.Press(kCross);
+		h.Press(kCross);
+		controllerCheck(real.consoleRadio, "Cross turns it on");
+		h.Press(kCross);
+		controllerCheck(!real.consoleRadio, "and off again without a question");
 		h.Press(kDown, 2);
 		h.Press(kSquare);
 		controllerCheck(h.controllers.forgets == 0, "Square asks before it forgets one");

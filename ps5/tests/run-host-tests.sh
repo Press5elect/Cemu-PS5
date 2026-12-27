@@ -53,8 +53,8 @@
 #             In-Game Menu's hold (nothing reaches the game after the close until every button is up)
 #   wii remotes  input/bluetooth/RemoteHost, input/WiiRemotes and usb/UsbBus against a made-up Bluetooth controller
 #             with made-up Wii Remotes (FakeBluetooth.h): pairing by SYNC and by 1+2, the way back with any button, four
-#             at once, refused PINs, an adapter pulled out, one that needs firmware or is stuck, garbage; the
-#             console's own chip is not opened
+#             at once, refused PINs, an adapter pulled out, one that needs firmware or is stuck, garbage; and the console's
+#             own chip with a DualSense on it and a system that takes some of the packets: nothing is sent to the DualSense
 #   game settings   ui/GameSettings.cpp: the file of a game's own settings, what follows Settings and
 #             what does not, a damaged file
 #   folders   Settings > Folders without its screen: a system file copied in (put in place whole,

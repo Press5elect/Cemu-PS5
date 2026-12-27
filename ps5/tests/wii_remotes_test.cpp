@@ -297,6 +297,113 @@ namespace
 		}
 	}
 
+	// The console's chip: a DualSense's link is on it, and the system's driver takes a part of everything
+	void Shared()
+	{
+		unsigned connected = 0, bonded = 0, back = 0, runs = 40;
+		for (unsigned seed = 1; seed <= runs; ++seed)
+		{
+			Rig r;
+			r.controller.random.seed(seed);
+			r.controller.takenPercent = seed <= 10 ? 0 : 25;
+			r.Begin(RemoteHost::Kind::Shared);
+			FakeRemote& a = r.controller.Add(0x40);
+			const auto dualSense = [&] {
+				// what the system's own device does meanwhile
+				if (r.now % 10 == 0)
+				{
+					Bytes d{0x32, 0x20, 8, 0, 4, 0, 0x41, 0, 0xA1, 0x31, 1, 2};
+					r.controller.data.push_back(d);
+					r.controller.Event(0x13, {1, 0x32, 0, 1, 0});
+				}
+				if (r.now % 500 == 0)
+				{
+					r.controller.Call(r.controller.dualSense, 0x002508);
+					Bytes key(r.controller.dualSense.begin(), r.controller.dualSense.end());
+					r.controller.Event(0x17, key);
+					r.controller.Event(0x16, key);
+					r.controller.Event(0x06, {0, 0x32, 0});
+					r.controller.Event(0x0E, {1, 0x03, 0x0C, 0});
+				}
+			};
+			const auto run = [&](const std::function<bool()>& done, int ms) {
+				for (const int64_t end = r.now + ms; r.now < end && !done();)
+				{
+					dualSense();
+					r.Step();
+				}
+				return done();
+			};
+			(void)run([&] { return r.host->Now() == RemoteHost::State::Ready; }, 6000);
+			if (r.host->Now() != RemoteHost::State::Ready)
+				continue;
+			bool ok = false;
+			for (int tries = 0; tries < 4 && !ok; ++tries)
+			{
+				a.mode = Mode::Sync;
+				r.host->Search(true, r.now);
+				ok = run([&] { return r.came >= 1; }, 62000);
+				if (!ok) // the player lets go and presses SYNC again
+					r.controller.SwitchOff(a), run([] { return false; }, 1000);
+			}
+			connected += ok;
+			if (seed <= 10)
+				Check(ok, "the console's chip, nothing lost: connected");
+			if (ok)
+			{
+				(void)r.Continuous(0);
+				run([] { return false; }, 100);
+				(void)r.Continuous(0);
+				r.reports = 0;
+				run([] { return false; }, 2000);
+				Check(r.reports > 100 || r.left, "its reports come, some are lost");
+				// its end may not be told
+				a.mode = Mode::Off;
+				r.controller.SwitchOff(a);
+				Check(run([&] { return r.left >= 1; }, 7000), "one that is switched off is noticed, told or not");
+				if (r.saved.empty()) // its key was among the lost
+					continue;
+				++bonded;
+				for (int tries = 0; tries < 6 && r.came < 2; ++tries)
+				{
+					r.controller.PressAny(a, r.now);
+					(void)run([&] { return r.came >= 2; }, 7000);
+					if (r.came < 2)
+						r.controller.SwitchOff(a), run([] { return false; }, 7000);
+				}
+				back += r.came >= 2;
+			}
+			Check(r.host->Counted().foreignCalls > 0 || seed > 10, "calls of others are counted");
+			r.host->Close(r.now);
+			Check(run([&] { return r.host->Now() == RemoteHost::State::Closed; }, 600), "the console's chip: the end is in time");
+			Check(r.controller.commands[0x0C03] == 0 && r.controller.commands[0x0C1A] == 0 && r.controller.rejected == 0, "no reset, no setting, no refusal");
+			r.Clean("the console's chip");
+		}
+		std::printf("the console's chip, a quarter of everything lost: %u of %u connected, %u of %u came back\n", connected, runs, back, bonded);
+		Check(connected >= runs - 2 && bonded >= runs / 2 && back >= bonded * 3 / 4, "lost packets do not stop it"); // a try can lose its call or its handle: the next press
+
+		// the end of our link went to the system, and the number is the DualSense's now
+		Rig r;
+		r.Begin(RemoteHost::Kind::Shared);
+		FakeRemote& a = r.controller.Add(0x41);
+		a.mode = Mode::Sync;
+		r.Run(100);
+		r.host->Search(true, r.now);
+		(void)r.Until([&] { return r.came == 1; }, 9000);
+		(void)r.Continuous(0);
+		r.Run(200);
+		const uint16_t handle = a.handle;
+		a.handle = 0; // gone, and nobody said so
+		Bytes d{static_cast<uint8_t>(handle), 0x20, 8, 0, 4, 0, 0x99, 0, 0xA1, 0x31, 1, 2};
+		r.controller.data.push_back(d);
+		const unsigned hangUps = r.controller.commands[0x0406];
+		r.Run(50);
+		Check(r.left == 1, "another device's data on our number: the link is given up");
+		r.host->Close(r.now);
+		r.Run(600);
+		Check(r.controller.commands[0x0406] == hangUps, "without a word to whoever has it now");
+	}
+
 	void Garbage()
 	{
 		for (unsigned seed = 1; seed <= 60; ++seed)
@@ -548,6 +655,73 @@ namespace
 		}
 	}
 
+	void ConsoleChip()
+	{
+		FakeBus bus;
+		FakeController controller;
+		controller.shared = true;
+		controller.Add(0x70);
+		auto chip = bus.Plug("/dev/ugen0.2", 0x0E8D, 0x3603, &controller);
+		std::atomic<bool> other{false};
+		WiiRemotes remotes;
+		WiiRemotes::Options options;
+		options.look = 30;
+		options.consoleWait = 600;
+		options.other = [&]() -> const char* { return other ? "another program" : nullptr; };
+		remotes.Start(&bus, options);
+		std::this_thread::sleep_for(std::chrono::milliseconds(200));
+		{
+			std::scoped_lock lock(bus.mutex);
+			Check(chip->opened == 0, "the console's chip is not opened while it is not allowed");
+		}
+		remotes.AllowConsoleRadio(true);
+		Check(Wait([&] { return remotes.Info().state == RadioState::Resting; }, 1000), "allowed, with nothing to do");
+		{
+			std::scoped_lock lock(bus.mutex);
+			Check(chip->opened == 0, "it is still not opened");
+			controller.remotes[0]->mode = Mode::Sync;
+		}
+		other = true;
+		remotes.Search(true);
+		Check(Wait([&] { return remotes.Info().state == RadioState::Busy; }, 1000), "another program has it: left alone");
+		other = false;
+		std::this_thread::sleep_for(std::chrono::milliseconds(100));
+		remotes.Search(true);
+		Check(Wait([&] { return remotes.Info().connected[0]; }, 6000), "a Remote is paired by the console's chip");
+		std::this_thread::sleep_for(std::chrono::milliseconds(200));
+		{
+			std::scoped_lock lock(bus.mutex);
+			Check(chip->reads <= 5, "connected: few reads wait (" + std::to_string(chip->reads) + ")");
+			controller.remotes[0]->mode = Mode::Off;
+			controller.SwitchOff(*controller.remotes[0]);
+		}
+		Check(Wait([&] { return !remotes.Info().connected[0]; }, 1000), "it is switched off");
+		std::this_thread::sleep_for(std::chrono::milliseconds(200));
+		{
+			std::scoped_lock lock(bus.mutex);
+			Check(chip->open == 1 && chip->reads == 1, "waited for: one read (" + std::to_string(chip->reads) + ")");
+			controller.PressAny(*controller.remotes[0], 0);
+		}
+		Check(Wait([&] { return remotes.Info().connected[0]; }, 3000), "and it is back");
+		{
+			std::scoped_lock lock(bus.mutex);
+			controller.SwitchOff(*controller.remotes[0]);
+		}
+		Check(Wait([&] { return remotes.Info().state == RadioState::Resting; }, 3000), "nobody comes: the chip is let go");
+		{
+			std::scoped_lock lock(bus.mutex);
+			Check(chip->open == 0, "its node is closed");
+		}
+		remotes.Await();
+		Check(Wait([&] { return remotes.Info().state == RadioState::Ready; }, 1000), "waited for once more");
+		remotes.AllowConsoleRadio(false);
+		Check(Wait([&] { return remotes.Info().state == RadioState::NoRadio; }, 1500), "not allowed any more");
+		(void)remotes.Stop(1500);
+		std::scoped_lock lock(bus.mutex);
+		Check(chip->open == 0, "closed");
+		for (const auto& v : controller.violations)
+			Check(false, "the console's chip: " + v);
+	}
 }
 
 int main(int argc, char**)
@@ -559,9 +733,11 @@ int main(int argc, char**)
 	Four();
 	Trouble();
 	Pieces();
+	Shared();
 	Garbage();
 	Threads();
 	OddAdapters();
+	ConsoleChip();
 	std::printf("wii remotes: %d checks, %d failed\n", s_checks, s_failed);
 	return s_failed ? 1 : 0;
 }

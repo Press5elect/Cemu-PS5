@@ -139,6 +139,7 @@ namespace ps5::preview
 			real.places[place] = {};
 			++forgets;
 		}
+		void SetConsoleRadio(bool on) override { real.consoleRadio = on; }
 		int Pad(int player, int index) override { return players[player].pads[index]; }
 		void SetPad(int player, int index, int pad) override
 		{

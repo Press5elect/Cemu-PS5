@@ -5,8 +5,8 @@
 // Cemu-PS5 - real Wii Remotes on the console: the settings file, the start and the end of the thread
 // (input/WiiRemotes.h), and what the Controllers page shows. Which player has which is InputSetup.cpp's RemotesTick.
 //
-// wiiRemotes.xml in Cemu's settings folder has the keys of the paired Remotes (each good for one Bluetooth controller). It
-// is written when one of them changes, and not otherwise.
+// wiiRemotes.xml in Cemu's settings folder has the keys of the paired Remotes (each good for one Bluetooth controller)
+// and whether the console's own Bluetooth is used. It is written when one of these changes, and not otherwise.
 #pragma once
 
 #include "ui/Controllers.h"
@@ -19,6 +19,7 @@ namespace ps5::frontend
 	// Waits for the end of the links and of the thread, a second and a half at most.
 	void StopRealRemotes();
 	void RealRemotesView(ps5::ui::RealRemotes& remotes);
+	void AllowConsoleRadio(bool allow); // and saves it
 	// On the way to rest mode the links end and the USB node is closed; back from it they are looked for again.
 	void RealRemotesPower();
 }

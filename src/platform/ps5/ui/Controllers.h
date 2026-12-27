@@ -67,6 +67,7 @@ namespace ps5::ui
 			int player = -1;
 		};
 		Radio radio = Radio::NoAdapter;
+		bool consoleRadio = false;	 // the setting: the console's own Bluetooth
 		bool sandboxed = false;		 // Search USB Drives is off, or the helper did not run: nothing of USB can be opened
 		std::string adapter;		 // "0a12:0001"
 		Result result = Result::None;
@@ -131,6 +132,7 @@ namespace ps5::ui
 		virtual bool Remotes(RealRemotes&) { return false; }
 		virtual void PairRemote(bool) {}
 		virtual void ForgetRemote(int) {}
+		virtual void SetConsoleRadio(bool) {}
 
 		virtual bool FromGameProfile(int player) = 0;
 		// Writes controllerN.xml; false and a sentence when it could not.
@@ -167,6 +169,7 @@ namespace ps5::ui
 		bool Capturing() const { return m_capturing; }
 		bool Profiles() const { return m_profilesOpen; }
 		bool Remotes() const { return m_remotesOpen; }
+		bool Asking() const { return m_askRadio; }
 		bool Typing() const { return m_entry.Active(); }
 		const std::string& Message() const { return m_message; }
 
@@ -202,8 +205,9 @@ namespace ps5::ui
 		uint64_t m_captureId = 0;
 		bool m_mappingFocused = false; // for the hints: Square clears
 		bool m_defaultsFocused = false;
-		// the real Wii Remotes: pairing, the four places
+		// the real Wii Remotes: pairing, the console's own Bluetooth, the four places
 		bool m_remotesOpen = false;
+		bool m_askRadio = false; // the console's Bluetooth is to be turned on: what that can cost, first
 		int m_remoteFocus = 0;
 		// the player's profiles: "Save As...", then each name
 		bool m_profilesOpen = false;

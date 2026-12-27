@@ -16,6 +16,11 @@
 #include <mutex>
 
 #if defined(__PROSPERO__)
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
 extern "C" int sceKernelOpenEventFlag(intptr_t* flag, const char* name);
 extern "C" int sceKernelPollEventFlag(intptr_t flag, uint64_t bits, unsigned int mode, uint64_t* result);
 #endif
@@ -27,8 +32,9 @@ namespace ps5::frontend
 
 	namespace
 	{
-		std::mutex s_fileLock;
+		std::mutex s_fileLock; // the thread saves keys, the main thread the setting
 		std::vector<Bond> s_bonds;
+		bool s_consoleRadio = false;
 		bool s_started = false;
 #if defined(__PROSPERO__)
 		bool s_leftSandbox = false;
@@ -64,6 +70,7 @@ namespace ps5::frontend
 			if (!file.load_file(File().c_str()))
 				return;
 			const auto root = file.child("wiiRemotes");
+			s_consoleRadio = root.attribute("consoleBluetooth").as_bool();
 			for (const auto node : root.children("remote"))
 			{
 				Bond bond;
@@ -79,6 +86,7 @@ namespace ps5::frontend
 		{
 			pugi::xml_document file;
 			auto root = file.append_child("wiiRemotes");
+			root.append_attribute("consoleBluetooth").set_value(s_consoleRadio);
 			for (const Bond& bond : s_bonds)
 			{
 				auto node = root.append_child("remote");
@@ -96,7 +104,27 @@ namespace ps5::frontend
 			if (written)
 				fs::rename(fresh, path, ec);
 			written = written && !ec;
-			ps5::bootlog::Line("wii remotes: %zu paired: %s", s_bonds.size(), written ? "saved" : "could NOT be saved");
+			ps5::bootlog::Line("wii remotes: %zu paired, the console's Bluetooth %s: %s", s_bonds.size(), s_consoleRadio ? "allowed" : "not used",
+							   written ? "saved" : "could NOT be saved");
+		}
+
+		// Other programs that take the console's Bluetooth have a page at this port (WhateverPad and those made from it).
+		const char* OtherProgram()
+		{
+#if defined(__PROSPERO__)
+			const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+			if (fd < 0)
+				return nullptr;
+			struct sockaddr_in to{};
+			to.sin_family = AF_INET;
+			to.sin_port = htons(8095);
+			to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+			const bool there = ::connect(fd, reinterpret_cast<const struct sockaddr*>(&to), sizeof(to)) == 0;
+			::close(fd);
+			return there ? "another program for Bluetooth controllers (port 8095)" : nullptr;
+#else
+			return nullptr;
+#endif
 		}
 	}
 
@@ -113,12 +141,14 @@ namespace ps5::frontend
 			std::scoped_lock lock(s_fileLock);
 			Load();
 			options.bonds = s_bonds;
+			options.consoleRadio = s_consoleRadio;
 		}
 		options.save = [](const std::vector<Bond>& bonds) {
 			std::scoped_lock lock(s_fileLock);
 			s_bonds = bonds;
 			Store();
 		};
+		options.other = OtherProgram;
 		if (!s_leftSandbox)
 			ps5::bootlog::Line("wii remotes: not looked for: the title is in its sandbox, where no USB device can be opened (Settings > Folders > Search USB Drives)");
 		else
@@ -131,6 +161,18 @@ namespace ps5::frontend
 			(void)WiiRemotes::Instance().Stop(1500);
 	}
 
+	void AllowConsoleRadio(bool allow)
+	{
+		{
+			std::scoped_lock lock(s_fileLock);
+			if (s_consoleRadio == allow)
+				return;
+			s_consoleRadio = allow;
+			Store();
+		}
+		WiiRemotes::Instance().AllowConsoleRadio(allow);
+	}
+
 	void RealRemotesView(ps5::ui::RealRemotes& remotes)
 	{
 		using Radio = ps5::ui::RealRemotes::Radio;
@@ -138,6 +180,10 @@ namespace ps5::frontend
 		const auto info = WiiRemotes::Instance().Info();
 		remotes.sandboxed = !s_leftSandbox;
 		remotes.adapter = info.adapter;
+		{
+			std::scoped_lock lock(s_fileLock);
+			remotes.consoleRadio = s_consoleRadio;
+		}
 		switch (info.state)
 		{
 		case RadioState::NoAccess: remotes.radio = Radio::NoAccess; break;

@@ -83,7 +83,7 @@ namespace ps5::ui
 	{
 		if (!m_settings)
 			return;
-		m_remotesOpen = false;
+		m_remotesOpen = m_askRadio = false;
 		m_open = true;
 		m_game = game;
 		m_player = -1;
@@ -98,7 +98,7 @@ namespace ps5::ui
 			LeavePlayer();
 		if (m_open && m_remotesOpen)
 			m_settings->PairRemote(false);
-		m_remotesOpen = false;
+		m_remotesOpen = m_askRadio = false;
 		m_open = false;
 	}
 
@@ -383,12 +383,12 @@ namespace ps5::ui
 
 	namespace
 	{
-		constexpr int kRemoteRows = 5; // Pair, the four places
+		constexpr int kRemoteRows = 6; // Pair, the console's Bluetooth, the four places
 
 		bool CanSearch(const RealRemotes& r)
 		{
 			using Radio = RealRemotes::Radio;
-			return r.radio == Radio::Ready || r.radio == Radio::Starting || r.radio == Radio::Resting;
+			return r.radio == Radio::Ready || r.radio == Radio::Starting || r.radio == Radio::Resting || (r.consoleRadio && (r.radio == Radio::Failed || r.radio == Radio::Busy));
 		}
 
 		bool Searching(const RealRemotes& r) { return r.result == RealRemotes::Result::Searching || r.result == RealRemotes::Result::Connecting; }
@@ -429,6 +429,17 @@ namespace ps5::ui
 	{
 		RealRemotes remotes;
 		(void)m_settings->Remotes(remotes);
+		if (m_askRadio)
+		{
+			if (in.Pressed(kCross))
+			{
+				m_settings->SetConsoleRadio(true);
+				m_askRadio = false;
+			}
+			else if (in.Pressed(kCircle))
+				m_askRadio = false;
+			return;
+		}
 		if (in.Pressed(kCircle))
 		{
 			m_settings->PairRemote(false);
@@ -451,7 +462,17 @@ namespace ps5::ui
 				m_settings->PairRemote(true);
 			return;
 		}
-		const int place = m_remoteFocus - 1;
+		if (m_remoteFocus == 1)
+		{
+			if (!in.Pressed(kCross) && !in.Pressed(kLeft) && !in.Pressed(kRight))
+				return;
+			if (remotes.consoleRadio)
+				m_settings->SetConsoleRadio(false);
+			else
+				m_askRadio = true;
+			return;
+		}
+		const int place = m_remoteFocus - 2;
 		if (!in.Pressed(kSquare) || (!remotes.places[place].paired && !remotes.places[place].connected))
 			return;
 		if (!m_confirm)
@@ -480,9 +501,9 @@ namespace ps5::ui
 		constexpr float kY = 200.f;
 		for (int i = 0; i < kRemoteRows; ++i)
 		{
-			const float y = kY + static_cast<float>(i) * kRowH + (i >= 1 ? 24.f : 0.f);
+			const float y = kY + static_cast<float>(i) * kRowH + (i >= 2 ? 24.f : 0.f);
 			const Rect r = ctx.R(kListX, y, kListX + kListW, y + kRowH - 10.f);
-			widget::Row(ctx, r, i == m_remoteFocus);
+			widget::Row(ctx, r, i == m_remoteFocus && !m_askRadio);
 			std::string label, value;
 			bool accent = false;
 			if (i == 0)
@@ -494,10 +515,16 @@ namespace ps5::ui
 																		  : "Not available";
 				accent = Searching(remotes);
 			}
+			else if (i == 1)
+			{
+				label = "PS5 Bluetooth for Wii Remotes";
+				value = remotes.consoleRadio ? "Enabled" : "Disabled";
+				accent = remotes.consoleRadio;
+			}
 			else
 			{
-				const RealRemotes::Place& place = remotes.places[i - 1];
-				label = "Real Wii Remote " + std::to_string(i);
+				const RealRemotes::Place& place = remotes.places[i - 2];
+				label = "Real Wii Remote " + std::to_string(i - 1);
 				value = place.connected ? (place.player >= 0 ? "Player " + std::to_string(place.player + 1) : std::string("Connected")) + (place.lowBattery ? ", low battery" : "")
 						: place.paired	? "Press a button on it"
 										: "\xE2\x80\x94";
@@ -509,7 +536,9 @@ namespace ps5::ui
 		}
 		const char* help = nullptr;
 		std::string text;
-		if (m_remoteFocus >= 1 && remotes.places[m_remoteFocus - 1].connected && remotes.places[m_remoteFocus - 1].player < 0)
+		if (m_remoteFocus == 1)
+			help = "Uses the console's own Bluetooth when no USB adapter is plugged in. Experimental: it can disconnect the DualSense until the console is restarted.";
+		else if (m_remoteFocus >= 2 && remotes.places[m_remoteFocus - 2].connected && remotes.places[m_remoteFocus - 2].player < 0)
 			help = "No player uses it. Give a player a Wii Remote, or choose it as that player's Controller under Buttons and More.";
 		else
 			help = (text = RadioText(remotes)).c_str();
@@ -517,6 +546,17 @@ namespace ps5::ui
 		kit::TextWrapped(dl, small, smallSize, theme.P(kListX, 868.f), theme.S(kListW), p.textSecondary,
 						 "The Remote points with infrared light: put a sensor bar above or below the TV. One that has its own power (USB or batteries) works; the "
 						 "Wii's bar has to be plugged into a Wii or Wii U that is on. Nunchuck, Classic Controller and Wii MotionPlus are used as they are plugged in.");
+		if (!m_askRadio)
+			return;
+		dl->AddRectFilled(theme.P(-400.f, -400.f), theme.P(2320.f, 1480.f), Rgb(0x000000, 150));
+		const Rect box = ctx.R(430.f, 270.f, 1490.f, 790.f);
+		look::Raised(dl, p, box, theme.S(24.f), theme.Scale());
+		kit::TextCentred(dl, body, size * 1.15f, ImVec2(box.Centre().x, box.y0 + theme.S(60.f)), p.text, "Use the PS5's own Bluetooth?");
+		kit::TextWrapped(dl, regular, size, ImVec2(box.x0 + theme.S(60.f), box.y0 + theme.S(120.f)), box.W() - theme.S(120.f), p.text,
+						 "This is experimental. Cemu then shares the console's Bluetooth with your DualSense.\n\n"
+						 "Keep the DualSense turned on. If it turns off while this is in use, it may not connect again until the console is restarted.\n\n"
+						 "A USB Bluetooth adapter does not have this problem.");
+		kit::TextCentred(dl, body, size, ImVec2(box.Centre().x, box.y1 - theme.S(52.f)), p.accentText, "Cross: Turn On        Circle: Cancel");
 	}
 
 	void ControllersUI::DrawPlayers(Ctx& ctx, Theme& theme)
@@ -891,14 +931,20 @@ namespace ps5::ui
 			hint(Glyph::Circle, "Back");
 			return;
 		}
+		if (m_askRadio)
+		{
+			hint(Glyph::Cross, "Turn On");
+			hint(Glyph::Circle, "Cancel");
+			return;
+		}
 		hint(Glyph::DPad, "Navigate");
 		if (m_remotesOpen)
 		{
-			if (m_remoteFocus < 1)
+			if (m_remoteFocus < 2)
 				{
 				RealRemotes remotes;
 				(void)m_settings->Remotes(remotes);
-				hint(Glyph::Cross, Searching(remotes) ? "Stop" : "Pair");
+				hint(Glyph::Cross, m_remoteFocus == 1 ? "Change" : Searching(remotes) ? "Stop" : "Pair");
 			}
 			else
 				hint(Glyph::Square, "Forget");

@@ -750,6 +750,7 @@ namespace ps5::frontend
 
 	void ControllerSettings::PairRemote(bool on) { ps5::input::WiiRemotes::Instance().Search(on); }
 	void ControllerSettings::ForgetRemote(int place) { ps5::input::WiiRemotes::Instance().Forget(place); }
+	void ControllerSettings::SetConsoleRadio(bool on) { AllowConsoleRadio(on); }
 
 	namespace
 	{

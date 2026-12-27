@@ -618,7 +618,11 @@ MotionPlus are the real ones (its speaker stays silent, as in Cemu), and nothing
   be chosen by hand as a player's Controller, too. What is plugged into it becomes the player's within about a second. When it is switched off, the player's
   DualSense plays after five seconds, and the Remote has its place again when it is back. None of this is written to the player's profile.
 - **What is written.** `wiiRemotes.xml` in Cemu's settings folder: the keys of the paired Remotes, when one is added or forgotten.
-- **The console's own Bluetooth chip** is never opened.
+- **PS5 Bluetooth for Wii Remotes** is off, and while it is off the console's own Bluetooth chip is never opened. It uses that chip when no adapter is plugged in.
+  It is an experiment: the system's driver and Cemu then read from the same chip, and each packet goes to one of the two. Cemu never resets the
+  chip, changes none of its settings, and sends nothing to a device that is not a Wii Remote it called or paired. It can still take a packet that was the DualSense's: if the
+  DualSense turns off meanwhile, it may not connect again until the console is restarted. The page says so before it turns it on. The chip is held only while a
+  Remote is searched, connected, or waited for (two minutes).
 - **When it is not sure** which of two Bluetooth controllers is the console's, Cemu uses neither and says so.
 
 ![Real Wii Remotes: pairing](frontend/controllers-real-pairing.png)
@@ -626,6 +630,8 @@ MotionPlus are the real ones (its speaker stays silent, as in Cemu), and nothing
 ![Real Wii Remotes: one connected, one paired](frontend/controllers-real-connected.png)
 
 ![Real Wii Remotes: an adapter that needs firmware](frontend/controllers-real-firmware.png)
+
+![Real Wii Remotes: the console's own Bluetooth](frontend/controllers-real-console.png)
 
 ![A player with a real Wii Remote](frontend/controllers-real-player.png)
 
