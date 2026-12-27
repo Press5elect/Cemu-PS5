@@ -22,6 +22,7 @@
 #include "FakePhonePad.h"
 #include "FakeMods.h"
 #include "FakeUpdates.h"
+#include "FakeSystemUpdates.h"
 #include "FakeShaderCaches.h"
 #include "FakeInGameServices.h"
 #include "XmlSettingsStore.h"
@@ -325,6 +326,7 @@ namespace
 		ps5::preview::FakeGraphicPacks packs;
 		ps5::preview::FakeMods mods;
 		ps5::preview::FakeUpdates updates;
+		ps5::preview::FakeSystemUpdates system;
 		ps5::preview::FakeShaderCaches shaderCaches;
 		ps5::preview::FakePhonePad phonePad;
 		ps5::preview::FakeControllerSettings controllers;
@@ -346,6 +348,7 @@ namespace
 		int atlasFrame = 0;
 
 		ThemeId theme = ThemeId::White; // the one saved before the launcher starts
+		bool checkUpdates = true; // the setting
 		bool scannedFirst = false; // the library is complete before the launcher starts (a stored title list)
 
 		// The characters of the games' names that one of the interface's fonts does not have
@@ -405,11 +408,12 @@ namespace
 			if (scannedFirst)
 				library->WaitForScan();
 			store = std::make_unique<ps5::preview::XmlSettingsStore>(out + "/settings.xml");
-			if (reducedMotion || theme != UiSettings{}.theme)
+			if (reducedMotion || !checkUpdates || theme != UiSettings{}.theme)
 			{
 				UiSettings s;
 				s.motion = reducedMotion ? Motion::Reduced : Motion::Full;
 				s.theme = theme;
+				s.checkUpdates = checkUpdates;
 				store->Save(s);
 			}
 			else
@@ -424,6 +428,7 @@ namespace
 			env.graphicPacks = &packs;
 			env.mods = &mods;
 			env.updates = &updates;
+			env.systemUpdates = &system;
 			env.shaderCaches = &shaderCaches;
 			env.phonePad = &phonePad;
 		env.requestQuit = [](void*) {};
@@ -748,6 +753,27 @@ static bool PlayShots(const Harness& base)
 			return false;
 		h.Settle();
 		check(h.packs.automaticCalls > 0, "a later start asks nothing");
+		check(h.system.automaticCalls > 0, "and looks for a newer Cemu PS5");
+		h.Close();
+	}
+	{
+		// The first start after an update; "Automatically check for updates" is off.
+		Harness h;
+		fresh(h);
+		h.skipSplash = true;
+		h.atStart = true;
+		h.system.sinceLastStart = ps5::preview::FakeSystemUpdates::Notes("0.0.2");
+		h.checkUpdates = false;
+		if (!h.Init(false))
+			return false;
+		h.Settle();
+		h.Shot("system-updates-new.png");
+		const int calls = h.packs.automaticCalls;
+		h.Settle();
+		check(h.packs.automaticCalls == calls, "What's New is shown first after an update");
+		h.Press(kCross);
+		h.Settle();
+		check(h.packs.automaticCalls > calls && h.system.automaticCalls == 0, "then the start goes on; no check for updates when it is off");
 		h.Close();
 	}
 	{
@@ -1167,9 +1193,13 @@ static int WiiUShots(Harness& h)
 	h.Press(kRight, 2);
 	h.Shot("wiiu-dock.png");
 	h.Press(kCross);
+	h.Shot("system-updates.png");
+	h.Press(kDown);
+	h.Press(kCross);
 	h.Shot("wiiu-patches.png");
 	h.Press(kCircle);
 	h.Press(kCross); // OK
+	h.Press(kCircle);
 	h.Press(kLeft, 2);
 	h.Press(kCross);
 	h.Shot("wiiu-library.png");
@@ -1201,6 +1231,74 @@ static int WiiUShots(Harness& h)
 	h.controllers.ownType = 2;
 	h.Press(kRight); // 24: its own controllers say the Pro Controller
 	h.Shot("wiiu-corner-own-pro.png");
+	// System Updates: every state of the updater, and the dock's button while an update waits.
+	{
+		using State = ps5::titleupdate::State;
+		auto check = [&ok](bool good, const char* what) {
+			std::printf("system updates: %s: %s\n", what, good ? "ok" : "FAILED");
+			ok = ok && good;
+		};
+		auto& u = h.system;
+		h.Press(kCircle);
+		h.Press(kLeft, 7);
+		u.status.state = State::Available;
+		u.status.version = "0.0.2";
+		for (int i = 0; i < 160; ++i) // one round of the jumps
+			h.Step(0, i % 8 == 0, i % 8 == 0 ? ("system-updates-jump-" + std::to_string(100 + i / 8) + ".png").c_str() : "");
+		h.Press(kRight, 2);
+		h.Shot("system-updates-dock.png");
+		const int before = u.checks;
+		h.Press(kCross);
+		h.Shot("system-updates-available.png");
+		check(u.checks == before, "one that is known is not looked for again");
+		h.Press(kCross);
+		h.Shot("system-updates-question.png");
+		h.Press(kCircle);
+		check(u.downloads == 0, "Circle says no");
+		h.Press(kCross);
+		h.Press(kCross);
+		check(u.downloads == 1, "Cross downloads it");
+		u.status.state = State::Downloading;
+		u.status.done = 21000000;
+		u.status.total = 48000000;
+		u.status.speed = 5200000.;
+		h.Step(0);
+		h.Shot("system-updates-downloading.png");
+		h.Press(kCircle);
+		check(u.cancels == 1, "Circle cancels the download");
+		u.status.state = State::Verifying;
+		h.Step(0);
+		h.Shot("system-updates-verifying.png");
+		u.status.state = State::Ready;
+		h.Step(0);
+		h.Step(0, true, "system-updates-installing.png");
+		check(u.installs == 0, "Installing... is shown first");
+		for (int i = 0; i < 5; ++i)
+			h.Step(0);
+		check(u.installs == 1, "then it is installed, once");
+		h.Shot("system-updates-installed.png");
+		h.Press(kCircle);
+		check(u.status.state == State::Installed && u.checks == before, "Circle does not leave it: the title has to close");
+		u.status.state = State::Failed;
+		u.status.error = "GitHub did not answer. Is the console online?";
+		h.Step(0);
+		h.Shot("system-updates-failed.png");
+		h.Press(kCross);
+		h.Press(kCross);
+		check(u.checks == before + 1, "after a failure it looks again");
+		u.status = {.state = State::UpToDate, .version = "0.0.1", .reinstall = true};
+		h.Step(0);
+		h.Shot("system-updates-newest.png");
+		h.Press(kSquare);
+		check(u.reinstalls == 1, "Square installs it again");
+		h.Press(kCross);
+		h.Press(kDown, 2);
+		h.Press(kCross);
+		h.Press(kDown, 3);
+		h.Shot("system-updates-changes.png");
+		h.Press(kCircle);
+		h.Press(kCircle);
+	}
 	h.Close();
 	return ok ? 0 : 1;
 }
@@ -1889,7 +1987,7 @@ static int Shots(Harness& h)
 	h.Press(kCircle);
 	h.Press(kLeft, 3);
 	h.Press(kCross);
-	h.Press(kDown, 5);
+	h.Press(kDown, 6);
 	h.Shot("settings-account.png"); // General: Active account, whose page Cross opens
 	int accountFailures = 0;
 	auto accountCheck = [&](bool ok, const char* what) {

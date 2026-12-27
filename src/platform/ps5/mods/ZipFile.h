@@ -24,6 +24,9 @@ namespace ps5::mods
 		uint16_t method = 0, flags = 0;
 		uint32_t crc = 0;
 		uint64_t compressed = 0, size = 0, header = 0;
+		static constexpr uint8_t kUnix = 3;
+		uint8_t madeBy = 0; // the system it was packed on: with kUnix, `attributes` has the file's mode at its top
+		uint32_t attributes = 0;
 	};
 
 	class ZipFile

@@ -193,9 +193,11 @@ namespace ps5::ui
 		}
 	}
 
-	void widget::ColourButton(const Ctx& c, const Rect& r, Icon icon, float focus)
+	void widget::ColourButton(const Ctx& c, const Rect& r, Icon icon, float focus, float flash)
 	{
-		const Colours k = ColoursOf(icon);
+		Colours k = ColoursOf(icon);
+		if (flash > 0.f)
+			k = {Mix(k.top, Rgb(0xFFFFFF), flash), Mix(k.bottom, Rgb(0xFFFFFF), flash), Mix(k.edge, Rgb(0xFFFFFF), flash * 0.6f)};
 		ImDrawList* dl = c.dl;
 		const ImVec2 o = r.Centre();
 		const float half = r.H() * 0.5f, deep = 0.13f;

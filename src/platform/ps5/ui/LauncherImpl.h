@@ -14,6 +14,7 @@
 #include "ui/Folders.h"
 #include "ui/Launcher.h"
 #include "ui/ModsPage.h"
+#include "ui/SystemUpdates.h"
 #include "ui/UpdatePage.h"
 #include "ui/Widgets.h"
 
@@ -71,7 +72,7 @@ namespace ps5::ui
 		{
 			Library,
 			Account,
-			Patches,
+			Updates,
 			Controllers,
 			Folders,
 			Settings,
@@ -166,8 +167,13 @@ namespace ps5::ui
 		GraphicPacksUI packs;	   // a game's Graphic Packs (its options) and the community packs' download: the same
 		ModsUI mods;			   // a game's mods: the same
 		UpdateUI update;		   // a game's update: the same
+		SystemUpdatesUI systemUpdates; // System Updates (the dock): the same
+		bool newPatches = false;   // the community patches the start's check found: not looked at yet
+		bool changesAsked = false; // What's New after an update, looked at once
 		PhonePadUI phonePad; // Settings > Controls > Phone GamePad: the code, in its row while it is open
 		bool phoneFromHome = false; // opened with Home's Options: Home again when the code is hidden
+		void OpenSystemUpdates();
+		bool PageOpen() const; // one of these is open
 		void OpenPhonePad(); // from Home: Settings, Controls, its row open
 		ShaderCachesUI shaderCaches; // a game's Shader Caches: drawn over the launcher while open
 		HomeState home;

@@ -70,7 +70,8 @@ namespace ps5::ui
 		// A sentence's shape for a few seconds.
 		void Message(const Ctx& c, const Rect& r, float alpha);
 		// The Wii U Menu's button, a shape in the colour of what it opens (WiiUIcons.cpp): the dock, the header, a page's title.
-		void ColourButton(const Ctx& c, const Rect& r, Icon icon, float focus);
+		// `flash`: how white it is (0..1).
+		void ColourButton(const Ctx& c, const Rect& r, Icon icon, float focus, float flash = 0.f);
 		// A page's title, with its button to the left.
 		void PageTitle(const Ctx& c, Icon icon, const char* text);
 		// A dialog's panel with its title centred over a line.

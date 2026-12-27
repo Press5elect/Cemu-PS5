@@ -18,7 +18,17 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
-## 2026-12-27 — Smears behind a moving camera: an occlusion query's answer went to another object (PC-tested; not run on the console yet)
+## 2026-12-27 — System Updates: new versions of Cemu PS5 from GitHub, and What's New (PC-tested; not run on the console yet)
+
+- **What.** The dock's Community Patches button is System Updates now: Cemu PS5 itself, the community patches and What's New. It flashes and jumps while something
+  new waits. FRONTEND.md says how it works.
+- **From Crux2.** The updater and its way of installing (renames with a journal, undone after a power cut) are Crux2's. It reads GitHub's answer and the ZIP with this port's own readers
+  (`gfxpack/MiniJson`, `mods/ZipFile`), so the title needs no new library.
+- **On the PC.** `title_update_test.cpp` (871 checks, with the sanitizers) plays GitHub and the title folder: wrong checksums, ZIPs that must be refused, no space, a cancelled download, and a
+  power cut at every one of 28 places in the renames, each put back exactly. The page's states are checked and drawn in the preview.
+- **What only the console can say.** The download itself, the renames in `/data/homebrew` and the first start of a replaced `eboot.bin`. All three need a release on GitHub; there is none yet. TESTING 5.69.
+
+## 2026-12-27 — Smears behind a moving camera: an occlusion query's answer went to another object (confirmed on the console)
 
 - **The report.** In one game the floor leaves copies of the weapon and the furniture behind when the camera moves. I took it for the video's compression at first; that was wrong:
   a clip recorded by the PS5 has it too. Measured in it, the floor stands still for up to nine pictures while everything else moves: it is not drawn in them, and the old picture stays.
@@ -31,6 +41,8 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
   was listed twice, counted twice and freed twice.
 - **On the PC.** `answers=1` to `3` in the graphics test (`late_answers` in run-gfx-test.py): before, wrong counts from the third picture on (a hidden square's 0 for a visible one, and the
   other way round) and a crash (signal 11); after, no wrong one in 2700. The log's `perf:` lines count the answers and those that came too late. TESTING 5.68.
+- **On the console (7e532dc0, 2026-12-27).** The smears are gone. In six minutes at 3840x2160 up to 15 answers a picture came too late and were dropped; 59.9 to 60.0 pictures a second after
+  the first minute.
 
 ## 2026-12-27 — A game with more memory than a Wii U no longer crashes at a small texture (PC-tested; not run on the console yet)
 

@@ -24,6 +24,8 @@
 #                             CafeSystem's LoadSharedData looks when the MLC has none
 #   resources/cacert.pem      Mozilla's certificate list (the certifi package's, MPL-2.0) for the
 #                             graphic packs' download
+#   resources/files.txt       every file of this folder (System Updates)
+#   CHANGELOG.md              ps5/CHANGELOG.md, for What's New
 #   gameProfiles/default/     Cemu's per-game profiles (bin/gameProfiles/default), lower-case names
 #   LEGAL.txt, NOTICE.txt, licenses/   ps5/tools/stage-notices.py
 # The release check (stage-notices.py --check) runs last; it fails a tree with uncommitted
@@ -147,6 +149,11 @@ cp "$vulkan/runtime/libc.prx" "$app/sce_module/libc.prx"
 "$tool" self --inspect --file "$app/eboot.bin" > /dev/null
 
 python3 "$ps5/tools/stage-notices.py" "$app"
+# What's New, and every file of this version: the updater removes those that the next one no longer has.
+cp "$ps5/CHANGELOG.md" "$app/CHANGELOG.md"
+: > "$app/resources/files.txt"
+(cd "$app" && find . -type f -printf '%P\n' | LC_ALL=C sort) > "$work/files.txt"
+cp "$work/files.txt" "$app/resources/files.txt"
 if ! python3 "$ps5/tools/stage-notices.py" --check "$app"; then
     if [[ ${PS5_RELEASE:-0} == 1 ]]; then
         echo "package.sh: the release check failed" >&2

@@ -57,6 +57,10 @@ fi
 vulkan_head=$(git -C "$vulkan" rev-parse HEAD 2>/dev/null || echo unknown)
 vulkan_dirty=""
 [[ -n $(git -C "$vulkan" status --porcelain 2>/dev/null) ]] && vulkan_dirty=" (uncommitted changes)"
+# A release's own build carries its tag (v<version>); any other build of that version comes before the
+# release, so System Updates offers it (updates/TitleUpdate.h, Setup::release).
+is_release=0
+[[ $dirty == 0 && $(git -C "$root" rev-parse -q --verify "refs/tags/v$version^{commit}" 2>/dev/null) == "$revision" ]] && is_release=1
 build_date=$(if [[ -n ${SOURCE_DATE_EPOCH:-} ]]; then date -u -d "@$SOURCE_DATE_EPOCH" +%Y-%m-%d; else
     TZ=UTC git -C "$root" log -1 --format=%cd --date=format-local:%Y-%m-%d HEAD; fi)
 radv_provenance="$(dirname "$(dirname "$archive")")/PROVENANCE.txt"
@@ -93,6 +97,7 @@ cat > "$header.new" <<EOF
 #define CEMU_PS5_BUILD_IDENTITY "$digest"
 #define CEMU_PS5_SOURCE_REVISION "${revision:0:12}"
 #define CEMU_PS5_SOURCE_DIRTY $dirty
+#define CEMU_PS5_IS_RELEASE $is_release
 #define CEMU_PS5_BUILD_DATE "$build_date"
 #define CEMU_PS5_CEMU_REVISION "$(pin CEMU_UPSTREAM | cut -c1-8)"
 #define CEMU_PS5_PIN_SDK "$(cut -c1-7 "$sdk/.ps5-sdk-revision")"

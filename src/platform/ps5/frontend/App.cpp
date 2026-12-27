@@ -46,6 +46,7 @@
 #include "frontend/RealRemotes.h"
 #include "frontend/ShaderCacheServices.h"
 #include "frontend/TitleTest.h"
+#include "frontend/TitleUpdateServices.h"
 #include "frontend/UpdateServices.h"
 #include "frontend/GuestRun.h"
 #include "frontend/Init.h"
@@ -313,6 +314,7 @@ int main(int, char**)
 	if (logFromTheStart)
 		(void)ps5::bootlog::Stream("Debug > Boot Log: Always");
 	ps5::writehelper::SetTitleFolder(s_titleFolder); // the elevation is over: the payload loader is free
+	ps5::frontend::RecoverTitleUpdate(s_titleFolder);
 	std::snprintf(s_shadowPath, sizeof(s_shadowPath), "%s/sce_sys/param.json", s_titleFolder);
 	ps5vfs_set_shadow_path(s_shadowPath);
 
@@ -499,6 +501,7 @@ int main(int, char**)
 	ps5::frontend::StopShaderCacheDownload(true);
 	ps5::frontend::StopModWork();
 	ps5::frontend::StopGameUpdate(true);
+	ps5::frontend::StopTitleUpdates();
 	ps5::frontend::StopRealRemotes(); // they are switched off, and the adapter or the console's Bluetooth is let go
 	if (started)
 	{

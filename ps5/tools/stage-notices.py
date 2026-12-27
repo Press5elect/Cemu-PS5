@@ -49,7 +49,7 @@ REQUIRED = ("LEGAL.txt", "NOTICE.txt", "licenses/README.txt", "licenses/componen
             "resources/fonts/MPLUS1-Medium.ttf", "resources/fonts/MPLUS1-Bold.ttf",
             "resources/fonts/PS5Buttons.ttf", "resources/ui/cemu-banner.png", "resources/ui/cemu-button.png",
             "resources/sharedFonts/CafeCn.ttf", "resources/sharedFonts/CafeKr.ttf", "resources/sharedFonts/CafeStd.ttf",
-            "resources/sharedFonts/CafeTw.ttf", "resources/cacert.pem",
+            "resources/sharedFonts/CafeTw.ttf", "resources/cacert.pem", "resources/files.txt", "CHANGELOG.md",
             "symbols.txt")  # the program's function names (Debug > CPU Profiler; ps5/tools/make-symbols.py)
 OPTIONAL = ("sce_sys/pic0.png", "sce_sys/pic1.png", "sce_sys/pic0.dds", "sce_sys/pic1.dds", "sce_sys/snd0.at9",
             "sandbox-elevator.elf")  # the USB-drive helper (ps5/tools/build-elevator.sh); accounted for by the "elevator" part

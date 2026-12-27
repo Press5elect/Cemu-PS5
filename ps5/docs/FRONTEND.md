@@ -42,6 +42,7 @@ the main interface.
 | `ui/Controllers.*` | Cemu's Input settings (M7): the players, a player's page, the capture, through `IControllerSettings` (`frontend/InputSetup.*` on the console, `FakeControllerSettings.h` in the preview) |
 | `ui/InGameMenu.*`, `ui/OnScreenKeyboard.*` | the In-Game Menu (pausing from M7); the on-screen keyboard of Settings › Folders and of the Wii U software keyboard |
 | `ui/QuickLayout.h` | which entries the In-Game Menu's More shows and in which order (Crux2's `bp_quick_layout.h`) |
+| `ui/SystemUpdates.*` | System Updates: the title's own updater, the community patches' download, What's New (`ISystemUpdates`) |
 | `ui/GraphicPacks.*` | a game's Community Patches page and the community packs' download window (`IGraphicPacks`) |
 | `frontend/GraphicPackServices.*` | `IGraphicPacks` with Cemu's `GraphicPack2`; the download's thread (libcurl) |
 | `ui/ShaderCaches.*`, `frontend/ShaderCacheServices.*`, `shadercache/CacheInstall.*` | a game's Shader Caches page (`IShaderCaches`), its download, and the merge into Cemu's cache files |
@@ -82,9 +83,9 @@ allocations.
 |---|---|
 | Home's top: the square logo with a soft glow (General › Animated Logo) and "by Press5elect" under it, the marks of the pages | the pad hub is opened on the console from M3 (built only) |
 | Home grid 5x3, pages, focus animation, the chosen game's name, placeholders for missing or loading art | — |
-| Dock: Library, Account settings, Community Patches, Controllers, Folders, Settings, About | — |
+| Dock: Library, Account settings, System Updates, Controllers, Folders, Settings, About | — |
 | Library list with every row of the same fields | no sort or search controls yet (F-M2) |
-| Settings > General (Theme, Animated Logo, Clock, Motion, the CPU mode, Active account, Download latest community patches), Graphics (Display Resolution, Refresh Rate, Variable Refresh Rate (VRR), Screen Layout, Second Screen Position, Second Screen Size, Cemu's Upscale filter with FSR1, Async shader compile and Full sync at GX2DrawDone()), Audio (M7: Cemu's Latency, and Device, Channels and Volume for the TV and the Gamepad), Controls (M7: Input settings, Phone GamePad, In-Game Menu Button), Folders and Debug (Boot Log, Platform Self-Test, Denormals Are Zero, Capability Dump, Graphics Driver Test, Shader Multiplication, Shader Dump, CPU Profiler, CPU Test Program, Title Mount Test, Graphics Test Program, Guest Crash Test): saved on leaving the category | — |
+| Settings > General (Theme, Animated Logo, Clock, Motion, Automatically check for updates, the CPU mode, Active account, System Updates), Graphics (Display Resolution, Refresh Rate, Variable Refresh Rate (VRR), Screen Layout, Second Screen Position, Second Screen Size, Cemu's Upscale filter with FSR1, Async shader compile and Full sync at GX2DrawDone()), Audio (M7: Cemu's Latency, and Device, Channels and Volume for the TV and the Gamepad), Controls (M7: Input settings, Phone GamePad, In-Game Menu Button), Folders and Debug (Boot Log, Platform Self-Test, Denormals Are Zero, Capability Dump, Graphics Driver Test, Shader Multiplication, Shader Dump, CPU Profiler, CPU Test Program, Title Mount Test, Graphics Test Program, Guest Crash Test): saved on leaving the category | — |
 | About: logo, version, build, licences, trademark note | — |
 | Game Information overlay, the game's menu (Square) and the menu (Options), both as tiles that say what each is for | Game Settings and Manage Updates are hidden until they work |
 | Library › Saves, Settings › General › Active account, Game Information › Contents (M5) | the account is edited, chosen, made and deleted; saves are read only: no import, export or delete yet |
@@ -490,7 +491,7 @@ Game Paths. It is turned off if a USB drive makes Cemu or the console unstable.
   setting for it.
 - **Home** (`ui/WiiUHome.cpp`): square glass
   tiles with the games' icons, five by three a page, the next page in sight; the chosen one in a frame of the theme's color with
-  "Start" and its name in a bubble; a dock below (Library, Account settings, Community Patches, Controllers,
+  "Start" and its name in a bubble; a dock below (Library, Account settings, System Updates, Controllers,
   Folders, Settings, About). Down from the last row goes to the dock, Up or Circle back. Options opens a menu of what is not
   in the dock or is wanted quickly: Controllers, Phone GamePad, Add Games, Refresh Games, Color, Close Cemu. The
   corner shows the controller for the chosen game
@@ -874,7 +875,7 @@ game's restart: the page says so and Restart Game is in More. Restarting Cemu is
 
 ![Settings › Folders](frontend/settings-folders.png)
 
-**Download latest community patches** (the last row of a game's page, and Settings › General) is
+**Download latest community patches** (the last row of a game's page, and Community Patches in System Updates) is
 Cemu's download: it asks cemu.info where the latest release of the community's packs is (GitHub's
 `cemu-project/cemu_graphic_packs`, else GitHub's API directly), compares its name with
 `graphicPacks/downloadedGraphicPacks/version.txt`, asks Cemu's question before replacing packs downloaded
@@ -895,6 +896,31 @@ download, and it is asked again when the launcher is back. The row in the menus 
 shows the download when one is under way.
 
 ![The packs at the start](frontend/start-graphic-packs.png)
+
+**System Updates** (the dock, and Settings › General) has three rows: Cemu PS5, Community Patches and What's New.
+
+- **Cemu PS5** asks GitHub for this repository's releases (`updates/TitleUpdate.h`, after Crux2's updater: the same author's). A newer one is
+  shown with its notes and downloaded after a yes: the ZIP is checked against `SHA256SUMS`, every entry is looked at before anything is
+  unpacked, and the new files take the old ones' places by renames with a journal. A power cut in the middle is undone at the next start
+  (`Recover`, before anything reads the title's files). Only the program's own files are replaced; the boot logs and what somebody put into the
+  folder stay, and settings, saves and games are elsewhere. A file that the old version shipped and the new one dropped is removed
+  (`resources/files.txt` lists what a version ships). Then the title has to be started again. The newest version can be installed again (Square).
+- **At the start** the releases are asked once ("Automatically check for updates", Cemu's own setting and key, on), after the
+  community patches; two more tries, 20 s apart. A line says when there is a newer version.
+- **The dock's button** flashes and jumps while a newer Cemu PS5 waits, or once new community patches came, until System Updates is opened.
+  With Motion on Reduced it only flashes.
+- **What's New** reads the title folder's `CHANGELOG.md` (`ps5/CHANGELOG.md`; `updates/ChangeLog.h`). It opens by itself, once, at the first
+  start of a newer version, with what came since the one that ran last (`SeenVersion` in the launcher's settings).
+- **A release** is `Cemu-PS5-v<version>.zip` and `SHA256SUMS` (`ps5/tools/make-release-zip.py`, which says the order). A build of the same version
+  without the release's tag is a developer build, and the release is offered to it.
+
+![The dock](frontend/system-updates-dock.png)
+
+![System Updates](frontend/system-updates-available.png)
+
+![A newer version](frontend/system-updates-question.png)
+
+![What's New](frontend/system-updates-changes.png)
 
 ![The download's row](frontend/graphic-packs-download-row.png)
 

@@ -83,6 +83,7 @@ namespace
 		std::string quickMenu;
 		ps5::frontend::PhonePadConfig phonePad;
 		bool accountAsked = false;
+		std::string seenVersion;
 
 		void Load(XMLConfigParser& parser)
 		{
@@ -117,6 +118,7 @@ namespace
 			phonePad.on = launcher.get<sint32>("PhoneGamePad", 0) == 1;
 			phonePad.key = launcher.get("PhoneGamePadKey", "");
 			accountAsked = launcher.get<sint32>("AccountAsked", 0) == 1;
+			seenVersion = launcher.get("SeenVersion", "");
 		}
 
 		void Save(XMLConfigParser& parser)
@@ -152,6 +154,7 @@ namespace
 					section.set<sint32>("PhoneGamePad", phonePad.on ? 1 : 0);
 					section.set("PhoneGamePadKey", phonePad.key.c_str());
 					section.set<sint32>("AccountAsked", accountAsked ? 1 : 0);
+					section.set("SeenVersion", seenVersion.c_str());
 				}
 			}
 		}
@@ -283,6 +286,23 @@ namespace ps5::frontend
 			if (s_config.Data().accountAsked)
 				return true;
 			s_config.Data().accountAsked = true;
+		}
+		return s_config.Save();
+	}
+
+	std::string SeenVersion()
+	{
+		auto lock = s_config.Lock();
+		return s_config.Data().seenVersion;
+	}
+
+	bool SetSeenVersion(const std::string& version)
+	{
+		{
+			auto lock = s_config.Lock();
+			if (s_config.Data().seenVersion == version)
+				return true;
+			s_config.Data().seenVersion = version;
 		}
 		return s_config.Save();
 	}

@@ -115,6 +115,7 @@ namespace ps5::ui
 		MenuButton,
 		Clock,
 		Motion,
+		CheckUpdates, // Cemu's check_update (wxCemuConfig), kept by the launcher under Cemu's own key
 		DisplayResolution,
 		RefreshRate,
 		VariableRefreshRate,
@@ -196,6 +197,7 @@ namespace ps5::ui
 		bool animatedLogo = true; // Home's logo has a glow that rises and falls
 		MenuButton menuButton = MenuButton::Options;
 		ClockMode clock = ClockMode::H24;
+		bool checkUpdates = true;
 		Motion motion = Motion::Full;
 		DisplayResolution resolution = DisplayResolution::R2160p;
 		RefreshRate refreshRate = RefreshRate::Hz60; // accurate: the Wii U's rate

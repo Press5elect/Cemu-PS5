@@ -47,7 +47,7 @@ namespace ps5::ui
 			int folderPage = -1; // a row that opens a page of ui/Folders.h (FoldersUI::Page); -1: none
 			bool controllers = false; // the row that opens Input settings (ui/Controllers.h)
 			bool phonePad = false; // the row that opens Phone GamePad (ui/PhonePad.h)
-			bool packDownload = false; // the row that downloads the community graphic packs (ui/GraphicPacks.h)
+			bool packDownload = false; // System Updates (ui/SystemUpdates.h), or the community packs' download alone
 			const char* group = nullptr; // Cemu's box the setting is in ("TV", "Gamepad"), drawn before the label
 			bool Editable() const { return setting >= 0; }
 			bool OpensPage() const { return folderPage >= 0 || controllers || phonePad || packDownload; }
@@ -118,7 +118,12 @@ namespace ps5::ui
 				}
 				// Cemu's graphic packs window's button (GraphicPacksWindow2.cpp at the pin, line 315); the
 				// packs themselves are a game's (its options: Community Patches)
-				if (s.env.graphicPacks && (r = add(kPackDownloadLabel, kPackDownloadHelp)))
+				if (s.env.systemUpdates && (r = add("System Updates", "New versions of Cemu PS5 and of the community patches, and what each version changed.")))
+				{
+					r->packDownload = true;
+					std::snprintf(r->value, sizeof(r->value), "%s", s.newPatches || s.systemUpdates.Waiting() ? "New" : s.env.systemUpdates->Version().c_str());
+				}
+				else if (!s.env.systemUpdates && s.env.graphicPacks && (r = add(kPackDownloadLabel, kPackDownloadHelp)))
 				{
 					r->packDownload = true;
 					const std::string release = s.env.graphicPacks->DownloadedRelease();
@@ -514,7 +519,7 @@ namespace ps5::ui
 			else if (rows[st.row].phonePad)
 				phonePad.Open();
 			else if (rows[st.row].packDownload)
-				packs.OpenDownload();
+				OpenSystemUpdates();
 			else
 				folders.Open(static_cast<FoldersUI::Page>(rows[st.row].folderPage));
 		}

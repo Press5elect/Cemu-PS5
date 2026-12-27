@@ -80,6 +80,8 @@ namespace ps5::mods
 			item.compressed = U32(p + 20);
 			item.size = U32(p + 24);
 			item.header = U32(p + 42);
+			item.madeBy = p[5];
+			item.attributes = U32(p + 38);
 			item.name.assign(reinterpret_cast<const char*>(p + 46), nameSize);
 			std::replace(item.name.begin(), item.name.end(), '\\', '/');
 			// the ZIP64 field: the numbers that did not fit, in this order

@@ -19,6 +19,7 @@ if(NOT EXISTS "${CEMU_PS5_GENERATED}/cemu_ps5_identity.h")
 		"#define CEMU_PS5_BUILD_IDENTITY \"unidentified (not built by ps5/tools/build.sh)\"\n"
 		"#define CEMU_PS5_SOURCE_REVISION \"unknown\"\n"
 		"#define CEMU_PS5_SOURCE_DIRTY 1\n"
+		"#define CEMU_PS5_IS_RELEASE 0\n"
 		"#define CEMU_PS5_BUILD_DATE \"unknown\"\n"
 		"#define CEMU_PS5_CEMU_REVISION \"unknown\"\n"
 		"#define CEMU_PS5_PIN_SDK \"unknown\"\n"
@@ -44,6 +45,7 @@ add_library(CemuPS5Ui STATIC
 	ui/ShaderCaches.cpp
 	ui/ModsPage.cpp
 	ui/UpdatePage.cpp
+	ui/SystemUpdates.cpp
 	"${CMAKE_SOURCE_DIR}/ps5/third_party/qrcodegen/qrcodegen.cpp"
 	ui/Icons.cpp
 	ui/Image.cpp
@@ -139,8 +141,14 @@ add_library(CemuPS5 STATIC
 	frontend/ModServices.h
 	frontend/UpdateServices.cpp
 	frontend/UpdateServices.h
+	frontend/TitleUpdateServices.cpp
+	frontend/TitleUpdateServices.h
+	updates/ChangeLog.cpp
+	updates/ChangeLog.h
 	updates/Package.cpp
 	updates/Package.h
+	updates/TitleUpdate.cpp
+	updates/TitleUpdate.h
 	mods/Files.h
 	mods/Mods.cpp
 	mods/Mods.h

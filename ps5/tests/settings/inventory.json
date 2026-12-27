@@ -92,6 +92,21 @@
     ]
   },
   {
+    "category": "General",
+    "section": "",
+    "key": "check_update",
+    "label": "Automatically check for updates",
+    "description": "Automatically checks for new cemu versions on startup",
+    "origin": "exact",
+    "source": "src/gui/wxgui/GeneralSettings2.cpp:259",
+    "default": 1,
+    "next_start": false,
+    "choices": [
+      "Disabled",
+      "Enabled"
+    ]
+  },
+  {
     "category": "Graphics",
     "section": "Display",
     "key": "Resolution",

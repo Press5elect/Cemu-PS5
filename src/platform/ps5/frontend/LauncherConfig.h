@@ -44,6 +44,9 @@ namespace ps5::frontend
 	// The first start's account page (ui/AccountPage.cpp) was answered; Set saves settings.xml.
 	bool AccountAsked();
 	bool SetAccountAsked();
+	// The version whose What's New was shown last; "" before the first start of one that has it.
+	std::string SeenVersion();
+	bool SetSeenVersion(const std::string& version);
 
 	// Phone GamePad (ui/PhonePad.h): on or off, and the key its QR code carries. Set saves settings.xml when one changed.
 	struct PhonePadConfig

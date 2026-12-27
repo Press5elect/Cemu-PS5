@@ -287,6 +287,13 @@ echo "== updates"
     "$here/updates_test.cpp" "$port/updates/Package.cpp" -lcrypto -o "$work/updates_test"
 run updates "$work/updates_test" "$work"
 
+echo "== the title's own updates"
+"$CXX" -std=c++20 -O1 "${common[@]}" -DCEMU_PS5_UPDATE_TEST -fsanitize=address,undefined -fno-sanitize-recover=all \
+    "$here/title_update_test.cpp" "$port/updates/TitleUpdate.cpp" "$port/updates/ChangeLog.cpp" "$port/gfxpack/MiniJson.cpp" \
+    "$port/mods/ZipFile.cpp" -lz -pthread -o "$work/title_update_test"
+rm -rf "$work/title-update"
+run "title updates" "$work/title_update_test" "$work/title-update"
+
 echo "== shader caches"
 "$CXX" -std=c++20 -O1 "${common[@]}" -fsanitize=address,undefined -fno-sanitize-recover=all \
     "$here/shader_cache_test.cpp" "$port/shadercache/CacheInstall.cpp" "$port/gfxpack/MiniZip.cpp" -lz -o "$work/shader_cache_test"

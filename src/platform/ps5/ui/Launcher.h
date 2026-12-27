@@ -56,6 +56,7 @@ namespace ps5::ui
 		virtual bool Request(uint64_t titleId, char* why, size_t size) = 0;
 	};
 
+	class ISystemUpdates;
 	struct LauncherEnv
 	{
 		ILibrary* library = nullptr;
@@ -69,6 +70,7 @@ namespace ps5::ui
 		IPhonePad* phonePad = nullptr; // Settings > Controls > Phone GamePad; may be null (not offered)
 		IMods* mods = nullptr; // a game's Mods; may be null (not offered)
 		IGameUpdates* updates = nullptr; // a game's Game Update; may be null (not offered)
+		ISystemUpdates* systemUpdates = nullptr; // System Updates; may be null (the dock then has the community patches alone)
 		IShaderCaches* shaderCaches = nullptr; // a game's Shader Caches; may be null (not offered)
 		std::string resourceFolder;			// <title>/resources: ui/cemu-banner.png, ui/cemu-button.png, fonts/
 		Fonts::FallbackFn fallbackFont = nullptr;

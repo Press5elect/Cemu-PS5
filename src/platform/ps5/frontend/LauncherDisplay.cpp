@@ -26,6 +26,7 @@
 #include "frontend/RendererLifetime.h"
 #include "frontend/LauncherConfig.h"
 #include "frontend/ModServices.h"
+#include "frontend/TitleUpdateServices.h"
 #include "frontend/UpdateServices.h"
 #include "frontend/WindowSystemPS5.h"
 #include "imgui/imgui_impl_vulkan.h"
@@ -385,6 +386,8 @@ namespace ps5::frontend
 		env.graphicPacks = &ps5::frontend::GraphicPacks();
 		env.mods = &ps5::frontend::Mods();
 		env.updates = &ps5::frontend::GameUpdates();
+		StartTitleUpdates(options.titleFolder, options.version);
+		env.systemUpdates = &TitleUpdates();
 		env.shaderCaches = &ps5::frontend::ShaderCaches();
 		env.phonePad = &ps5::frontend::PhonePad();
 		ps5::frontend::StartPhonePad();

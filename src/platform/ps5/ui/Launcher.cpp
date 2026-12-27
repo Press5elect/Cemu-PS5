@@ -74,6 +74,7 @@ namespace ps5::ui
 		s.gameSettings.Bind(env.gameSettings, env.controllers);
 		s.shaderCaches.Bind(env.shaderCaches);
 		s.update.Bind(env.updates);
+		s.systemUpdates.Bind(env.systemUpdates, env.graphicPacks, env.requestQuit, env.quitUser);
 		s.mods.Bind(env.mods, &s.folders);
 		s.phonePad.Bind(env.phonePad);
 		s.started = s.settings;
@@ -212,8 +213,21 @@ namespace ps5::ui
 				s.folders.OpenAccountQuestion();
 			}
 			std::string notice;
-			if (s.accountAsked && s.env.graphicPacks && !s.folders.Active() && !s.packs.Active() && !s.gameSettings.Active() && !s.mods.Active() && !s.update.Active() && !s.shaderCaches.Active() && !s.phonePad.Active() && s.toastTime <= 0.f && s.env.graphicPacks->AutomaticUpdate(notice))
-				s.ShowToast(notice.c_str(), 4.f);
+			if (s.accountAsked && !s.PageOpen() && s.toastTime <= 0.f)
+			{
+				if (s.env.systemUpdates && !std::exchange(s.changesAsked, true))
+				{
+					if (auto lines = s.env.systemUpdates->ChangesSinceLastStart(); !lines.empty())
+						s.systemUpdates.OpenChanges(std::move(lines));
+				}
+				else if (s.env.graphicPacks && s.env.graphicPacks->AutomaticUpdate(notice))
+				{
+					s.newPatches = true;
+					s.ShowToast(notice.c_str(), 4.f);
+				}
+				else if (s.env.systemUpdates && s.settings.checkUpdates && s.env.systemUpdates->AutomaticCheck(notice))
+					s.ShowToast(notice.c_str(), 6.f);
+			}
 		}
 
 		s.DrawWiiUBackground();
@@ -248,6 +262,8 @@ namespace ps5::ui
 				s.controllers.Draw(s.ctx, s.theme, s.fonts, dt);
 			if (s.gameSettings.Active())
 				s.gameSettings.Draw(s.ctx, s.theme, s.fonts, dt);
+			if (s.systemUpdates.Active())
+				s.systemUpdates.Draw(s.ctx, s.theme);
 			if (s.packs.Active())
 				s.packs.Draw(s.ctx, s.theme, s.fonts, dt);
 		}
@@ -311,6 +327,12 @@ namespace ps5::ui
 		if (index < 0 || index >= static_cast<int>(entries.size()))
 			return nullptr;
 		return &entries[static_cast<size_t>(index)];
+	}
+
+	bool Launcher::Impl::PageOpen() const
+	{
+		return folders.Active() || packs.Active() || gameSettings.Active() || mods.Active() || update.Active() || systemUpdates.Active() ||
+			   controllers.Active() || shaderCaches.Active() || phonePad.Active();
 	}
 
 	void Launcher::Impl::ShowToast(const char* text, float seconds)
@@ -449,6 +471,12 @@ namespace ps5::ui
 		if (packs.Active())
 		{
 			packs.Input(in, dt);
+			return;
+		}
+		if (systemUpdates.Active()) // under the community patches' window it opens
+		{
+			if (systemUpdates.Input(in))
+				packs.OpenDownload();
 			return;
 		}
 		if (phonePad.Active())
@@ -779,6 +807,11 @@ namespace ps5::ui
 		if (packs.Active())
 		{
 			packs.Hints(ctx, theme);
+			return;
+		}
+		if (systemUpdates.Active())
+		{
+			systemUpdates.Hints(ctx, theme);
 			return;
 		}
 		if (tab == Tab::Home)

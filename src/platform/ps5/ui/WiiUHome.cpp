@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <cstdio>
 
 namespace ps5::ui
@@ -38,7 +39,7 @@ namespace ps5::ui
 		constexpr DockItem kDock[WiiUHome::kDockCount] = {
 			{WiiUHome::Dock::Library, "Library", Icon::Grid},
 			{WiiUHome::Dock::Account, "Account settings", Icon::Person},
-			{WiiUHome::Dock::Patches, "Community Patches", Icon::Download},
+			{WiiUHome::Dock::Updates, "System Updates", Icon::Download},
 			{WiiUHome::Dock::Controllers, "Controllers", Icon::Gamepad},
 			{WiiUHome::Dock::Folders, "Folders", Icon::Folder},
 			{WiiUHome::Dock::Settings, "Settings", Icon::Gear},
@@ -300,9 +301,8 @@ namespace ps5::ui
 			if (env.folders)
 				folders.Open(FoldersUI::Page::Account);
 			break;
-		case WiiUHome::Dock::Patches:
-			if (env.graphicPacks)
-				packs.OpenDownload();
+		case WiiUHome::Dock::Updates:
+			OpenSystemUpdates();
 			break;
 		case WiiUHome::Dock::Controllers:
 			if (env.controllers)
@@ -319,6 +319,14 @@ namespace ps5::ui
 			SetTab(Tab::About, true);
 			break;
 		}
+	}
+
+	void Launcher::Impl::OpenSystemUpdates()
+	{
+		if (env.systemUpdates)
+			systemUpdates.Open(std::exchange(newPatches, false));
+		else if (env.graphicPacks)
+			packs.OpenDownload();
 	}
 
 	void Launcher::Impl::DockInput(const NavFrame& in)
@@ -503,7 +511,18 @@ namespace ps5::ui
 			const ImVec2 o = theme.P(960.f + (i - (WiiUHome::kDockCount - 1) * 0.5f) * kDockPitch, kDockY);
 			const float half = theme.S(kDockSize * 0.5f);
 			const Rect r(o.x - half, o.y - half, o.x + half, o.y + half);
-			widget::ColourButton(ctx, r, item.icon, 0.f);
+			// An update waits: the button flashes and jumps twice, again and again (Motion reduced: it only flashes).
+			if (item.id == WiiUHome::Dock::Updates && (newPatches || systemUpdates.Waiting()))
+			{
+				const float t = std::fmod(ctx.time, 2.2f);
+				float jump = 0.f;
+				if (!ctx.reducedMotion && t < 0.8f)
+					jump = t < 0.48f ? 44.f * std::sin(3.1415927f * t / 0.48f) : 18.f * std::sin(3.1415927f * (t - 0.48f) / 0.32f);
+				const float flash = 0.5f - 0.5f * std::cos(6.2831853f * ctx.time / 1.1f);
+				widget::ColourButton(ctx, r.Offset(0.f, -theme.S(jump)), item.icon, 0.35f + 0.65f * flash, 0.6f * flash);
+			}
+			else
+				widget::ColourButton(ctx, r, item.icon, 0.f);
 			if (f <= 0.01f)
 				continue;
 			const Rect around(o.x - theme.S(100.f), r.y0 - theme.S(6.f), o.x + theme.S(100.f), r.y1 + theme.S(10.f));

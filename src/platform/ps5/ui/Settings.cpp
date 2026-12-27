@@ -104,6 +104,9 @@ namespace ps5::ui
 			 "Determines how much the interface animates. Reduced disables the focus zoom and the pulsing highlight and shortens "
 			 "the splash screen.",
 			 kMotionChoices, Count(kMotionChoices), 0, TextOrigin::Written, "", false},
+			{SettingId::CheckUpdates, "General", "", "check_update", "Automatically check for updates",
+			 "Automatically checks for new cemu versions on startup",
+			 kSwitchChoices, Count(kSwitchChoices), 1, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:259", false},
 			{SettingId::DisplayResolution, "Graphics", "Display", "Resolution", "Display Resolution",
 			 "Sets the resolution of the picture sent to the TV. The interface and the game image are scaled to fill it; a lower "
 			 "resolution uses less memory.",
@@ -285,6 +288,7 @@ namespace ps5::ui
 		case SettingId::AnimatedLogo: return animatedLogo ? 1 : 0;
 		case SettingId::MenuButton: return static_cast<int>(menuButton);
 		case SettingId::Clock: return static_cast<int>(clock);
+		case SettingId::CheckUpdates: return checkUpdates ? 1 : 0;
 		case SettingId::Motion: return static_cast<int>(motion);
 		case SettingId::DisplayResolution: return static_cast<int>(resolution);
 		case SettingId::RefreshRate: return static_cast<int>(refreshRate);
@@ -332,6 +336,7 @@ namespace ps5::ui
 		case SettingId::AnimatedLogo: animatedLogo = value != 0; break;
 		case SettingId::MenuButton: menuButton = static_cast<MenuButton>(value); break;
 		case SettingId::Clock: clock = static_cast<ClockMode>(value); break;
+		case SettingId::CheckUpdates: checkUpdates = value != 0; break;
 		case SettingId::Motion: motion = static_cast<Motion>(value); break;
 		case SettingId::DisplayResolution: resolution = static_cast<DisplayResolution>(value); break;
 		case SettingId::RefreshRate: refreshRate = static_cast<RefreshRate>(value); break;
