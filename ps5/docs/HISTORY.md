@@ -39,6 +39,17 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
   `saves service` does every action once on Cemu itself (`--saves-test`). The pages are in the preview. TESTING 5.72.
 - **Save states** are on the roadmap, after the saves: research/08.
 
+## 2026-12-27 — The motion did not work with the change below (PC-tested; not run on the console yet)
+
+- **The report.** With the entry below, motion aiming is completely broken on the console. Before it, aiming worked.
+- **A fault of that change.** The gyro's drift was learnt only from a second in which nothing moved by more than 0.02 rad/s. A hand trembles by about that much, so with the
+  controller held it was never learnt. Simulated with a drift of 0.03 rad/s: 103 degrees a minute are left, against 0.5 with Cemu's average.
+- **How it learns now.** I read how Porpoise treats a DualSense (commit e22d77fa) and wrote my own: at rest in a hand (under 0.04 rad/s, smoothed, for 0.4 s, gravity steady) it follows the gyro slowly,
+  put down it takes the average of a second, and until the first rest Cemu's average holds. The same simulation leaves 0.6 degrees a minute, and a slow aim still arrives whole.
+- **`accXY` is Cemu's again (level).** I had taken its meaning from the Wii Remote's library. Nothing here confirms it for the GamePad, so what a game misses when the pad is raised is open again.
+- **Order.** Each batch of samples is sorted by its time, as Porpoise does.
+- **Which of these broke it on the console is not known.** The boot log has an `input: … motion:` line now, after 10 seconds and then once a minute: the gyro, the drift, what the game gets.
+
 ## 2026-12-27 — The GamePad's motion: tilting up and down, and slow aiming (PC-tested; not run on the console yet)
 
 - **The report.** In a game played with the GamePad's motion, some of it does nothing, such as raising and lowering the controller.

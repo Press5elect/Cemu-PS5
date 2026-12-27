@@ -24,12 +24,12 @@ public:
 		if (deltaTime > 0.2f)
 			deltaTime = 0.2f; // dont let stutter mess up the internal state
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-		if (m_ps5LearnWhenStill) // PS5: a DualSense's slow turns are not its drift
+		if (m_ps5LearnAtRest) // PS5: a DualSense's slow turns are not its drift
 		{
 			const float gyro[3] = {gx, gy, gz}, acc[3] = {ax, ay, az};
-			m_ps5Still.Feed(deltaTime, gyro, acc);
+			m_ps5Rest.Feed(deltaTime, gyro, acc);
 			for (int i = 0; i < 3; ++i)
-				m_gyroBias[i] = m_ps5Still.Bias()[i];
+				m_gyroBias[i] = m_ps5Rest.Bias()[i];
 		}
 		else
 #endif
@@ -64,8 +64,8 @@ public:
 	}
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-	// PS5: learn the gyro's drift only while the controller lies still (PS5Motion.h)
-	void ps5_learn_when_still() { m_ps5LearnWhenStill = true; }
+	// PS5: learn the gyro's drift only while the controller is at rest (PS5Motion.h)
+	void ps5_learn_at_rest() { m_ps5LearnAtRest = true; }
 #endif
 
 	float getRollRadians()
@@ -181,7 +181,7 @@ private:
 		double m_gyroTotalSum[3]{};
 		uint64 m_gyroTotalSampleCount{};
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-		bool m_ps5LearnWhenStill = false;
-		ps5::motion::StillBias m_ps5Still;
+		bool m_ps5LearnAtRest = false;
+		ps5::motion::RestBias m_ps5Rest;
 #endif
 };

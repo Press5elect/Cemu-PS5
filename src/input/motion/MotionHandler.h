@@ -55,7 +55,7 @@ public:
 #endif
 	}
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-	void ps5_learn_when_still() { m_imu.ps5_learn_when_still(); }
+	void ps5_learn_at_rest() { m_imu.ps5_learn_at_rest(); }
 #endif
 private:
 

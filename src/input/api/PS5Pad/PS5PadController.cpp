@@ -8,12 +8,17 @@
 
 #include "platform/ps5/input/PadSource.h"
 
+namespace ps5::bootlog
+{
+	void Line(const char* format, ...) __attribute__((format(printf, 1, 2)));
+}
+
 namespace in = ps5::input;
 
 PS5PadController::PS5PadController(int slot)
 	: base_type(make_uuid(slot), fmt::format("DualSense {}", slot + 1)), m_slot(slot)
 {
-	m_motion.handler.ps5_learn_when_still();
+	m_motion.handler.ps5_learn_at_rest();
 }
 
 std::string PS5PadController::make_uuid(int slot)
@@ -68,6 +73,8 @@ ControllerState PS5PadController::raw_state()
 	// controller's provider feeds it (SDLControllerProvider.cpp, SDL_EVENT_GAMEPAD_SENSOR_UPDATE)
 	in::MotionSample samples[64];
 	const int count = source->TakeMotion(m_slot, samples, 64);
+	// the console does not say that a batch of samples comes in the order of time
+	std::stable_sort(samples, samples + count, [](const in::MotionSample& a, const in::MotionSample& b) { return a.timestampUs < b.timestampUs; });
 	std::scoped_lock lock(m_stateMutex);
 	glm::vec2 aim{};
 	for (int i = 0; i < count; ++i)
@@ -88,6 +95,7 @@ ControllerState PS5PadController::raw_state()
 		const float gz = -s.motion.gyro[2];
 		m_motion.handler.processMotionSample(dt, gx, gy, gz, ax, -ay, -az);
 		m_motion.latest = m_motion.handler.getMotionSample();
+		LogMotion(dt, s);
 		// SDL's axes: a turn to the left is +Y, up is +X. 35 degrees are the TV's width.
 		if (std::abs(s.motion.gyro[0]) + std::abs(s.motion.gyro[1]) > 0.02f)
 			aim -= glm::vec2(s.motion.gyro[1], s.motion.gyro[0] * 16.f / 9.f) * (dt / 0.61f);
@@ -111,6 +119,34 @@ ControllerState PS5PadController::raw_state()
 		m_touch.now = glm::clamp(m_touch.now, glm::vec2(0.f), glm::vec2(1.f));
 	}
 	return result;
+}
+
+// The boot log's line about the motion, after 10 seconds of it and then once a minute: what the gyro gives, what is
+// taken for its drift, and what the game gets.
+void PS5PadController::LogMotion(float dt, const in::MotionSample& s)
+{
+	auto& l = m_motionLog;
+	++l.samples;
+	l.time += dt;
+	for (int i = 0; i < 3; ++i)
+	{
+		l.sum[i] += s.motion.gyro[i];
+		l.most[i] = std::max(l.most[i], std::fabs(s.motion.gyro[i]));
+	}
+	if (l.time < l.after)
+		return;
+	float turning[3], angle[3], acc[3];
+	m_motion.latest.getGyrometer(turning);
+	m_motion.latest.getVPADOrientation(angle);
+	m_motion.latest.getVPADAccelerometer(acc);
+	// the handler has the gyro as (x, -y, -z)
+	ps5::bootlog::Line("input: player %d: motion: %.0f samples/s; gyro average %+.3f %+.3f %+.3f, most %.2f %.2f %.2f rad/s; taken for drift %+.3f %+.3f %+.3f; "
+					   "the game: acceleration %+.2f %+.2f %+.2f, angle %+.3f %+.3f %+.3f",
+					   m_slot + 1, l.samples / l.time, l.sum[0] / l.samples, l.sum[1] / l.samples, l.sum[2] / l.samples, l.most[0], l.most[1], l.most[2],
+					   s.motion.gyro[0] - turning[0], s.motion.gyro[1] + turning[1], s.motion.gyro[2] + turning[2], acc[0], acc[1], acc[2],
+					   angle[0], angle[1], angle[2]);
+	l = {};
+	l.after = 60.f;
 }
 
 MotionSample PS5PadController::get_motion_sample()

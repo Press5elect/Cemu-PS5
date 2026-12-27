@@ -15,6 +15,11 @@
 
 #include <mutex>
 
+namespace ps5::input
+{
+	struct MotionSample;
+}
+
 class PS5PadController : public Controller<PS5PadControllerProvider>
 {
 public:
@@ -54,6 +59,8 @@ protected:
 	ControllerState raw_state() override;
 
 private:
+	void LogMotion(float dt, const ps5::input::MotionSample& s);
+
 	int m_slot;
 	std::mutex m_stateMutex; // what is kept between two states
 	struct
@@ -62,6 +69,13 @@ private:
 		MotionSample latest{};
 		uint64 takenAt = 0; // the last sample's time, in microseconds; 0: the next one begins anew
 	} m_motion;
+	struct
+	{
+		int samples = 0;
+		float time = 0.f, after = 10.f;
+		double sum[3]{};
+		float most[3]{};
+	} m_motionLog;
 	struct
 	{
 		bool down = false;

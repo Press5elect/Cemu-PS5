@@ -1536,7 +1536,7 @@ namespace
 
 	// What a game's VPADRead gets from a DualSense that is moved: every way a hand can turn or lift it, in SDL's frame
 	// (x right, y up out of the pad, z to the player). The signs are those of the values Cemu captured from a real GamePad
-	// (MotionSample.h) and of the SDK's notes on accXY.
+	// (MotionSample.h).
 	template<typename Check>
 	void GamePadMotionTest(FakePad& pad, const std::shared_ptr<VPADController>& gamepad, Check&& check)
 	{
@@ -1581,12 +1581,12 @@ namespace
 		// up and down: 45 degrees in half a second, held, and back
 		read(125, {quick, 0.f, 0.f});
 		VPADStatus_t s = read(125, {});
-		check(near(s.accXY.x, 0.707f, 0.05f) && near(s.accXY.y, 0.707f, 0.05f), fmt::format("GamePad: front edge up 45 degrees: the tilt is ({:.2f}, {:.2f})", (float)s.accXY.x, (float)s.accXY.y).c_str());
 		check(near(s.acc.z, -0.707f, 0.02f) && near(s.dir.z.y, 0.707f, 0.05f) && near((s.gyroOrientation.x - flat.gyroOrientation.x) * 360.f, -45.f, 3.f),
-			  "and gravity, the attitude and the angle say the same");
+			  "GamePad: front edge up 45 degrees: gravity, the attitude and the angle say so");
+		check(s.accXY.x == 1.f && s.accXY.y == 0.f, "accXY stays as Cemu has it");
 		read(250, {-quick, 0.f, 0.f});
 		s = read(125, {});
-		check(near(s.accXY.y, -0.707f, 0.05f) && near(s.dir.z.y, -0.707f, 0.05f), "GamePad: front edge down 45 degrees");
+		check(near(s.acc.z, 0.707f, 0.02f) && near(s.dir.z.y, -0.707f, 0.05f), "GamePad: front edge down 45 degrees");
 		read(125, {quick, 0.f, 0.f});
 		read(250, {});
 
@@ -1610,18 +1610,53 @@ namespace
 		read(250, {0.f, 0.03f, 0.f});
 		check(near(turned[1], 0.f, 0.1f), "GamePad: the gyro's drift is gone after it has lain still");
 
-		// rolled to the side: not a tilt up or down
+		// and from one a hand holds, which trembles: ten seconds of that with a drift, and then no more than the tremble is left
+		{
+			float phase = 0.f;
+			const auto hold = [&](int samples, float drift) {
+				for (int i = 0; i < samples; ++i)
+				{
+					phase += 0.004f * 12.f;
+					read(1, {0.02f * std::sin(phase) + drift, 0.02f * std::sin(phase * 0.83f + 1.f) + drift, 0.012f * std::sin(phase * 1.2f)});
+					up = {0.f, 1.f, 0.f}; // the drift is the sensor's: the pad stays where it is
+				}
+			};
+			read(1000, {});
+			hold(2500, -0.03f);
+			std::fill_n(turned, 3, 0.f);
+			hold(2500, -0.03f);
+			check(near(turned[0], 0.f, 1.5f) && near(turned[1], 0.f, 1.5f), fmt::format("GamePad: held in a hand the drift is gone too ({:.1f} and {:.1f} degrees in 10 seconds)", turned[0], turned[1]).c_str());
+			read(1000, {});
+		}
+		// samples that come newest first are put in order
+		{
+			std::fill_n(turned, 3, 0.f);
+			VPADStatus_t before = read(1, {}), after{};
+			for (int i = 5; i-- > 0;)
+			{
+				ps5::input::MotionSample m;
+				m.timestampUs = clock + 4000 * (i + 1);
+				m.motion.accel[1] = ps5::input::kSdlGravity;
+				m.motion.gyro[1] = quick;
+				pad.motion.push_back(m);
+			}
+			clock += 20000;
+			gamepad->VPADRead(after, {});
+			check(near(std::fabs(after.gyroOrientation.z - before.gyroOrientation.z) * 360.f, 1.8f, 0.1f), "GamePad: a batch of samples counts whole, whatever its order");
+		}
+
+		// rolled to the side
 		up = {0.f, 1.f, 0.f};
 		read(500, {});
 		read(125, {0.f, 0.f, quick});
 		s = read(125, {});
-		check(near(s.accXY.y, 0.f, 0.05f) && near(std::fabs(s.acc.x), 0.707f, 0.02f), "GamePad: rolled to the side the tilt stays level");
+		check(near(std::fabs(s.acc.x), 0.707f, 0.02f) && near(s.acc.z, 0.f, 0.02f), "GamePad: rolled to the side");
 		read(125, {0.f, 0.f, -quick});
 
 		// lifted straight up, without a turn: the acceleration has it, the tilt does not
 		read(125, {});
 		s = read(1, {}, {0.f, 0.6f, 0.f});
-		check(near(s.acc.y, -1.6f, 0.02f) && near(s.accMagnitude, 1.6f, 0.02f) && near(s.accAcceleration, 0.6f, 0.02f) && near(s.accXY.y, 0.f, 0.02f), "GamePad: lifted straight up");
+		check(near(s.acc.y, -1.6f, 0.02f) && near(s.accMagnitude, 1.6f, 0.02f) && near(s.accAcceleration, 0.6f, 0.02f), "GamePad: lifted straight up");
 		s = read(1, {}, {0.f, -0.6f, 0.f});
 		check(near(s.acc.y, -0.4f, 0.02f) && near(s.accAcceleration, 1.2f, 0.02f), "GamePad: and brought down");
 	}
