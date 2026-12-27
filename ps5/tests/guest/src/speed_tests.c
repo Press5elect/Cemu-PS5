@@ -6,6 +6,7 @@
 // compiled and prints the shortest time ("speed <name> <us> us") and a checksum of what it worked out, which must
 // not depend on the build. The times compare two builds on one machine and say nothing about another machine.
 //   calls     a game's shape: 4096 small functions in 1 MB of code, called through pointers in a mixed order
+//   returns   4096 functions that each call four of 64 shared ones directly: these return to another place each time
 //   objects   a list of 200000 objects of 256 bytes, spread over 48 MB, each with a small update
 //   matrix    4x4 matrices times vectors in single precision, with a reciprocal square root
 //   copies    small structures copied and compared word by word
@@ -53,6 +54,38 @@ EACH4096(SMALL)
 #define ENTRY(n) small_##n,
 static const Small s_small[4096] = {EACH4096(ENTRY)};
 
+// 64 small functions that many others call
+#define SHARED(p, n)                                                                       \
+	__attribute__((noipa)) static uint32_t shared_##p##n(uint32_t a, const uint32_t* table) \
+	{                                                                                      \
+		return table[(a + 0x##p##n) & 1023] ^ (a >> 5);                                    \
+	}
+#define SHARED16(p) SHARED(p, 0) SHARED(p, 1) SHARED(p, 2) SHARED(p, 3) SHARED(p, 4) SHARED(p, 5) SHARED(p, 6) SHARED(p, 7) \
+	SHARED(p, 8) SHARED(p, 9) SHARED(p, a) SHARED(p, b) SHARED(p, c) SHARED(p, d) SHARED(p, e) SHARED(p, f)
+SHARED16(0) SHARED16(1) SHARED16(2) SHARED16(3)
+
+// and 4096 that call them: abc calls 0b, 1c, 2a and 3b
+#define CALLER(a, b, c)                                                                    \
+	__attribute__((noipa)) static uint32_t caller_##a##b##c(uint32_t v, uint32_t* table)   \
+	{                                                                                      \
+		v = shared_0##b(v + 0x##a##b##c, table);                                           \
+		v += shared_1##c(v, table);                                                        \
+		v ^= shared_2##a(v, table);                                                        \
+		return v + shared_3##b(v, table);                                                  \
+	}
+#define DIGITS(M, ...) M(__VA_ARGS__, 0) M(__VA_ARGS__, 1) M(__VA_ARGS__, 2) M(__VA_ARGS__, 3) M(__VA_ARGS__, 4) M(__VA_ARGS__, 5) M(__VA_ARGS__, 6) M(__VA_ARGS__, 7) \
+	M(__VA_ARGS__, 8) M(__VA_ARGS__, 9) M(__VA_ARGS__, a) M(__VA_ARGS__, b) M(__VA_ARGS__, c) M(__VA_ARGS__, d) M(__VA_ARGS__, e) M(__VA_ARGS__, f)
+#define DIGITS2(M, ...) M(__VA_ARGS__, 0) M(__VA_ARGS__, 1) M(__VA_ARGS__, 2) M(__VA_ARGS__, 3) M(__VA_ARGS__, 4) M(__VA_ARGS__, 5) M(__VA_ARGS__, 6) M(__VA_ARGS__, 7) \
+	M(__VA_ARGS__, 8) M(__VA_ARGS__, 9) M(__VA_ARGS__, a) M(__VA_ARGS__, b) M(__VA_ARGS__, c) M(__VA_ARGS__, d) M(__VA_ARGS__, e) M(__VA_ARGS__, f)
+#define CALLERS(a, b) DIGITS(CALLER, a, b)
+#define CALLERS_OF(a) DIGITS2(CALLERS, a)
+#define CALLER_ENTRY(a, b, c) caller_##a##b##c,
+#define CALLER_ENTRIES(a, b) DIGITS(CALLER_ENTRY, a, b)
+#define CALLER_ENTRIES_OF(a) DIGITS2(CALLER_ENTRIES, a)
+#define EACH_DIGIT(M) M(0) M(1) M(2) M(3) M(4) M(5) M(6) M(7) M(8) M(9) M(a) M(b) M(c) M(d) M(e) M(f)
+EACH_DIGIT(CALLERS_OF)
+static const Small s_callers[4096] = {EACH_DIGIT(CALLER_ENTRIES_OF)};
+
 static uint32_t s_table[1024];
 static Object* s_objects;
 static OSThread s_other __attribute__((aligned(16)));
@@ -65,6 +98,17 @@ __attribute__((noipa)) static uint32_t run_calls(uint32_t rounds)
 	{
 		at = (at * 1229 + 577) & 4095; // every function once in 4096 calls
 		a = s_small[at](a, s_table);
+	}
+	return a;
+}
+
+__attribute__((noipa)) static uint32_t run_returns(uint32_t rounds)
+{
+	uint32_t a = 1, at = 0;
+	for (uint32_t i = 0; i < rounds; i++)
+	{
+		at = (at * 1229 + 577) & 4095;
+		a = s_callers[at](a, s_table);
 	}
 	return a;
 }
@@ -227,6 +271,7 @@ static int all(int argc, void* argv)
 		at = next;
 	}
 	run("calls", run_calls, 409600);
+	run("returns", run_returns, 102400);
 	run("objects", run_objects, 1);
 	run("matrix", run_matrix, 200000);
 	run("copies", run_copies, 100000);

@@ -51,7 +51,7 @@ struct ppcImlGenContext_t
 	bool PSE{ true };
 	// cycle counter
 	uint32 cyclesSinceLastBranch; // used to track ppc cycles
-	std::unordered_map<IMLName, IMLReg> mappedRegs;
+	IMLMap<IMLName, IMLReg> mappedRegs;
 
 	uint32 GetMaxRegId() const
 	{
@@ -61,7 +61,7 @@ struct ppcImlGenContext_t
 	}
 
 	// list of segments
-	std::vector<IMLSegment*> segmentList2;
+	IMLVector<IMLSegment*> segmentList2;
 	// code generation control
 	bool hasFPUInstruction; // if true, PPCEnter macro will create FP_UNAVAIL checks -> Not needed in user mode
 	// analysis info

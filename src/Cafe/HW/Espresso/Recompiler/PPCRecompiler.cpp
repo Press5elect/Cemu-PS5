@@ -246,6 +246,7 @@ PPCRecFunction_t* PPCRecompiler_recompileFunction(PPCFunctionBoundaryTracker::PP
 #endif
 
 	// generate intermediate code
+	IMLMemoryScope memoryScope;
 	ppcImlGenContext_t ppcImlGenContext = { 0 };
 	ppcImlGenContext.debug_entryPPCAddress = range.startAddress;
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
@@ -1197,6 +1198,7 @@ void PPCRecompiler_Shutdown()
 	for (PPCRecFunction_t* func : functions)
 		delete func;
 	IMLRA_FreeRangePools();
+	IMLMemory_FreeAll();
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	ps5::stuck::TitleEndStep("the recompiler's code and jump table");
 #endif

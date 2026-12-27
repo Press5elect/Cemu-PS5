@@ -359,18 +359,18 @@ void IMLInstruction::CheckRegisterUsage(IMLUsedRegisters* registersUsed) const
 	}
 }
 
-IMLReg replaceRegisterIdMultiple(IMLReg reg, const std::unordered_map<IMLRegID, IMLRegID>& translationTable)
+IMLReg replaceRegisterIdMultiple(IMLReg reg, std::span<const sint32> translationTable)
 {
 	if (reg.IsInvalid())
 		return reg;
-	const auto& it = translationTable.find(reg.GetRegID());
-	cemu_assert_debug(it != translationTable.cend());
+	cemu_assert(reg.GetRegID() < translationTable.size());
+	cemu_assert_debug(translationTable[reg.GetRegID()] >= 0);
 	IMLReg alteredReg = reg;
-	alteredReg.SetRegID(it->second);
+	alteredReg.SetRegID((IMLRegID)translationTable[reg.GetRegID()]);
 	return alteredReg;
 }
 
-void IMLInstruction::RewriteGPR(const std::unordered_map<IMLRegID, IMLRegID>& translationTable)
+void IMLInstruction::RewriteGPR(std::span<const sint32> translationTable)
 {
 	if (type == IMLType::R_NAME)
 	{

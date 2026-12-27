@@ -196,6 +196,50 @@ void* ATTR_MS_ABI PPCRecompiler_virtualHLE(PPCInterpreter_t* hCPU, uint32 hleFun
 #endif
 }
 
+// The recompiled code calls and returns through ppcRecompilerDirectJumpTable, by the game's address. A plain jump would do for both, but
+// the processor then has to guess where a function that is called from several places returns to. It foresees that for CALL and RET, which
+// have to come in pairs for it. So a call is a CALL to a few instructions behind the function's code, which take the return address off
+// the stack again and jump to the function. A return puts the address the table has on the stack and takes it from there with RET: where
+// it goes never depends on what the CALL left, only the guess does.
+static void PPCRecompilerX64Gen_emitCall(x64GenContext_t* x64GenContext, std::function<void(x64GenContext_t*)> emitJump)
+{
+	const uint32 callOffset = x64GenContext->emitter->GetWriteIndex();
+	x64Gen_writeU8(x64GenContext, 0xE8); // CALL rel32
+	x64Gen_writeU32(x64GenContext, 0);
+	x64GenContext->m_coldCode.emplace_back([callOffset, emitJump = std::move(emitJump)](x64GenContext_t* x64GenContext) {
+		*(uint32*)(x64GenContext->emitter->GetBufferPtr() + callOffset + 1) = x64GenContext->emitter->GetWriteIndex() - (callOffset + 5);
+		// LEA RSP, [RSP+8]
+		x64Gen_writeU8(x64GenContext, 0x48);
+		x64Gen_writeU8(x64GenContext, 0x8D);
+		x64Gen_writeU8(x64GenContext, 0x64);
+		x64Gen_writeU8(x64GenContext, 0x24);
+		x64Gen_writeU8(x64GenContext, 0x08);
+		emitJump(x64GenContext);
+	});
+}
+
+// JMP [R15+RDX*(8/4)+offset], RDX is the instruction pointer
+static void PPCRecompilerX64Gen_emitJumpToRDX(x64GenContext_t* x64GenContext)
+{
+	x64Gen_writeU8(x64GenContext, 0x41);
+	x64Gen_writeU8(x64GenContext, 0xFF);
+	x64Gen_writeU8(x64GenContext, 0xA4);
+	x64Gen_writeU8(x64GenContext, 0x57);
+	x64Gen_writeU32(x64GenContext, (uint32)offsetof(PPCRecompilerInstanceData_t, ppcRecompilerDirectJumpTable));
+}
+
+// the same as a return
+static void PPCRecompilerX64Gen_emitReturnToRDX(x64GenContext_t* x64GenContext)
+{
+	// PUSH [R15+RDX*(8/4)+offset]
+	x64Gen_writeU8(x64GenContext, 0x41);
+	x64Gen_writeU8(x64GenContext, 0xFF);
+	x64Gen_writeU8(x64GenContext, 0xB4);
+	x64Gen_writeU8(x64GenContext, 0x57);
+	x64Gen_writeU32(x64GenContext, (uint32)offsetof(PPCRecompilerInstanceData_t, ppcRecompilerDirectJumpTable));
+	x64Gen_ret(x64GenContext);
+}
+
 bool PPCRecompilerX64Gen_imlInstruction_macro(PPCRecFunction_t* PPCRecFunction, ppcImlGenContext_t* ppcImlGenContext, x64GenContext_t* x64GenContext, IMLInstruction* imlInstruction)
 {
 	if (imlInstruction->operation == IMLOperation::MACRO_B_TO_REG)
@@ -207,7 +251,7 @@ bool PPCRecompilerX64Gen_imlInstruction_macro(PPCRecFunction_t* PPCRecFunction, 
 		if (imlInstruction->op_macro.param != 0)
 		{
 			// a loop can have this jump as its only way back, so the time slice has to be able to end here too
-			x64Gen_bt_mem8(x64GenContext, REG_RESV_HCPU, offsetof(PPCInterpreter_t, remainingCycles), 31); // check if negative
+			x64Gen_bt_mem8(x64GenContext, REG_RESV_HCPU, HCPU_OFFSET(remainingCycles), 31); // check if negative
 			const sint32 jumpIfCyclesLeft = x64GenContext->emitter->GetWriteIndex();
 			x64Gen_jmpc_near(x64GenContext, X86_CONDITION_NOT_CARRY, 0);
 			// JMP [R15+offset], entry 0: leave the recompiler, RDX is the instruction pointer
@@ -218,40 +262,38 @@ bool PPCRecompilerX64Gen_imlInstruction_macro(PPCRecFunction_t* PPCRecFunction, 
 			PPCRecompilerX64Gen_redirectRelativeJump(x64GenContext, jumpIfCyclesLeft, x64GenContext->emitter->GetWriteIndex());
 		}
 		// potential optimization: Use branchDstReg directly if possible instead of moving to RDX/EDX
-		// JMP [offset+RDX*(8/4)+R15]
-		x64Gen_writeU8(x64GenContext, 0x41);
-		x64Gen_writeU8(x64GenContext, 0xFF);
-		x64Gen_writeU8(x64GenContext, 0xA4);
-		x64Gen_writeU8(x64GenContext, 0x57);
-		x64Gen_writeU32(x64GenContext, (uint32)offsetof(PPCRecompilerInstanceData_t, ppcRecompilerDirectJumpTable));
+		const BranchToRegKind kind = (BranchToRegKind)imlInstruction->op_macro.paramU16;
+		if (kind == BranchToRegKind::RETURN)
+			PPCRecompilerX64Gen_emitReturnToRDX(x64GenContext);
+		else if (kind == BranchToRegKind::CALL)
+			PPCRecompilerX64Gen_emitCall(x64GenContext, PPCRecompilerX64Gen_emitJumpToRDX);
+		else
+			PPCRecompilerX64Gen_emitJumpToRDX(x64GenContext);
 		return true;
 	}
 	else if( imlInstruction->operation == IMLOperation::MACRO_BL )
 	{
-		// MOV DWORD [SPR_LinkRegister], newLR
-		uint32 newLR = imlInstruction->op_macro.param + 4;
-		x64Gen_mov_mem32Reg64_imm32(x64GenContext, REG_RESV_HCPU, offsetof(PPCInterpreter_t, spr.LR), newLR);
-		// remember new instruction pointer in RDX
-		uint32 newIP = imlInstruction->op_macro.param2;
-		x64Gen_mov_reg64Low32_imm32(x64GenContext, X86_REG_RDX, newIP);
-		// since RDX is constant we can use JMP [R15+const_offset] if jumpTableOffset+RDX*2 does not exceed the 2GB boundary
-		uint64 lookupOffset = (uint64)offsetof(PPCRecompilerInstanceData_t, ppcRecompilerDirectJumpTable) + (uint64)newIP * 2ULL;
-		if (lookupOffset >= 0x80000000ULL)
-		{
-			// JMP [offset+RDX*(8/4)+R15]
-			x64Gen_writeU8(x64GenContext, 0x41);
-			x64Gen_writeU8(x64GenContext, 0xFF);
-			x64Gen_writeU8(x64GenContext, 0xA4);
-			x64Gen_writeU8(x64GenContext, 0x57);
-			x64Gen_writeU32(x64GenContext, (uint32)offsetof(PPCRecompilerInstanceData_t, ppcRecompilerDirectJumpTable));
-		}
-		else
-		{
-			x64Gen_writeU8(x64GenContext, 0x41);
-			x64Gen_writeU8(x64GenContext, 0xFF);
-			x64Gen_writeU8(x64GenContext, 0xA7);
-			x64Gen_writeU32(x64GenContext, (uint32)lookupOffset);
-		}
+		const uint32 newLR = imlInstruction->op_macro.param + 4;
+		const uint32 newIP = imlInstruction->op_macro.param2;
+		PPCRecompilerX64Gen_emitCall(x64GenContext, [newLR, newIP](x64GenContext_t* x64GenContext) {
+			// MOV DWORD [SPR_LinkRegister], newLR
+			x64Gen_mov_mem32Reg64_imm32(x64GenContext, REG_RESV_HCPU, HCPU_OFFSET(spr.LR), newLR);
+			// remember new instruction pointer in RDX
+			x64Gen_mov_reg64Low32_imm32(x64GenContext, X86_REG_RDX, newIP);
+			// since RDX is constant we can use JMP [R15+const_offset] if jumpTableOffset+RDX*2 does not exceed the 2GB boundary
+			const uint64 lookupOffset = (uint64)offsetof(PPCRecompilerInstanceData_t, ppcRecompilerDirectJumpTable) + (uint64)newIP * 2ULL;
+			if (lookupOffset >= 0x80000000ULL)
+			{
+				PPCRecompilerX64Gen_emitJumpToRDX(x64GenContext);
+			}
+			else
+			{
+				x64Gen_writeU8(x64GenContext, 0x41);
+				x64Gen_writeU8(x64GenContext, 0xFF);
+				x64Gen_writeU8(x64GenContext, 0xA7);
+				x64Gen_writeU32(x64GenContext, (uint32)lookupOffset);
+			}
+		});
 		return true;
 	}
 	else if( imlInstruction->operation == IMLOperation::MACRO_B_FAR )
@@ -303,7 +345,7 @@ bool PPCRecompilerX64Gen_imlInstruction_macro(PPCRecFunction_t* PPCRecFunction, 
 	else if( imlInstruction->operation == IMLOperation::MACRO_COUNT_CYCLES )
 	{
 		uint32 cycleCount = imlInstruction->op_macro.param;
-		x64Gen_sub_mem32reg64_imm32(x64GenContext, REG_RESV_HCPU, offsetof(PPCInterpreter_t, remainingCycles), cycleCount);
+		x64Gen_sub_mem32reg64_imm32(x64GenContext, REG_RESV_HCPU, HCPU_OFFSET(remainingCycles), cycleCount);
 		return true;
 	}
 	else if( imlInstruction->operation == IMLOperation::MACRO_HLE )
@@ -311,12 +353,13 @@ bool PPCRecompilerX64Gen_imlInstruction_macro(PPCRecFunction_t* PPCRecFunction, 
 		uint32 ppcAddress = imlInstruction->op_macro.param;
 		uint32 funcId = imlInstruction->op_macro.param2;
 		// update instruction pointer
-		x64Gen_mov_mem32Reg64_imm32(x64GenContext, REG_RESV_HCPU, offsetof(PPCInterpreter_t, instructionPointer), ppcAddress);
+		x64Gen_mov_mem32Reg64_imm32(x64GenContext, REG_RESV_HCPU, HCPU_OFFSET(instructionPointer), ppcAddress);
 		// set parameters
 		x64Gen_mov_reg64_reg64(x64GenContext, X86_REG_RCX, REG_RESV_HCPU);
+		x64Gen_sub_reg64_imm32(x64GenContext, X86_REG_RCX, HCPU_BIAS);
 		x64Gen_mov_reg64_imm64(x64GenContext, X86_REG_RDX, funcId);
 		// restore stackpointer from hCPU->rspTemp
-		x64Emit_mov_reg64_mem64(x64GenContext, X86_REG_RSP, REG_RESV_HCPU, offsetof(PPCInterpreter_t, rspTemp));
+		x64Emit_mov_reg64_mem64(x64GenContext, X86_REG_RSP, REG_RESV_HCPU, HCPU_OFFSET(rspTemp));
 		// reserve space on stack for call parameters
 		x64Gen_sub_reg64_imm32(x64GenContext, X86_REG_RSP, 8*11); // must be uneven number in order to retain stack 0x10 alignment
 		x64Gen_mov_reg64_imm64(x64GenContext, X86_REG_RBP, 0);
@@ -325,16 +368,17 @@ bool PPCRecompilerX64Gen_imlInstruction_macro(PPCRecFunction_t* PPCRecFunction, 
 		x64Gen_call_reg64(x64GenContext, X86_REG_RAX);
 		// restore RSP to hCPU (from RAX, result of PPCRecompiler_virtualHLE)
 		x64Gen_mov_reg64_reg64(x64GenContext, REG_RESV_HCPU, X86_REG_RAX);
+		x64Gen_add_reg64_imm32(x64GenContext, REG_RESV_HCPU, HCPU_BIAS);
 		// MOV R15, ppcRecompilerInstanceData
 		x64Gen_mov_reg64_imm64(x64GenContext, REG_RESV_RECDATA, (uint64)ppcRecompilerInstanceData);
 		// MOV R13, memory_base
 		x64Gen_mov_reg64_imm64(x64GenContext, REG_RESV_MEMBASE, (uint64)memory_base);
 		// check if cycles where decreased beyond zero, if yes -> leave recompiler
-		x64Gen_bt_mem8(x64GenContext, REG_RESV_HCPU, offsetof(PPCInterpreter_t, remainingCycles), 31); // check if negative
+		x64Gen_bt_mem8(x64GenContext, REG_RESV_HCPU, HCPU_OFFSET(remainingCycles), 31); // check if negative
 		sint32 jumpInstructionOffset1 = x64GenContext->emitter->GetWriteIndex();
 		x64Gen_jmpc_near(x64GenContext, X86_CONDITION_NOT_CARRY, 0);
 
-		x64Emit_mov_reg64_mem32(x64GenContext, X86_REG_RDX, REG_RESV_HCPU, offsetof(PPCInterpreter_t, instructionPointer));
+		x64Emit_mov_reg64_mem32(x64GenContext, X86_REG_RDX, REG_RESV_HCPU, HCPU_OFFSET(instructionPointer));
 		// set EAX to 0 (we assume that ppcRecompilerDirectJumpTable[0] will be a recompiler escape function)
 		x64Gen_xor_reg32_reg32(x64GenContext, X86_REG_RAX, X86_REG_RAX);
 		// ADD RAX, REG_RESV_RECDATA
@@ -342,17 +386,9 @@ bool PPCRecompilerX64Gen_imlInstruction_macro(PPCRecFunction_t* PPCRecFunction, 
 		// JMP [recompilerCallTable+EAX/4*8]
 		x64Gen_jmp_memReg64(x64GenContext, X86_REG_RAX, (uint32)offsetof(PPCRecompilerInstanceData_t, ppcRecompilerDirectJumpTable));
 		PPCRecompilerX64Gen_redirectRelativeJump(x64GenContext, jumpInstructionOffset1, x64GenContext->emitter->GetWriteIndex());
-		// check if instruction pointer was changed
-		// assign new instruction pointer to EAX
-		x64Emit_mov_reg64_mem32(x64GenContext, X86_REG_RAX, REG_RESV_HCPU, offsetof(PPCInterpreter_t, instructionPointer));
-		// remember instruction pointer in REG_EDX
-		x64Gen_mov_reg64_reg64(x64GenContext, X86_REG_RDX, X86_REG_RAX);
-		// EAX *= 2
-		x64Gen_add_reg64_reg64(x64GenContext, X86_REG_RAX, X86_REG_RAX);
-		// ADD RAX, REG_RESV_RECDATA
-		x64Gen_add_reg64_reg64(x64GenContext, X86_REG_RAX, REG_RESV_RECDATA);
-		// JMP [ppcRecompilerDirectJumpTable+RAX/4*8]
-		x64Gen_jmp_memReg64(x64GenContext, X86_REG_RAX, (uint32)offsetof(PPCRecompilerInstanceData_t, ppcRecompilerDirectJumpTable));
+		// go on at the instruction pointer. The code that called this library function goes on behind its call
+		x64Emit_mov_reg64_mem32(x64GenContext, X86_REG_RDX, REG_RESV_HCPU, HCPU_OFFSET(instructionPointer));
+		PPCRecompilerX64Gen_emitReturnToRDX(x64GenContext);
 		return true;
 	}
 	else
@@ -569,10 +605,10 @@ void PPCRecompilerX64Gen_imlInstruction_atomic_cmp_store(PPCRecFunction_t* PPCRe
 void PPCRecompilerX64Gen_imlInstruction_call_imm(PPCRecFunction_t* PPCRecFunction, ppcImlGenContext_t* ppcImlGenContext, x64GenContext_t* x64GenContext, IMLInstruction* imlInstruction)
 {
 	// the register allocator takes care of spilling volatile registers and moving parameters to the right registers, so we don't need to do any special handling here
-	x64GenContext->emitter->SUB_qi8(X86_REG_RSP, 0x20); // reserve enough space for any parameters while keeping stack alignment of 16 intact
+	x64Gen_sub_reg64_imm32(x64GenContext, X86_REG_RSP, HCPU_BIAS + 0x20); // below PPCInterpreter_t, reserve enough space for any parameters while keeping stack alignment of 16 intact
 	x64GenContext->emitter->MOV_qi64(X86_REG_RAX, PPCREC_HOST_CALL_TARGET(imlInstruction->op_call_imm.callAddress)); // PS5: through a thunk
 	x64GenContext->emitter->CALL_q(X86_REG_RAX);
-	x64GenContext->emitter->ADD_qi8(X86_REG_RSP, 0x20);
+	x64Gen_add_reg64_imm32(x64GenContext, X86_REG_RSP, HCPU_BIAS + 0x20);
 	// a note about the stack pointer:
 	// currently the code generated by generateEnterRecompilerCode makes sure the stack is 16 byte aligned, so we don't need to fix it up here
 }
@@ -906,8 +942,8 @@ bool PPCRecompilerX64Gen_imlInstruction_r_r_r(PPCRecFunction_t* PPCRecFunction, 
 	}
 	else if( imlInstruction->operation == IMLOperation::OP_DIVIDE_SIGNED || imlInstruction->operation == IMLOperation::OP_DIVIDE_UNSIGNED )
 	{
-		x64Emit_mov_mem32_reg32(x64GenContext, REG_RESV_HCPU, (uint32)offsetof(PPCInterpreter_t, temporaryGPR[0]), X86_REG_EAX);
-		x64Emit_mov_mem32_reg32(x64GenContext, REG_RESV_HCPU, (uint32)offsetof(PPCInterpreter_t, temporaryGPR[1]), X86_REG_EDX);
+		x64Emit_mov_mem32_reg32(x64GenContext, REG_RESV_HCPU, HCPU_OFFSET(temporaryGPR[0]), X86_REG_EAX);
+		x64Emit_mov_mem32_reg32(x64GenContext, REG_RESV_HCPU, HCPU_OFFSET(temporaryGPR[1]), X86_REG_EDX);
 		// mov operand 2 to temp register
 		x64Gen_mov_reg64_reg64(x64GenContext, REG_RESV_TEMP, rRegOperand2);
 		// mov operand1 to EAX
@@ -962,14 +998,14 @@ bool PPCRecompilerX64Gen_imlInstruction_r_r_r(PPCRecFunction_t* PPCRecFunction, 
 			x64Gen_mov_reg64_reg64(x64GenContext, rRegResult, X86_REG_EAX);
 		// restore EAX / EDX
 		if( rRegResult != X86_REG_RAX )
-			x64Emit_mov_reg64_mem32(x64GenContext, X86_REG_EAX, REG_RESV_HCPU, (uint32)offsetof(PPCInterpreter_t, temporaryGPR[0]));
+			x64Emit_mov_reg64_mem32(x64GenContext, X86_REG_EAX, REG_RESV_HCPU, HCPU_OFFSET(temporaryGPR[0]));
 		if( rRegResult != X86_REG_RDX )
-			x64Emit_mov_reg64_mem32(x64GenContext, X86_REG_EDX, REG_RESV_HCPU, (uint32)offsetof(PPCInterpreter_t, temporaryGPR[1]));
+			x64Emit_mov_reg64_mem32(x64GenContext, X86_REG_EDX, REG_RESV_HCPU, HCPU_OFFSET(temporaryGPR[1]));
 	}
 	else if( imlInstruction->operation == IMLOperation::OP_MULTIPLY_HIGH_SIGNED || imlInstruction->operation == IMLOperation::OP_MULTIPLY_HIGH_UNSIGNED )
 	{
-		x64Emit_mov_mem32_reg32(x64GenContext, REG_RESV_HCPU, (uint32)offsetof(PPCInterpreter_t, temporaryGPR[0]), X86_REG_EAX);
-		x64Emit_mov_mem32_reg32(x64GenContext, REG_RESV_HCPU, (uint32)offsetof(PPCInterpreter_t, temporaryGPR[1]), X86_REG_EDX);
+		x64Emit_mov_mem32_reg32(x64GenContext, REG_RESV_HCPU, HCPU_OFFSET(temporaryGPR[0]), X86_REG_EAX);
+		x64Emit_mov_mem32_reg32(x64GenContext, REG_RESV_HCPU, HCPU_OFFSET(temporaryGPR[1]), X86_REG_EDX);
 		// mov operand 2 to temp register
 		x64Gen_mov_reg64_reg64(x64GenContext, REG_RESV_TEMP, rRegOperand2);
 		// mov operand1 to EAX
@@ -994,9 +1030,9 @@ bool PPCRecompilerX64Gen_imlInstruction_r_r_r(PPCRecFunction_t* PPCRecFunction, 
 			x64Gen_mov_reg64_reg64(x64GenContext, rRegResult, X86_REG_EDX);
 		// restore EAX / EDX
 		if( rRegResult != X86_REG_RAX )
-			x64Emit_mov_reg64_mem32(x64GenContext, X86_REG_EAX, REG_RESV_HCPU, (uint32)offsetof(PPCInterpreter_t, temporaryGPR[0]));
+			x64Emit_mov_reg64_mem32(x64GenContext, X86_REG_EAX, REG_RESV_HCPU, HCPU_OFFSET(temporaryGPR[0]));
 		if( rRegResult != X86_REG_RDX )
-			x64Emit_mov_reg64_mem32(x64GenContext, X86_REG_EDX, REG_RESV_HCPU, (uint32)offsetof(PPCInterpreter_t, temporaryGPR[1]));
+			x64Emit_mov_reg64_mem32(x64GenContext, X86_REG_EDX, REG_RESV_HCPU, HCPU_OFFSET(temporaryGPR[1]));
 	}
 	else
 	{
@@ -1291,6 +1327,8 @@ void PPCRecompilerX64Gen_imlInstruction_x86_eflags_jcc(PPCRecFunction_t* PPCRecF
 
 bool PPCRecompilerX64Gen_imlInstruction_jump2(PPCRecFunction_t* PPCRecFunction, ppcImlGenContext_t* ppcImlGenContext, x64GenContext_t* x64GenContext, IMLInstruction* imlInstruction, IMLSegment* imlSegment)
 {
+	if (imlSegment->nextSegmentBranchTaken == x64GenContext->followingSegment)
+		return true; // its code comes next
 	PPCRecompilerX64Gen_rememberRelocatableOffset(x64GenContext, imlSegment->nextSegmentBranchTaken);
 	x64GenContext->emitter->JMP_j32(0);
 	return true;
@@ -1417,7 +1455,7 @@ bool PPCRecompilerX64Gen_imlInstruction_conditionalJumpCycleCheck(PPCRecFunction
 	// 2) CMP [mem], 0 + JG has about equal (or slightly worse) performance than BT + JNC
 
 	// BT
-	x64Gen_bt_mem8(x64GenContext, REG_RESV_HCPU, offsetof(PPCInterpreter_t, remainingCycles), 31); // check if negative
+	x64Gen_bt_mem8(x64GenContext, REG_RESV_HCPU, HCPU_OFFSET(remainingCycles), 31); // check if negative
 	cemu_assert_debug(x64GenContext->currentSegment->GetBranchTaken());
 	PPCRecompilerX64Gen_rememberRelocatableOffset(x64GenContext, x64GenContext->currentSegment->GetBranchTaken());
 	x64Gen_jmpc_far(x64GenContext, X86_CONDITION_CARRY, 0);
@@ -1432,20 +1470,20 @@ void PPCRecompilerX64Gen_imlInstruction_r_name(PPCRecFunction_t* PPCRecFunction,
 		auto regR = _reg64(imlInstruction->op_r_name.regR);
 		if (name >= PPCREC_NAME_R0 && name < PPCREC_NAME_R0 + 32)
 		{
-			x64Emit_mov_reg64_mem32(x64GenContext, regR, REG_RESV_HCPU, offsetof(PPCInterpreter_t, gpr) + sizeof(uint32) * (name - PPCREC_NAME_R0));
+			x64Emit_mov_reg64_mem32(x64GenContext, regR, REG_RESV_HCPU, HCPU_OFFSET(gpr) + sizeof(uint32) * (name - PPCREC_NAME_R0));
 		}
 		else if (name >= PPCREC_NAME_SPR0 && name < PPCREC_NAME_SPR0 + 999)
 		{
 			sint32 sprIndex = (name - PPCREC_NAME_SPR0);
 			if (sprIndex == SPR_LR)
-				x64Emit_mov_reg64_mem32(x64GenContext, regR, REG_RESV_HCPU, offsetof(PPCInterpreter_t, spr.LR));
+				x64Emit_mov_reg64_mem32(x64GenContext, regR, REG_RESV_HCPU, HCPU_OFFSET(spr.LR));
 			else if (sprIndex == SPR_CTR)
-				x64Emit_mov_reg64_mem32(x64GenContext, regR, REG_RESV_HCPU, offsetof(PPCInterpreter_t, spr.CTR));
+				x64Emit_mov_reg64_mem32(x64GenContext, regR, REG_RESV_HCPU, HCPU_OFFSET(spr.CTR));
 			else if (sprIndex == SPR_XER)
-				x64Emit_mov_reg64_mem32(x64GenContext, regR, REG_RESV_HCPU, offsetof(PPCInterpreter_t, spr.XER));
+				x64Emit_mov_reg64_mem32(x64GenContext, regR, REG_RESV_HCPU, HCPU_OFFSET(spr.XER));
 			else if (sprIndex >= SPR_UGQR0 && sprIndex <= SPR_UGQR7)
 			{
-				sint32 memOffset = offsetof(PPCInterpreter_t, spr.UGQR) + sizeof(PPCInterpreter_t::spr.UGQR[0]) * (sprIndex - SPR_UGQR0);
+				sint32 memOffset = HCPU_OFFSET(spr.UGQR) + sizeof(PPCInterpreter_t::spr.UGQR[0]) * (sprIndex - SPR_UGQR0);
 				x64Emit_mov_reg64_mem32(x64GenContext, regR, REG_RESV_HCPU, memOffset);
 			}
 			else
@@ -1453,27 +1491,27 @@ void PPCRecompilerX64Gen_imlInstruction_r_name(PPCRecFunction_t* PPCRecFunction,
 		}
 		else if (name >= PPCREC_NAME_TEMPORARY && name < PPCREC_NAME_TEMPORARY + 4)
 		{
-			x64Emit_mov_reg64_mem32(x64GenContext, regR, REG_RESV_HCPU, offsetof(PPCInterpreter_t, temporaryGPR_reg) + sizeof(uint32) * (name - PPCREC_NAME_TEMPORARY));
+			x64Emit_mov_reg64_mem32(x64GenContext, regR, REG_RESV_HCPU, HCPU_OFFSET(temporaryGPR_reg) + sizeof(uint32) * (name - PPCREC_NAME_TEMPORARY));
 		}
 		else if (name == PPCREC_NAME_XER_CA)
 		{
-			x64Emit_movZX_reg64_mem8(x64GenContext, regR, REG_RESV_HCPU, offsetof(PPCInterpreter_t, xer_ca));
+			x64Emit_movZX_reg64_mem8(x64GenContext, regR, REG_RESV_HCPU, HCPU_OFFSET(xer_ca));
 		}
 		else if (name == PPCREC_NAME_XER_SO)
 		{
-			x64Emit_movZX_reg64_mem8(x64GenContext, regR, REG_RESV_HCPU, offsetof(PPCInterpreter_t, xer_so));
+			x64Emit_movZX_reg64_mem8(x64GenContext, regR, REG_RESV_HCPU, HCPU_OFFSET(xer_so));
 		}
 		else if (name >= PPCREC_NAME_CR && name <= PPCREC_NAME_CR_LAST)
 		{
-			x64Emit_movZX_reg64_mem8(x64GenContext, regR, REG_RESV_HCPU, offsetof(PPCInterpreter_t, cr) + (name - PPCREC_NAME_CR));
+			x64Emit_movZX_reg64_mem8(x64GenContext, regR, REG_RESV_HCPU, HCPU_OFFSET(cr) + (name - PPCREC_NAME_CR));
 		}
 		else if (name == PPCREC_NAME_CPU_MEMRES_EA)
 		{
-			x64Emit_mov_reg64_mem32(x64GenContext, regR, REG_RESV_HCPU, offsetof(PPCInterpreter_t, reservedMemAddr));
+			x64Emit_mov_reg64_mem32(x64GenContext, regR, REG_RESV_HCPU, HCPU_OFFSET(reservedMemAddr));
 		}
 		else if (name == PPCREC_NAME_CPU_MEMRES_VAL)
 		{
-			x64Emit_mov_reg64_mem32(x64GenContext, regR, REG_RESV_HCPU, offsetof(PPCInterpreter_t, reservedMemValue));
+			x64Emit_mov_reg64_mem32(x64GenContext, regR, REG_RESV_HCPU, HCPU_OFFSET(reservedMemValue));
 		}
 		else
 			assert_dbg();
@@ -1485,11 +1523,11 @@ void PPCRecompilerX64Gen_imlInstruction_r_name(PPCRecFunction_t* PPCRecFunction,
 		{
 			sint32 regIndex = (name - PPCREC_NAME_FPR_HALF) / 2;
 			sint32 pairIndex = (name - PPCREC_NAME_FPR_HALF) % 2;
-			x64Gen_movsd_xmmReg_memReg64(x64GenContext, regR, REG_RESV_HCPU, offsetof(PPCInterpreter_t, fpr) + sizeof(FPR_t) * regIndex + pairIndex * sizeof(double));
+			x64Gen_movsd_xmmReg_memReg64(x64GenContext, regR, REG_RESV_HCPU, HCPU_OFFSET(fpr) + sizeof(FPR_t) * regIndex + pairIndex * sizeof(double));
 		}
 		else if (name >= PPCREC_NAME_TEMPORARY_FPR0 && name < (PPCREC_NAME_TEMPORARY_FPR0 + 8))
 		{
-			x64Gen_movupd_xmmReg_memReg128(x64GenContext, regR, REG_RESV_HCPU, offsetof(PPCInterpreter_t, temporaryFPR) + sizeof(FPR_t) * (name - PPCREC_NAME_TEMPORARY_FPR0));
+			x64Gen_movupd_xmmReg_memReg128(x64GenContext, regR, REG_RESV_HCPU, HCPU_OFFSET(temporaryFPR) + sizeof(FPR_t) * (name - PPCREC_NAME_TEMPORARY_FPR0));
 		}
 		else
 		{
@@ -1510,20 +1548,20 @@ void PPCRecompilerX64Gen_imlInstruction_name_r(PPCRecFunction_t* PPCRecFunction,
 		auto regR = _reg64(imlInstruction->op_r_name.regR);
 		if (name >= PPCREC_NAME_R0 && name < PPCREC_NAME_R0 + 32)
 		{
-			x64Emit_mov_mem32_reg64(x64GenContext, REG_RESV_HCPU, offsetof(PPCInterpreter_t, gpr) + sizeof(uint32) * (name - PPCREC_NAME_R0), regR);
+			x64Emit_mov_mem32_reg64(x64GenContext, REG_RESV_HCPU, HCPU_OFFSET(gpr) + sizeof(uint32) * (name - PPCREC_NAME_R0), regR);
 		}
 		else if (name >= PPCREC_NAME_SPR0 && name < PPCREC_NAME_SPR0 + 999)
 		{
 			uint32 sprIndex = (name - PPCREC_NAME_SPR0);
 			if (sprIndex == SPR_LR)
-				x64Emit_mov_mem32_reg64(x64GenContext, REG_RESV_HCPU, offsetof(PPCInterpreter_t, spr.LR), regR);
+				x64Emit_mov_mem32_reg64(x64GenContext, REG_RESV_HCPU, HCPU_OFFSET(spr.LR), regR);
 			else if (sprIndex == SPR_CTR)
-				x64Emit_mov_mem32_reg64(x64GenContext, REG_RESV_HCPU, offsetof(PPCInterpreter_t, spr.CTR), regR);
+				x64Emit_mov_mem32_reg64(x64GenContext, REG_RESV_HCPU, HCPU_OFFSET(spr.CTR), regR);
 			else if (sprIndex == SPR_XER)
-				x64Emit_mov_mem32_reg64(x64GenContext, REG_RESV_HCPU, offsetof(PPCInterpreter_t, spr.XER), regR);
+				x64Emit_mov_mem32_reg64(x64GenContext, REG_RESV_HCPU, HCPU_OFFSET(spr.XER), regR);
 			else if (sprIndex >= SPR_UGQR0 && sprIndex <= SPR_UGQR7)
 			{
-				sint32 memOffset = offsetof(PPCInterpreter_t, spr.UGQR) + sizeof(PPCInterpreter_t::spr.UGQR[0]) * (sprIndex - SPR_UGQR0);
+				sint32 memOffset = HCPU_OFFSET(spr.UGQR) + sizeof(PPCInterpreter_t::spr.UGQR[0]) * (sprIndex - SPR_UGQR0);
 				x64Emit_mov_mem32_reg64(x64GenContext, REG_RESV_HCPU, memOffset, regR);
 			}
 			else
@@ -1531,27 +1569,27 @@ void PPCRecompilerX64Gen_imlInstruction_name_r(PPCRecFunction_t* PPCRecFunction,
 		}
 		else if (name >= PPCREC_NAME_TEMPORARY && name < PPCREC_NAME_TEMPORARY + 4)
 		{
-			x64Emit_mov_mem32_reg64(x64GenContext, REG_RESV_HCPU, offsetof(PPCInterpreter_t, temporaryGPR_reg) + sizeof(uint32) * (name - PPCREC_NAME_TEMPORARY), regR);
+			x64Emit_mov_mem32_reg64(x64GenContext, REG_RESV_HCPU, HCPU_OFFSET(temporaryGPR_reg) + sizeof(uint32) * (name - PPCREC_NAME_TEMPORARY), regR);
 		}
 		else if (name == PPCREC_NAME_XER_CA)
 		{
-			x64GenContext->emitter->MOV_bb_l(REG_RESV_HCPU, offsetof(PPCInterpreter_t, xer_ca), X86_REG_NONE, 0, _reg8_from_reg64(regR));
+			x64GenContext->emitter->MOV_bb_l(REG_RESV_HCPU, HCPU_OFFSET(xer_ca), X86_REG_NONE, 0, _reg8_from_reg64(regR));
 		}
 		else if (name == PPCREC_NAME_XER_SO)
 		{
-			x64GenContext->emitter->MOV_bb_l(REG_RESV_HCPU, offsetof(PPCInterpreter_t, xer_so), X86_REG_NONE, 0, _reg8_from_reg64(regR));
+			x64GenContext->emitter->MOV_bb_l(REG_RESV_HCPU, HCPU_OFFSET(xer_so), X86_REG_NONE, 0, _reg8_from_reg64(regR));
 		}
 		else if (name >= PPCREC_NAME_CR && name <= PPCREC_NAME_CR_LAST)
 		{
-			x64GenContext->emitter->MOV_bb_l(REG_RESV_HCPU, offsetof(PPCInterpreter_t, cr) + (name - PPCREC_NAME_CR), X86_REG_NONE, 0, _reg8_from_reg64(regR));
+			x64GenContext->emitter->MOV_bb_l(REG_RESV_HCPU, HCPU_OFFSET(cr) + (name - PPCREC_NAME_CR), X86_REG_NONE, 0, _reg8_from_reg64(regR));
 		}
 		else if (name == PPCREC_NAME_CPU_MEMRES_EA)
 		{
-			x64Emit_mov_mem32_reg64(x64GenContext, REG_RESV_HCPU, offsetof(PPCInterpreter_t, reservedMemAddr), regR);
+			x64Emit_mov_mem32_reg64(x64GenContext, REG_RESV_HCPU, HCPU_OFFSET(reservedMemAddr), regR);
 		}
 		else if (name == PPCREC_NAME_CPU_MEMRES_VAL)
 		{
-			x64Emit_mov_mem32_reg64(x64GenContext, REG_RESV_HCPU, offsetof(PPCInterpreter_t, reservedMemValue), regR);
+			x64Emit_mov_mem32_reg64(x64GenContext, REG_RESV_HCPU, HCPU_OFFSET(reservedMemValue), regR);
 		}
 		else
 			assert_dbg();
@@ -1564,11 +1602,11 @@ void PPCRecompilerX64Gen_imlInstruction_name_r(PPCRecFunction_t* PPCRecFunction,
 		{
 			sint32 regIndex = (name - PPCREC_NAME_FPR_HALF) / 2;
 			sint32 pairIndex = (name - PPCREC_NAME_FPR_HALF) % 2;
-			x64Gen_movsd_memReg64_xmmReg(x64GenContext, regR, REG_RESV_HCPU, offsetof(PPCInterpreter_t, fpr) + sizeof(FPR_t) * regIndex + (pairIndex ? sizeof(double) : 0));
+			x64Gen_movsd_memReg64_xmmReg(x64GenContext, regR, REG_RESV_HCPU, HCPU_OFFSET(fpr) + sizeof(FPR_t) * regIndex + (pairIndex ? sizeof(double) : 0));
 		}
 		else if (name >= PPCREC_NAME_TEMPORARY_FPR0 && name < (PPCREC_NAME_TEMPORARY_FPR0 + 8))
 		{
-			x64Gen_movupd_memReg128_xmmReg(x64GenContext, regR, REG_RESV_HCPU, offsetof(PPCInterpreter_t, temporaryFPR) + sizeof(FPR_t) * (name - PPCREC_NAME_TEMPORARY_FPR0));
+			x64Gen_movupd_memReg128_xmmReg(x64GenContext, regR, REG_RESV_HCPU, HCPU_OFFSET(temporaryFPR) + sizeof(FPR_t) * (name - PPCREC_NAME_TEMPORARY_FPR0));
 		}
 		else
 		{
@@ -1642,15 +1680,62 @@ void PPCRecompilerX64_freeExecutableMemory()
 	codeMemoryBlockSize = 0;
 }
 
+// The processor expects a call to return to the code right behind it. Where the code goes on after a call can also be reached from
+// elsewhere in the function, there is a segment of its own for the return, at the end of the list: it comes behind the call instead
+static IMLVector<IMLSegment*> PPCRecompilerX64Gen_orderSegments(ppcImlGenContext_t* ppcImlGenContext)
+{
+	const auto& segments = ppcImlGenContext->segmentList2;
+	IMLVector<IMLSegment*> order;
+	order.reserve(segments.size());
+	IMLMap<uint32, IMLSegment*> movable; // by the address it is entered at
+	for (IMLSegment* segment : segments)
+	{
+		if (segment->isEnterable && segment->list_prevSegments.empty() && !segment->nextSegmentBranchNotTaken && segment->HasSuffixInstruction())
+			movable.try_emplace(segment->enterPPCAddress, segment);
+	}
+	if (movable.empty())
+	{
+		order.assign(segments.begin(), segments.end());
+		return order;
+	}
+	IMLVector<uint8> isPlaced(segments.size());
+	for (size_t i = 0; i < segments.size(); i++)
+		segments[i]->momentaryIndex = (sint32)i;
+	for (size_t i = 0; i < segments.size(); i++)
+	{
+		IMLSegment* segment = segments[i];
+		while (segment && !isPlaced[segment->momentaryIndex])
+		{
+			isPlaced[segment->momentaryIndex] = 1;
+			order.push_back(segment);
+			uint32 returnAddress = 0;
+			if (segment->HasSuffixInstruction())
+			{
+				const IMLInstruction& last = segment->imlList.back();
+				if (last.type == IMLType::MACRO && last.operation == IMLOperation::MACRO_BL)
+					returnAddress = last.op_macro.param + 4;
+				else if (last.type == IMLType::MACRO && last.operation == IMLOperation::MACRO_B_TO_REG && last.op_macro.paramU16 == (uint16)BranchToRegKind::CALL)
+					returnAddress = last.op_macro.param2;
+			}
+			const auto it = returnAddress ? movable.find(returnAddress) : movable.end();
+			segment = it != movable.end() ? it->second : nullptr;
+		}
+	}
+	return order;
+}
+
 bool PPCRecompiler_generateX64Code(PPCRecFunction_t* PPCRecFunction, ppcImlGenContext_t* ppcImlGenContext)
 {
 	x64GenContext_t x64GenContext{};
 
 	// generate iml instruction code
 	bool codeGenerationFailed = false;
-	for (IMLSegment* segIt : ppcImlGenContext->segmentList2)
+	const IMLVector<IMLSegment*> segmentOrder = PPCRecompilerX64Gen_orderSegments(ppcImlGenContext);
+	for (size_t segmentIndex = 0; segmentIndex < segmentOrder.size(); segmentIndex++)
 	{
+		IMLSegment* segIt = segmentOrder[segmentIndex];
 		x64GenContext.currentSegment = segIt;
+		x64GenContext.followingSegment = segmentIndex + 1 < segmentOrder.size() ? segmentOrder[segmentIndex + 1] : nullptr;
 		segIt->x64Offset = x64GenContext.emitter->GetWriteIndex();
 		for(size_t i=0; i<segIt->imlList.size(); i++)
 		{
@@ -1916,6 +2001,7 @@ void PPCRecompilerX64Gen_generateEnterRecompilerCode()
 
 	// MOV RSP, RDX (ppc interpreter instance)
 	x64Gen_mov_reg64_reg64(&x64GenContext, REG_RESV_HCPU, X86_REG_RDX);
+	x64Gen_add_reg64_imm32(&x64GenContext, REG_RESV_HCPU, HCPU_BIAS);
 	// MOV R15, ppcRecompilerInstanceData
 	x64Gen_mov_reg64_imm64(&x64GenContext, REG_RESV_RECDATA, (uint64)ppcRecompilerInstanceData);
 	// MOV R13, memory_base
@@ -1954,9 +2040,9 @@ void* PPCRecompilerX64Gen_generateLeaveRecompilerCode()
 
 	// update instruction pointer
 	// LR is in EDX
-	x64Emit_mov_mem32_reg32(&x64GenContext, REG_RESV_HCPU, offsetof(PPCInterpreter_t, instructionPointer), X86_REG_EDX);
+	x64Emit_mov_mem32_reg32(&x64GenContext, REG_RESV_HCPU, HCPU_OFFSET(instructionPointer), X86_REG_EDX);
 	// MOV RSP, [hCPU->rspTemp]
-	x64Emit_mov_reg64_mem64(&x64GenContext, X86_REG_RSP, REG_RESV_HCPU, offsetof(PPCInterpreter_t, rspTemp));
+	x64Emit_mov_reg64_mem64(&x64GenContext, X86_REG_RSP, REG_RESV_HCPU, HCPU_OFFSET(rspTemp));
 	// JMP recompilerExit1
 	x64Gen_mov_reg64_imm64(&x64GenContext, X86_REG_RAX, (uint64)s_enterRecompilerCodeExit);
 	x64Gen_jmp_reg64(&x64GenContext, X86_REG_RAX);

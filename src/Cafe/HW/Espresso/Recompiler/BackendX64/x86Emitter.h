@@ -71,7 +71,7 @@ enum X86Cond : u8
 class x86Assembler64
 {
 private:
-	std::vector<u8> m_buffer;
+	IMLVector<u8> m_buffer;
 
 public:
 	u8* GetBufferPtr() { return m_buffer.data(); };

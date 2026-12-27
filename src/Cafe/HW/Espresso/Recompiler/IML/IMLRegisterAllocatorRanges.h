@@ -308,6 +308,7 @@ struct raLivenessRange
 	bool _noLoad;
 	bool hasStore;
 	bool hasStoreDelayed;
+	bool needsValue; // what the register holds at the start is read, here or in a later segment
 	// next
 	raLivenessRange* subrangeBranchTaken;
 	raLivenessRange* subrangeBranchNotTaken;
@@ -319,8 +320,6 @@ struct raLivenessRange
 	std::vector<raAccessLocation> list_accessLocations;
 	// ordered list of all raInstructionEdge indices which require a fixed register
 	std::vector<raFixedRegRequirement> list_fixedRegRequirements;
-	// linked list (subranges with same GPR virtual register)
-	raLivenessSubrangeLink link_sameVirtualRegister;
 	// linked list (all subranges for this segment)
 	raLivenessSubrangeLink link_allSegmentRanges;
 	// register info
@@ -335,6 +334,7 @@ struct raLivenessRange
 
 	IMLRegID GetVirtualRegister() const;
 	sint32 GetPhysicalRegister() const;
+	bool IsWholeCluster() const { return !subrangeBranchTaken && !subrangeBranchNotTaken && previousRanges.empty(); } // not connected to another segment's ranges
 	bool HasPhysicalRegister() const { return physicalRegister >= 0; }
 	IMLName GetName() const;
 	void SetPhysicalRegister(IMLPhysReg physicalRegister);

@@ -14,6 +14,7 @@ struct x64RelocEntry_t
 struct x64GenContext_t
 {
 	IMLSegment* currentSegment{};
+	IMLSegment* followingSegment{}; // whose code comes next
 	x86Assembler64* emitter;
 	sint32 m_currentInstructionEmitIndex;
 
@@ -36,17 +37,24 @@ struct x64GenContext_t
 	}
 
 	// relocate offsets
-	std::vector<x64RelocEntry_t> relocateOffsetTable2;
+	IMLVector<x64RelocEntry_t> relocateOffsetTable2;
 
 	// cold code emitted after the main code
-	std::vector<std::function<void(x64GenContext_t*)>> m_coldCode;
+	IMLVector<std::function<void(x64GenContext_t*)>> m_coldCode;
 };
 
 // reserved registers
 #define REG_RESV_TEMP		(X86_REG_R14)
-#define REG_RESV_HCPU		(X86_REG_RSP)
+#define REG_RESV_HCPU		(X86_REG_RSP) // points HCPU_BIAS bytes into PPCInterpreter_t, use HCPU_OFFSET
 #define REG_RESV_MEMBASE	(X86_REG_R13)
 #define REG_RESV_RECDATA	(X86_REG_R15)
+
+// An x86 instruction holds a distance of -128 to 127 in one byte, and four bytes for any other. RSP is a stack pointer to the kernel, which
+// leaves the 128 bytes below it alone when it delivers a signal: no more than that of the struct may lie below it. A call to the emulator's
+// functions has to go below the struct
+constexpr sint32 HCPU_BIAS = (sint32)offsetof(PPCInterpreter_t, gpr);
+static_assert(HCPU_BIAS <= 120 && HCPU_BIAS == offsetof(PPCInterpreter_t, recompilerReturnSlot) + 8);
+#define HCPU_OFFSET(__member)	((sint32)offsetof(PPCInterpreter_t, __member) - HCPU_BIAS)
 
 // reserved floating-point registers
 #define REG_RESV_FPR_TEMP	(15)

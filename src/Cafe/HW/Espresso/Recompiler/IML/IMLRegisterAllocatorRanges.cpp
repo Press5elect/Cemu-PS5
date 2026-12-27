@@ -27,6 +27,11 @@ void raLivenessRange::SetPhysicalRegister(IMLPhysReg physicalRegister)
 
 void raLivenessRange::SetPhysicalRegisterForCluster(IMLPhysReg physicalRegister)
 {
+	if (IsWholeCluster())
+	{
+		this->physicalRegister = physicalRegister;
+		return;
+	}
 	auto clusterRanges = GetAllSubrangesInCluster();
 	for(auto& range : clusterRanges)
 		range->physicalRegister = physicalRegister;
@@ -34,9 +39,11 @@ void raLivenessRange::SetPhysicalRegisterForCluster(IMLPhysReg physicalRegister)
 
 boost::container::small_vector<raLivenessRange*, 128> raLivenessRange::GetAllSubrangesInCluster()
 {
-	uint32 iterationIndex = IMLRA_GetNextIterationIndex();
 	boost::container::small_vector<raLivenessRange*, 128> subranges;
 	subranges.push_back(this);
+	if (IsWholeCluster())
+		return subranges;
+	uint32 iterationIndex = IMLRA_GetNextIterationIndex();
 	this->lastIterationIndex = iterationIndex;
 	size_t i = 0;
 	while(i<subranges.size())
@@ -111,28 +118,6 @@ IMLPhysRegisterSet raLivenessRange::GetAllowedRegisters(IMLPhysRegisterSet regPo
 	return fixedRegRequirements;
 }
 
-void PPCRecRARange_addLink_perVirtualGPR(std::unordered_map<IMLRegID, raLivenessRange*>& root, raLivenessRange* subrange)
-{
-	IMLRegID regId = subrange->GetVirtualRegister();
-	auto it = root.find(regId);
-	if (it == root.end())
-	{
-		// new single element
-		root.try_emplace(regId, subrange);
-		subrange->link_sameVirtualRegister.prev = nullptr;
-		subrange->link_sameVirtualRegister.next = nullptr;
-	}
-	else
-	{
-		// insert in first position
-		raLivenessRange* priorFirst = it->second;
-		subrange->link_sameVirtualRegister.next = priorFirst;
-		it->second = subrange;
-		subrange->link_sameVirtualRegister.prev = nullptr;
-		priorFirst->link_sameVirtualRegister.prev = subrange;
-	}
-}
-
 void PPCRecRARange_addLink_allSegmentRanges(raLivenessRange** root, raLivenessRange* subrange)
 {
 	subrange->link_allSegmentRanges.next = *root;
@@ -140,49 +125,6 @@ void PPCRecRARange_addLink_allSegmentRanges(raLivenessRange** root, raLivenessRa
 		(*root)->link_allSegmentRanges.prev = subrange;
 	subrange->link_allSegmentRanges.prev = nullptr;
 	*root = subrange;
-}
-
-void PPCRecRARange_removeLink_perVirtualGPR(std::unordered_map<IMLRegID, raLivenessRange*>& root, raLivenessRange* subrange)
-{
-#ifdef CEMU_DEBUG_ASSERT
-	raLivenessRange* cur = root.find(subrange->GetVirtualRegister())->second;
-	bool hasRangeFound = false;
-	while(cur)
-	{
-		if(cur == subrange)
-		{
-			hasRangeFound = true;
-			break;
-		}
-		cur = cur->link_sameVirtualRegister.next;
-	}
-	cemu_assert_debug(hasRangeFound);
-#endif
-	IMLRegID regId = subrange->GetVirtualRegister();
-	raLivenessRange* nextRange = subrange->link_sameVirtualRegister.next;
-	raLivenessRange* prevRange = subrange->link_sameVirtualRegister.prev;
-	raLivenessRange* newBase = prevRange ? prevRange : nextRange;
-	if (prevRange)
-		prevRange->link_sameVirtualRegister.next = subrange->link_sameVirtualRegister.next;
-	if (nextRange)
-		nextRange->link_sameVirtualRegister.prev = subrange->link_sameVirtualRegister.prev;
-
-	if (!prevRange)
-	{
-		if (nextRange)
-		{
-			root.find(regId)->second = nextRange;
-		}
-		else
-		{
-			cemu_assert_debug(root.find(regId)->second == subrange);
-			root.erase(regId);
-		}
-	}
-#ifdef CEMU_DEBUG_ASSERT
-	subrange->link_sameVirtualRegister.prev = (raLivenessRange*)1;
-	subrange->link_sameVirtualRegister.next = (raLivenessRange*)1;
-#endif
 }
 
 void PPCRecRARange_removeLink_allSegmentRanges(raLivenessRange** root, raLivenessRange* subrange)
@@ -259,13 +201,14 @@ raLivenessRange* IMLRA_CreateRange(ppcImlGenContext_t* ppcImlGenContext, IMLSegm
 	// default values
 	range->hasStore = false;
 	range->hasStoreDelayed = false;
+	range->needsValue = false;
 	range->lastIterationIndex = 0;
 	range->subrangeBranchNotTaken = nullptr;
 	range->subrangeBranchTaken = nullptr;
 	cemu_assert_debug(range->previousRanges.empty());
 	range->_noLoad = false;
 	// add to segment linked lists
-	PPCRecRARange_addLink_perVirtualGPR(imlSegment->raInfo.linkedList_perVirtualRegister, range);
+	imlSegment->raInfo.isAssigned = false;
 	PPCRecRARange_addLink_allSegmentRanges(&imlSegment->raInfo.linkedList_allSubranges, range);
 	return range;
 }
@@ -273,7 +216,7 @@ raLivenessRange* IMLRA_CreateRange(ppcImlGenContext_t* ppcImlGenContext, IMLSegm
 void _unlinkSubrange(raLivenessRange* range)
 {
 	IMLSegment* imlSegment = range->imlSegment;
-	PPCRecRARange_removeLink_perVirtualGPR(imlSegment->raInfo.linkedList_perVirtualRegister, range);
+	imlSegment->raInfo.isAssigned = false;
 	PPCRecRARange_removeLink_allSegmentRanges(&imlSegment->raInfo.linkedList_allSubranges, range);
 	// unlink reverse references
 	if(range->subrangeBranchTaken)
@@ -316,7 +259,6 @@ void IMLRA_DeleteAllRanges(ppcImlGenContext_t* ppcImlGenContext)
 		while ((cur = seg->raInfo.linkedList_allSubranges))
 			IMLRA_DeleteRange(ppcImlGenContext, cur);
 		seg->raInfo.linkedList_allSubranges = nullptr;
-		seg->raInfo.linkedList_perVirtualRegister.clear();
 	}
 }
 

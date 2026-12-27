@@ -759,29 +759,19 @@ void x64Gen_sub_mem32reg64_imm32(x64GenContext_t* x64GenContext, sint32 memRegis
 	sint32 immS32 = (sint32)immU32;
 	if( memRegister == X86_REG_RSP )
 	{
-		if( memImmS32 >= 128 )
-		{
-			if( immS32 >= -128 && immS32 <= 127 )
-			{
-				// 4 byte mem imm + 1 byte imm
-				x64Gen_writeU8(x64GenContext, 0x83);
-				x64Gen_writeU8(x64GenContext, 0xAC);
-				x64Gen_writeU8(x64GenContext, 0x24);
-				x64Gen_writeU32(x64GenContext, (uint32)memImmS32);
-				x64Gen_writeU8(x64GenContext, (uint8)immU32);
-			}
-			else
-			{
-				// 4 byte mem imm + 4 byte imm
-				x64Gen_writeU8(x64GenContext, 0x81);
-				x64Gen_writeU8(x64GenContext, 0xAC);
-				x64Gen_writeU8(x64GenContext, 0x24);
-				x64Gen_writeU32(x64GenContext, (uint32)memImmS32);
-				x64Gen_writeU32(x64GenContext, (uint32)immU32);
-			}
-		}
+		const bool isShortMem = memImmS32 >= -128 && memImmS32 <= 127;
+		const bool isShortImm = immS32 >= -128 && immS32 <= 127;
+		x64Gen_writeU8(x64GenContext, isShortImm ? 0x83 : 0x81);
+		x64Gen_writeU8(x64GenContext, isShortMem ? 0x6C : 0xAC);
+		x64Gen_writeU8(x64GenContext, 0x24);
+		if (isShortMem)
+			x64Gen_writeU8(x64GenContext, (uint8)memImmS32);
 		else
-			assert_dbg();
+			x64Gen_writeU32(x64GenContext, (uint32)memImmS32);
+		if (isShortImm)
+			x64Gen_writeU8(x64GenContext, (uint8)immU32);
+		else
+			x64Gen_writeU32(x64GenContext, (uint32)immU32);
 	}
 	else
 	{

@@ -1,4 +1,5 @@
 #pragma once
+#include "IMLMemory.h"
 
 using IMLRegID = uint16; // 16 bit ID
 using IMLPhysReg = sint32; // arbitrary value that is up to the architecture backend, usually this will be the register index. A value of -1 is reserved and means not assigned
@@ -176,6 +177,14 @@ enum class IMLOperation : uint8
 	MACRO_DEBUGBREAK,	// throws a debugbreak
 
 	OP_FPR_COPY_PAIR = OP_ASSIGN,
+};
+
+// what a MACRO_B_TO_REG is for (paramU16). It changes only how well the processor foresees where the jump goes
+enum class BranchToRegKind : uint16
+{
+	JUMP,
+	RETURN,
+	CALL, // param2 is the return address
 };
 
 enum class IMLCondition : uint8
@@ -814,7 +823,7 @@ struct IMLInstruction
 	void CheckRegisterUsage(IMLUsedRegisters* registersUsed) const;
 	bool HasSideEffects() const; // returns true if the instruction has side effects beyond just reading and writing registers. Dead code elimination uses this to know if an instruction can be dropped when the regular register outputs are not used
 
-	void RewriteGPR(const std::unordered_map<IMLRegID, IMLRegID>& translationTable);
+	void RewriteGPR(std::span<const sint32> translationTable); // by register number
 };
 
 // architecture specific constants

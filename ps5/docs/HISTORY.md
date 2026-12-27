@@ -18,6 +18,25 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-27 — Recompiler: translates 2.3 times as fast, and its code is smaller and returns faster
+
+- **Why:** the console's log of e312d1d2 has 71,003 functions of a large game reached in its first 30 s, with up to 19,785 of them waiting for the recompiler. In the busy places later the third Wii U core is at 92 to 96% in translated code, spread over
+  many functions, while the GPU is at 64 to 67%.
+- **Translating:** everything a function's translation allocates comes from one pool that is given back at once (`IMLMemory`), and the register allocator and the optimizer use tables and bit sets by register number in place of hash maps. For the 84,220 functions
+  of a game's program with two threads on the PC: 12.6 s before, 5.5 s now (work: 24.9 s, 10.9 s). Up to there the code that comes out is the same, byte for byte, but for 40 import stubs, which also differ between two runs of the old build.
+- **The state's layout:** what translated code uses all the time lies in the first 224 bytes of `PPCInterpreter_t`, and RSP points at `gpr` (`HCPU_BIAS`), so most accesses hold their distance in one byte. No more than 128 bytes may lie below RSP: the kernel
+  leaves only those alone at a signal.
+- **Loads nobody reads:** after a call every register was loaded for all later segments, also where each writes it before it reads it. `IMLRA_RemoveUnneededLoads` leaves those out.
+- **Calls and returns:** both were jumps through the table, and the processor had to guess where a function that many others call returns to. They are CALL and RET now, in pairs, and the code a call returns to lies behind it. Where a return goes still comes
+  only from the table. This costs some size.
+- **Size of the 84,151 functions' code:** 167.3 MB before, 151.5 MB with the layout, 147.0 MB without the loads, 152.8 MB with calls and returns.
+- **Speed on the PC** (`speed=1`, multi-core, three runs of each build in turn, ms, before and now): a thread that yields alone 2.2 to 5.4 and 0.7 to 0.9; with a waiting thread of lower priority 5.1 to 9.8 and 1.3; between two threads 38.7 to 50.6 and 32.7 to 33.7;
+  `returns` (new: 4096 functions that call 64 shared ones) 14.8 to 14.9 and 11.4 to 12.8; `calls` 17.9 to 18.3 and 17.0 to 17.3. `objects`, `matrix`, `copies` and `library` show no difference larger than their spread. Against the step before them, CALL and RET made
+  the change between two threads no faster, perhaps 1 ms slower.
+- **Checks:** 87 of 87 results of the CPU test program and 14 of 14 loop tests, on pc-core and pc-ps5abi. For the loads, a check that was only built for this marked each register whose load is left out, and followed every path: in 83,600 functions none of 19.8 million
+  reads finds such a register. With a fault put in on purpose, the same check finds 10,413.
+- Not run on the console yet: whether the first minute and the busy places gain is not known.
+
 ## 2026-12-26 — Return to Library: the recompiler never finished one function (console run of e312d1d2)
 
 - **What the log says:** the title's end waited in `the recompiler's threads`, and the return address there is behind the join of the third of the three threads. Two had ended. The memory, which I had taken for the cause twice (cef0f098, e312d1d2), is only touched after that.

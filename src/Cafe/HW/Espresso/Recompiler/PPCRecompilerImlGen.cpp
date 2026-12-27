@@ -703,6 +703,8 @@ bool PPCRecompilerImlGen_BCSPR(ppcImlGenContext_t* ppcImlGenContext, uint32 opco
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	checkCycles = checkCycles || (!LK && ppcImlGenContext->checkEveryJump);
 #endif
+	const BranchToRegKind kind = LK ? BranchToRegKind::CALL : sprReg == SPR_LR ? BranchToRegKind::RETURN : BranchToRegKind::JUMP;
+	const uint32 returnAddress = ppcImlGenContext->ppcAddressOfCurrentInstruction + 4;
 	IMLReg branchDestReg = PPCRecompilerImlGen_loadRegister(ppcImlGenContext, PPCREC_NAME_SPR0 + sprReg);
 	if (LK)
 	{
@@ -730,14 +732,14 @@ bool PPCRecompilerImlGen_BCSPR(ppcImlGenContext_t* ppcImlGenContext, uint32 opco
 		PPCBasicBlockInfo* currentBasicBlock = ppcImlGenContext->currentBasicBlock;
 		IMLSegment* bctrSeg = PPCIMLGen_CreateNewSegmentAsBranchTarget(*ppcImlGenContext, *currentBasicBlock);
 		ppcImlGenContext->emitInst().make_conditional_jump(regCRBit, !BO.conditionInverted());
-		bctrSeg->AppendInstruction()->make_macro(IMLOperation::MACRO_B_TO_REG, checkCycles, 0, 0, branchDestReg);
+		bctrSeg->AppendInstruction()->make_macro(IMLOperation::MACRO_B_TO_REG, checkCycles, returnAddress, (uint16)kind, branchDestReg);
 	}
 	else
 	{
 		// branch always, no condition and no decrementer check
 		cemu_assert_debug(!ppcImlGenContext->currentBasicBlock->hasContinuedFlow);
 		cemu_assert_debug(!ppcImlGenContext->currentBasicBlock->hasBranchTarget);
-		ppcImlGenContext->emitInst().make_macro(IMLOperation::MACRO_B_TO_REG, checkCycles, 0, 0, branchDestReg);
+		ppcImlGenContext->emitInst().make_macro(IMLOperation::MACRO_B_TO_REG, checkCycles, returnAddress, (uint16)kind, branchDestReg);
 	}
 	return true;
 }
@@ -3092,7 +3094,7 @@ bool PPCRecompiler_GenerateIML(ppcImlGenContext_t& ppcImlGenContext, PPCFunction
 	std::vector<PPCBasicBlockInfo> basicBlockList = PPCRecompiler_DetermineBasicBlockRange(boundaryTracker, entryAddresses);
 
 	// create segments
-	std::unordered_map<uint32, PPCBasicBlockInfo*> addrToBB;
+	IMLMap<uint32, PPCBasicBlockInfo*> addrToBB;
 	ppcImlGenContext.segmentList2.resize(basicBlockList.size());
 	for (size_t i = 0; i < basicBlockList.size(); i++)
 	{

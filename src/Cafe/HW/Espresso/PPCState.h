@@ -43,17 +43,14 @@ typedef struct
 
 struct PPCInterpreter_t
 {
-	uint32 instructionPointer;
-	uint32 gpr[32];
-	FPR_t fpr[32];
-	uint32 fpscr;
+	// The recompiled code reads and writes these all the time. They come first and close together, so that its instructions can hold the
+	// distance in one byte: it reaches the first 224 bytes that way (HCPU_BIAS in BackendX64.h)
+	// thread remaining cycles
+	sint32 remainingCycles; // if this value goes below zero, the next thread is scheduled
 	uint8 cr[32]; // 0 -> bit not set, 1 -> bit set (upper 7 bits of each byte must always be zero) (cr0 starts at index 0, cr1 at index 4 ..)
 	uint8 xer_ca;  // carry from xer
 	uint8 xer_so;
 	uint8 xer_ov;
-	// thread remaining cycles
-	sint32 remainingCycles; // if this value goes below zero, the next thread is scheduled
-	sint32 skippedCycles; // number of skipped cycles
 	struct
 	{
 		uint32 LR;
@@ -62,6 +59,12 @@ struct PPCInterpreter_t
 		uint32 UPIR;
 		uint32 UGQR[8];
 	}spr;
+	uint64 recompilerReturnSlot; // where a call in the recompiled code puts its return address: the stack pointer points behind it
+	uint32 gpr[32];
+	FPR_t fpr[32];
+	uint32 fpscr;
+	uint32 instructionPointer;
+	sint32 skippedCycles; // number of skipped cycles
 	// LWARX and STWCX
 	uint32 reservedMemAddr;
 	uint32 reservedMemValue;

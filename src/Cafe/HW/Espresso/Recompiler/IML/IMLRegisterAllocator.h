@@ -119,7 +119,7 @@ struct IMLRegisterAllocatorParameters
 	}
 
 	IMLPhysRegisterSet perTypePhysPool[stdx::to_underlying(IMLRegFormat::TYPE_COUNT)];
-	std::unordered_map<IMLRegID, IMLName> regIdToName;
+	IMLMap<IMLRegID, IMLName> regIdToName;
 };
 
 void IMLRA_FreeRangePools(); // at the title's end, with no function in work

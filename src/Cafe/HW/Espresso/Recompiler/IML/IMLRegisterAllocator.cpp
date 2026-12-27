@@ -35,14 +35,41 @@ struct IMLRARegAbstractLiveness // preliminary liveness info. One entry per regi
 	IMLRegFormat regBaseFormat;
 };
 
+// one value for each register, and for each segment too where there are several. Registers are numbered from 0
+template<typename T>
+class IMLRegisterTable
+{
+  public:
+	void Init(size_t registerCount, size_t segmentCount = 1)
+	{
+		m_registerCount = registerCount;
+		m_values.assign(registerCount * segmentCount, T{});
+	}
+
+	T& Get(IMLRegID regId, size_t segmentIndex = 0)
+	{
+		cemu_assert(regId < m_registerCount);
+		return m_values[segmentIndex * m_registerCount + regId];
+	}
+
+	std::span<const T> GetAll() const { return {m_values.data(), m_values.size()}; }
+
+  private:
+	size_t m_registerCount{};
+	IMLVector<T> m_values;
+};
+
 struct IMLRegisterAllocatorContext
 {
 	IMLRegisterAllocatorParameters* raParam;
 	ppcImlGenContext_t* deprGenContext; // deprecated. Try to decouple IMLRA from other parts of IML/PPCRec
 
-	std::unordered_map<IMLRegID, IMLRegFormat> regIdToBaseFormat;
+	IMLRegisterTable<IMLRegFormat> regIdToBaseFormat;
+	IMLRegisterTable<sint32> regIdToPhysReg; // while the instructions are rewritten, -1 where there is none
 	// first pass
-	std::vector<std::unordered_map<IMLRegID, IMLRARegAbstractLiveness>> perSegmentAbstractRanges;
+	IMLVector<IMLMap<IMLRegID, IMLRARegAbstractLiveness>> perSegmentAbstractRanges; // for their order, a single one is looked up here:
+	IMLRegisterTable<IMLRARegAbstractLiveness*> abstractRangeOfRegister;
+	IMLRegisterTable<raLivenessRange*> rangeOfRegister; // while there is only one in each segment
 
 	// Close ranges are merged by going over all segments after each entry point, and a large function has thousands of entry points (one after
 	// each call): nearly always a segment is gone over again with nothing changed in it or in the segments it looks at. These find that out
@@ -50,9 +77,9 @@ struct IMLRegisterAllocatorContext
 	{
 		uint64 changedAt{0};			// number of the last change to a range of this segment
 		uint64 nothingToMergeAt{0};		// number of the last change when this segment had nothing to merge, 0 if it is to be gone over
-		std::vector<uint32> inReach;	// the segments a merge looks at, known from the second time on
+		IMLVector<uint32> inReach;	// the segments a merge looks at, known from the second time on
 	};
-	std::vector<MergeState> perSegmentMergeState;
+	IMLVector<MergeState> perSegmentMergeState;
 	uint64 rangeChanges{1};
 
 	void RangeChanged(IMLSegment* imlSegment)
@@ -61,16 +88,26 @@ struct IMLRegisterAllocatorContext
 	}
 
 	// helper methods
-	inline std::unordered_map<IMLRegID, IMLRARegAbstractLiveness>& GetSegmentAbstractRangeMap(IMLSegment* imlSegment)
+	inline IMLMap<IMLRegID, IMLRARegAbstractLiveness>& GetSegmentAbstractRangeMap(IMLSegment* imlSegment)
 	{
 		return perSegmentAbstractRanges[imlSegment->momentaryIndex];
 	}
 
-	inline IMLRegFormat GetBaseFormatByRegId(IMLRegID regId) const
+	inline IMLRARegAbstractLiveness*& GetAbstractRange(IMLSegment* imlSegment, IMLRegID regId)
 	{
-		auto it = regIdToBaseFormat.find(regId);
-		cemu_assert_debug(it != regIdToBaseFormat.cend());
-		return it->second;
+		return abstractRangeOfRegister.Get(regId, imlSegment->momentaryIndex);
+	}
+
+	inline IMLRARegAbstractLiveness* AddAbstractRange(IMLSegment* imlSegment, IMLRegID regId, IMLRegFormat regBaseFormat, sint32 usageStart, sint32 usageEnd)
+	{
+		IMLRARegAbstractLiveness* range = &GetSegmentAbstractRangeMap(imlSegment).try_emplace(regId, regBaseFormat, usageStart, usageEnd).first->second;
+		GetAbstractRange(imlSegment, regId) = range;
+		return range;
+	}
+
+	inline IMLRegFormat GetBaseFormatByRegId(IMLRegID regId)
+	{
+		return regIdToBaseFormat.Get(regId);
 	}
 };
 
@@ -324,6 +361,8 @@ sint32 IMLRA_CountDistanceUntilFixedRegUsage(IMLSegment* imlSegment, raInstructi
 	endPos = startPosition + maxDistance;
 	if (endPos > lastPos2)
 		endPos = lastPos2;
+	if (!imlSegment->raInfo.hasFixedRegisters)
+		return endPos.GetRaw() - startPosition.GetRaw();
 	IMLFixedRegisters fixedRegs;
 	if (startPosition.IsOnOutputEdge())
 		GetInstructionFixedRegisters(imlSegment->imlList.data() + startPosition.GetInstructionIndex(), fixedRegs);
@@ -446,9 +485,8 @@ struct IMLRALivenessTimeline
 };
 
 // mark occupied registers by any overlapping range as unavailable in physRegSet
-void PPCRecRA_MaskOverlappingPhysRegForGlobalRange(raLivenessRange* range2, IMLPhysRegisterSet& physRegSet)
+void PPCRecRA_MaskOverlappingPhysRegForGlobalRange(std::span<raLivenessRange*> clusterRanges, IMLPhysRegisterSet& physRegSet)
 {
-	auto clusterRanges = range2->GetAllSubrangesInCluster();
 	for (auto& subrange : clusterRanges)
 	{
 		IMLSegment* imlSegment = subrange->imlSegment;
@@ -483,9 +521,12 @@ void _sortSegmentAllSubrangesLinkedList(IMLSegment* imlSegment)
 	sint32 count = 0;
 	// disassemble linked list
 	raLivenessRange* subrangeItr = imlSegment->raInfo.linkedList_allSubranges;
+	bool isSorted = true;
 	while (subrangeItr)
 	{
 		cemu_assert(count < 4096);
+		if (count != 0 && _livenessRangeStartCompare(subrangeItr, subrangeList[count - 1]))
+			isSorted = false;
 		subrangeList[count] = subrangeItr;
 		count++;
 		// next
@@ -496,6 +537,8 @@ void _sortSegmentAllSubrangesLinkedList(IMLSegment* imlSegment)
 		imlSegment->raInfo.linkedList_allSubranges = nullptr;
 		return;
 	}
+	if (isSorted && count <= 16)
+		return; // more than 16 may change places with others that start where they do
 	// sort
 	std::sort(subrangeList, subrangeList + count, _livenessRangeStartCompare);
 	// reassemble linked list
@@ -528,19 +571,6 @@ void _sortSegmentAllSubrangesLinkedList(IMLSegment* imlSegment)
 #endif
 }
 
-std::unordered_map<IMLRegID, raLivenessRange*>& IMLRA_GetSubrangeMap(IMLSegment* imlSegment)
-{
-	return imlSegment->raInfo.linkedList_perVirtualRegister;
-}
-
-raLivenessRange* IMLRA_GetSubrange(IMLSegment* imlSegment, IMLRegID regId)
-{
-	auto it = imlSegment->raInfo.linkedList_perVirtualRegister.find(regId);
-	if (it == imlSegment->raInfo.linkedList_perVirtualRegister.end())
-		return nullptr;
-	return it->second;
-}
-
 struct raFixedRegRequirementWithVGPR
 {
 	raFixedRegRequirementWithVGPR(raInstructionEdge pos, IMLPhysRegisterSet allowedReg, IMLRegID regId)
@@ -551,9 +581,9 @@ struct raFixedRegRequirementWithVGPR
 	IMLRegID regId;
 };
 
-std::vector<raFixedRegRequirementWithVGPR> IMLRA_BuildSegmentInstructionFixedRegList(IMLSegment* imlSegment)
+IMLVector<raFixedRegRequirementWithVGPR> IMLRA_BuildSegmentInstructionFixedRegList(IMLSegment* imlSegment)
 {
-	std::vector<raFixedRegRequirementWithVGPR> frrList;
+	IMLVector<raFixedRegRequirementWithVGPR> frrList;
 	size_t index = 0;
 	while (index < imlSegment->imlList.size())
 	{
@@ -593,6 +623,8 @@ boost::container::small_vector<raLivenessRange*, 8> IMLRA_GetRangeWithFixedRegRe
 
 void IMLRA_HandleFixedRegisters(ppcImlGenContext_t* ppcImlGenContext, IMLSegment* imlSegment)
 {
+	if (!imlSegment->raInfo.hasFixedRegisters)
+		return;
 	// first pass - iterate over all ranges with fixed register requirements and split them if they cross the segment border
 	// todo - this pass currently creates suboptimal results by splitting all ranges that cross the segment border if they have any fixed register requirement. This can be avoided in some cases
 	for (raLivenessRange* currentRange = imlSegment->raInfo.linkedList_allSubranges; currentRange;)
@@ -630,8 +662,8 @@ void IMLRA_HandleFixedRegisters(ppcImlGenContext_t* ppcImlGenContext, IMLSegment
 		cemu_assert_unimplemented();
 	}
 	// third pass - assign fixed registers, split ranges if needed
-	std::vector<raFixedRegRequirementWithVGPR> frr = IMLRA_BuildSegmentInstructionFixedRegList(imlSegment);
-	std::unordered_map<IMLPhysReg, IMLRegID> lastVGPR;
+	IMLVector<raFixedRegRequirementWithVGPR> frr = IMLRA_BuildSegmentInstructionFixedRegList(imlSegment);
+	IMLMap<IMLPhysReg, IMLRegID> lastVGPR;
 	for (size_t i = 0; i < frr.size(); i++)
 	{
 		raFixedRegRequirementWithVGPR& entry = frr[i];
@@ -1075,6 +1107,8 @@ void IMLRA_FilterReservedFixedRegisterRequirementsForSegment(IMLRegisterAllocato
 	IMLSegment* seg = currentRange->imlSegment;
 	if (seg->imlList.empty())
 		return; // there can be no fixed register requirements if there are no instructions
+	if (!seg->raInfo.hasFixedRegisters)
+		return;
 
 	raInstructionEdge firstPos = currentRange->interval.start;
 	if (currentRange->interval.start.ConnectsToPreviousSegment())
@@ -1110,21 +1144,14 @@ void IMLRA_FilterReservedFixedRegisterRequirementsForSegment(IMLRegisterAllocato
 }
 
 // filter out any registers along the range cluster
-void IMLRA_FilterReservedFixedRegisterRequirementsForCluster(IMLRegisterAllocatorContext& ctx, IMLSegment* imlSegment, raLivenessRange* currentRange, IMLPhysRegisterSet& candidatePhysRegSet)
+void IMLRA_FilterReservedFixedRegisterRequirementsForCluster(IMLRegisterAllocatorContext& ctx, std::span<raLivenessRange*> clusterRanges, IMLPhysRegisterSet& candidatePhysRegSet)
 {
-	cemu_assert_debug(currentRange->imlSegment == imlSegment);
-	if (currentRange->interval.ExtendsPreviousSegment() || currentRange->interval.ExtendsIntoNextSegment())
+	for (auto& rangeIt : clusterRanges)
 	{
-		auto clusterRanges = currentRange->GetAllSubrangesInCluster();
-		for (auto& rangeIt : clusterRanges)
-		{
-			IMLRA_FilterReservedFixedRegisterRequirementsForSegment(ctx, rangeIt, candidatePhysRegSet);
-			if (!candidatePhysRegSet.HasAnyAvailable())
-				break;
-		}
-		return;
+		IMLRA_FilterReservedFixedRegisterRequirementsForSegment(ctx, rangeIt, candidatePhysRegSet);
+		if (!candidatePhysRegSet.HasAnyAvailable())
+			break;
 	}
-	IMLRA_FilterReservedFixedRegisterRequirementsForSegment(ctx, currentRange, candidatePhysRegSet);
 }
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
@@ -1172,6 +1199,9 @@ static bool IMLRA_ps5ExplodeOverlappingRange(ppcImlGenContext_t* ppcImlGenContex
 
 bool IMLRA_AssignSegmentRegisters(IMLRegisterAllocatorContext& ctx, ppcImlGenContext_t* ppcImlGenContext, IMLSegment* imlSegment)
 {
+	// after each split all segments are gone over again, and nearly all of them have nothing left to do
+	if (imlSegment->raInfo.isAssigned)
+		return true;
 	// sort subranges ascending by start index
 	_sortSegmentAllSubrangesLinkedList(imlSegment);
 
@@ -1189,8 +1219,10 @@ bool IMLRA_AssignSegmentRegisters(IMLRegisterAllocatorContext& ctx, ppcImlGenCon
 		RASpillStrategy_ExplodeRangeInter explodeRangeInter;
 	} strategy;
 
+	size_t rangeCount = 0;
 	while (subrangeItr)
 	{
+		rangeCount++;
 		raInstructionEdge currentRangeStart = subrangeItr->interval.start; // used to be currentIndex before refactor
 		PPCRecRA_debugValidateSubrange(subrangeItr);
 
@@ -1221,7 +1253,13 @@ bool IMLRA_AssignSegmentRegisters(IMLRegisterAllocatorContext& ctx, ppcImlGenCon
 		IMLPhysRegisterSet candidatePhysRegSet = ctx.raParam->GetPhysRegPool(regBaseFormat);
 		cemu_assert_debug(candidatePhysRegSet.HasAnyAvailable()); // no valid pool provided for this register type
 
-		IMLPhysRegisterSet allowedRegs = subrangeItr->GetAllowedRegisters(candidatePhysRegSet);
+		auto clusterRanges = subrangeItr->GetAllSubrangesInCluster();
+		IMLPhysRegisterSet allowedRegs = candidatePhysRegSet;
+		for (auto& clusterRange : clusterRanges)
+		{
+			for (auto& fixedRegLoc : clusterRange->list_fixedRegRequirements)
+				allowedRegs &= fixedRegLoc.allowedReg;
+		}
 		cemu_assert_debug(allowedRegs.HasAnyAvailable()); // if zero regs are available, then this range needs to be split to avoid mismatching register requirements (do this in the initial pass to keep the code here simpler)
 		candidatePhysRegSet &= allowedRegs;
 
@@ -1235,19 +1273,21 @@ bool IMLRA_AssignSegmentRegisters(IMLRegisterAllocatorContext& ctx, ppcImlGenCon
 		if (candidatePhysRegSet.HasAnyAvailable())
 		{
 			// check for overlaps on a global scale (subrangeItr can be part of a larger range cluster across multiple segments)
-			PPCRecRA_MaskOverlappingPhysRegForGlobalRange(subrangeItr, candidatePhysRegSet);
+			PPCRecRA_MaskOverlappingPhysRegForGlobalRange({clusterRanges.data(), clusterRanges.size()}, candidatePhysRegSet);
 		}
 		// some target instructions may enforce specific registers (e.g. common on X86 where something like SHL <reg>, CL forces CL as the count register)
 		// we determine the list of allowed registers here
 		// this really only works if we assume single-register requirements (otherwise its better not to filter out early and instead allow register corrections later but we don't support this yet)
 		if (candidatePhysRegSet.HasAnyAvailable())
 		{
-			IMLRA_FilterReservedFixedRegisterRequirementsForCluster(ctx, imlSegment, subrangeItr, candidatePhysRegSet);
+			IMLRA_FilterReservedFixedRegisterRequirementsForCluster(ctx, {clusterRanges.data(), clusterRanges.size()}, candidatePhysRegSet);
 		}
 		if (candidatePhysRegSet.HasAnyAvailable())
 		{
 			// use free register
-			subrangeItr->SetPhysicalRegisterForCluster(candidatePhysRegSet.GetFirstAvailableReg());
+			const IMLPhysReg freeRegister = candidatePhysRegSet.GetFirstAvailableReg();
+			for (auto& clusterRange : clusterRanges)
+				clusterRange->SetPhysicalRegister(freeRegister);
 			livenessTimeline.AddActiveRange(subrangeItr);
 			subrangeItr = subrangeItr->link_allSegmentRanges.next; // next
 			continue;
@@ -1306,6 +1346,7 @@ bool IMLRA_AssignSegmentRegisters(IMLRegisterAllocatorContext& ctx, ppcImlGenCon
 		}
 		return false;
 	}
+	imlSegment->raInfo.isAssigned = rangeCount <= 16; // sorting more than 16 again may change their order
 	return true;
 }
 
@@ -1424,9 +1465,7 @@ void IMLRA_ReshapeForRegisterAllocation(ppcImlGenContext_t* ppcImlGenContext)
 
 IMLRARegAbstractLiveness* _GetAbstractRange(IMLRegisterAllocatorContext& ctx, IMLSegment* imlSegment, IMLRegID regId)
 {
-	auto& segMap = ctx.GetSegmentAbstractRangeMap(imlSegment);
-	auto it = segMap.find(regId);
-	return it != segMap.end() ? &it->second : nullptr;
+	return ctx.GetAbstractRange(imlSegment, regId);
 }
 
 // scan instructions and establish register usage range for segment
@@ -1434,23 +1473,24 @@ void IMLRA_CalculateSegmentMinMaxAbstractRanges(IMLRegisterAllocatorContext& ctx
 {
 	size_t instructionIndex = 0;
 	IMLUsedRegisters gprTracking;
-	auto& segDistMap = ctx.GetSegmentAbstractRangeMap(imlSegment);
 	while (instructionIndex < imlSegment->imlList.size())
 	{
 		imlSegment->imlList[instructionIndex].CheckRegisterUsage(&gprTracking);
 		gprTracking.ForEachAccessedGPR([&](IMLReg gprReg, bool isWritten) {
 			IMLRegID gprId = gprReg.GetRegID();
-			auto it = segDistMap.find(gprId);
-			if (it == segDistMap.end())
+			IMLRARegAbstractLiveness* range = ctx.GetAbstractRange(imlSegment, gprId);
+			if (!range)
 			{
-				segDistMap.try_emplace(gprId, gprReg.GetBaseFormat(), (sint32)instructionIndex, (sint32)instructionIndex + 1);
-				ctx.regIdToBaseFormat.try_emplace(gprId, gprReg.GetBaseFormat());
+				ctx.AddAbstractRange(imlSegment, gprId, gprReg.GetBaseFormat(), (sint32)instructionIndex, (sint32)instructionIndex + 1);
+				IMLRegFormat& baseFormat = ctx.regIdToBaseFormat.Get(gprId);
+				if (baseFormat == IMLRegFormat::INVALID_FORMAT)
+					baseFormat = gprReg.GetBaseFormat();
 			}
 			else
 			{
-				it->second.TrackInstruction(instructionIndex);
+				range->TrackInstruction(instructionIndex);
 #ifdef CEMU_DEBUG_ASSERT
-				cemu_assert_debug(ctx.regIdToBaseFormat[gprId] == gprReg.GetBaseFormat()); // the base type per register always has to be the same
+				cemu_assert_debug(ctx.regIdToBaseFormat.Get(gprId) == gprReg.GetBaseFormat()); // the base type per register always has to be the same
 #endif
 			}
 		});
@@ -1478,13 +1518,13 @@ raLivenessRange* PPCRecRA_convertToMappedRanges(IMLRegisterAllocatorContext& ctx
 	if (abstractRange->isProcessed)
 	{
 		// return already existing segment
-		raLivenessRange* existingRange = IMLRA_GetSubrange(imlSegment, vGPR);
+		raLivenessRange* existingRange = ctx.rangeOfRegister.Get(vGPR, imlSegment->momentaryIndex);
 		cemu_assert_debug(existingRange);
 		return existingRange;
 	}
 	abstractRange->isProcessed = true;
 	// create subrange
-	cemu_assert_debug(IMLRA_GetSubrange(imlSegment, vGPR) == nullptr);
+	cemu_assert_debug(ctx.rangeOfRegister.Get(vGPR, imlSegment->momentaryIndex) == nullptr);
 	cemu_assert_debug(
 		(abstractRange->usageStart == abstractRange->usageEnd && (abstractRange->usageStart == RA_INTER_RANGE_START || abstractRange->usageStart == RA_INTER_RANGE_END)) ||
 		abstractRange->usageStart < abstractRange->usageEnd); // usageEnd is exclusive so it should always be larger
@@ -1494,6 +1534,7 @@ raLivenessRange* PPCRecRA_convertToMappedRanges(IMLRegisterAllocatorContext& ctx
 	raInterval interval;
 	interval.SetInterval(abstractRange->usageStart, true, inclusiveEnd, true);
 	raLivenessRange* subrange = IMLRA_CreateRange(ctx.deprGenContext, imlSegment, vGPR, name, interval.start, interval.end);
+	ctx.rangeOfRegister.Get(vGPR, imlSegment->momentaryIndex) = subrange;
 	// traverse forward
 	if (abstractRange->usageEnd == RA_INTER_RANGE_END)
 	{
@@ -1549,10 +1590,8 @@ void IMLRA_UpdateOrAddSubrangeLocation(raLivenessRange* subrange, raInstructionE
 // take abstract range data and create LivenessRanges
 void IMLRA_ConvertAbstractToLivenessRanges(IMLRegisterAllocatorContext& ctx, IMLSegment* imlSegment)
 {
-	const std::unordered_map<IMLRegID, raLivenessRange*>& regToSubrange = IMLRA_GetSubrangeMap(imlSegment);
-
 	auto AddOrUpdateFixedRegRequirement = [&](IMLRegID regId, sint32 instructionIndex, bool isInput, const IMLPhysRegisterSet& physRegSet) {
-		raLivenessRange* subrange = regToSubrange.find(regId)->second;
+		raLivenessRange* subrange = ctx.rangeOfRegister.Get(regId, imlSegment->momentaryIndex);
 		cemu_assert_debug(subrange);
 		raFixedRegRequirement tmp;
 		tmp.pos.Set(instructionIndex, isInput);
@@ -1574,6 +1613,7 @@ void IMLRA_ConvertAbstractToLivenessRanges(IMLRegisterAllocatorContext& ctx, IML
 	// note that at this point there is only one range per register per segment
 	// and the algorithm below relies on this
 	size_t index = 0;
+	imlSegment->raInfo.hasFixedRegisters = false;
 	IMLUsedRegisters gprTracking;
 	while (index < imlSegment->imlList.size())
 	{
@@ -1581,18 +1621,20 @@ void IMLRA_ConvertAbstractToLivenessRanges(IMLRegisterAllocatorContext& ctx, IML
 		raInstructionEdge pos((sint32)index, true);
 		gprTracking.ForEachReadGPR([&](IMLReg gprReg) {
 			IMLRegID gprId = gprReg.GetRegID();
-			raLivenessRange* subrange = regToSubrange.find(gprId)->second;
+			raLivenessRange* subrange = ctx.rangeOfRegister.Get(gprId, imlSegment->momentaryIndex);
 			IMLRA_UpdateOrAddSubrangeLocation(subrange, pos);
 		});
 		pos = {(sint32)index, false};
 		gprTracking.ForEachWrittenGPR([&](IMLReg gprReg) {
 			IMLRegID gprId = gprReg.GetRegID();
-			raLivenessRange* subrange = regToSubrange.find(gprId)->second;
+			raLivenessRange* subrange = ctx.rangeOfRegister.Get(gprId, imlSegment->momentaryIndex);
 			IMLRA_UpdateOrAddSubrangeLocation(subrange, pos);
 		});
 		// check fixed register requirements
 		IMLFixedRegisters fixedRegs;
 		GetInstructionFixedRegisters(&imlSegment->imlList[index], fixedRegs);
+		if (!fixedRegs.listInput.empty() || !fixedRegs.listOutput.empty())
+			imlSegment->raInfo.hasFixedRegisters = true;
 		for (auto& fixedRegAccess : fixedRegs.listInput)
 		{
 			if (fixedRegAccess.reg != IMLREG_INVALID)
@@ -1609,40 +1651,38 @@ void IMLRA_ConvertAbstractToLivenessRanges(IMLRegisterAllocatorContext& ctx, IML
 
 void IMLRA_extendAbstractRangeToEndOfSegment(IMLRegisterAllocatorContext& ctx, IMLSegment* imlSegment, IMLRegID regId)
 {
-	auto& segDistMap = ctx.GetSegmentAbstractRangeMap(imlSegment);
-	auto it = segDistMap.find(regId);
-	if (it == segDistMap.end())
+	IMLRARegAbstractLiveness* range = ctx.GetAbstractRange(imlSegment, regId);
+	if (!range)
 	{
 		sint32 startIndex;
 		if (imlSegment->HasSuffixInstruction())
 			startIndex = imlSegment->GetSuffixInstructionIndex();
 		else
 			startIndex = RA_INTER_RANGE_END;
-		segDistMap.try_emplace((IMLRegID)regId, IMLRegFormat::INVALID_FORMAT, startIndex, RA_INTER_RANGE_END);
+		ctx.AddAbstractRange(imlSegment, regId, IMLRegFormat::INVALID_FORMAT, startIndex, RA_INTER_RANGE_END);
 		ctx.RangeChanged(imlSegment);
 	}
-	else if (it->second.usageEnd != RA_INTER_RANGE_END)
+	else if (range->usageEnd != RA_INTER_RANGE_END)
 	{
 		ctx.RangeChanged(imlSegment);
-		it->second.usageEnd = RA_INTER_RANGE_END;
+		range->usageEnd = RA_INTER_RANGE_END;
 	}
 }
 
 void IMLRA_extendAbstractRangeToBeginningOfSegment(IMLRegisterAllocatorContext& ctx, IMLSegment* imlSegment, IMLRegID regId)
 {
-	auto& segDistMap = ctx.GetSegmentAbstractRangeMap(imlSegment);
-	auto it = segDistMap.find(regId);
-	if (it == segDistMap.end())
+	IMLRARegAbstractLiveness* range = ctx.GetAbstractRange(imlSegment, regId);
+	if (!range)
 	{
-		segDistMap.try_emplace((IMLRegID)regId, IMLRegFormat::INVALID_FORMAT, RA_INTER_RANGE_START, RA_INTER_RANGE_START);
+		ctx.AddAbstractRange(imlSegment, regId, IMLRegFormat::INVALID_FORMAT, RA_INTER_RANGE_START, RA_INTER_RANGE_START);
 	}
 	else
 	{
 		// only this function sets this start, and nothing takes back what it did: the segments before this one already carry the register to
 		// their end. A function's common exit can have thousands of them, and is reached here once for each
-		if (it->second.usageStart == RA_INTER_RANGE_START)
+		if (range->usageStart == RA_INTER_RANGE_START)
 			return;
-		it->second.usageStart = RA_INTER_RANGE_START;
+		range->usageStart = RA_INTER_RANGE_START;
 	}
 	ctx.RangeChanged(imlSegment);
 	// propagate backwards
@@ -1734,10 +1774,10 @@ void PPCRecRA_checkAndTryExtendRange(IMLRegisterAllocatorContext& ctx, IMLSegmen
 }
 
 // every segment that _IMLRA_checkAndTryExtendRange can come to from this one, whatever the register
-static void IMLRA_FindSegmentsInReach(IMLSegment* imlSegment, std::vector<uint32>& inReach)
+static void IMLRA_FindSegmentsInReach(IMLSegment* imlSegment, IMLVector<uint32>& inReach)
 {
 	boost::container::small_vector<std::pair<IMLSegment*, sint32>, 64> found; // with the most distance left at its start
-	std::vector<std::pair<IMLSegment*, sint32>> toFollow{{imlSegment, MERGE_SCAN_DISTANCE}}; // with the distance left at its end
+	IMLVector<std::pair<IMLSegment*, sint32>> toFollow{{imlSegment, MERGE_SCAN_DISTANCE}}; // with the distance left at its end
 	while (!toFollow.empty())
 	{
 		const auto [segment, distanceLeft] = toFollow.back();
@@ -1790,7 +1830,7 @@ void PPCRecRA_mergeCloseRangesForSegmentV2(IMLRegisterAllocatorContext& ctx, IML
 
 void PPCRecRA_followFlowAndExtendRanges(IMLRegisterAllocatorContext& ctx, IMLSegment* imlSegment)
 {
-	std::vector<IMLSegment*> list_segments;
+	IMLVector<IMLSegment*> list_segments;
 	std::vector<bool> list_processedSegment;
 	size_t segmentCount = ctx.deprGenContext->segmentList2.size();
 	list_segments.reserve(segmentCount + 1);
@@ -2012,6 +2052,43 @@ static void IMLRA_AnalyzeRangeDataFlow(raLivenessRange* subrange)
 	}
 }
 
+// Ranges are joined across segments by how close they are, not by whether the value is still wanted: after a call the registers were
+// loaded for all later segments, also where each of them writes the register before it reads it (condition bits above all)
+static void IMLRA_RemoveUnneededLoads(ppcImlGenContext_t* ppcImlGenContext)
+{
+	IMLVector<raLivenessRange*> toFollow;
+	for (auto& seg : ppcImlGenContext->segmentList2)
+	{
+		for (raLivenessRange* range = seg->raInfo.linkedList_allSubranges; range; range = range->link_allSegmentRanges.next)
+		{
+			// a range without an access stores what an earlier one wrote, or what was loaded where the flow didn't come through that one
+			range->needsValue = range->list_accessLocations.empty() ? range->hasStore : range->list_accessLocations.front().IsRead();
+			if (range->needsValue)
+				toFollow.push_back(range);
+		}
+	}
+	while (!toFollow.empty())
+	{
+		raLivenessRange* range = toFollow.back();
+		toFollow.pop_back();
+		for (raLivenessRange* previous : range->previousRanges)
+		{
+			if (previous->needsValue || !previous->list_accessLocations.empty())
+				continue; // one that has an access and doesn't need the value writes it first
+			previous->needsValue = true;
+			toFollow.push_back(previous);
+		}
+	}
+	for (auto& seg : ppcImlGenContext->segmentList2)
+	{
+		for (raLivenessRange* range = seg->raInfo.linkedList_allSubranges; range; range = range->link_allSegmentRanges.next)
+		{
+			if (!range->needsValue)
+				range->_noLoad = true;
+		}
+	}
+}
+
 void IMLRA_AnalyzeRangeDataFlow(ppcImlGenContext_t* ppcImlGenContext)
 {
 	// this function is called after _AssignRegisters(), which means that all liveness ranges are already final and must not be modified anymore
@@ -2035,6 +2112,7 @@ void IMLRA_AnalyzeRangeDataFlow(ppcImlGenContext_t* ppcImlGenContext)
 			subrange = subrange->link_allSegmentRanges.next;
 		}
 	}
+	IMLRA_RemoveUnneededLoads(ppcImlGenContext);
 }
 
 /* Generate move instructions */
@@ -2047,7 +2125,7 @@ inline IMLReg _MakeNativeReg(IMLRegFormat baseFormat, IMLRegID regId)
 // prepass for IMLRA_GenerateSegmentMoveInstructions which updates all virtual registers to their physical counterparts
 void IMLRA_RewriteRegisters(IMLRegisterAllocatorContext& ctx, IMLSegment* imlSegment)
 {
-	std::unordered_map<IMLRegID, IMLRegID> virtId2PhysReg;
+	const auto physRegOf = [&ctx](IMLRegID regId) -> sint32& { return ctx.regIdToPhysReg.Get(regId); };
 	boost::container::small_vector<raLivenessRange*, 64> activeRanges;
 	raLivenessRange* currentRange = imlSegment->raInfo.linkedList_allSubranges;
 	raInstructionEdge currentEdge;
@@ -2057,27 +2135,29 @@ void IMLRA_RewriteRegisters(IMLRegisterAllocatorContext& ctx, IMLSegment* imlSeg
 		// activate ranges which begin before or during this instruction
 		while (currentRange && currentRange->interval.start <= currentEdge)
 		{
-			cemu_assert_debug(virtId2PhysReg.find(currentRange->GetVirtualRegister()) == virtId2PhysReg.end() || virtId2PhysReg[currentRange->GetVirtualRegister()] == currentRange->GetPhysicalRegister()); // check for register conflict
+			cemu_assert_debug(physRegOf(currentRange->GetVirtualRegister()) < 0 || physRegOf(currentRange->GetVirtualRegister()) == currentRange->GetPhysicalRegister()); // check for register conflict
 
-			virtId2PhysReg[currentRange->GetVirtualRegister()] = currentRange->GetPhysicalRegister();
+			physRegOf(currentRange->GetVirtualRegister()) = currentRange->GetPhysicalRegister();
 			activeRanges.push_back(currentRange);
 			currentRange = currentRange->link_allSegmentRanges.next;
 		}
 		// rewrite registers
-		imlSegment->imlList[i].RewriteGPR(virtId2PhysReg);
+		imlSegment->imlList[i].RewriteGPR(ctx.regIdToPhysReg.GetAll());
 		// deactivate ranges which end during this instruction
 		auto it = activeRanges.begin();
 		while (it != activeRanges.end())
 		{
 			if ((*it)->interval.end <= currentEdge)
 			{
-				virtId2PhysReg.erase((*it)->GetVirtualRegister());
+				physRegOf((*it)->GetVirtualRegister()) = -1;
 				it = activeRanges.erase(it);
 			}
 			else
 				++it;
 		}
 	}
+	for (raLivenessRange* range : activeRanges)
+		physRegOf(range->GetVirtualRegister()) = -1;
 }
 
 void IMLRA_GenerateSegmentMoveInstructions2(IMLRegisterAllocatorContext& ctx, IMLSegment* imlSegment)
@@ -2092,7 +2172,8 @@ void IMLRA_GenerateSegmentMoveInstructions2(IMLRegisterAllocatorContext& ctx, IM
 
 	bool hadSuffixInstruction = imlSegment->HasSuffixInstruction();
 
-	std::vector<IMLInstruction> rebuiltInstructions;
+	IMLVector<IMLInstruction> rebuiltInstructions;
+	rebuiltInstructions.reserve(imlSegment->imlList.size() + imlSegment->imlList.size() / 2 + 8);
 	sint32 numInstructionsWithoutSuffix = (sint32)imlSegment->imlList.size() - (imlSegment->HasSuffixInstruction() ? 1 : 0);
 
 	if (imlSegment->imlList.empty())
@@ -2103,7 +2184,7 @@ void IMLRA_GenerateSegmentMoveInstructions2(IMLRegisterAllocatorContext& ctx, IM
 		while (currentRange)
 		{
 			if (currentRange->hasStore)
-				rebuiltInstructions.emplace_back().make_name_r(currentRange->GetName(), _MakeNativeReg(ctx.regIdToBaseFormat[currentRange->GetVirtualRegister()], currentRange->GetPhysicalRegister()));
+				rebuiltInstructions.emplace_back().make_name_r(currentRange->GetName(), _MakeNativeReg(ctx.regIdToBaseFormat.Get(currentRange->GetVirtualRegister()), currentRange->GetPhysicalRegister()));
 			currentRange = currentRange->link_allSegmentRanges.next;
 		}
 		// load ranges
@@ -2113,7 +2194,7 @@ void IMLRA_GenerateSegmentMoveInstructions2(IMLRegisterAllocatorContext& ctx, IM
 			if (!currentRange->_noLoad)
 			{
 				cemu_assert_debug(currentRange->interval.ExtendsIntoNextSegment());
-				rebuiltInstructions.emplace_back().make_r_name(_MakeNativeReg(ctx.regIdToBaseFormat[currentRange->GetVirtualRegister()], currentRange->GetPhysicalRegister()), currentRange->GetName());
+				rebuiltInstructions.emplace_back().make_r_name(_MakeNativeReg(ctx.regIdToBaseFormat.Get(currentRange->GetVirtualRegister()), currentRange->GetPhysicalRegister()), currentRange->GetName());
 			}
 			currentRange = currentRange->link_allSegmentRanges.next;
 		}
@@ -2172,7 +2253,7 @@ void IMLRA_GenerateSegmentMoveInstructions2(IMLRegisterAllocatorContext& ctx, IM
 		{
 			raLivenessRange* storedRange = *it;
 			if (storedRange->hasStore)
-				rebuiltInstructions.emplace_back().make_name_r(storedRange->GetName(), _MakeNativeReg(ctx.regIdToBaseFormat[storedRange->GetVirtualRegister()], storedRange->GetPhysicalRegister()));
+				rebuiltInstructions.emplace_back().make_name_r(storedRange->GetName(), _MakeNativeReg(ctx.regIdToBaseFormat.Get(storedRange->GetVirtualRegister()), storedRange->GetPhysicalRegister()));
 			it = activeRanges.erase(it);
 			continue;
 		}
@@ -2189,7 +2270,7 @@ void IMLRA_GenerateSegmentMoveInstructions2(IMLRegisterAllocatorContext& ctx, IM
 		{
 			if (!currentRange->_noLoad)
 			{
-				rebuiltInstructions.emplace_back().make_r_name(_MakeNativeReg(ctx.regIdToBaseFormat[currentRange->GetVirtualRegister()], currentRange->GetPhysicalRegister()), currentRange->GetName());
+				rebuiltInstructions.emplace_back().make_r_name(_MakeNativeReg(ctx.regIdToBaseFormat.Get(currentRange->GetVirtualRegister()), currentRange->GetPhysicalRegister()), currentRange->GetName());
 			}
 			activeRanges.push_back(currentRange);
 			currentRange = currentRange->link_allSegmentRanges.next;
@@ -2210,7 +2291,7 @@ void IMLRA_GenerateSegmentMoveInstructions2(IMLRegisterAllocatorContext& ctx, IM
 				if (storedRange->hasStore)
 				{
 					cemu_assert_debug(i != numInstructionsWithoutSuffix); // not allowed to emit after suffix
-					rebuiltInstructions.emplace_back().make_name_r(storedRange->GetName(), _MakeNativeReg(ctx.regIdToBaseFormat[storedRange->GetVirtualRegister()], storedRange->GetPhysicalRegister()));
+					rebuiltInstructions.emplace_back().make_name_r(storedRange->GetName(), _MakeNativeReg(ctx.regIdToBaseFormat.Get(storedRange->GetVirtualRegister()), storedRange->GetPhysicalRegister()));
 				}
 				it = activeRanges.erase(it);
 				continue;
@@ -2240,8 +2321,8 @@ void IMLRA_GenerateSegmentMoveInstructions2(IMLRegisterAllocatorContext& ctx, IM
 		while (currentRange)
 		{
 			cemu_assert_debug(currentRange->interval.IsNextSegmentOnly());
-			cemu_assert_debug(!currentRange->_noLoad);
-			rebuiltInstructions.emplace_back().make_r_name(_MakeNativeReg(ctx.regIdToBaseFormat[currentRange->GetVirtualRegister()], currentRange->GetPhysicalRegister()), currentRange->GetName());
+			if (!currentRange->_noLoad)
+				rebuiltInstructions.emplace_back().make_r_name(_MakeNativeReg(ctx.regIdToBaseFormat.Get(currentRange->GetVirtualRegister()), currentRange->GetPhysicalRegister()), currentRange->GetName());
 			currentRange = currentRange->link_allSegmentRanges.next;
 		}
 	}
@@ -2268,7 +2349,7 @@ void IMLRA_GenerateMoveInstructions(IMLRegisterAllocatorContext& ctx)
 static void DbgVerifyFixedRegRequirements(IMLSegment* imlSegment)
 {
 #if DEBUG_RA_EXTRA_VALIDATION
-	std::vector<raFixedRegRequirementWithVGPR> frr = IMLRA_BuildSegmentInstructionFixedRegList(imlSegment);
+	IMLVector<raFixedRegRequirementWithVGPR> frr = IMLRA_BuildSegmentInstructionFixedRegList(imlSegment);
 	for(auto& fixedReq : frr)
 	{
 		for (raLivenessRange* range = imlSegment->raInfo.linkedList_allSubranges; range; range = range->link_allSegmentRanges.next)
@@ -2322,6 +2403,15 @@ bool IMLRegisterAllocator_AllocateRegisters(ppcImlGenContext_t* ppcImlGenContext
 	ppcImlGenContext->UpdateSegmentIndices(); // update momentaryIndex of each segment
 	ctx.perSegmentAbstractRanges.resize(ppcImlGenContext->segmentList2.size());
 	ctx.perSegmentMergeState.resize(ppcImlGenContext->segmentList2.size());
+	size_t registerCount = 0;
+	for (const auto& [regId, name] : raParam.regIdToName)
+		registerCount = std::max<size_t>(registerCount, regId + 1);
+	ctx.regIdToBaseFormat.Init(registerCount);
+	ctx.regIdToPhysReg.Init(registerCount);
+	for (size_t regId = 0; regId < registerCount; regId++)
+		ctx.regIdToPhysReg.Get((IMLRegID)regId) = -1;
+	ctx.abstractRangeOfRegister.Init(registerCount, ppcImlGenContext->segmentList2.size());
+	ctx.rangeOfRegister.Init(registerCount, ppcImlGenContext->segmentList2.size());
 	IMLRA_CalculateLivenessRanges(ctx);
 	IMLRA_ProcessFlowAndCalculateLivenessRanges(ctx);
 	if (!IMLRA_AssignRegisters(ctx, ppcImlGenContext))

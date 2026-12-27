@@ -74,6 +74,8 @@ add_library(CemuCafe
   HW/Espresso/Recompiler/IML/IMLInstruction.cpp
   HW/Espresso/Recompiler/IML/IMLInstruction.h
   HW/Espresso/Recompiler/IML/IMLDebug.cpp
+  HW/Espresso/Recompiler/IML/IMLMemory.cpp
+  HW/Espresso/Recompiler/IML/IMLMemory.h
   HW/Espresso/Recompiler/IML/IMLOptimizer.cpp
   HW/Espresso/Recompiler/IML/IMLRegisterAllocator.cpp
   HW/Espresso/Recompiler/IML/IMLRegisterAllocator.h

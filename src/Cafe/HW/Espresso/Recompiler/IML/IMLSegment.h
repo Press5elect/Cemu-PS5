@@ -1,6 +1,7 @@
 #pragma once
 #include "IMLInstruction.h"
 
+#include "IMLMemory.h"
 #include <boost/container/small_vector.hpp>
 
 // special values to mark the index of ranges that reach across the segment border
@@ -127,7 +128,9 @@ struct PPCSegmentRegisterAllocatorInfo_t
 	sint32 lastIterationIndex{};
 	// linked lists
 	struct raLivenessRange* linkedList_allSubranges{};
-	std::unordered_map<IMLRegID, struct raLivenessRange*> linkedList_perVirtualRegister;
+	// what there is no need to go over again
+	bool hasFixedRegisters{}; // an instruction needs or reserves a certain register
+	bool isAssigned{}; // all ranges have their register and are in order, and none was added or removed since
 };
 
 struct IMLSegment
@@ -137,16 +140,16 @@ struct IMLSegment
 	uint32 ppcAddress{}; // ppc address (0xFFFFFFFF if not associated with an address)
 	uint32 x64Offset{}; // x64 code offset of segment start
 	// list of intermediate instructions in this segment
-	std::vector<IMLInstruction> imlList;
+	IMLVector<IMLInstruction> imlList;
 	// segment link
 	IMLSegment* nextSegmentBranchNotTaken{}; // this is also the default for segments where there is no branch
 	IMLSegment* nextSegmentBranchTaken{};
 	bool nextSegmentIsUncertain{};
-	std::vector<IMLSegment*> list_prevSegments{};
+	IMLVector<IMLSegment*> list_prevSegments{};
 	// source for overwrite analysis (if nextSegmentIsUncertain is true)
 	// sometimes a segment is marked as an exit point, but for the purposes of dead code elimination we know the next segment
 	IMLSegment* deadCodeEliminationHintSeg{};
-	std::vector<IMLSegment*> list_deadCodeHintBy{};
+	IMLVector<IMLSegment*> list_deadCodeHintBy{};
 	// enterable segments
 	bool isEnterable{}; // this segment can be entered from outside the recompiler (no preloaded registers necessary)
 	uint32 enterPPCAddress{}; // used if isEnterable is true

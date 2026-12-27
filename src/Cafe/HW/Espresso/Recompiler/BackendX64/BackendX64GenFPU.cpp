@@ -203,9 +203,13 @@ void x64Gen_movsd_memReg64_xmmReg(x64GenContext_t* x64GenContext, sint32 xmmRegi
 		x64Gen_genSSEVEXPrefix2(x64GenContext, 0, xmmRegister, false);
 		x64Gen_writeU8(x64GenContext, 0x0F);
 		x64Gen_writeU8(x64GenContext, 0x11);
-		x64Gen_writeU8(x64GenContext, 0x84+(xmmRegister&7)*8);
+		const bool isShort = (sint32)memImmU32 >= -128 && (sint32)memImmU32 <= 127;
+		x64Gen_writeU8(x64GenContext, (isShort ? 0x44 : 0x84)+(xmmRegister&7)*8);
 		x64Gen_writeU8(x64GenContext, 0x24);
-		x64Gen_writeU32(x64GenContext, memImmU32);
+		if (isShort)
+			x64Gen_writeU8(x64GenContext, (uint8)memImmU32);
+		else
+			x64Gen_writeU32(x64GenContext, memImmU32);
 	}
 	else
 	{
@@ -223,9 +227,13 @@ void x64Gen_movsd_xmmReg_memReg64(x64GenContext_t* x64GenContext, sint32 xmmRegi
 		x64Gen_genSSEVEXPrefix2(x64GenContext, 0, xmmRegister, false);
 		x64Gen_writeU8(x64GenContext, 0x0F);
 		x64Gen_writeU8(x64GenContext, 0x10);
-		x64Gen_writeU8(x64GenContext, 0x84+(xmmRegister&7)*8);
+		const bool isShort = (sint32)memImmU32 >= -128 && (sint32)memImmU32 <= 127;
+		x64Gen_writeU8(x64GenContext, (isShort ? 0x44 : 0x84)+(xmmRegister&7)*8);
 		x64Gen_writeU8(x64GenContext, 0x24);
-		x64Gen_writeU32(x64GenContext, memImmU32);
+		if (isShort)
+			x64Gen_writeU8(x64GenContext, (uint8)memImmU32);
+		else
+			x64Gen_writeU32(x64GenContext, memImmU32);
 	}
 	else if( memRegister == 15 )
 	{
