@@ -42,6 +42,23 @@
       }
     },
     {
+      "id": "cemuextend",
+      "name": "CemuExtend: what reads and runs .cemod mods (Wii U plugins, trusted and isolated programs) and serves them",
+      "licence": "MPL-2.0",
+      "copyright": "CemuExtend contributors, on Cemu, Copyright (C) Cemu project contributors",
+      "modifications": "Copyright (C) 2026 Press5elect: changed for the console; each of its files says how in its first lines (src/Cemu/CemuExtend/Formats, src/Cafe/OS/libs/cemuextend, src/Cafe/OS/RPL/rplExternal.*, RPLExternalModulePolicy.h and RPLTLSMapping.h, src/Cafe/HW/MMU/GuestMappedMemory.*, and in src/Cafe/HW/Espresso the files whose first line names MPL-2.0 and CemuExtend), and its changes to Cemu's own files are among the PS5:-marked hunks. The message formats its mods use (Cex2Wire.h) are written anew from the interface's numbers and layouts; no file of libcemuextend or cemod-sdk, which have no licence, is used",
+      "texts": {
+        "MPL-2.0.txt": "LICENSE.txt"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/CemuExtend/CemuExtend",
+        "revision": "4792e9f8ed1b7eceeac80e4d66af7bcc36d1c445"
+      }
+    },
+    {
       "id": "cemu-uwp",
       "name": "Cemu-UWP: its rules for the draws that are never skipped while their pipeline compiles (a game's occlusion query, stream-out, targets up to 256x256, cube maps, texture arrays and 3D textures), ported",
       "licence": "MPL-2.0",

@@ -930,8 +930,39 @@ files that are. A change counts from the game's next start.
   The layout of SDCafiine is read too (`sdcard/wiiu/sdcafiine/<title id>/<mod>/`); those are off until turned on.
 - **How the game sees it:** Cemu's own file redirection (`fscDeviceRedirect`), which graphic packs use. A mod's file wins over a graphic pack's.
   The game's own files are never written.
-- **Not supported:** plugins of a console's homebrew (`.wps`, `.cemod`): they are programs, not files.
+- **Programs** (`.cemod`) are listed here too: the next section. A bare `.wps` is not taken: it needs the package around it that names its game.
 - The boot log's `mods:` lines name each mod in use with its files, and the In-Game Menu shows how many are on.
+
+### Mods that are programs (`.cemod`)
+
+![Allow This Mod?](frontend/mods-cemod-allow.png)
+
+A `.cemod` package holds a program for a game: a Wii U plugin (WUPS, `plugin.wps`), a trusted program or an isolated one (`mod.elf`), with a `manifest.json` that names
+its titles and what it asks for. The code that reads and runs them is CemuExtend's (MPL-2.0, commit 4792e9f; `ps5/notices`), changed where the console needs it.
+
+- **Add Mod...** takes the file as it takes a ZIP file. It is checked first (its structure, limits, title IDs, and its Ed25519 signature when it has one) and refused with the
+  reason. It is copied to `mods/<title id>/<name>.cemod`, and it is **off**.
+- **Allow This Mod?** comes when it is turned on: its name, version, author and description, and one line for each thing it asks for. Circle leaves it off. The answer is kept in
+  `mods/<title id>/cemods.txt` with the SHA-256 of the package and what it asked for. Another build of the mod, or one that asks for more, is a question again; until then the row
+  says *Not Allowed* and the game starts without it. Permission is for all of it or none.
+- **When a game starts,** each package that is on is read once, compared with the answer, and started. One that is broken, made for another version of the game, or that fails is
+  left out, and the game goes on. The boot log's `cemod:` lines and the line below the list say what happened. When the game ends the mods are ended first, with at most five
+  seconds for it.
+- **With none turned on** the core takes no other path: each hook is behind one flag that is set at the game's start.
+
+What a mod can have:
+
+| | |
+|---|---|
+| Wii U plugins | WUPS 0.7.1, 0.8.1, 0.8.2, 0.9.0 and 0.9.1: hooks, replaced functions of the game and the system, its configuration and storage, a memory pool of its own (32 MB of the game's heap) |
+| Aroma's modules | `homebrew_functionpatcher`, `homebrew_memorymapping`, `homebrew_notifications` (Cemu's own messages), `homebrew_wupsbackend` |
+| Trusted programs | one instruction of the game's program is replaced, found by the program's checksum; up to 4 MB in all beside the game's code |
+| Isolated programs | memory of their own, up to 1,000,000 instructions and 1 ms a picture (a quarter of a second for its start and its end), run by the interpreter; a fault stops the mod and not the game |
+| Services (`cemuextend` library) | the log, its own configuration and files, the GamePad's buttons read and pressed, diagnostics, the frame rate read, HTTP and HTTPS |
+| Network | only when it asked for it and was allowed; certificates are always checked |
+
+**Not there** (the mod gets the interface's "not supported", or "permission denied" when it did not ask): the clipboard, the window, a mouse, a keyboard and its text, screen
+capture, the microphone, media, web pages (packages of version 4 run, their pages are not shown), and setting the frame rate.
 
 ### Game Update
 

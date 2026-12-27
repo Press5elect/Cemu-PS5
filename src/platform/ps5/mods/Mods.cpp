@@ -29,6 +29,7 @@ namespace ps5::mods
 		constexpr int kMaxDepth = 16;	 // folders below a mod's content
 		constexpr int kMaxAbove = 8;	 // folders above it, in what is added
 		constexpr size_t kMaxName = 100; // a mod's name
+		constexpr uint64_t kMaxPackage = 97ull << 20; // a .cemod file
 
 		std::string Lower(std::string s)
 		{
@@ -52,6 +53,8 @@ namespace ps5::mods
 			const std::string n = Lower(name);
 			return name.rfind("._", 0) == 0 || n == "__macosx" || n == ".ds_store" || n == "thumbs.db" || n == "desktop.ini";
 		}
+
+		bool PackageName(const std::string& name) { return name.size() > 6 && Lower(name.substr(name.size() - 6)) == ".cemod"; }
 
 		bool TitleIdName(const std::string& name, uint64_t& id)
 		{
@@ -259,23 +262,18 @@ namespace ps5::mods
 			for (const FileEntry& e : entries)
 			{
 				ModFile::Part part;
-				if (!e.folder || e.name[0] == '.' || Litter(e.name) || PartOf(e.name, part) || e.name.find_first_of("\r\n") != std::string::npos ||
+				const bool package = !e.folder && !card && PackageName(e.name);
+				if ((!e.folder && !package) || e.name[0] == '.' || Litter(e.name) || PartOf(e.name, part) || e.name.find_first_of("\r\n") != std::string::npos ||
 					std::any_of(found.begin(), found.end(), [&](const Mod& m) { return m.name == e.name; }))
 					continue;
-				found.push_back({e.name, folder + "/" + e.name, !card, card});
+				found.push_back({e.name, folder + "/" + e.name, !card && !package, card, package});
 			}
 		}
 		if (found.empty())
 			return found;
 
 		// the player's order; one that is new comes after them
-		std::string text;
-		if (const auto file = m_files.open(own + "/mods.txt"); file && file->Size() < 1u << 20)
-		{
-			text.resize(static_cast<size_t>(file->Size()));
-			if (!text.empty() && !file->Read(text.data(), text.size(), 0))
-				text.clear();
-		}
+		const std::string text = ReadText(titleId, "mods.txt");
 		std::vector<Mod> ordered;
 		for (size_t at = 0; at < text.size();)
 		{
@@ -304,7 +302,31 @@ namespace ps5::mods
 		std::string text = "# The mods of this game, the first wins. Changed in Cemu PS5: a game's menu > Mods.\n";
 		for (const Mod& mod : mods)
 			text += (mod.enabled ? "on " : "off ") + mod.name + "\n";
-		const std::string folder = TitleFolder(m_root + "/mods", titleId), path = folder + "/mods.txt", fresh = path + ".new";
+		return WriteText(titleId, "mods.txt", text, error);
+	}
+
+	std::string Store::Answers(uint64_t titleId) const { return ReadText(titleId, "cemods.txt"); }
+
+	bool Store::SaveAnswers(uint64_t titleId, const std::string& text, std::string& error)
+	{
+		return WriteText(titleId, "cemods.txt", text, error);
+	}
+
+	std::string Store::ReadText(uint64_t titleId, const char* name) const
+	{
+		std::string text;
+		if (const auto file = m_files.open(TitleFolder(m_root + "/mods", titleId) + "/" + name); file && file->Size() < 1u << 20)
+		{
+			text.resize(static_cast<size_t>(file->Size()));
+			if (!text.empty() && !file->Read(text.data(), text.size(), 0))
+				text.clear();
+		}
+		return text;
+	}
+
+	bool Store::WriteText(uint64_t titleId, const char* name, const std::string& text, std::string& error)
+	{
+		const std::string folder = TitleFolder(m_root + "/mods", titleId), path = folder + "/" + name, fresh = path + ".new";
 		error = "The change could not be saved.";
 		if (!MakeFolders(folder))
 			return false;
@@ -419,6 +441,8 @@ namespace ps5::mods
 	std::vector<ModFile> Store::Contents(const Mod& mod) const
 	{
 		std::vector<ModFile> files;
+		if (mod.package)
+			return files;
 		const std::string root = ModRoot(mod.path, 0);
 		std::vector<FileEntry> entries;
 		if (!root.empty())
@@ -437,6 +461,11 @@ namespace ps5::mods
 		std::unordered_map<std::string, size_t> owner; // a file of the game, and the first mod that is on and replaces it
 		for (size_t i = 0; i < mods.size() && !cancel.load(); ++i)
 		{
+			if (mods[i].package)
+			{
+				lines.emplace_back();
+				continue;
+			}
 			const std::vector<ModFile> files = Contents(mods[i]);
 			if (files.empty())
 			{
@@ -484,6 +513,67 @@ namespace ps5::mods
 		std::map<std::string, Found> found; // by the folder it is in
 	};
 
+	AddResult Store::AddPackage(uint64_t titleId, const std::string& source, std::atomic<float>& progress, const std::atomic<bool>& cancel)
+	{
+		AddResult result;
+		const std::string base = source.substr(source.rfind('/') + 1);
+		const std::string name = FolderName(base.substr(0, base.size() - 6)) + ".cemod";
+		const std::string target = TitleFolder(m_root + "/mods", titleId), aside = m_root + "/mods/.adding", copy = aside + "/package.cemod";
+		const auto fail = [&](std::string message) {
+			RemoveAll(aside);
+			result.message = std::move(message);
+			return result;
+		};
+		for (const Mod& mod : List(titleId))
+			if (Lower(mod.name) == Lower(name))
+				return fail(mod.name + " is there already. Delete it first to add it again.");
+		const auto file = m_files.open(source);
+		if (!file)
+			return fail("This could not be read.");
+		const uint64_t total = file->Size();
+		if (total == 0 || total > kMaxPackage)
+			return fail("This is not a .cemod package Cemu can use: its size is wrong.");
+		RemoveAll(aside); // of one cut short
+		uint64_t space = 0;
+		if (!MakeFolders(aside) || !MakeFolders(target))
+			return fail("The data folder cannot be written to.");
+		if (m_files.free(aside, space) && space < total + (64ull << 20))
+			return fail("There is not enough space: it needs " + Amount(total) + ", and " + Amount(space) + " are free.");
+		const int fd = open(copy.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0666);
+		if (fd < 0)
+			return fail("The data folder cannot be written to.");
+		std::vector<uint8_t> block(static_cast<size_t>(std::min<uint64_t>(total, 4u << 20)));
+		std::string error;
+		for (uint64_t at = 0; at < total && error.empty() && !cancel.load();)
+		{
+			const size_t part = static_cast<size_t>(std::min<uint64_t>(total - at, block.size()));
+			if (!file->Read(block.data(), part, at))
+				error = "This could not be read.";
+			else if (!m_files.write(copy.c_str(), fd, at, block.data(), part))
+				error = "Writing stopped: the drive is full or was taken out.";
+			at += part;
+			progress.store(static_cast<float>(double(at) / double(total)));
+		}
+		const bool synced = fsync(fd) == 0;
+		if ((close(fd) != 0 || !synced) && error.empty())
+			error = "Writing stopped: the drive is full or was taken out.";
+		if (cancel.load())
+			return fail("Cancelled. Nothing was added.");
+		if (error.empty() && m_files.checkPackage)
+			if (const std::string wrong = m_files.checkPackage(copy, titleId); !wrong.empty())
+				error = "This mod cannot be used: " + wrong + ".";
+		if (error.empty() && std::rename(copy.c_str(), (target + "/" + name).c_str()) != 0)
+			error = name + " could not be put in its place.";
+		if (!error.empty())
+			return fail(error);
+		RemoveAll(aside);
+		result.ok = true;
+		result.files = 1;
+		result.bytes = total;
+		result.message = name + " is added. It is off: turn it on to see what it asks for.";
+		return result;
+	}
+
 	AddResult Store::Add(uint64_t titleId, const std::string& source, std::atomic<float>& progress, const std::atomic<bool>& cancel)
 	{
 		AddResult result;
@@ -500,6 +590,8 @@ namespace ps5::mods
 		std::vector<std::pair<std::string, uint64_t>> all;
 		std::vector<FileEntry> top;
 		const bool folder = m_files.list(source, top);
+		if (!folder && PackageName(base))
+			return AddPackage(titleId, source, progress, cancel);
 		if (folder)
 		{
 			std::vector<ModFile> files;

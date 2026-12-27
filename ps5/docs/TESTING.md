@@ -310,6 +310,10 @@ RPX), whatever address Cemu loaded it at.
   refused, broken or cancelled one changes nothing.
 - `mods` (`mods_test.cpp`, `mods-zips.py`) checks a game's mods folder under the address and undefined-behavior sanitizers: the list and its order, folders and
   ZIP files copied in (ZIP64, damaged, with a password, with paths that lead out), what is refused, and that a failed copy leaves nothing.
+- `cemod` (`cemod_test.cpp`, `cemods.py`) reads good and broken `.cemod` packages under the address and undefined-behavior sanitizers: structure, limits, title IDs,
+  signatures, both kinds of program, thousands with changed bytes; and the player's answer, which holds for one build and what it asked for, no other.
+- `cemod in a game` (`guest/run-cemod-test.py`) starts a small game with a plugin, a trusted and an isolated mod: each does its work, one after the other and together,
+  three starts in one process; not allowed, changed, broken, for another version, or at fault, the game goes on without it. Needs devkitPPC.
 - `phone` runs Phone GamePad's server with its page in a real browser as a phone (`phone/run-phone-test.js`, under the address
   and the thread sanitizers), then with a running game (`run-phone-game-test.py`), and measures what it costs a game that
   streams 20 MiB/s of its files, from the disk and from a Samba share (`run-phone-performance.py`; `--link 200,2` puts the
@@ -413,6 +417,7 @@ These follow the `ps5-console` skill:
 | 5.57 | Draws that reach the GPU sooner | Boot Log: Always. The place of the 4K run of 2026-12-27, 5 minutes at 3840x2160. | More than 58.80 pictures a second, no slow stretch at 55 to 57. In `[gpu] one picture`, "the next submit" is well under 4.4 ms. The pictures are the same. |
 | 5.58 | Game Update | (1) A game without its update: Square, Game Update, Yes. (2) Game Update again. (3) A large one: Circle in the middle. (4) A game that never had one. | (1) It installs, Game Information shows the update's version, the game starts with it. `update:` in the log has the time and the speed. (2) The newest is installed already. (3) "Nothing was changed.", and the game starts as before. (4) There is no update for this game. |
 | 5.59 | Controllers and the Wii Remote | (1) Options on Home, Controllers: give player 1 the Wii Remote; play a game that has a Wii Remote pointer. (2) Wii Remote Sideways, a platform game: the D-pad, 2, 1 and R1. (3) Wii Remote + Nunchuck, a game that wants one. (4) In a game: In-Game Menu, Controls, another controller for player 1. (5) Close Cemu, start it and the third game again. | (1) The pointer follows the DualSense the right way and stays on the TV; R3 centers it. (2) The character walks the right way, R1 is a shake. (3) The stick, C and Z work. (4) The game goes on with the new controller, or asks for the one it needs. (5) The Nunchuck's stick still works. |
+| 5.60 | A `.cemod` mod | Boot Log: Always. A game with a `.cemod` made for its title and region. (1) Square, Mods, Add Mod..., the file from a USB drive; turn it on, Circle. Play. (2) Turn it on, Allow. Play 5 minutes, Return to Library, play again. (3) Turn it off, play. | (1) The row stays Off and the game is as it was. (2) `cemod:` names the mod as started, and the mod shows in the game both times; the end takes no more than five seconds longer. (3) No `cemod:` line. |
 
 ## 6. Performance methodology
 

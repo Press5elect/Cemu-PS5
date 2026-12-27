@@ -6,6 +6,9 @@
 #include "IML/IML.h"
 #include "IML/IMLRegisterAllocatorRanges.h"
 #include "PPCFunctionBoundaryTracker.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/OS/libs/cemuextend/CemodActive.h" // PS5: .cemod mods
+#endif
 
 bool PPCRecompiler_decodePPCInstruction(ppcImlGenContext_t* ppcImlGenContext);
 
@@ -2133,6 +2136,10 @@ bool PPCRecompiler_decodePPCInstruction(ppcImlGenContext_t* ppcImlGenContext)
 		if (PPC_getBits(opcode, 30, 1) == 1)
 		{
 			// SC -> no-op
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			if (g_cemodActive)
+				unsupportedInstructionFound = true; // PS5: a .cemod plugin's KernelCopyData is in the interpreter
+#endif
 		}
 		else
 		{

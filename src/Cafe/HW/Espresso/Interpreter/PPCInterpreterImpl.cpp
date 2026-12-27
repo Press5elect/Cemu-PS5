@@ -2,6 +2,10 @@
 #include "PPCInterpreterHelper.h"
 #include "Cafe/HW/Espresso/Debugger/Debugger.h"
 #include "Cafe/HW/Espresso/Debugger/GDBStub.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/HW/Espresso/ModExecutionContext.h" // PS5: .cemod mods
+#include "Cafe/HW/Espresso/Interpreter/PPCSandboxInstructionPolicy.h"
+#endif
 
 class PPCItpCafeOSUsermode
 {
@@ -99,6 +103,59 @@ public:
 		return PPCInterpreter_GetMFTB();
 	}
 };
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: the isolated .cemod mods (from CemuExtend, MPL-2.0). A class of its own, so the title's interpreter has no check
+// more: every access goes through the mod's own memory, and nothing of the title's is in reach.
+class PPCItpModSandbox
+{
+public:
+	static const bool allowSupervisorMode = false;
+	static const bool allowDSI = false;
+	static const bool isModSandbox = true;
+
+	static uint8* Resolve(PPCInterpreter_t* hCPU, uint32 address, size_t size, ModMemoryPermission permission)
+	{
+		std::byte* pointer = ModSandbox_GetContext(hCPU)->Resolve(address, size, permission);
+		if (!pointer)
+			hCPU->memoryException = true;
+		return reinterpret_cast<uint8*>(pointer);
+	}
+
+	template<typename T>
+	static T Read(PPCInterpreter_t* hCPU, uint32 address, ModMemoryPermission permission = ModMemoryPermission::Read)
+	{
+		betype<T> value{};
+		if (const uint8* pointer = Resolve(hCPU, address, sizeof(T), permission))
+			std::memcpy(&value, pointer, sizeof(T));
+		return value;
+	}
+
+	template<typename T>
+	static void Write(PPCInterpreter_t* hCPU, uint32 address, T v)
+	{
+		const betype<T> value = v;
+		if (uint8* pointer = Resolve(hCPU, address, sizeof(T), ModMemoryPermission::Write))
+			std::memcpy(pointer, &value, sizeof(T));
+	}
+
+	static uint32 memory_readCodeU32(PPCInterpreter_t* hCPU, uint32 address) { return Read<uint32>(hCPU, address, ModMemoryPermission::Execute); }
+	static void ppcMem_writeDataDouble(PPCInterpreter_t* hCPU, uint32 address, double vf) { Write<uint64>(hCPU, address, std::bit_cast<uint64>(vf)); }
+	static void ppcMem_writeDataU64(PPCInterpreter_t* hCPU, uint32 address, uint64 v) { Write<uint64>(hCPU, address, v); }
+	static void ppcMem_writeDataU32(PPCInterpreter_t* hCPU, uint32 address, uint32 v) { Write<uint32>(hCPU, address, v); }
+	static void ppcMem_writeDataU16(PPCInterpreter_t* hCPU, uint32 address, uint16 v) { Write<uint16>(hCPU, address, v); }
+	static void ppcMem_writeDataU8(PPCInterpreter_t* hCPU, uint32 address, uint8 v) { Write<uint8>(hCPU, address, v); }
+	static double ppcMem_readDataDouble(PPCInterpreter_t* hCPU, uint32 address) { return std::bit_cast<double>(Read<uint64>(hCPU, address)); }
+	static float ppcMem_readDataFloat(PPCInterpreter_t* hCPU, uint32 address) { return std::bit_cast<float>(Read<uint32>(hCPU, address)); }
+	static uint64 ppcMem_readDataU64(PPCInterpreter_t* hCPU, uint32 address) { return Read<uint64>(hCPU, address); }
+	static uint32 ppcMem_readDataU32(PPCInterpreter_t* hCPU, uint32 address) { return Read<uint32>(hCPU, address); }
+	static uint16 ppcMem_readDataU16(PPCInterpreter_t* hCPU, uint32 address) { return Read<uint16>(hCPU, address); }
+	static uint8 ppcMem_readDataU8(PPCInterpreter_t* hCPU, uint32 address) { return Read<uint8>(hCPU, address); }
+	static uint64 ppcMem_readDataFloatEx(PPCInterpreter_t* hCPU, uint32 address) { return ConvertToDoubleNoFTZ(Read<uint32>(hCPU, address)); }
+	static void ppcMem_writeDataFloatEx(PPCInterpreter_t* hCPU, uint32 address, uint64 value) { Write<uint32>(hCPU, address, ConvertToSingleNoFTZ(value)); }
+	static uint64 getTB(PPCInterpreter_t* hCPU) { return hCPU->global->tb / 20ULL; }
+};
+#endif
 
 uint32 debug_lastTranslatedHit;
 
@@ -449,6 +506,27 @@ public:
 #endif
 
 		uint32 opcode = ppcItpCtrl::memory_readCodeU32(hCPU, hCPU->instructionPointer);
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if constexpr (requires { ppcItpCtrl::isModSandbox; })
+		{
+			// PS5: an isolated .cemod mod
+			ModExecutionContext* const context = ModSandbox_GetContext(hCPU);
+			if (hCPU->memoryException || !context->ConsumeInstructions() || !context->CheckWallClock(std::chrono::steady_clock::now()))
+				return;
+			hCPU->global->tb++;
+			if ((opcode >> 26) == 1 && !context->IsHleAllowed((uint16)opcode))
+			{
+				context->Stop(ModFaultReason::DisallowedHle, hCPU->instructionPointer, ModMemoryPermission::Execute);
+				return;
+			}
+			if (!cemod_sandbox::IsInstructionAllowed(opcode))
+			{
+				context->Stop(ModFaultReason::PrivilegedInstruction, hCPU->instructionPointer, ModMemoryPermission::Execute);
+				return;
+			}
+		}
+#endif
 
 		switch ((opcode >> 26))
 		{
@@ -1263,3 +1341,13 @@ void PPCInterpreterFull_executeInstruction(PPCInterpreter_t* hCPU)
 {
 	PPCInterpreterContainer<PPCItpSupervisorWithMMU>::executeInstruction(hCPU);
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: one instruction of an isolated .cemod mod. The branch instructions go on in recompiled code only while cycles
+// are left: with none, a mod's addresses never reach the title's code at the same place.
+void PPCInterpreterSandbox_executeInstruction(PPCInterpreter_t* hCPU)
+{
+	hCPU->remainingCycles = 0;
+	PPCInterpreterContainer<PPCItpModSandbox>::executeInstruction(hCPU);
+}
+#endif

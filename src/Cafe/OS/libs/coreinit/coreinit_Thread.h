@@ -626,6 +626,10 @@ namespace coreinit
 	// time slices, with no lock held, until the pause ends or the scheduler stops.
 	void OSPS5SetCoresPaused(bool paused);
 	sint32 OSPS5PausedCoreCount(); // cores that are stopped at the pause now
+	// PS5: has a guest thread do `work` between two of its time slices, only while a .cemod mod is used. False when none
+	// took it in time, or when it did not end in time: it then stays where it is until the scheduler ends.
+	bool OSPS5RunOnGuestThread(std::function<void()> work, uint32 takenWithinMs, uint32 doneWithinMs);
+	void OSPS5RunHostTask(); // does it now, when there is one: for a guest thread that waits in the host
 #endif
 
 	// thread list access (Cemu)

@@ -13,6 +13,10 @@
 #include "GX2_Texture.h"
 
 #include "Cafe/HW/Latte/ISA/LatteReg.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/OS/libs/cemuextend/CemodActive.h" // PS5: .cemod mods
+#include "Cafe/OS/libs/cemuextend/cemuextend.h"
+#endif
 
 void gx2Export_GX2SetSwapInterval(PPCInterpreter_t* hCPU)
 {
@@ -161,6 +165,10 @@ namespace GX2
 		LatteGPUState.gx2InitCalled++;
 		// run tests
 		_test_AddrLib();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (g_cemodActive)
+			cemuextend_hle::NotifyApplicationStarts(); // PS5: .cemod plugins: the game's heaps and GX2 are ready, and this is its thread
+#endif
 	}
 
 	void GX2Shutdown()

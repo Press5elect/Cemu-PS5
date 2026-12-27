@@ -7,6 +7,10 @@
 #include "Cafe/OS/libs/coreinit/coreinit_Alarm.h"
 #include "input/InputManager.h"
 #include "WindowSystem.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/OS/libs/cemuextend/CemodActive.h" // PS5: .cemod mods
+#include "Cafe/OS/libs/cemuextend/Cex2Host.h"
+#endif
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 // PS5: told of each VPADRead (the channel, whether a controller answered, the buttons held), so the boot
@@ -261,6 +265,13 @@ namespace vpad
 			}
 			if (error)
 				*error = VPAD_READ_ERR_NONE;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			if (g_cemodActive) // PS5
+			{
+				cemuextend_hle::Cex2Host::Instance().ApplyMappedVpad(channel, *status);
+				cemuextend_hle::Cex2Host::Instance().ObserveVpad(channel, *status, VPAD_READ_ERR_NONE, 1);
+			}
+#endif
 			return 1;
 		}
 
@@ -301,6 +312,13 @@ namespace vpad
 #endif
 			if (error)
 				*error = VPAD_READ_ERR_NONE;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			if (g_cemodActive) // PS5
+			{
+				cemuextend_hle::Cex2Host::Instance().ApplyMappedVpad(channel, *status);
+				cemuextend_hle::Cex2Host::Instance().ObserveVpad(channel, *status, VPAD_READ_ERR_NONE, 1);
+			}
+#endif
 			return 1;
 		}
 		else

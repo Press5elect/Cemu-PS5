@@ -8,6 +8,8 @@
 #include <pugixml.hpp>
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/OS/libs/cemuextend/CemodActive.h" // PS5: .cemod mods
+
 // PS5: the frontend's answer to a title that starts another one, or itself again (frontend/GuestRun.cpp): it
 // shuts the title down and starts the other one as it starts every game, with a renderer of its own.
 void CemuPS5_TitleStartsTitle(uint64 titleId);
@@ -756,6 +758,13 @@ namespace coreinit
 		// spawn launcher thread (this current thread will be destroyed during relaunch)
 		std::thread launcherThread(OSLauncherThread, titleId);
 		launcherThread.detach();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		while (g_cemodActive) // PS5: the .cemod mods' own end runs on a guest thread (OSPS5RunOnGuestThread); this one is free
+		{
+			coreinit::OSPS5RunHostTask();
+			coreinit::OSSleepTicks(ESPRESSO_TIMER_CLOCK / 1000);
+		}
+#endif
 		// suspend this thread
 		coreinit::OSSuspendThread(coreinit::OSGetCurrentThread());
 		return 0;
@@ -877,6 +886,13 @@ namespace coreinit
 		// spawn shutdown thread (the current thread has to be destroyed as part of the shutdown process)
 		std::thread shutdownThread(OSShutdownThread, status);
 		shutdownThread.detach();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		while (g_cemodActive) // PS5: the .cemod mods' own end runs on a guest thread (OSPS5RunOnGuestThread); this one is free
+		{
+			coreinit::OSPS5RunHostTask();
+			coreinit::OSSleepTicks(ESPRESSO_TIMER_CLOCK / 1000);
+		}
+#endif
 		// suspend this thread
 		coreinit::OSSuspendThread(coreinit::OSGetCurrentThread());
 	}

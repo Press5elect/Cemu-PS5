@@ -18,6 +18,19 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-27 — Mods that are programs: `.cemod` (PC-tested; not run on the console yet)
+
+- **What runs.** Add Mod... takes a `.cemod` package as well: a WUPS plugin (`plugin.wps`) or a PowerPC program (`mod.elf`), trusted or isolated. It starts with the game and is
+  taken out when the game ends. FRONTEND, "Mods that are programs", lists what a mod can ask for and what is not there.
+- **The player is asked first.** Turning one on shows what it wants. The answer holds for that file and those permissions only; without one it stays off.
+- **From CemuExtend** (MPL-2.0, `ps5/notices`): the package's reader, the WUPS and WUMS parts, the function patcher and the calls' host side. Its library and its SDK have no license, so
+  none of their code or headers is copied: the numbers and layouts a mod sees are interface facts, which I wrote down in a file of my own (`Cex2Wire.h`).
+- **What I changed in it.** A mod's own end runs on one of the game's threads, with five seconds at most, so one that never ends cannot hold the game's end. An isolated mod had
+  a picture's 1 ms for its start and nothing for its end, so on a busy machine it did not start now and then and never ended well; both have a quarter of a second now.
+- **Without one.** Cemu's own code asks `g_cemodActive` and goes on as before.
+- Tests: `cemod` (packages, answers), `mods`, and `cemod in a game`: a small game with each kind of mod, on both ABIs, three starts in one process, with a fault, a broken
+  package, and a plugin that never ends. Not tested: a mod that somebody else built, a WUMS module's plugin, HTTP from a game.
+
 ## 2026-12-27 — Controllers as pictures, a Wii Remote that works, and the menus as tiles (PC-tested; not run on the console yet)
 
 - **Controllers.** The page starts with the four players and what each holds, and one is changed with three presses. The rows of before are under Triangle. The In-Game Menu's

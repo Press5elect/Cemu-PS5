@@ -14,10 +14,13 @@
 
 #include "Cafe/CafeSystem.h"
 #include "Cafe/Filesystem/fsc.h"
+#include "Cafe/OS/libs/cemuextend/cemuextend.h"
+#include "Cemu/CemuExtend/CemodAccess.h"
 #include "config/ActiveSettings.h"
 
 #include <atomic>
 #include <chrono>
+#include <map>
 #include <mutex>
 #include <thread>
 
@@ -77,10 +80,29 @@ namespace ps5::frontend
 				return ps5::vfs::ReplaceFile(_utf8ToPath(from), _utf8ToPath(to), ec);
 			};
 			files.free = ps5::storage::DataFolder::FreeBytes;
+			files.checkPackage = [](const std::string& path, uint64_t titleId) { return cemod::Look(_utf8ToPath(path), titleId).error; };
 			std::string root = _pathToUtf8(ActiveSettings::GetUserDataPath());
 			while (root.size() > 1 && root.back() == '/')
 				root.pop_back();
 			return ps5::mods::Store(root, std::move(files));
+		}
+
+		// What the Mods page says about a .cemod mod.
+		std::string PackageNote(const cemod::Info& info, bool on, bool allowed, const std::string& path)
+		{
+			if (!info.error.empty())
+				return "This mod cannot be used: " + info.error + ".";
+			std::string note = info.name + (info.version.empty() ? "" : " " + info.version) + (info.author.empty() ? "" : " by " + info.author) + ". ";
+			if (!on)
+				note += allowed ? "Allowed." : "It is off until you allow what it asks for.";
+			else if (!allowed)
+				note += "It changed since you allowed it, or was never allowed: it is not started.";
+			else
+				note += "Allowed.";
+			for (const auto& result : cemuextend_hle::CemodResults())
+				if (_pathToUtf8(result.path) == path)
+					note += " At the last start: " + result.message + ".";
+			return note;
 		}
 
 		class ModServices final : public ps5::ui::IMods
@@ -91,11 +113,21 @@ namespace ps5::frontend
 				StopNotes();
 				std::vector<ps5::ui::ModRow> rows;
 				for (const ps5::mods::Mod& mod : Store().List(titleId))
-					rows.push_back({mod.name, mod.enabled});
+					rows.push_back({mod.name, mod.enabled, mod.package});
 				m_notesCancel.store(false);
 				m_notesDone.store(false);
 				m_notes = std::thread([this, titleId] {
-					m_noteLines = Store().Describe(titleId, m_notesCancel);
+					const ps5::mods::Store store = Store();
+					m_noteLines = store.Describe(titleId, m_notesCancel);
+					m_infos.clear();
+					m_answers = cemod::ReadAnswers(store.Answers(titleId));
+					const std::vector<ps5::mods::Mod> mods = store.List(titleId);
+					for (size_t i = 0; i < mods.size() && i < m_noteLines.size() && !m_notesCancel.load(); ++i)
+						if (mods[i].package)
+						{
+							const cemod::Info& info = m_infos[mods[i].name] = cemod::Look(_utf8ToPath(mods[i].path), titleId);
+							m_noteLines[i] = PackageNote(info, mods[i].enabled, cemod::Allowed(m_answers, info), mods[i].path);
+						}
 					m_notesDone.store(true);
 				});
 				return rows;
@@ -107,6 +139,50 @@ namespace ps5::frontend
 				StopNotes();
 				out = m_noteLines;
 				return true;
+			}
+			// m_infos and m_answers belong to the notes' thread until Notes has joined it
+			bool Request(uint64_t, const std::string& name, ps5::ui::ModRequest& out) override
+			{
+				const auto it = m_infos.find(name);
+				if (m_notes.joinable() || it == m_infos.end())
+					return false;
+				const cemod::Info& info = it->second;
+				out = {};
+				out.error = info.error;
+				out.name = info.name;
+				out.about = std::string(info.plugin ? "A Wii U plugin" : info.isolated ? "A mod with memory of its own" : "A mod that runs inside the game") +
+							(info.version.empty() ? "" : ", version " + info.version) + (info.author.empty() ? "" : ", by " + info.author);
+				out.description = info.description;
+				for (const cemod::Ask ask : cemod::Asks(info.asks))
+				{
+					std::string text = cemod::AskText(ask);
+					if (ask == cemod::AskMemory && info.extraMemory)
+						text += ": " + std::to_string(info.extraMemory >> 20) + " MB";
+					if (ask == cemod::AskModules)
+						for (size_t i = 0; i < info.modules.size(); ++i)
+							text += (i ? ", " : ": ") + info.modules[i];
+					out.asks.push_back(std::move(text));
+				}
+				if (out.asks.empty())
+					out.asks.push_back("Nothing but to run");
+				out.allowed = cemod::Allowed(m_answers, info);
+				return true;
+			}
+			bool Allow(uint64_t titleId, const std::string& name, std::string& error) override
+			{
+				const auto it = m_infos.find(name);
+				if (m_notes.joinable() || it == m_infos.end() || !it->second.error.empty())
+				{
+					error = "This mod is not there any more.";
+					return false;
+				}
+				ps5::mods::Store store = Store();
+				std::vector<cemod::Answer> answers = cemod::ReadAnswers(store.Answers(titleId));
+				cemod::Allow(answers, it->second);
+				const bool ok = store.SaveAnswers(titleId, cemod::WriteAnswers(answers), error);
+				ps5::bootlog::Line("mods: %016llx: %s is allowed what it asks for (%08x, SHA-256 %s)%s", static_cast<unsigned long long>(titleId), name.c_str(), it->second.asks,
+								   it->second.digest.c_str(), ok ? "" : " (NOT saved)");
+				return ok;
 			}
 			bool SetEnabled(uint64_t titleId, const std::string& name, bool on, std::string& error) override
 			{
@@ -195,6 +271,8 @@ namespace ps5::frontend
 			ps5::ui::ModWork m_work;
 			bool m_packs = false;
 			std::vector<std::string> m_noteLines;
+			std::map<std::string, cemod::Info> m_infos; // the .cemod mods, by name
+			std::vector<cemod::Answer> m_answers;
 		};
 
 		ModServices& Services()
@@ -206,7 +284,11 @@ namespace ps5::frontend
 	}
 
 	ps5::ui::IMods& Mods() { return Services(); }
-	size_t ActiveMods() { return s_active; }
+	size_t ActiveMods()
+	{
+		const auto programs = cemuextend_hle::CemodResults();
+		return s_active + static_cast<size_t>(std::ranges::count_if(programs, [](const auto& mod) { return mod.runs; }));
+	}
 	void StopModWork() { Services().Stop(); }
 }
 
@@ -221,7 +303,7 @@ void CemuPS5_AddMods(uint64 titleId)
 	sint32 priority = kPriority;
 	for (const ps5::mods::Mod& mod : mods)
 	{
-		if (!mod.enabled)
+		if (!mod.enabled || mod.package)
 			continue;
 		const std::vector<ps5::mods::ModFile> files = store.Contents(mod);
 		uint64 bytes = 0;
@@ -241,5 +323,35 @@ void CemuPS5_AddMods(uint64 titleId)
 		ps5::bootlog::Line("mods: %s: %zu files, %.1f MB (%s)", mod.name.c_str(), files.size(), double(bytes) / double(1 << 20), mod.path.c_str());
 	}
 	if (!mods.empty())
-		ps5::bootlog::Line("mods: %zu for this game, %zu on", mods.size(), s_active);
+		ps5::bootlog::Line("mods: %zu for this game, %zu with files on", mods.size(), s_active);
+}
+
+// Cafe/CafeSystem.cpp's PS5 hunk, before a title's memory is mapped: the .cemod mods that are on and that the player
+// allowed. With none, nothing of them is set up. That an allowed one does not start never stops the game.
+void CemuPS5_SelectCemods(uint64 titleId)
+{
+	using namespace ps5::frontend;
+	const ps5::mods::Store store = Store();
+	std::vector<cemuextend_hle::CemodToRun> run;
+	std::vector<cemod::Answer> answers;
+	bool answersRead = false;
+	for (const ps5::mods::Mod& mod : store.List(titleId))
+	{
+		if (!mod.enabled || !mod.package)
+			continue;
+		if (!std::exchange(answersRead, true))
+			answers = cemod::ReadAnswers(store.Answers(titleId));
+		const cemod::Info info = cemod::Look(_utf8ToPath(mod.path), titleId);
+		if (!info.error.empty())
+			ps5::bootlog::Line("cemod: %s: not started: %s", mod.name.c_str(), info.error.c_str());
+		else if (!cemod::Allowed(answers, info))
+			ps5::bootlog::Line("cemod: %s: not started: not allowed as it is now (asks %08x, SHA-256 %s); the Mods page asks", mod.name.c_str(), info.asks, info.digest.c_str());
+		else
+		{
+			ps5::bootlog::Line("cemod: %s: %s %s, %s, asks %08x, %s", mod.name.c_str(), info.modId.c_str(), info.version.c_str(),
+							   info.plugin ? "a WUPS plugin" : info.isolated ? "isolated" : "trusted ELF", info.asks, info.isSigned ? "signed" : "not signed");
+			run.push_back({_utf8ToPath(mod.path), info.modId, info.digest, info.asks, info.extraMemory});
+		}
+	}
+	cemuextend_hle::SelectCemods(titleId, std::move(run));
 }

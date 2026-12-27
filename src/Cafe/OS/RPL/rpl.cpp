@@ -14,6 +14,12 @@
 #include "config/ActiveSettings.h"
 #include "Cafe/OS/libs/coreinit/coreinit_DynLoad.h"
 #include "COSModule.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/OS/RPL/rplExternal.h" // PS5: .cemod mods
+#include "Cafe/OS/RPL/RPLTLSMapping.h"
+#include "Cafe/OS/libs/cemuextend/CemodActive.h"
+extern std::recursive_mutex g_rplLoaderMutex;
+#endif
 
 class PPCCodeHeap : public VHeap
 {
@@ -455,6 +461,15 @@ bool RPLLoader_LoadSingleSection(RPLModule* rplLoaderContext, sint32 sectionInde
 	// copy to mapped address
 	if(section->virtualAddress < regionMappingInfo->baseAddress || (section->virtualAddress + uncompressedSection->sectionData.size()) > regionMappingInfo->endAddress)
 		cemuLog_log(LogType::Force, "RPLLoader: Section {} (0x{:08x} to 0x{:08x}) is not fully contained in it's bounding region (0x{:08x} to 0x{:08x})", sectionIndex, section->virtualAddress, section->virtualAddress + uncompressedSection->sectionData.size(), regionMappingInfo->baseAddress, regionMappingInfo->endAddress);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (rplLoaderContext->externalModule && (section->virtualAddress < regionMappingInfo->baseAddress || (section->virtualAddress + uncompressedSection->sectionData.size()) > regionMappingInfo->endAddress))
+	{
+		// PS5: a mod must not write beside its own memory
+		rplLoaderContext->hasError = true;
+		delete uncompressedSection;
+		return false;
+	}
+#endif
 	uint8* sectionAddressPtr = memory_getPointerFromVirtualOffset(sectionAddress);
 	std::copy(uncompressedSection->sectionData.begin(), uncompressedSection->sectionData.end(), sectionAddressPtr);
 
@@ -533,6 +548,14 @@ bool RPLLoader_LoadSections(sint32 aProcId, RPLModule* rplLoaderContext)
 	rplLoaderContext->regionMappingBase_data = RPLLoader_AllocateDataSpace(rplLoaderContext, regionDataSize, 0x1000);
 	rplLoaderContext->regionMappingBase_loaderInfo = RPLLoader_AllocateDataSpace(rplLoaderContext, regionLoaderinfoSize, 0x1000);
 	rplLoaderContext->regionMappingBase_text = rplLoaderHeap_codeArea2.alloc(regionTextSize + 0x1000, 0x1000);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (rplLoaderContext->externalModule && ((regionDataSize && !rplLoaderContext->regionMappingBase_data) ||
+		(regionLoaderinfoSize && !rplLoaderContext->regionMappingBase_loaderInfo) || !rplLoaderContext->regionMappingBase_text))
+	{
+		cemuLog_log(LogType::Force, "RPLLoader: No memory for {}", rplLoaderContext->moduleName); // PS5: a mod's module
+		return false;
+	}
+#endif
 	rplLoader_maxCodeAddress = std::max(rplLoader_maxCodeAddress, rplLoaderContext->regionMappingBase_text.GetMPTR() + regionTextSize + 0x1000);
 	PPCRecompiler_allocateRange(rplLoaderContext->regionMappingBase_text.GetMPTR(), regionTextSize + 0x1000);
 
@@ -824,8 +847,16 @@ uint32 rpl_mapHLEImport(RPLModule* rplLoaderContext, const char* rplName, const 
 	return codeStart;
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+uint32 RPLLoader_FindModuleExport(RPLModule* rplLoaderContext, bool isData, const char* exportName);
+#endif
+
 MPTR RPLLoader_FindRPLExport(RPLModule* rplLoaderContext, const char* symbolName, bool isData)
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (isData) // PS5: .cemod mods look for data exports too
+		return rplLoaderContext->exportDDataPtr ? RPLLoader_FindModuleExport(rplLoaderContext, true, symbolName) : MPTR_NULL;
+#endif
 	if (isData)
 	{
 		cemu_assert_debug(false);
@@ -848,6 +879,10 @@ MPTR RPLLoader_FindRPLExport(RPLModule* rplLoaderContext, const char* symbolName
 
 MPTR _findHLEExport(RPLModule* rplLoaderContext, RPLSharedImportTracking* sharedImportTrackingEntry, char* libname, char* symbolName, bool isData)
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (rplLoaderContext->externalModule)
+		return RPLLoader_ResolveExternalImport(rplLoaderContext, libname, symbolName, isData); // PS5: a .cemod mod's
+#endif
 	if (isData)
 	{
 		// data export
@@ -981,6 +1016,20 @@ bool RPLLoader_FixImportSymbols(RPLModule* rplLoaderContext, sint32 symtabSectio
 				RPLModule* ctxExportModule = sharedImportTracking[symSectionIndex].rplLoaderContext;
 				uint32 nameOffset = sym->ukn00;
 				char* symbolName = (char*)strtabData + nameOffset;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				if (rplLoaderContext->externalModule)
+				{
+					// PS5: a .cemod mod's import of one of the title's own modules
+					const bool isData = (symbolSection.flags & 0x4) == 0;
+					const bool hasExports = isData ? ctxExportModule->exportDDataPtr != nullptr : ctxExportModule->exportFDataPtr != nullptr;
+					const uint32 exportAddress = hasExports ? RPLLoader_FindModuleExport(ctxExportModule, isData, symbolName) : 0;
+					if (exportAddress != 0)
+						sym->symbolAddress = exportAddress;
+					else if (nameOffset != 0 && rplLoaderContext->externalLinkError.empty())
+						rplLoaderContext->externalLinkError = fmt::format("unresolved mandatory {} import {}.{}", isData ? "data" : "function", sharedImportTracking[symSectionIndex].modulename, symbolName);
+					continue;
+				}
+#endif
 
 				bool foundExport = false;
 				if ((symbolSection.flags & 0x4) != 0)
@@ -1181,12 +1230,20 @@ bool RPLLoader_ApplySingleReloc(RPLModule* rplLoaderContext, uint32 uknR3, uint8
 		if (registerIndex == 2)
 		{
 			uint32 offset = destination - rplLoader_sdata2Addr;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			if (rplLoaderContext->externalModule)
+				offset = destination - rplLoaderContext->mappedSda2Base; // PS5: a .cemod mod's own
+#endif
 			uint32 newOpc = (opc & 0xffe00000) | (offset & 0xffff) | (registerIndex << 16);
 			*(uint32be*)relocAddr = newOpc;
 		}
 		else if (registerIndex == 13)
 		{
 			uint32 offset = destination - rplLoader_sdataAddr;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			if (rplLoaderContext->externalModule)
+				offset = destination - rplLoaderContext->mappedSda1Base; // PS5: a .cemod mod's own
+#endif
 			uint32 newOpc = (opc & 0xffe00000) | (offset & 0xffff) | (registerIndex << 16);
 			*(uint32be*)relocAddr = newOpc;
 		}
@@ -1227,6 +1284,13 @@ bool RPLLoader_ApplySingleReloc(RPLModule* rplLoaderContext, uint32 uknR3, uint8
 	else
 	{
 		cemuLog_log(LogType::Force, "RPLLoader: Unsupported reloc type 0x{:02x}", relocType);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (rplLoaderContext->externalModule)
+		{
+			rplLoaderContext->hasError = true; // PS5: a .cemod mod's, which is then refused
+			return false;
+		}
+#endif
 		cemu_assert_debug(false); // unknown reloc type
 	}
 	return true;
@@ -1571,8 +1635,47 @@ void RPLLoader_InitModuleAllocator(RPLModule* rpl)
 	coreinit::OSDynLoad_GetAllocator(&rpl->funcAlloc, &rpl->funcFree);
 }
 
-// map rpl into memory, but do not resolve relocs and imports yet
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: frees all of a module but its place in the dependency list (also one that was not loaded to the end)
+void RPLLoader_FreeModule(RPLModule* rpl, bool freeData)
+{
+	RPLLoader_EmitModuleEvent(RPLModuleEventType::Unloading, rpl);
+	if (rpl->isLinked)
+		g_debuggerDispatcher.NotifyModuleUnloaded(rpl);
+	{
+		std::lock_guard lock(g_rplLoaderMutex);
+		std::erase(s_rplModuleList, rpl);
+	}
+	if (rpl->regionMappingBase_text)
+		rplLoaderHeap_codeArea2.free(rpl->regionMappingBase_text.GetPtr());
+	if (freeData && rpl->funcFree)
+	{
+		if (rpl->regionMappingBase_data)
+			RPLLoader_FreeData(rpl, MEMPTR<void>(rpl->regionMappingBase_data).GetPtr());
+		if (rpl->regionMappingBase_loaderInfo)
+			RPLLoader_FreeData(rpl, MEMPTR<void>(rpl->regionMappingBase_loaderInfo).GetPtr());
+	}
+	rpl->heapTrampolineArea.releaseAll();
+	if (rpl->tempRegionPtr)
+		RPLLoader_FreeWorkarea(rpl->tempRegionPtr);
+	RPLLoader_EmitModuleEvent(RPLModuleEventType::Unloaded, rpl);
+	delete rpl;
+}
+
+RPLModule* RPLLoader_LoadFromMemoryInternal(uint8* rplData, sint32 size, std::string_view name, const RPLLoadOptions* externalOptions);
+
 RPLModule* RPLLoader_LoadFromMemory(uint8* rplData, sint32 size, std::string_view name)
+{
+	return RPLLoader_LoadFromMemoryInternal(rplData, size, name, nullptr);
+}
+#endif
+
+// map rpl into memory, but do not resolve relocs and imports yet
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+RPLModule* RPLLoader_LoadFromMemoryInternal(uint8* rplData, sint32 size, std::string_view name, const RPLLoadOptions* externalOptions)
+#else
+RPLModule* RPLLoader_LoadFromMemory(uint8* rplData, sint32 size, std::string_view name)
+#endif
 {
 	std::string moduleName = _RPLLoader_ExtractModuleNameFromPath(name);
 	RPLModule* rpl = nullptr;
@@ -1581,10 +1684,29 @@ RPLModule* RPLLoader_LoadFromMemory(uint8* rplData, sint32 size, std::string_vie
 		delete rpl;
 		return nullptr;
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	rpl->externalLifetimeId = RPLLoader_AllocateLifetimeId();
+	if (externalOptions)
+	{
+		rpl->externalModule = true;
+		rpl->externalOwner = externalOptions->owner;
+		rpl->externalGeneration = externalOptions->generation;
+		rpl->externalImportResolver = externalOptions->resolveImport;
+		rpl->fileInfo.tlsModuleIndex = rplLoader_currentTlsModuleIndex++;
+		rpl->entrypointCalled = true; // who loaded it calls into it
+	}
+#endif
 	RPLLoader_InitModuleAllocator(rpl);
 	RPLLoader_BeginCemuhookCRC(rpl);
 	if (RPLLoader_LoadSections(0, rpl) == false)
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (rpl->externalModule)
+		{
+			RPLLoader_FreeModule(rpl, true);
+			return nullptr;
+		}
+#endif
 		delete rpl;
 		return nullptr;
 	}
@@ -1609,12 +1731,20 @@ RPLModule* RPLLoader_LoadFromMemory(uint8* rplData, sint32 size, std::string_vie
 			(sdataBaseAddress - 0x8000) <= (sectionVirtualAddress + sectionSize))
 		{
 			uint32 rplLoader_sdataAddrNew = memory_getVirtualOffsetFromPointer(rpl->sectionAddressTable[i].ptr) + (sdataBaseAddress - sectionVirtualAddress);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			rpl->mappedSda1Base = rplLoader_sdataAddrNew;
+			if (!rpl->externalModule)
+#endif
 			rplLoader_sdataAddr = rplLoader_sdataAddrNew;
 		}
 		// sdata 2
 		if ((sdataBaseAddress2 - 0x8000) >= (sectionVirtualAddress) &&
 			(sdataBaseAddress2 - 0x8000) <= (sectionVirtualAddress + sectionSize))
 		{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			rpl->mappedSda2Base = memory_getVirtualOffsetFromPointer(rpl->sectionAddressTable[i].ptr) + (sdataBaseAddress2 - sectionVirtualAddress);
+			if (!rpl->externalModule)
+#endif
 			rplLoader_sdata2Addr = memory_getVirtualOffsetFromPointer(rpl->sectionAddressTable[i].ptr) + (sdataBaseAddress2 - sectionVirtualAddress);
 		}
 
@@ -1623,15 +1753,34 @@ RPLModule* RPLLoader_LoadFromMemory(uint8* rplData, sint32 size, std::string_vie
 	if (rpl->hasError)
 	{
 		cemuLog_log(LogType::Force, "RPLLoader: Unable to load RPL due to errors");
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (rpl->externalModule)
+		{
+			RPLLoader_FreeModule(rpl, true);
+			return nullptr;
+		}
+#endif
 		delete rpl;
 		return nullptr;
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	std::vector<RPLLoaderInternal::TLSSectionMapping> externalTls; // PS5: a .cemod mod's
+#endif
 	// find TLS section
 	uint32 tlsStartAddress = 0xFFFFFFFF;
 	uint32 tlsEndAddress = 0;
 	for (size_t i = 0; i < rpl->sectionTable.size(); i++)
 	{
 		auto& section = rpl->sectionTable[i];
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: what elf2rpl writes keeps the flag of the ELF format. Where the sections were put is what counts.
+		if (rpl->externalModule)
+		{
+			if (((uint32)section.flags & (SHF_TLS | 0x400)) != 0 && section.sectionSize != 0 && rpl->sectionAddressTable[i].ptr)
+				externalTls.push_back({section.virtualAddress, section.sectionSize, memory_getVirtualOffsetFromPointer(rpl->sectionAddressTable[i].ptr)});
+			continue;
+		}
+#endif
 		if ( ((uint32)section.flags & SHF_TLS) == 0 )
 			continue;
 		uint32 sectionVirtualAddress = section.virtualAddress;
@@ -1646,11 +1795,34 @@ RPLModule* RPLLoader_LoadFromMemory(uint8* rplData, sint32 size, std::string_vie
 	}
 	rpl->tlsStartAddress = tlsStartAddress;
 	rpl->tlsEndAddress = tlsEndAddress;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (const auto tls = RPLLoaderInternal::ResolveContiguousTLSMapping(externalTls))
+	{
+		rpl->tlsStartAddress = tls->mappedAddress;
+		rpl->tlsEndAddress = tls->mappedAddress + tls->size;
+	}
+	else if (!externalTls.empty())
+	{
+		cemuLog_log(LogType::Force, "RPLLoader: The thread-local data of {} is not in one piece", rpl->moduleName);
+		RPLLoader_FreeModule(rpl, true);
+		return nullptr;
+	}
+#endif
 
 	// add to module list
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	{
+		std::lock_guard lock(g_rplLoaderMutex); // PS5: rplExternal.cpp reads the list in other threads
+		s_rplModuleList.push_back(rpl);
+	}
+#else
 	s_rplModuleList.push_back(rpl);
+#endif
 
 	// track dependencies
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (!rpl->externalModule)
+#endif
 	RPLLoader_incrementModuleDependencyRefs(rpl);
 
 	// calculate relocated entrypoint
@@ -1669,6 +1841,9 @@ RPLModule* RPLLoader_LoadFromMemory(uint8* rplData, sint32 size, std::string_vie
 	}
 	cemu_assert(entrypoint != 0xFFFFFFFF);
 	rpl->entrypoint = entrypoint;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	RPLLoader_EmitModuleEvent(RPLModuleEventType::Mapped, rpl); // PS5: .cemod mods
+#endif
 	return rpl;
 }
 
@@ -1703,6 +1878,10 @@ void RPLLoader_LinkSingleModule(RPLModule* rplLoaderContext, bool resolveOnlyExp
 		bool foundModule = false;
 		for (auto& module : s_rplModuleList)
 		{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			if (module->externalModule)
+				continue; // PS5: a .cemod mod's, never in place of one of the title's
+#endif
 			if (module->moduleName == importModuleName)
 			{
 				sharedImportTracking[i].rplLoaderContext = module;
@@ -1809,6 +1988,7 @@ void RPLLoader_UnloadModule(RPLDependency* rplDependency, bool skipPPCCalls)
 	g_debuggerDispatcher.NotifyModuleUnloaded(rpl);
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	GraphicPack2::NotifyModuleUnloaded(rpl); // PS5: else its patches are looked for in the module once it is freed
+	RPLLoader_EmitModuleEvent(RPLModuleEventType::Unloading, rpl); // PS5: .cemod mods take their patches out of it
 #endif
 	// call rpl_entry with reason unload
 	if (!skipPPCCalls)
@@ -1843,7 +2023,15 @@ void RPLLoader_UnloadModule(RPLDependency* rplDependency, bool skipPPCCalls)
 	}
 
 	// remove from rpl module list
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	{
+		std::lock_guard lock(g_rplLoaderMutex);
+		std::erase(s_rplModuleList, rpl);
+	}
+	RPLLoader_EmitModuleEvent(RPLModuleEventType::Unloaded, rpl);
+#else
 	std::erase(s_rplModuleList, rpl);
+#endif
 
 	delete rpl;
 }
@@ -1863,32 +2051,44 @@ void RPLLoader_FixModuleTLSIndex(RPLModule* rplLoaderContext)
 	rplLoaderContext->fileInfo.tlsModuleIndex = tlsModuleIndex;
 }
 
+static bool RPLLoader_PassOverInLink(RPLModule* module)
+{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (module->externalModule)
+		return true; // PS5: a .cemod mod's, linked by RPLLoader_LinkExternalModule
+#endif
+	return module->isLinked;
+}
+
 void RPLLoader_Link()
 {
 	// calculate TLS index
 	for (auto& module : s_rplModuleList)
 	{
-		if (module->isLinked)
+		if (RPLLoader_PassOverInLink(module))
 			continue;
 		RPLLoader_FixModuleTLSIndex(module);
 	}
 	// resolve relocs
 	for (auto& module : s_rplModuleList)
 	{
-		if(module->isLinked)
+		if (RPLLoader_PassOverInLink(module))
 			continue;
 		RPLLoader_LinkSingleModule(module, false);
 	}
 	// resolve imports and load debug symbols
 	for (auto& module : s_rplModuleList)
 	{
-		if (module->isLinked)
+		if (RPLLoader_PassOverInLink(module))
 			continue;
 		RPLLoader_LinkSingleModule(module, true);
 		RPLLoader_LoadDebugSymbols(module);
 		module->isLinked = true; // mark as linked
 		GraphicPack2::NotifyModuleLoaded(module);
 		g_debuggerDispatcher.NotifyModuleLoaded(module);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		RPLLoader_EmitModuleEvent(RPLModuleEventType::Linked, module); // PS5: .cemod mods patch it
+#endif
 	}
 }
 
@@ -1961,6 +2161,11 @@ void RPLLoader_AddDependency(std::string_view name, bool isMainExecutable)
 	newDependency->coreinitHandle = rplLoader_currentHandleCounter;
 	newDependency->tlsModuleIndex = rplLoader_currentTlsModuleIndex;
 	newDependency->isCafeOSModule = RPLLoader_IsKnownCafeOSModule(moduleName);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	const bool isCemuextend = moduleName == "cemuextend"; // PS5: what a .cemod mod talks to, there only with one
+	if (isCemuextend)
+		newDependency->isCafeOSModule = g_cemodActive;
+#endif
 	rplLoader_currentTlsModuleIndex++; // todo - delay handle and tls allocation until the module is actually loaded. It may not exist
 	rplLoader_currentHandleCounter++;
 	if (rplLoader_currentTlsModuleIndex == 0x7FFF)
@@ -1989,6 +2194,10 @@ void RPLLoader_AddDependency(std::string_view name, bool isMainExecutable)
 		cemuLog_log(LogType::Force, "Game tried to load {}.rpl from cafeLibs/ but the necessary MLC data files are not present. Using Cemu's implementation instead", moduleName);
 	if (!rplExistsInCafeLibs || isBlacklisted)
 		newDependency->rplHLEModule = RPLLoader_GetHLECafeOSModule(moduleName);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (isCemuextend && !g_cemodActive)
+		newDependency->rplHLEModule = nullptr;
+#endif
 	s_rplDependencyList.push_back(newDependency);
 }
 
@@ -2093,6 +2302,16 @@ bool RPLLoader_GetTLSDataByTLSIndex(sint16 tlsModuleIndex, uint8** tlsData, sint
 			break;
 		}
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (rplLoaderContext == nullptr)
+	{
+		// PS5: a .cemod mod's module, which is in no dependency list
+		std::lock_guard lock(g_rplLoaderMutex);
+		for (RPLModule* module : s_rplModuleList)
+			if (module->externalModule && module->fileInfo.tlsModuleIndex == tlsModuleIndex && module->tlsEndAddress > module->tlsStartAddress)
+				rplLoaderContext = module;
+	}
+#endif
 	if (rplLoaderContext == nullptr)
 		return false;
 	cemu_assert(rplLoaderContext->tlsStartAddress != 0);
@@ -2482,6 +2701,13 @@ void RPLLoader_UnloadAll()
 	// unload all RPL modules
 	while (s_rplModuleList.size() > 0)
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (s_rplModuleList[0]->externalModule)
+		{
+			RPLLoader_FreeModule(s_rplModuleList[0], false); // PS5: a .cemod mod's that is still there
+			continue;
+		}
+#endif
 		RPLDependency* dep = RPLLoader_GetDependencyByRPLModule(s_rplModuleList[0]);
 		RPLLoader_UnloadModule(dep, true);
 	}

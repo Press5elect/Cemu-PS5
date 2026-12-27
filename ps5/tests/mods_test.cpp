@@ -172,6 +172,39 @@ int main(int argc, char** argv)
 		Check(!add(zips / bad).ok && names() == before && !fs::exists(data / "mods/.adding"), bad);
 	Check(add(zips / "twins.zip").ok && names().find("Mod+") != std::string::npos && names().find("Mod (2)+") != std::string::npos, "two mods of one name");
 
+	// .cemod packages: one file each, off until the player turns it on, and not a mod of files
+	fs::remove_all(data);
+	std::string wrong;
+	store = Store(data.string(), [&] {
+		Files f = files;
+		f.checkPackage = [&](const std::string& path, uint64_t title) { return Get(path) == "package" && title == kGame ? wrong : "another game's"; };
+		return f;
+	}());
+	Put(from / "Camera.cemod", "package");
+	Put(from / "Loud.CEMOD", "package");
+	Put(from / "Empty.cemod", "");
+	r = add(from / "Camera.cemod");
+	Check(r.ok && names() == "Camera.cemod-" && Get(mods / "Camera.cemod") == "package" && !fs::exists(data / "mods/.adding"), "a .cemod file is added, and off");
+	Check(add(from / "Loud.CEMOD").ok && names() == "Camera.cemod-, Loud.cemod-", "whatever the case of its name");
+	Check(!add(from / "Camera.cemod").ok && !add(from / "Empty.cemod").ok && !add(from / "Camera.cemod", kOther).ok, "not twice, not an empty one, not for another game");
+	wrong = "its signature is wrong";
+	Put(from / "Bad.cemod", "package");
+	r = add(from / "Bad.cemod");
+	Check(!r.ok && r.message.find(wrong) != std::string::npos && !fs::exists(mods / "Bad.cemod") && !fs::exists(data / "mods/.adding"), "one that cannot be used: said, nothing is left");
+	wrong.clear();
+	full = true;
+	Check(!add(from / "Bad.cemod").ok && !fs::exists(mods / "Bad.cemod") && !fs::exists(data / "mods/.adding"), "a drive that fills up: nothing is left of it");
+	full = false;
+	Put(mods / "Files/content/a.bin", "a");
+	Put(data / "sdcard/wiiu/sdcafiine/0005000010aabb00/Card.cemod", "package");
+	Check(names() == "Camera.cemod-, Files+, Loud.cemod-", "in the list with the others; none from the SD card's folder");
+	Check(store.SetEnabled(kGame, "Loud.cemod", true, error) && store.Move(kGame, "Loud.cemod", -1, error) && names() == "Camera.cemod-, Loud.cemod+, Files+", "turned on and moved as the others");
+	const std::vector<Mod> list = store.List(kGame);
+	Check(list[1].package && !list[2].package && store.Contents(list[1]).empty() && store.Describe(kGame, cancel)[1].empty(), "it replaces no files");
+	Check(store.Answers(kGame).empty() && store.SaveAnswers(kGame, "allow it\n", error) && store.Answers(kGame) == "allow it\n" && store.Answers(kOther).empty() && names() == "Camera.cemod-, Loud.cemod+, Files+",
+		  "the player's answers are kept beside them, for this game");
+	Check(store.Delete(kGame, "Loud.cemod", error) && names() == "Camera.cemod-, Files+" && !fs::exists(mods / "Loud.cemod"), "deleted");
+
 	std::printf("mods: %d checks, %d failed\n", s_checks, s_failed);
 	return s_failed ? 1 : 0;
 }

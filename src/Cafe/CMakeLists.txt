@@ -698,3 +698,79 @@ if(CEMU_PS5_ABI_ON_HOST OR CEMU_PS5)
 	# PS5: the recompiler's host-call thunks (the console's, and the PC's pc-ps5abi build of them)
 	target_sources(CemuCafe PRIVATE "${CMAKE_SOURCE_DIR}/src/platform/ps5/cpu/AbiThunks.cpp")
 endif()
+
+if(CEMU_PS5 OR CEMU_GUEST_TEST_HOST)
+	# PS5: .cemod mods: CemuExtend's runtime and the services its mods call (ps5/docs/FRONTEND.md, Mods)
+	target_sources(CemuCafe PRIVATE
+		HW/Espresso/CemodPackage.h
+		HW/Espresso/CemodRuntime.cpp
+		HW/Espresso/CemodRuntime.h
+		HW/Espresso/CemodThread.cpp
+		HW/Espresso/CemodThread.h
+		HW/Espresso/ITrustedPayloadInstance.h
+		HW/Espresso/Interpreter/PPCSandboxInstructionPolicy.h
+		HW/Espresso/ModExecutionContext.cpp
+		HW/Espresso/ModExecutionContext.h
+		HW/Espresso/ModuleExportRegistry.cpp
+		HW/Espresso/ModuleExportRegistry.h
+		HW/Espresso/TrustedCemodLifecycle.h
+		HW/Espresso/TrustedCemodRuntime.cpp
+		HW/Espresso/TrustedCemodRuntime.h
+		HW/Espresso/WumsBinary.cpp
+		HW/Espresso/WumsBinary.h
+		HW/Espresso/WumsRuntime.cpp
+		HW/Espresso/WumsRuntime.h
+		HW/Espresso/WupsBackendAbi.cpp
+		HW/Espresso/WupsBackendAbi.h
+		HW/Espresso/WupsBackendManagement.cpp
+		HW/Espresso/WupsBackendManagement.h
+		HW/Espresso/WupsBinary.h
+		HW/Espresso/WupsDynLoadInterception.cpp
+		HW/Espresso/WupsDynLoadInterception.h
+		HW/Espresso/WupsFunctionPatcher.cpp
+		HW/Espresso/WupsFunctionPatcher.h
+		HW/Espresso/WupsFunctionPatcherCemu.cpp
+		HW/Espresso/WupsFunctionPatcherFacade.cpp
+		HW/Espresso/WupsGuestCallback.cpp
+		HW/Espresso/WupsGuestCallback.h
+		HW/Espresso/WupsGuestMemoryOwnership.cpp
+		HW/Espresso/WupsGuestMemoryOwnership.h
+		HW/Espresso/WupsHeapInterception.cpp
+		HW/Espresso/WupsHeapInterception.h
+		HW/Espresso/WupsOwnerScopedHeap.cpp
+		HW/Espresso/WupsOwnerScopedHeap.h
+		HW/Espresso/WupsPluginHeap.cpp
+		HW/Espresso/WupsPluginHeap.h
+		HW/Espresso/WupsRplLoader.cpp
+		HW/Espresso/WupsRuntime.cpp
+		HW/Espresso/WupsRuntime.h
+		HW/Espresso/WupsServices.cpp
+		HW/Espresso/WupsServices.h
+		HW/Espresso/WupsServicesCemu.cpp
+		HW/MMU/GuestMappedMemory.cpp
+		HW/MMU/GuestMappedMemory.h
+		OS/RPL/RPLExternalModulePolicy.h
+		OS/RPL/RPLTLSMapping.h
+		OS/RPL/rplExternal.cpp
+		OS/RPL/rplExternal.h
+		OS/libs/cemuextend/CemodActive.h
+		OS/libs/cemuextend/Cex2Host.cpp
+		OS/libs/cemuextend/Cex2Host.h
+		OS/libs/cemuextend/Cex2Http.cpp
+		OS/libs/cemuextend/Cex2Http.h
+		OS/libs/cemuextend/Cex2Owner.h
+		OS/libs/cemuextend/Cex2Storage.cpp
+		OS/libs/cemuextend/Cex2Storage.h
+		OS/libs/cemuextend/Cex2Wire.h
+		OS/libs/cemuextend/cemuextend.cpp
+		OS/libs/cemuextend/cemuextend.h
+		../Cemu/CemuExtend/CemodAccess.cpp
+		../Cemu/CemuExtend/CemodAccess.h
+		../Cemu/CemuExtend/Formats/CemodPackage.cpp
+		../Cemu/CemuExtend/Formats/CemodPackage.h
+		../Cemu/CemuExtend/Formats/ExternalModuleMappingPolicy.h
+		../Cemu/CemuExtend/Formats/WupsBinary.cpp
+		../Cemu/CemuExtend/Formats/WupsBinary.h
+	)
+	set_source_files_properties(../Cemu/CemuExtend/Formats/CemodPackage.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/src/platform/ps5")
+endif()

@@ -7,6 +7,10 @@
 #include "Cafe/OS/libs/coreinit/coreinit_MEM_FrmHeap.h"
 #include "coreinit_DynLoad.h"
 #include "util/ChunkedHeap/ChunkedHeap.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/OS/libs/cemuextend/CemodActive.h" // PS5: .cemod mods
+#include "Cafe/HW/Espresso/WupsHeapInterception.h"
+#endif
 
 // the system area is a block of memory that exists only in the emulator. It is used to simplify dynamic memory allocation for system data
 // it's deprecated -> Use SysHeap/CafeStaticVar for everything
@@ -472,6 +476,10 @@ namespace coreinit
 	{
 		ppcDefineParamU32(size, 0);
 		MEMPTR<void> mem = default_MEMAllocFromDefaultHeap(size);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (g_cemodActive && mem)
+			cafe::wups::NotifyHeapAllocation(WupsHeapAllocatorKind::DefaultHeap, 0, mem.GetMPTR(), size, size, 0x40); // PS5
+#endif
 		osLib_returnFromFunction(hCPU, mem.GetMPTR());
 	}
 
@@ -487,6 +495,10 @@ namespace coreinit
 		ppcDefineParamU32(size, 0);
 		ppcDefineParamS32(alignment, 1);
 		MEMPTR<void> mem = default_MEMAllocFromDefaultHeapEx(size, alignment);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (g_cemodActive && mem)
+			cafe::wups::NotifyHeapAllocation(WupsHeapAllocatorKind::DefaultHeap, 0, mem.GetMPTR(), size, size, (uint32)std::abs(alignment)); // PS5
+#endif
 		osLib_returnFromFunction(hCPU, mem.GetMPTR());
 	}
 
@@ -498,6 +510,10 @@ namespace coreinit
 	void export_default_MEMFreeToDefaultHeap(PPCInterpreter_t* hCPU)
 	{
 		ppcDefineParamMEMPTR(mem, void, 0);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (g_cemodActive && mem)
+			cafe::wups::NotifyHeapFree(mem.GetMPTR()); // PS5
+#endif
 		default_MEMFreeToDefaultHeap(mem.GetPtr());
 		osLib_returnFromFunction(hCPU, 0);
 	}

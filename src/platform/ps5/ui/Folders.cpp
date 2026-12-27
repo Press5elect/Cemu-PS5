@@ -168,9 +168,15 @@ namespace ps5::ui
 	{
 		if (m_picked) // the folders, and the files it takes
 			std::erase_if(m_browseEntries, [this](const FsEntry& e) {
-				const size_t n = m_pickType.size();
-				return !e.isDirectory && (e.name.size() < n || !std::equal(m_pickType.begin(), m_pickType.end(), e.name.end() - static_cast<std::ptrdiff_t>(n),
-																		   [](char a, char b) { return a == (b >= 'A' && b <= 'Z' ? b + 32 : b); }));
+				for (size_t at = 0; at < m_pickType.size();)
+				{
+					const size_t end = std::min(m_pickType.find(';', at), m_pickType.size()), n = end - at;
+					if (e.name.size() >= n && std::equal(m_pickType.begin() + static_cast<std::ptrdiff_t>(at), m_pickType.begin() + static_cast<std::ptrdiff_t>(end), e.name.end() - static_cast<std::ptrdiff_t>(n),
+														 [](char a, char b) { return a == (b >= 'A' && b <= 'Z' ? b + 32 : b); }))
+						return false;
+					at = end + 1;
+				}
+				return !e.isDirectory;
 			});
 		std::sort(m_browseEntries.begin(), m_browseEntries.end(), [](const FsEntry& a, const FsEntry& b) {
 			if (a.isDirectory != b.isDirectory)

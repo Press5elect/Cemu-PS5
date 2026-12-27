@@ -19,7 +19,24 @@ namespace ps5::preview
 		{
 			out.clear();
 			for (const ps5::ui::ModRow& row : rows)
-				out.push_back(row.name == "HD Textures" ? "412 files, 1.8 GB. 6 are replaced by Orchestral Music, which is higher in the list." : "38 files, 214 MB.");
+				out.push_back(row.name == "HD Textures" ? "412 files, 1.8 GB. 6 are replaced by Orchestral Music, which is higher in the list." : row.package ? (row.name == allowed ? "Free Camera 1.2 by Somebody, a Wii U plugin. It ran at the last start." : "Free Camera 1.2 by Somebody, a Wii U plugin.") : "38 files, 214 MB.");
+			return true;
+		}
+		bool Request(uint64_t, const std::string& name, ps5::ui::ModRequest& out) override
+		{
+			out = {};
+			out.allowed = name == allowed;
+			out.name = "Free Camera";
+			out.about = "A Wii U plugin, version 1.2, by Somebody";
+			out.description = "Moves the camera with the right stick while ZL is held.";
+			out.asks = {"Runs its own code inside the game, with the game's whole memory in reach", "Replaces functions of the game and of the system",
+						"Uses the network and the internet", "Reads files on the SD card folder and in its own folder", "Uses Aroma's modules: homebrew_notifications",
+						"Shows messages on the screen"};
+			return true;
+		}
+		bool Allow(uint64_t, const std::string& name, std::string&) override
+		{
+			allowed = name;
 			return true;
 		}
 		bool SetEnabled(uint64_t, const std::string& name, bool on, std::string&) override
@@ -54,7 +71,7 @@ namespace ps5::preview
 
 		std::vector<ps5::ui::ModRow> rows{{"Orchestral Music", true}, {"HD Textures", true}, {"Winter Season", false}};
 		ps5::ui::ModWork work;
-		std::string added;
+		std::string added, allowed;
 		int cancels = 0;
 	};
 }

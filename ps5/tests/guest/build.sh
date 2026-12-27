@@ -57,4 +57,19 @@ program cemu-settings-test "$here/settings"
 "$cc" "${cflags[@]}" -c "$here/settings-lib/settingslib.c" -o "$out/settingslib.o"
 "$cc" "${machdep[@]}" -specs="$WUT_ROOT/share/wut.specs" -specs="$WUT_ROOT/share/rpl.specs" -Wl,--entry=rpl_entry "$out/settingslib.o" -L"$WUT_ROOT/lib" -lwut -o "$out/settingslib.elf"
 "$elf2rpl" --rpl "$out/settingslib.elf" "$out/settingslib.rpl"
+# the .cemod test: a game, and a mod of each kind for it (run-cemod-test.py makes the packages)
+program cemu-cemod-test "$here/cemod-game"
+nm=${cc%gcc}nm
+mods=(-O2 -Wall -Wextra -Wno-unused-parameter "${machdep[@]}" -D__WIIU__ -D__WUT__ -I"$WUT_ROOT/include" -I"$here/cemod-game")
+for never in "" -never-ends; do
+    "$cc" "${mods[@]}" ${never:+-DNEVER_ENDS} -specs="$WUT_ROOT/share/wut.specs" -specs="$WUT_ROOT/share/rpl.specs" -Wl,--entry=rpl_entry,-u,g_meta,-u,g_hooks,-u,g_replacements "$here/cemod/plugin.c" \
+        -L"$WUT_ROOT/lib" -lwut -o "$out/cemod-plugin$never.elf"
+    "$elf2rpl" --rpl "$out/cemod-plugin$never.elf" "$out/cemod-plugin$never.wps"
+    printf PL | dd of="$out/cemod-plugin$never.wps" bs=1 seek=9 conv=notrunc status=none # a plugin's mark
+done
+read -r -a numbers < <(python3 "$here/cemod/game-numbers.py" "$out/cemu-cemod-test.rpx" "$("$nm" "$out/cemu-cemod-test.elf" | sed -n 's/ T game_value$//p')")
+"$cc" "${mods[@]}" "${numbers[@]}" -G0 -fno-pic -nostdlib -shared -T "$here/cemod/trusted.ld" -Wl,-Bsymbolic,-z,notext,--secure-plt "$here/cemod/trusted.c" -o "$out/cemod-trusted.elf"
+for fault in "" 10; do
+    "$cc" "${mods[@]}" ${fault:+-DFAULT_AT=$fault} -G0 -nostdlib -static -T "$here/cemod/isolated.ld" -Wl,-z,max-page-size=4096,--entry=cemod_init "$here/cemod/isolated.c" -o "$out/cemod-isolated$fault.elf"
+done
 echo "built $out/cemu-guest-test.rpx, $out/cemu-gfx-test.rpx and $out/cemu-settings-test.rpx"

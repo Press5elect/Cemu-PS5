@@ -8,6 +8,9 @@
 
 #include <float.h>
 #include "Cafe/HW/Latte/Core/LatteBufferCache.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/OS/libs/cemuextend/CemodActive.h" // PS5: .cemod mods
+#endif
 
 void PPCInterpreter_MFMSR(PPCInterpreter_t* hCPU, uint32 Opcode)
 {
@@ -343,6 +346,25 @@ void PPCInterpreter_EIEIO(PPCInterpreter_t* hCPU, uint32 Opcode)
 
 void PPCInterpreter_SC(PPCInterpreter_t* hCPU, uint32 Opcode)
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the homebrew environment's KernelCopyData (syscall 0x25), which .cemod plugins write code with (from
+	// CemuExtend, MPL-2.0)
+	if (g_cemodActive && hCPU->gpr[0] == 0x2500)
+	{
+		const uint32 destination = hCPU->gpr[3], source = hCPU->gpr[4], size = hCPU->gpr[5];
+		if (size != 0 && size <= UINT32_MAX - destination && size <= UINT32_MAX - source &&
+			memory_isAddressRangeAccessible(destination, size) && memory_isAddressRangeAccessible(source, size))
+		{
+			memmove(memory_getPointerFromPhysicalOffset(destination), memory_getPointerFromPhysicalOffset(source), size);
+			if (destination < MEMORY_CODEAREA_ADDR + MEMORY_CODEAREA_SIZE)
+				PPCRecompiler_invalidateRange(destination, destination + size);
+		}
+		else
+			cemuLog_log(LogType::Force, "cemod: KernelCopyData with a bad range, {:08x} from {:08x}, {:x} bytes", destination, source, size);
+		PPCInterpreter_nextInstruction(hCPU);
+		return;
+	}
+#endif
 	cemuLog_logDebug(LogType::Force, "SC executed at 0x{:08x}", hCPU->instructionPointer);
 	// next instruction
 	PPCInterpreter_nextInstruction(hCPU);

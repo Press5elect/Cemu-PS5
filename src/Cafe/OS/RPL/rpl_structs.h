@@ -1,6 +1,9 @@
 #pragma once
 
 #include "util/ChunkedHeap/ChunkedHeap.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/OS/RPL/rplExternal.h" // PS5: .cemod mods
+#endif
 
 #define RPL_MODULE_NAME_LENGTH	64
 #define RPL_MODULE_PATH_LENGTH	256
@@ -221,6 +224,23 @@ struct RPLModule
 	std::span<uint8> RPLRawData;
 
 	bool hasError{ false };
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: a .cemod mod's module (rplExternal.h). It belongs to who loaded it: the title's linking and entry point calls
+	// pass it over, and its own small data areas (r2/r13) leave the title's as they are.
+	bool externalModule{};
+	bool externalUnloading{};
+	bool externalEventInFlight{};
+	uint32 externalAccessCount{};
+	uint64 externalLifetimeId{};
+	uint64 externalOwner{};
+	uint32 externalGeneration{};
+	uint32 mappedSda1Base{};
+	uint32 mappedSda2Base{};
+	std::string externalLinkError;
+	RPLExternalImportResolver externalImportResolver;
+	std::vector<uint8> ownedRPLRawData;
+#endif
 };
 
 struct RPLDependency

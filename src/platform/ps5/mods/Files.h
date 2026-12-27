@@ -41,6 +41,8 @@ namespace ps5::mods
 		std::function<bool(const char* path, int fd, uint64_t offset, const void* data, size_t size)> write;
 		std::function<bool(const std::string& from, const std::string& to)> replace; // a file put over another
 		std::function<bool(const std::string& path, uint64_t& bytes)> free;
+		// What is wrong with a .cemod package that was copied, "" when it can be used for this game.
+		std::function<std::string(const std::string& path, uint64_t titleId)> checkPackage;
 	};
 	Files HostFiles();
 }

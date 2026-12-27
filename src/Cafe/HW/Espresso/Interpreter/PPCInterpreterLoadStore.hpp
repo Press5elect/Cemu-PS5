@@ -59,6 +59,23 @@ static void PPCInterpreter_STWCX(PPCInterpreter_t* hCPU, uint32 Opcode)
 	// todo - this isnt accurate. STWCX can succeed even with a different EA if the reserved value remained untouched
 	if (hCPU->reservedMemAddr == ea)
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if constexpr (requires { ppcItpCtrl::isModSandbox; })
+		{
+			// PS5: an isolated .cemod mod has one thread and memory of its own
+			const bool stored = ppcItpCtrl::ppcMem_readDataU32(hCPU, ea) == hCPU->reservedMemValue;
+			if (stored)
+				ppcItpCtrl::ppcMem_writeDataU32(hCPU, ea, hCPU->gpr[rS]);
+			ppc_setCRBit(hCPU, CR_BIT_LT, 0);
+			ppc_setCRBit(hCPU, CR_BIT_GT, 0);
+			ppc_setCRBit(hCPU, CR_BIT_EQ, stored ? 1 : 0);
+			ppc_setCRBit(hCPU, CR_BIT_SO, hCPU->xer_so);
+			hCPU->reservedMemAddr = 0;
+			hCPU->reservedMemValue = 0;
+			PPCInterpreter_nextInstruction(hCPU);
+			return;
+		}
+#endif
 		uint32be reservedValue = hCPU->reservedMemValue; // this is the value we expect in memory (if it does not match, STWCX fails)
 		std::atomic<uint32be>* wordPtr;		
 		if constexpr(ppcItpCtrl::allowSupervisorMode)
@@ -1161,6 +1178,14 @@ static void PPCInterpreter_DCBZ(PPCInterpreter_t* hCPU, uint32 Opcode)
 		ppcItpCtrl::ppcMem_writeDataU32(hCPU, ea + 24, 0);
 		ppcItpCtrl::ppcMem_writeDataU32(hCPU, ea + 28, 0);
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	else if constexpr (requires { ppcItpCtrl::isModSandbox; })
+	{
+		// PS5: an isolated .cemod mod
+		if (uint8* pointer = ppcItpCtrl::Resolve(hCPU, ea, 0x20, ModMemoryPermission::Write))
+			memset(pointer, 0x00, 0x20);
+	}
+#endif
 	else
 	{
 		memset((void*)memory_getPointerFromVirtualOffset(ea), 0x00, 0x20);

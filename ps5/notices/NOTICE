@@ -60,6 +60,11 @@ Other authors whose work the port builds on
     SSimco: the Cemu fork whose names for pausing and resuming a running title and whose idea of
     hooks around the Wii U software keyboard the port follows (MPL-2.0; no code taken).
 
+    CemuExtend (MPL-2.0, https://github.com/CemuExtend/CemuExtend), Copyright (C) its contributors:
+    the Cemu fork whose code reads and runs .cemod mods. Its files keep that licence and say in
+    their first lines what this port changed. The message formats of its mods are written anew from
+    the interface's numbers; no file of libcemuextend or cemod-sdk is used.
+
     cemu-libretro and Cemu-nx, the libretro and Switch forks of Cemu: the layouts that show the
     TV's and the GamePad's screen together follow theirs (src/platform/ps5/vulkan/ScreenLayout.h;
     no code taken).

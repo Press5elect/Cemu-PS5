@@ -35,6 +35,7 @@ namespace ps5::ui
 		m_rows = m_mods->List(m_titleId);
 		m_notes.clear();
 		m_notesRead = false;
+		m_requests.assign(m_rows.size(), {});
 		m_error.clear();
 		m_focus = std::clamp(m_focus, 0, static_cast<int>(m_rows.size()));
 	}
@@ -49,7 +50,12 @@ namespace ps5::ui
 		case View::List:
 		{
 			if (!m_notesRead)
+			{
 				m_notesRead = m_mods->Notes(m_titleId, m_notes);
+				for (size_t i = 0; m_notesRead && i < m_rows.size(); ++i)
+					if (m_rows[i].package)
+						m_mods->Request(m_titleId, m_rows[i].name, m_requests[i]);
+			}
 			const int count = static_cast<int>(m_rows.size()) + 1;
 			if (in.Pressed(kCircle))
 			{
@@ -63,7 +69,7 @@ namespace ps5::ui
 			if (m_focus == count - 1)
 			{
 				if (in.Pressed(kCross) && m_browser)
-					m_browser->OpenPicker(".zip", [this](const std::string& path) {
+					m_browser->OpenPicker(".zip;.cemod", [this](const std::string& path) {
 						m_mods->Add(m_titleId, path);
 						m_work = m_mods->PollWork();
 						m_view = View::Working;
@@ -73,7 +79,14 @@ namespace ps5::ui
 			const ModRow row = m_rows[static_cast<size_t>(m_focus)];
 			std::string error;
 			const int by = in.Pressed(kL1) ? -1 : in.Pressed(kR1) ? 1 : 0;
-			if (in.Pressed(kCross))
+			const ModRequest& request = m_requests[static_cast<size_t>(m_focus)];
+			if (in.Pressed(kCross) && row.package && !request.allowed && (!row.enabled || request.error.empty()))
+			{
+				// one that was on and changed since is a question again; one that cannot be used stays off
+				if (m_notesRead && request.error.empty())
+					m_view = View::Allow;
+			}
+			else if (in.Pressed(kCross))
 			{
 				m_mods->SetEnabled(m_titleId, row.name, !row.enabled, error);
 				Reload();
@@ -90,6 +103,24 @@ namespace ps5::ui
 				m_view = View::DeleteQuestion;
 			break;
 		}
+		case View::Allow:
+			if (in.Pressed(kCircle) || in.Pressed(kCross))
+			{
+				const ModRow row = m_rows[static_cast<size_t>(m_focus)];
+				const bool yes = in.Pressed(kCross) && !in.Pressed(kCircle);
+				std::string error;
+				if (!yes)
+				{
+					if (row.enabled) // it was on, as another file
+						m_mods->SetEnabled(m_titleId, row.name, false, error);
+				}
+				else if (m_mods->Allow(m_titleId, row.name, error))
+					m_mods->SetEnabled(m_titleId, row.name, true, error);
+				Reload();
+				m_error = error;
+				m_view = View::List;
+			}
+			break;
 		case View::DeleteQuestion:
 			if (in.Pressed(kCircle))
 				m_view = View::List;
@@ -147,15 +178,16 @@ namespace ps5::ui
 			}
 			const ModRow& row = m_rows[static_cast<size_t>(i)];
 			kit::TextEllipsis(dl, body, size, ImVec2(r.x0 + theme.S(28.f), textY), r.W() * 0.82f, row.enabled ? p.text : p.textSecondary, row.name.c_str());
-			const char* value = row.enabled ? "On" : "Off";
-			kit::Text(dl, regular, size, ImVec2(r.x1 - theme.S(28.f) - kit::TextSize(regular, size, value).x, textY), row.enabled ? p.accentText : p.textSecondary, value);
+			const bool waits = row.enabled && row.package && m_notesRead && !m_requests[static_cast<size_t>(i)].allowed;
+			const char* value = waits ? "Not Allowed" : row.enabled ? "On" : "Off";
+			kit::Text(dl, regular, size, ImVec2(r.x1 - theme.S(28.f) - kit::TextSize(regular, size, value).x, textY), waits ? p.bad : row.enabled ? p.accentText : p.textSecondary, value);
 		}
 
 		std::string help;
 		if (!m_error.empty())
 			help = m_error;
 		else if (m_focus == mods)
-			help = "Choose a mod's folder or its ZIP file, on the console, a USB drive or a network share. It is copied into Cemu's data folder.";
+			help = "Choose a mod's folder, its ZIP file or a .cemod file, on the console, a USB drive or a network share. It is copied into Cemu's data folder.";
 		else if (m_focus < static_cast<int>(m_notes.size()))
 			help = m_notes[static_cast<size_t>(m_focus)] + " Used from the game's next start.";
 		else
@@ -165,6 +197,11 @@ namespace ps5::ui
 		if (m_view == View::List)
 			return;
 		dl->AddRectFilled(ImVec2(0, 0), ImVec2(theme.OutputW(), theme.OutputH()), p.dim);
+		if (m_view == View::Allow)
+		{
+			DrawAllow(ctx, theme);
+			return;
+		}
 		constexpr float x0 = 460.f, x1 = 1460.f, y0 = 360.f, y1 = 720.f, textX = x0 + 50.f, textW = x1 - x0 - 100.f;
 		const bool adding = m_work.stage == ModWork::Stage::Adding;
 		std::string title, text;
@@ -198,6 +235,44 @@ namespace ps5::ui
 			widget::CloseBar(ctx, 960.f, y1, Glyph::Cross, "OK");
 		else if (adding)
 			widget::CloseBar(ctx, 960.f, y1, Glyph::Circle, "Cancel");
+	}
+
+	// What a .cemod mod is and asks for, and the player's answer.
+	void ModsUI::DrawAllow(Ctx& ctx, Theme& theme)
+	{
+		const Palette& p = theme.colours;
+		ImDrawList* dl = ctx.dl;
+		ImFont* body = ctx.F(Weight::SemiBold, theme.m.fontBody);
+		ImFont* small = ctx.F(Weight::Regular, theme.m.fontSmall);
+		const float size = theme.S(theme.m.fontBody), smallSize = theme.S(theme.m.fontSmall);
+		const ModRequest& request = m_requests[static_cast<size_t>(m_focus)];
+		constexpr float x0 = 330.f, x1 = 1590.f, textX = x0 + 50.f, textW = x1 - x0 - 100.f, kLine = 36.f;
+		const float asks = static_cast<float>(request.asks.size()) * kLine;
+		const float tall = 330.f + asks + (request.description.empty() ? 0.f : 74.f);
+		const float y0 = std::max(60.f, 500.f - tall * 0.5f), y1 = y0 + tall;
+		widget::Dialog(ctx, x0, y0, x1, y1, "Allow This Mod?");
+		float y = y0 + 106.f;
+		kit::TextEllipsis(dl, body, size, theme.P(textX, y), theme.S(textW), p.text, request.name.c_str());
+		y += 40.f;
+		kit::TextEllipsis(dl, small, smallSize, theme.P(textX, y), theme.S(textW), p.textSecondary, request.about.c_str());
+		y += 38.f;
+		if (!request.description.empty())
+		{
+			kit::TextWrapped(dl, small, smallSize, theme.P(textX, y), theme.S(textW), p.text, request.description.c_str());
+			y += 74.f;
+		}
+		y += 6.f;
+		for (const std::string& ask : request.asks)
+		{
+			const ImVec2 dot = theme.P(textX + 8.f, y + 13.f);
+			dl->AddCircleFilled(dot, theme.S(4.f), p.accentText);
+			kit::TextEllipsis(dl, small, smallSize, theme.P(textX + 28.f, y), theme.S(textW - 28.f), p.text, ask.c_str());
+			y += kLine;
+		}
+		kit::TextWrapped(dl, small, smallSize, theme.P(textX, y + 10.f), theme.S(textW), p.textSecondary,
+						 "A mod is a program, and Cemu cannot tell what it will do. Allow it only when you trust where it comes from.");
+		widget::CloseBar(ctx, 750.f, y1, Glyph::Cross, "Allow");
+		widget::CloseBar(ctx, 1170.f, y1, Glyph::Circle, "Don't Allow");
 	}
 
 	void ModsUI::Hints(Ctx& ctx, Theme& theme) const

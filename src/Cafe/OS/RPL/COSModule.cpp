@@ -49,6 +49,9 @@
 #include "OS/libs/h264_avc/h264dec.h"
 #include "OS/libs/ntag/ntag.h"
 #include "OS/libs/nfc/nfc.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "OS/libs/cemuextend/cemuextend.h"
+#endif
 
 std::span<COSModule*> GetCOSModules()
 {
@@ -101,6 +104,9 @@ std::span<COSModule*> GetCOSModules()
 		H264::GetModule(),
 		ntag::GetModule(),
 		nfc::GetModule(),
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		cemuextend_hle::GetModule(), // PS5: loaded only for .cemod mods
+#endif
 	};
 	return s_cosModules;
 }

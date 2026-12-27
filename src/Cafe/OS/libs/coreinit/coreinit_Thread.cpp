@@ -14,6 +14,11 @@
 #include "Cafe/HW/Espresso/Interpreter/PPCInterpreterInternal.h"
 #include "Cafe/HW/Espresso/Recompiler/PPCRecompiler.h"
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/HW/Espresso/CemodThread.h" // PS5: .cemod mods
+#include "Cafe/OS/libs/cemuextend/CemodActive.h"
+#endif
+
 #include "util/helpers/Semaphore.h"
 #include "util/helpers/ConcurrentQueue.h"
 #include "util/Fiber/Fiber.h"
@@ -97,6 +102,53 @@ namespace coreinit
 
 	bool g_isMulticoreMode;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: work of the host that a guest thread does between two of its time slices (.cemod mods: their own end)
+	struct PS5HostTask
+	{
+		std::function<void()> work;
+		bool taken = false;
+		bool done = false;
+	};
+	std::mutex s_ps5HostTaskMtx;
+	std::condition_variable s_ps5HostTaskCv;
+	std::shared_ptr<PS5HostTask> s_ps5HostTask;
+
+	void OSPS5RunHostTask()
+	{
+		std::shared_ptr<PS5HostTask> task;
+		{
+			std::lock_guard lock(s_ps5HostTaskMtx);
+			task = std::move(s_ps5HostTask);
+			s_ps5HostTask.reset();
+			if (!task)
+				return;
+			task->taken = true;
+			s_ps5HostTaskCv.notify_all();
+		}
+		task->work();
+		std::lock_guard lock(s_ps5HostTaskMtx);
+		task->done = true;
+		s_ps5HostTaskCv.notify_all();
+	}
+
+	bool OSPS5RunOnGuestThread(std::function<void()> work, uint32 takenWithinMs, uint32 doneWithinMs)
+	{
+		if (!sSchedulerActive.load())
+			return false;
+		auto task = std::make_shared<PS5HostTask>();
+		task->work = std::move(work);
+		std::unique_lock lock(s_ps5HostTaskMtx);
+		s_ps5HostTask = task;
+		if (!s_ps5HostTaskCv.wait_for(lock, std::chrono::milliseconds(takenWithinMs), [&] { return task->taken; }) && !task->taken)
+		{
+			s_ps5HostTask.reset();
+			return false;
+		}
+		return s_ps5HostTaskCv.wait_for(lock, std::chrono::milliseconds(doneWithinMs), [&] { return task->done; });
+	}
+#endif
+
 	thread_local uint32 t_assignedCoreIndex;
 	thread_local Fiber* t_schedulerFiber;
 
@@ -114,6 +166,9 @@ namespace coreinit
 		uint8  padding[1024 * 128];
 		PPCInterpreter_t ppcInstance;
 		uint32 selectedCore;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		CemodThreadState cemod; // PS5: the .cemod mod's code this thread is in, while others run
+#endif
 	};
 
 	std::unordered_map<OSThread_t*, OSHostThread*> s_threadToFiber;
@@ -131,6 +186,13 @@ namespace coreinit
 		cemu_assert_debug(s_threadToFiber.find(thread) == s_threadToFiber.end());
 
 		OSHostThread* hostThread = new OSHostThread(thread);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (g_cemodActive) // PS5: a thread made by a mod's code is the mod's
+		{
+			const CemodThreadState& maker = CemodThread_Current();
+			hostThread->cemod.scheduled = maker.scope ? maker.scope : maker.scheduled;
+		}
+#endif
 		s_threadToFiber.emplace(thread, hostThread);
 	}
 
@@ -1431,6 +1493,10 @@ namespace coreinit
 
 		// store context of current thread
 		__OSStoreThread(OSGetCurrentThread(), &hostThread->ppcInstance);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (g_cemodActive)
+			hostThread->cemod = std::exchange(CemodThread_Current(), {}); // PS5
+#endif
 		cemu_assert_debug(PPCInterpreter_getCurrentInstance() == nullptr);
 
 		if (!sSchedulerActive.load(std::memory_order::relaxed))
@@ -1472,6 +1538,10 @@ namespace coreinit
 
 		// received next time slice, load self again
 		__OSLoadThread(hostThread->m_thread, &hostThread->ppcInstance, hostThread->selectedCore);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (g_cemodActive)
+			CemodThread_Current() = hostThread->cemod; // PS5
+#endif
 		__OSThreadStartTimeslice(hostThread->m_thread, &hostThread->ppcInstance);
 	}
 
@@ -1489,6 +1559,10 @@ namespace coreinit
 
 		PPCInterpreter_t* hCPU = &hostThread->ppcInstance;
 		__OSLoadThread(hostThread->m_thread, hCPU, hostThread->selectedCore);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (g_cemodActive)
+			CemodThread_Current() = hostThread->cemod; // PS5
+#endif
 		__OSThreadStartTimeslice(hostThread->m_thread, &hostThread->ppcInstance);
 		__OSUnlockScheduler(); // lock is always held when switching to a fiber, so we need to unlock it here
 		while (true)
@@ -1508,6 +1582,8 @@ namespace coreinit
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 			__OSPS5PauseGate(); // PS5: the quick menu's pause, between two time slices
+			if (g_cemodActive) // PS5: what a .cemod mod's end has to do on a guest thread
+				OSPS5RunHostTask();
 #endif
 			// reschedule
 			__OSLockScheduler();

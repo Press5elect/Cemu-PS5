@@ -25,6 +25,10 @@
 #include "platform/ps5/vulkan/ScreenLayout.h" // PS5: both screens on the TV
 #include "platform/ps5/vulkan/PadPictureHook.h" // PS5: Phone GamePad
 #endif
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/OS/libs/cemuextend/CemodActive.h" // PS5: .cemod mods
+#include "Cafe/OS/libs/cemuextend/cemuextend.h"
+#endif
 
 uint32 prevScissorX = 0;
 uint32 prevScissorY = 0;
@@ -728,6 +732,10 @@ std::atomic<void (*)(LatteTextureView* textureView)> g_ps5TvPictureHook{nullptr}
 
 void LatteRenderTarget_itHLESwapScanBuffer()
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (g_cemodActive)
+		cemuextend_hle::TickCemods(); // PS5
+#endif
 	performanceMonitor.cycle[performanceMonitor.cycleIndex].frameCounter++;
 	if(LatteGPUState.frameCounter > 5)
 		performanceMonitor.gpuTime_frameTime.endMeasuring();

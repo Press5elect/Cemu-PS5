@@ -1,6 +1,9 @@
 #include "Cafe/OS/common/OSCommon.h"
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 #include "platform/ps5/diag/StuckCore.h"
+#include "Cafe/HW/MMU/GuestMappedMemory.h"
+#include "Cafe/OS/libs/cemuextend/CemodActive.h"
+#include "Cafe/OS/libs/cemuextend/cemuextend.h"
 #endif
 #include "WindowSystem.h"
 #include "Cafe/GameProfile/GameProfile.h"
@@ -134,6 +137,7 @@ void SetEntryPoint(MPTR entryPoint)
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 void PS5LibraryCalls_Register(); // Cafe/OS/libs/LibraryCallsPS5.cpp
 void CemuPS5_AddMods(uint64 titleId); // src/platform/ps5/frontend/ModServices.cpp
+void CemuPS5_SelectCemods(uint64 titleId);
 // PS5: the title's launch thread (CafeSystem::_LaunchTitleThread) is joined by ShutdownTitle, never
 // left running into the next title. ShutdownTitle asks it to stop (it then leaves its wait for the GPU
 // thread's start and starts no scheduler), and an executable that cannot be loaded ends the launch with
@@ -459,6 +463,10 @@ void cemu_initForGame()
 	// log info for launched title
 	InfoLog_TitleLoaded();
 	// link all modules
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (g_cemodActive)
+		RPLLoader_AddDependency("cemuextend"); // PS5: what .cemod mods call
+#endif
 	uint32 linkTimeStart = GetTickCount();
 	RPLLoader_UpdateDependencies();
 	RPLLoader_Link();
@@ -490,6 +498,8 @@ void cemu_initForGame()
 	cemuLog_log(LogType::Force, "------- Activate graphic packs -------");
 	GraphicPack2::ActivateForCurrentTitle();
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (g_cemodActive)
+		cemuextend_hle::LoadCemods(); // PS5: after the packs, they share the code cave; before the game's code is compiled
 	PPCRecompiler_ps5CompileAhead();
 #endif
 	// print audio log
@@ -982,7 +992,14 @@ namespace CafeSystem
 
     void SetupMemorySpace()
     {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		CemuPS5_SelectCemods(sForegroundTitleId); // PS5: the .cemod mods of this title, for g_cemodActive and more memory
+#endif
         memory_mapForCurrentTitle();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (g_cemodActive)
+			memory_prepareMappedMemory();
+#endif
         LoadSharedData();
     }
 
@@ -1316,6 +1333,12 @@ namespace CafeSystem
 		s_ps5LaunchStop = true;
 		if (s_ps5LaunchThread.joinable())
 			s_ps5LaunchThread.join();
+		if (g_cemodActive)
+		{
+			ps5::stuck::TitleEndStep("the .cemod mods");
+			cemuextend_hle::StopCemods(); // PS5: their own end needs the game's threads
+			ps5::stuck::TitleEndStep("the game's threads");
+		}
 #endif
 		coreinit::OSSchedulerEnd();
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
@@ -1337,7 +1360,15 @@ namespace CafeSystem
 		ps5::stuck::TitleEndStep("threads and modules");
 #endif
 		coreinit::__OSDeleteAllActivePPCThreads();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (g_cemodActive)
+			cemuextend_hle::ReleaseCemods(); // PS5: no guest thread can be in a mod's code now
+#endif
 		RPLLoader_UnloadAll();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (g_cemodActive)
+			cemuextend_hle::ForgetCemods();
+#endif
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 		for(auto it = s_iosuModules.rbegin(); it != s_iosuModules.rend(); ++it)
 			if (!s_ps5TestProgramRun || *it != iosu::pdm::GetModule()) // PS5: its TitleStart was not called

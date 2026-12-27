@@ -1421,6 +1421,25 @@ static int Shots(Harness& h)
 		h.Press(kCross);
 		h.Step(0);
 		check(m.rows.size() == 3, "and deletes it");
+		// a .cemod mod: off until the player allows what it asks for
+		m.rows = {{"Orchestral Music", true}, {"Free Camera.cemod", false, true}, {"HD Textures", true}};
+		h.Press(kCircle);
+		h.Press(kSquare);
+		h.Press(kDown, 3);
+		h.Press(kCross);
+		h.Press(kDown);
+		h.Shot("mods-cemod.png");
+		h.Press(kCross);
+		h.Shot("mods-cemod-allow.png");
+		h.Press(kCircle);
+		check(!m.rows[1].enabled && m.allowed.empty(), "Circle: a .cemod mod stays off");
+		h.Press(kCross);
+		h.Press(kCross);
+		check(m.rows[1].enabled && m.allowed == "Free Camera.cemod", "Allow turns it on");
+		h.Shot("mods-cemod-on.png");
+		h.Press(kCross);
+		h.Press(kCross);
+		check(m.rows[1].enabled, "one that was allowed is not asked about again");
 		m.rows.clear();
 		h.Press(kCircle);
 		h.Press(kSquare);

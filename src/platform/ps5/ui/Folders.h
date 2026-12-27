@@ -287,7 +287,7 @@ namespace ps5::ui
 		// The account's page as the first start asks it: the name, the Mii, the birthday, the gender and the country.
 		// False when there is nothing to ask.
 		bool OpenAccountQuestion();
-		// The browser alone, for another page: a folder, or a file whose name ends in `fileType` (".zip"). `picked`
+		// The browser alone, for another page: a folder, or a file whose name ends in `fileType` (".zip", or ".zip;.cemod"). `picked`
 		// gets the path; nothing is called when it is left.
 		void OpenPicker(const std::string& fileType, std::function<void(const std::string&)> picked);
 		void Close();

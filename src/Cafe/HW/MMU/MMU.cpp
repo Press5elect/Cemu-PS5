@@ -4,6 +4,9 @@
 #include "WindowSystem.h"
 #include "util/MemMapper/MemMapper.h"
 #include "config/ActiveSettings.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/HW/MMU/GuestMappedMemory.h" // PS5: .cemod mods
+#endif
 
 uint8* memory_base = NULL; // base address of the reserved 4GB space
 uint8* memory_elfCodeArena = NULL;
@@ -88,6 +91,14 @@ static bool s_ps5MapFailed = false;
 bool memory_ps5MapFailed()
 {
 	return s_ps5MapFailed;
+}
+
+// PS5: a .cemod mod's request for more MEM2, for the next title only
+static uint32 s_ps5ExtraMem2 = 0;
+
+void memory_requestExtraMem2(uint32 extraBytes)
+{
+	s_ps5ExtraMem2 = extraBytes;
 }
 #endif
 
@@ -203,6 +214,9 @@ void memory_mapForCurrentTitle()
 			itr->resetConfig();
 	// expand ranges
 	auto gfxPackMappings = GraphicPack2::GetActiveRAMMappings();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	const uint32 extraMem2 = std::exchange(s_ps5ExtraMem2, 0);
+#endif
 	for (auto& mapping : gfxPackMappings)
 	{
 		MMURange* mmuRange = nullptr;
@@ -241,10 +255,29 @@ void memory_mapForCurrentTitle()
 			continue;
 		mmuRange->setEnd(mapping.second);
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (extraMem2 != 0 && !mmuRange_MEM2.isMapped())
+	{
+		// PS5: the mod's memory is not worth the game: without it when it cannot be had
+		const uint32 packEnd = mmuRange_MEM2.getEnd();
+		const uint32 end = std::min<uint32>(MEMORY_DATA_AREA_ADDR + MEMORY_DATA_AREA_SIZE + extraMem2, MEMORY_MAPPED_AREA_ADDR);
+		if (end > packEnd)
+		{
+			mmuRange_MEM2.setEnd(end);
+			mmuRange_MEM2.mapMem();
+			if (!mmuRange_MEM2.isMapped())
+			{
+				s_ps5MapFailed = false;
+				mmuRange_MEM2.setEnd(packEnd);
+				cemuLog_log(LogType::Force, "cemod: no {} MiB more of main memory for a mod, the game runs without them", extraMem2 >> 20);
+			}
+		}
+	}
+#endif
 
 	for (auto& itr : g_mmuRanges)
 	{
-		if (!itr->isOptional() && !itr->isMappedEarly())
+		if (!itr->isOptional() && !itr->isMappedEarly() && !itr->isMapped())
 			itr->mapMem();
 	}
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
@@ -254,6 +287,9 @@ void memory_mapForCurrentTitle()
 
 void memory_unmapForCurrentTitle()
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	memory_releaseMappedMemory(); // PS5: a .cemod mod's
+#endif
     for (auto& itr : g_mmuRanges)
     {
         if (itr->isMapped() && !itr->isMappedEarly())
@@ -319,6 +355,9 @@ bool memory_isAddressRangeAccessible(MPTR virtualAddress, uint32 size)
 			return size <= remainingSize && itr->isMapped();
 		}
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	return memory_isMappedMemoryAccessible(virtualAddress, size); // PS5: a .cemod mod's
+#endif
 	return false;
 }
 

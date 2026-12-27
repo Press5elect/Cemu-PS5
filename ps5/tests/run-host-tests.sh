@@ -254,6 +254,17 @@ python3 "$here/mods-zips.py" "$work/mods/zips"
     "$here/mods_test.cpp" "$port/mods/Mods.cpp" "$port/mods/ZipFile.cpp" -lz -o "$work/mods_test"
 run mods "$work/mods_test" "$work"
 
+echo "== cemod"
+if [ -n "${CEMU_HOST_PREFIX:-}" ]; then # fmt from there, as the pc-core preset takes it
+    python3 -B "$here/cemods.py" "$work/cemod/packages"
+    "$CXX" -std=c++20 -O1 "${common[@]}" -Wno-missing-field-initializers -I "$here/cemod" -isystem "$CEMU_HOST_PREFIX/include" -DFMT_HEADER_ONLY \
+        -fsanitize=address,undefined -fno-sanitize-recover=all "$here/cemod_test.cpp" "$root/src/Cemu/CemuExtend/CemodAccess.cpp" \
+        "$root"/src/Cemu/CemuExtend/Formats/*.cpp "$port/gfxpack/MiniJson.cpp" "$port/mods/ZipFile.cpp" -lz -lcrypto -o "$work/cemod_test"
+    run cemod "$work/cemod_test" "$work/cemod/packages"
+else
+    echo "cemod: skipped (needs CEMU_HOST_PREFIX)"
+fi
+
 echo "== updates"
 "$CXX" -std=c++20 -O1 "${common[@]}" -fsanitize=address,undefined -fno-sanitize-recover=all \
     "$here/updates_test.cpp" "$port/updates/Package.cpp" -lcrypto -o "$work/updates_test"
@@ -532,6 +543,14 @@ if [ -x "${DEVKITPRO:-/opt/devkitpro}/devkitPPC/bin/powerpc-eabi-gcc" ] && [ -f 
     fi
 else
     echo "gfx: skipped (needs devkitPPC, Mesa's lavapipe ($lavapipe) and Python's Pillow)"
+fi
+
+echo "== cemod in a game"
+if [ -f "$work/titles-guest/cemu-cemod-test.rpx" ] && [ -f "$lavapipe" ] && [ -x "$root/build/pc-core/guest-test-host/cemu-guest-host" ]; then
+    run "cemod in a game" env VK_ICD_FILENAMES="$lavapipe" python3 -B "$root/ps5/tests/guest/run-cemod-test.py" "$work/cemod/game" --titles "$work/titles-guest" \
+        --host "$root/build/pc-core/guest-test-host/cemu-guest-host" --host "$root/build/pc-ps5abi/guest-test-host/cemu-guest-host"
+else
+    echo "cemod in a game: skipped (needs devkitPPC and Mesa's lavapipe ($lavapipe))"
 fi
 
 echo "== phone game"

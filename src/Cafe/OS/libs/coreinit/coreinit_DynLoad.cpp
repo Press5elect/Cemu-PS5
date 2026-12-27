@@ -4,6 +4,10 @@
 #include "Cafe/OS/RPL/rpl_structs.h"
 #include "Cafe/OS/libs/coreinit/coreinit_DynLoad.h"
 #include "Cafe/OS/libs/coreinit/coreinit_MEM.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/OS/libs/cemuextend/CemodActive.h" // PS5: .cemod mods
+#include "Cafe/HW/Espresso/WupsDynLoadInterception.h"
+#endif
 
 namespace coreinit
 {
@@ -87,6 +91,13 @@ namespace coreinit
 				break;
 			}
 		}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (std::uint32_t virtualHandle{}; g_cemodActive && cafe::wups::TryAcquireHomebrewModule(libName, virtualHandle))
+		{
+			*moduleHandleOut = virtualHandle; // PS5: a .cemod plugin's homebrew_* module is no RPL
+			return 0;
+		}
+#endif
 		// search for loaded modules with matching name
 		uint32 rplHandle = RPLLoader_GetHandleByModuleName(libName);
 		if (rplHandle == RPL_INVALID_HANDLE && !RPLLoader_HasDependency(libName))
@@ -151,6 +162,13 @@ namespace coreinit
 	{
 		if (moduleHandle == RPL_INVALID_HANDLE)
 			return;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (g_cemodActive && cafe::wups::IsHomebrewModuleHandle(moduleHandle))
+		{
+			cafe::wups::ReleaseHomebrewModule(moduleHandle);
+			return;
+		}
+#endif
 
 		for (const auto& cb : notifyCallbacks) 
 		{
@@ -198,6 +216,15 @@ namespace coreinit
 			moduleHandle = RPLLoader_GetMainModuleHandle();
 		}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (g_cemodActive && cafe::wups::IsHomebrewModuleHandle(moduleHandle))
+		{
+			std::uint32_t address{};
+			const bool found = cafe::wups::TryFindHomebrewExport(moduleHandle, isData != 0, exportName, address);
+			*addrOut = found ? address : MPTR_NULL;
+			return found ? 0 : 0xFFFFFFFF;
+		}
+#endif
 		MPTR exportResult = RPLLoader_FindModuleOrHLEExport(moduleHandle, isData, exportName);
 		*addrOut = exportResult;
 
