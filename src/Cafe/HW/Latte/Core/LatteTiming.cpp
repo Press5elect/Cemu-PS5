@@ -178,6 +178,7 @@ void LatteTiming_HandleTimedVsync()
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
 		return;
 	}
+	LatteQuery_ps5Poll();
 #endif
 	// simulate VSync
 	uint64 currentTimer = HighResolutionTimer::now().getTick();

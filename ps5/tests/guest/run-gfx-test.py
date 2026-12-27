@@ -56,6 +56,8 @@
 #
 # Then a uniform block the GPU changes between draws (rewritten_blocks), with each way new data gets into the buffer.
 #
+# Then occlusion queries whose result memory goes to other objects in every picture (late_answers).
+#
 # Then sixty render passes into one colour buffer and textures the CPU gets back (passes_and_readbacks;
 # expected/gfx-passes.png).
 #
@@ -76,6 +78,7 @@ import re
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 try:
@@ -904,6 +907,34 @@ def clipped_draws(host, rpx, work):
     return 0 if ok else 1
 
 
+def late_answers(host, rpx, work):
+    """answers=1 to 3: no square may get another's count or an earlier picture's, whenever the program reads it, and
+    those read a picture later must come (some may be late even then: the driver here draws on the CPU)."""
+    work.mkdir(parents=True, exist_ok=True)
+
+    def run(how):
+        log, out = work / f"answers-{how}.log", work / f"answers-{how}.ppm"
+        cmd = [str(host), "--rpx", str(rpx), "--mode", "multicore", "--args", f"scene=2d frames=90 answers={how}", "--capture", str(PICTURE),
+               "--capture-out", str(out), "--work", str(work / f"cemu-{how}"), "--timeout", "60"]
+        with open(log, "w") as f:
+            try:
+                status = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, timeout=120).returncode
+            except subprocess.TimeoutExpired:
+                status = "a HANG (killed at the time limit)"
+        out.unlink(missing_ok=True)
+        found = re.search(r"gfx: answers: (\d+) right, (\d+) later, (\d+) wrong", open(log, errors="replace").read())
+        right, later, wrong = map(int, found.groups()) if found else (0, 0, -1)
+        ok = status == 0 and wrong == 0 and (how != 3 or right > 0)
+        return ok, f"answers={how}: status {status}, {right} right, {later} later, {wrong} wrong"
+
+    with ThreadPoolExecutor(3) as pool:
+        results = list(pool.map(run, (1, 2, 3)))
+    ok = all(r[0] for r in results)
+    print(f"gfx: occlusion queries whose memory is another object's in the next picture: {'; '.join(r[1] for r in results)}: "
+          f"{'passed' if ok else 'FAILED'}")
+    return 0 if ok else 1
+
+
 def rewritten_blocks(host, rpx, work):
     """rewrite=1: sixteen squares from one uniform block that changes between the draws, with no wait. Each has its own
     place and colour whichever way the new data takes (BufferUses.h: written by the CPU, copied ahead of the command
@@ -1070,6 +1101,7 @@ def main():
         failed += streamed_levels(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-levels")
         failed += more_memory(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-memory")
         failed += rewritten_blocks(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-uniforms")
+        failed += late_answers(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-answers")
         failed += clipped_draws(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-strips")
         failed += depth_buffers(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-depth", expected)
         failed += color_buffers(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-color", expected)

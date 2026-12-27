@@ -18,6 +18,20 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-27 — Smears behind a moving camera: an occlusion query's answer went to another object (PC-tested; not run on the console yet)
+
+- **The report.** In one game the floor leaves copies of the weapon and the furniture behind when the camera moves. I took it for the video's compression at first; that was wrong:
+  a clip recorded by the PS5 has it too. Measured in it, the floor stands still for up to nine pictures while everything else moves: it is not drawn in them, and the old picture stays.
+- **The cause.** The game asks how much of each object is seen (`GX2QueryBegin`), reads the answers in the same picture and leaves out what has 0. In the next picture it hands the
+  same result memory to other objects. Cemu writes an answer whenever the host's GPU is done, without a look at whose memory it is by then: a hidden object's 0 of the picture
+  before made the floor invisible. Read in the game's code, and shown with a program of my own on the PC, not yet on the console.
+- **Now (`LatteQuery.cpp`).** Every query has a number, in its memory too, and an answer goes only to the query it was asked for. A late one is dropped, and the game draws the object.
+  The GPU thread looks for answers as soon as it waits for anything, not only at the next vsync. Nothing waits longer than before.
+- **Two more in the same place.** A query begun while the one before on its memory had no answer yet was taken for that one, and both counted together. And a query inside another
+  was listed twice, counted twice and freed twice.
+- **On the PC.** `answers=1` to `3` in the graphics test (`late_answers` in run-gfx-test.py): before, wrong counts from the third picture on (a hidden square's 0 for a visible one, and the
+  other way round) and a crash (signal 11); after, no wrong one in 2700. The log's `perf:` lines count the answers and those that came too late. TESTING 5.68.
+
 ## 2026-12-27 — A game with more memory than a Wii U no longer crashes at a small texture (PC-tested; not run on the console yet)
 
 - **The report.** With a community patch that gives a game more main memory, the app crashes when a saved game is loaded.

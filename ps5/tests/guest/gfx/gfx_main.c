@@ -36,6 +36,10 @@
 // games do, and at the end leaves one query ended but never waited for and one never ended: what a game
 // stopped in the middle leaves. The next program in the same process must not wait for them. It says how many
 // frames' queries came back ("gfx: queries: 90 of 90 ..."); the pictures are the same with it.
+// "answers=1" (with any scene) asks how many samples of ten squares are seen, with result slots that go to other squares
+// in every picture, and reads the answers in the same picture after the GPU's timestamp (GX2WaitTimeStamp, not GX2DrawDone),
+// as games do that leave out what is hidden; "answers=2" reads them at a different moment in every picture, and
+// "answers=3" in the next picture, before it asks again (scene_answers below; run-gfx-test.py).
 // "draws=N" makes N draws a frame, for the GPU thread's speed (scene_draws below).
 // "scene=capture" is a third scene, for Capture Frame (ps5/tests/guest/run-capture-test.py, which works out
 // what every value must be): scene_capture below. It has no reference picture.
@@ -599,6 +603,76 @@ static void scene_passes(const Program* sp, GX2DepthBuffer* depth, uint32_t coun
 	}
 	GX2SetDepthOnlyControl(FALSE, FALSE, GX2_COMPARE_FUNC_ALWAYS);
 	blend(FALSE);
+}
+
+// "answers=N" (above). Square n is 10+n across, and every second one hidden (its depth test never passes); two more are
+// counted by one query inside another. An answer may not be there yet ("later"), but is never another square's or an earlier
+// picture's.
+#define ANSWERS 8
+static uint32_t s_answersRight, s_answersLater, s_answersWrong;
+static void answers_square(uint32_t place, uint32_t across)
+{
+	static const float dim[4] = {0.1f, 0.1f, 0.1f, 1.f};
+	sprite(8.f + 32.f * (float)place, 8.f, (float)across, (float)across, dim, kWhiteTexel);
+}
+static void answers_read(uint8_t* slots, const uint32_t* want, uint32_t frame)
+{
+	for (uint32_t slot = 0; slot < ANSWERS + 2; ++slot)
+	{
+		uint64_t samples = 0;
+		if (!GX2QueryGetOcclusionResult(slots + slot * QUERY_SIZE, &samples))
+			s_answersLater++;
+		else if (samples == want[slot])
+			s_answersRight++;
+		else if (s_answersWrong++ < 8)
+			OSReport("gfx: answers: picture %u, slot %u: %u samples, not %u\n", (unsigned)frame, (unsigned)slot, (unsigned)samples, (unsigned)want[slot]);
+	}
+}
+static void scene_answers(const Program* sp, GX2DepthBuffer* depth, uint32_t frame, int how)
+{
+	static uint8_t* slots;
+	static const float veil[4] = {0.f, 0.f, 0.f, 0.01f};
+	static uint32_t want[ANSWERS + 2];
+	if (!slots)
+		slots = (uint8_t*)galloc(0x40, (ANSWERS + 2) * QUERY_SIZE);
+	else if (how == 3)
+		answers_read(slots, want, frame);
+	use_program(sp);
+	GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quad);
+	GX2SetDepthBuffer(depth);
+	GX2SetDepthOnlyControl(FALSE, FALSE, GX2_COMPARE_FUNC_ALWAYS);
+	blend(TRUE);
+	for (int i = 0; i < 12; ++i) // the GPU has something to do before the first answer
+		sprite(0.f, 0.f, s_viewW, s_viewH, veil, kWhiteTexel);
+	blend(FALSE);
+	for (uint32_t slot = 0; slot < ANSWERS; ++slot)
+	{
+		const uint32_t square = (slot + frame) % ANSWERS, across = 10 + square;
+		const BOOL hidden = square % 2;
+		want[slot] = hidden ? 0 : across * across;
+		GX2SetDepthOnlyControl(TRUE, FALSE, hidden ? GX2_COMPARE_FUNC_NEVER : GX2_COMPARE_FUNC_ALWAYS);
+		GX2QueryBegin(QUERY_CPU, slots + slot * QUERY_SIZE);
+		answers_square(slot, across);
+		GX2QueryEnd(QUERY_CPU, slots + slot * QUERY_SIZE);
+	}
+	GX2SetDepthOnlyControl(FALSE, FALSE, GX2_COMPARE_FUNC_ALWAYS);
+	const uint32_t inner = 20 + frame % 3;
+	GX2QueryBegin(QUERY_CPU, slots + ANSWERS * QUERY_SIZE);
+	answers_square(ANSWERS, 10);
+	GX2QueryBegin(QUERY_CPU, slots + (ANSWERS + 1) * QUERY_SIZE);
+	answers_square(ANSWERS + 1, inner);
+	GX2QueryEnd(QUERY_CPU, slots + (ANSWERS + 1) * QUERY_SIZE);
+	answers_square(ANSWERS + 2, 5);
+	GX2QueryEnd(QUERY_CPU, slots + ANSWERS * QUERY_SIZE);
+	want[ANSWERS] = 100 + inner * inner + 25;
+	want[ANSWERS + 1] = inner * inner;
+	GX2Flush();
+	if (how == 1)
+		GX2WaitTimeStamp(GX2GetLastSubmittedTimeStamp());
+	else if (how == 2)
+		OSSleepTicks(OSMicrosecondsToTicks(2000 * (frame % 8))); // the last picture's answers come at any moment
+	if (how != 3)
+		answers_read(slots, want, frame);
 }
 
 // "left=N" (above)
@@ -1500,7 +1574,7 @@ static void levels_draw(const Program* sp, uint32_t frame)
 
 int main(int argc, char** argv)
 {
-	int threeD = 0, capture = 0, defaults = 0, depthScene = 0, loop = 0, target = 0, copy = 0, drc = 0, readback = 0, query = 0, touch = 0, readRate = 0, relaunch = 0, volume = 0, passes = 0, leaves = 0, strips = 0, levels = 0, rewrite = 0;
+	int threeD = 0, capture = 0, defaults = 0, depthScene = 0, loop = 0, target = 0, copy = 0, drc = 0, readback = 0, query = 0, touch = 0, readRate = 0, relaunch = 0, volume = 0, passes = 0, leaves = 0, strips = 0, levels = 0, rewrite = 0, answers = 0;
 	uint32_t frames = 180, draws = 0;
 	for (int i = 1; i < argc; i++)
 	{
@@ -1542,6 +1616,8 @@ int main(int argc, char** argv)
 			readback = 1;
 		else if (strcmp(argv[i], "query=1") == 0)
 			query = 1;
+		else if (strncmp(argv[i], "answers=", 8) == 0)
+			answers = atoi(argv[i] + 8);
 		else if (strncmp(argv[i], "read=", 5) == 0)
 			readRate = (int)strtoul(argv[i] + 5, NULL, 10);
 		else if (strcmp(argv[i], "relaunch=1") == 0)
@@ -1723,6 +1799,8 @@ int main(int argc, char** argv)
 			scene_rewrite(&sprites, frame);
 		if (passes)
 			scene_passes(&sprites, &depth, passes);
+		if (answers)
+			scene_answers(&sprites, &depth, frame, answers);
 		if (strips)
 			scene_strips(&sprites, &colour);
 		if (leaves)
@@ -1782,6 +1860,8 @@ int main(int argc, char** argv)
 	if (leaves)
 		OSReport("gfx: left: the CPU had the last colour in %u of %u pictures, GX2DrawDone took %u us\n", (unsigned)s_leftRight, (unsigned)frames,
 				 (unsigned)(OSTicksToMicroseconds(s_leftWaited) / frames));
+	if (answers)
+		OSReport("gfx: answers: %u right, %u later, %u wrong in %u pictures\n", (unsigned)s_answersRight, (unsigned)s_answersLater, (unsigned)s_answersWrong, (unsigned)frames);
 	if (relaunch)
 	{
 		// "relaunch=1", the last argument: the program asks to be started again with the arguments before it

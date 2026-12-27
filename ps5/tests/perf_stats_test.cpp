@@ -101,6 +101,10 @@ int main()
 		from.gpuBusy = 5'000'000'000;
 		to.gpuBusy = 5'870'000'000;
 		Check(Breakdown(from, to).find("; the GPU is busy 87%; ") != std::string::npos, "the GPU's own time");
+		Check(Breakdown(from, to).find("occlusion queries") == std::string::npos, "a game without occlusion queries: nothing about them");
+		to.pictures = 60;
+		to.answers = {180, 30};
+		Check(Breakdown(from, to).find("; occlusion queries: 3.0 answered, 0.5 too late; ") != std::string::npos, "the answers to occlusion queries");
 	}
 	{
 		std::vector<std::string> lines;

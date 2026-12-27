@@ -4,6 +4,9 @@
 
 #include "Cafe/HW/Latte/Core/LatteQueryObject.h"
 #include "Cafe/HW/Latte/Renderer/Renderer.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "platform/ps5/diag/PerfStats.h" // PS5: the boot log's "perf:" lines
+#endif
 
 #define GPU7_QUERY_TYPE_OCCLUSION	(1)
 
@@ -16,6 +19,10 @@ struct LatteGX2QueryInformation
 	uint64 queryEventEnd;
 	uint64 sampleSum;
 	bool queryEnded;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	uint32 ps5Asked; // which of the game's GX2QueryBegin on this memory it answers (LatteQuery_ps5Ask); 0: a query the GPU reads
+	bool ps5Dropped; // the game began another query on the same memory before this one's answer came: it is never written
+#endif
 };
 
 std::vector<LatteGX2QueryInformation*> list_activeGX2Queries2;
@@ -23,6 +30,37 @@ std::vector<LatteGX2QueryInformation*> list_activeGX2Queries2;
 std::vector<LatteQueryObject*> list_queriesInFlight;
 
 uint64 latestQueryFinishedEventId = 0;
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: a game that leaves out what is hidden asks how much of each object is seen and reads the answers in the same
+// picture, and hands the same result memory to other objects in the next one. Here an answer can come a picture later,
+// into memory that is another object's by then: a floor got the 0 of something hidden and was not drawn. So every
+// GX2QueryBegin numbers the result memory, and an answer goes only to the query it was asked for; a late one is dropped
+// ("not there yet" for the game, which then draws the object).
+static std::mutex s_ps5AnswerMutex; // the number and the answer in a result memory change together
+static uint32 s_ps5LastAsked = 0;
+static constexpr size_t PS5_ASKED_AT = 10; // of the 16 words of a GX2Query; GX2 uses the first ten
+
+// on the game's core, in GX2QueryBegin for a query the CPU reads: clears the memory and returns its number
+uint32 LatteQuery_ps5Ask(uint32* queryObjectData)
+{
+	std::lock_guard lock(s_ps5AnswerMutex);
+	if (++s_ps5LastAsked == 0)
+		++s_ps5LastAsked;
+	memset(queryObjectData, 0, 0x10);
+	queryObjectData[8] = 0;
+	queryObjectData[9] = _swapEndianU32('OCPU');
+	queryObjectData[PS5_ASKED_AT] = s_ps5LastAsked;
+	return s_ps5LastAsked;
+}
+
+// on the GPU thread, wherever it waits: looks for answers as soon as it has nothing else to do, not at the next vsync
+void LatteQuery_ps5Poll()
+{
+	if (!list_queriesInFlight.empty())
+		LatteQuery_UpdateFinishedQueries();
+}
+#endif
 
 LatteQueryObject* _currentlyActiveRendererQuery = {0};
 
@@ -62,6 +100,24 @@ LatteQueryObject* LatteQuery_createSamplePassedQuery()
 void LatteQuery_finishGX2Query(LatteGX2QueryInformation* gx2Query)
 {
 	uint32* queryObjectData = (uint32*)memory_getPointerFromVirtualOffset(gx2Query->queryMPTR);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (gx2Query->ps5Dropped)
+	{
+		ps5::perf::g_answers[1].fetch_add(1, std::memory_order_relaxed);
+		return;
+	}
+	std::unique_lock lock(s_ps5AnswerMutex, std::defer_lock);
+	if (gx2Query->ps5Asked != 0)
+	{
+		lock.lock();
+		if (queryObjectData[PS5_ASKED_AT] != gx2Query->ps5Asked)
+		{
+			ps5::perf::g_answers[1].fetch_add(1, std::memory_order_relaxed);
+			return; // the memory is another query's by now
+		}
+	}
+	ps5::perf::g_answers[0].fetch_add(1, std::memory_order_relaxed);
+#endif
 	*(uint64*)(queryObjectData + 0) = 0;
 	*(uint64*)(queryObjectData + 2) = gx2Query->sampleSum;
 	*(uint64*)(queryObjectData + 4) = 0;
@@ -140,7 +196,7 @@ void LatteQuery_endActiveRendererQuery(uint64 currentEventId)
 	}
 }
 
-void LatteQuery_BeginOcclusionQuery(MPTR queryMPTR)
+void LatteQuery_BeginOcclusionQuery(MPTR queryMPTR, uint32 ps5Asked)
 {
 	if (checkQueriesCounter < 7)
 	{
@@ -156,6 +212,13 @@ void LatteQuery_BeginOcclusionQuery(MPTR queryMPTR)
 	{
 		if (it->queryMPTR == queryMPTR)
 		{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			if (it->queryEnded)
+			{
+				it->ps5Dropped = true; // Cemu took the new query for this one, and counted everything up to its end
+				continue;
+			}
+#endif
 			debug_printf("itHLEBeginOcclusionQuery: Query 0x%08x is already active\n", queryMPTR);
 			return;
 		}
@@ -168,6 +231,9 @@ void LatteQuery_BeginOcclusionQuery(MPTR queryMPTR)
 	memset(queryBinding, 0x00, sizeof(LatteGX2QueryInformation));
 	queryBinding->queryEventStart = currentEventId;
 	queryBinding->queryMPTR = queryMPTR;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	queryBinding->ps5Asked = ps5Asked;
+#endif
 	list_activeGX2Queries2.emplace_back(queryBinding);
 	// start renderer query
 	LatteQueryObject* queryObject = LatteQuery_createSamplePassedQuery();
@@ -183,7 +249,7 @@ void LatteQuery_EndOcclusionQuery(MPTR queryMPTR)
 	// mark query binding as ended
 	for(auto& it : list_activeGX2Queries2)
 	{
-		if (it->queryMPTR == queryMPTR)
+		if (it->queryMPTR == queryMPTR && !it->queryEnded) // PS5: an earlier one on the same memory keeps its end
 		{
 			it->queryEventEnd = currentEventId;
 			it->queryEnded = true;
@@ -207,7 +273,9 @@ void LatteQuery_EndOcclusionQuery(MPTR queryMPTR)
 	{
 		LatteQueryObject* queryObject = LatteQuery_createSamplePassedQuery();
 		LatteQuery_begin(queryObject, currentEventId);
+#if !defined(__PROSPERO__) && !defined(CEMU_GUEST_TEST_HOST) // PS5: listed when it ends, as every other; twice, it was counted twice and freed twice
 		list_queriesInFlight.emplace_back(queryObject);
+#endif
 		_currentlyActiveRendererQuery = queryObject;
 		catchOpenGLError();
 	}

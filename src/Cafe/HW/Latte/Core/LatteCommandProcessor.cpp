@@ -870,9 +870,9 @@ LatteCMDPtr LatteCP_itHLESpecialState(LatteCMDPtr cmd, uint32 nWords)
 
 LatteCMDPtr LatteCP_itHLEBeginOcclusionQuery(LatteCMDPtr cmd, uint32 nWords)
 {
-	cemu_assert_debug(nWords == 1);
+	cemu_assert_debug(nWords == 1 || nWords == 2);
 	MPTR queryMPTR = (MPTR)LatteReadCMD();
-	LatteQuery_BeginOcclusionQuery(queryMPTR);
+	LatteQuery_BeginOcclusionQuery(queryMPTR, nWords == 2 ? (uint32)LatteReadCMD() : 0); // PS5: its number (GX2QueryBegin)
 	return cmd;
 }
 

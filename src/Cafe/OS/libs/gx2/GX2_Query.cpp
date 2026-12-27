@@ -4,6 +4,9 @@
 #include "Cafe/HW/Latte/Core/LattePM4.h"
 #include "Cafe/CafeSystem.h"
 #include "GX2_Query.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/HW/Latte/Core/Latte.h"
+#endif
 
 #define LATTE_GC_NUM_RB							2
 #define _QUERY_REG_COUNT						8 // each reg/result is 64bits, little endian
@@ -61,7 +64,17 @@ namespace GX2
 	{
 		if (queryType == GX2_QUERY_TYPE_OCCLUSION_CPU)
 		{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			// PS5: with a number, so that a late answer to an earlier query on this memory is not taken for this one's
+			const uint32 asked = LatteQuery_ps5Ask(query->reg);
+			GX2ReserveCmdSpace(3);
+			gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_HLE_BEGIN_OCCLUSION_QUERY, 2));
+			gx2WriteGather_submitU32AsBE(MEMPTR<GX2Query>(query).GetMPTR());
+			gx2WriteGather_submitU32AsBE(asked);
+			return;
+#else
 			_BeginOcclusionQuery(query, false);
+#endif
 		}
 		else if (queryType == GX2_QUERY_TYPE_OCCLUSION_GPU)
 		{

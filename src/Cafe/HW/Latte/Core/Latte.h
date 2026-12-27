@@ -151,7 +151,10 @@ bool LatteTextureReadback_ReadbackToLinearBlocking(LatteTextureView* sourceView,
 // query
 
 void LatteQuery_Init();
-void LatteQuery_BeginOcclusionQuery(MPTR queryMPTR);
+void LatteQuery_BeginOcclusionQuery(MPTR queryMPTR, uint32 ps5Asked = 0);
+// PS5: when an answer reaches the game's memory (LatteQuery.cpp)
+uint32 LatteQuery_ps5Ask(uint32* queryObjectData);
+void LatteQuery_ps5Poll();
 void LatteQuery_EndOcclusionQuery(MPTR queryMPTR);
 void LatteQuery_UpdateFinishedQueries();
 void LatteQuery_UpdateFinishedQueriesForceFinishAll();
