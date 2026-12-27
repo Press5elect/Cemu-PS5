@@ -27,7 +27,7 @@ namespace ps5::frontend
 					return info;
 				if (!ps5::phone::On())
 				{
-					info.status = "Another program uses port " + std::to_string(ps5::phone::kPort) + ". Close it, then turn this off and on.";
+					info.status = "Port " + std::to_string(ps5::phone::kPort) + " is taken. Close the other program and try again.";
 					return info;
 				}
 				const std::string address = ps5::phone::LocalAddress();

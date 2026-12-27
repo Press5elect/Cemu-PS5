@@ -432,29 +432,6 @@ namespace ps5::frontend
 							   heap.segments, static_cast<unsigned long long>(heap.in_use_bytes >> 20));
 		}
 
-		// Cemu's screenshot file name (src/gui/wxgui/input/HotkeySettings.cpp's GenerateScreenshotFilename):
-		// screenshots/Screenshot_YYYY-MM-DD_HH-MM-SS[_GamePad].png in the user data folder, with _2, _3 ...
-		// when it is taken. "" when none could be made.
-		std::string ScreenshotFile(bool isDRC)
-		{
-			const fs::path folder = ActiveSettings::GetUserDataPath("screenshots");
-			std::error_code ec;
-			fs::create_directories(folder, ec);
-			const std::time_t now = std::time(nullptr);
-			std::tm tm{};
-			localtime_r(&now, &tm);
-			char name[64];
-			std::snprintf(name, sizeof(name), "Screenshot_%04d-%02d-%02d_%02d-%02d-%02d%s", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour,
-						  tm.tm_min, tm.tm_sec, isDRC ? "_GamePad" : "");
-			for (int i = 0; i < 999; ++i)
-			{
-				const fs::path path = folder / (i == 0 ? std::string(name) + ".png" : std::string(name) + "_" + std::to_string(i + 1) + ".png");
-				if (!fs::exists(path, ec) && !ec)
-					return _pathToUtf8(path);
-			}
-			return {};
-		}
-
 		const char* PrepareFailure(int status)
 		{
 			switch (static_cast<CafeSystem::PREPARE_STATUS_CODE>(status))
@@ -881,24 +858,6 @@ namespace ps5::frontend
 			{
 				ps5::bootlog::Line("game: Resume");
 				setPaused(false, "Resume");
-			}
-			if (choice == ps5::ui::InGameChoice::Screenshot)
-			{
-				// Cemu's screenshot name (HotkeySettings.cpp's GenerateScreenshotFilename) in the user data's
-				// screenshots folder; the game's next TV picture, after the menu closed
-				const std::string file = ScreenshotFile(LatteGPUState.isDRCPrimary);
-				setPaused(false, "Screenshot");
-				if (file.empty())
-					ps5::bootlog::Line("menu: Screenshot: no file name could be made in the screenshots folder");
-				else
-				{
-					auto shot = std::make_shared<Capture>();
-					shot->picture = static_cast<unsigned>(s_game.pictures.load() + 2);
-					shot->file = file;
-					std::lock_guard lock(s_game.mutex);
-					s_game.capture = shot;
-					ps5::bootlog::Line("menu: Screenshot: TV picture %u goes to %s", shot->picture, file.c_str());
-				}
 			}
 			auto showNotice = [](const std::string& text) {
 				std::lock_guard lock(s_game.mutex);

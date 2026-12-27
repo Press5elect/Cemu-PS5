@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <utility>
 
 namespace ps5::ui
 {
@@ -255,7 +256,6 @@ namespace ps5::ui
 			s.shaderCaches.Draw(s.ctx, s.theme);
 		if (s.update.Active())
 			s.update.Draw(s.ctx, s.theme);
-		s.phonePad.Draw(s.ctx, s.theme);
 		s.DrawOverlay();
 		s.DrawToast(dt);
 		s.DrawStarting();
@@ -454,6 +454,8 @@ namespace ps5::ui
 		if (phonePad.Active())
 		{
 			phonePad.Input(in, dt);
+			if (!phonePad.Active() && std::exchange(phoneFromHome, false))
+				SetTab(Tab::Home, false);
 			return;
 		}
 		if (update.Active())
@@ -564,7 +566,7 @@ namespace ps5::ui
 				switch (mains[static_cast<size_t>(state.index)])
 				{
 				case MainAction::Controllers: controllers.Open(); break;
-				case MainAction::Phone: phonePad.Open(); break;
+				case MainAction::Phone: OpenPhonePad(); break;
 				case MainAction::Folders: folders.Open(FoldersUI::Page::GamePaths); break;
 				case MainAction::Rescan:
 					env.library->Rescan();
@@ -804,6 +806,13 @@ namespace ps5::ui
 			items[count++] = {Glyph::Circle, "Back"};
 			items[count++] = {Glyph::Square, "Game Options"};
 			items[count++] = {Glyph::Triangle, "Info"};
+		}
+		else if (tab == Tab::Settings && phonePad.Active())
+		{
+			items[count++] = {Glyph::Cross, "Hide Code"};
+			items[count++] = {Glyph::Square, "Turn Off"};
+			items[count++] = {Glyph::Triangle, kPhonePadNewKey};
+			items[count++] = {Glyph::Circle, "Back"};
 		}
 		else if (tab == Tab::Settings)
 		{

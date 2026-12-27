@@ -536,6 +536,20 @@ namespace ps5::ui
 		}
 	}
 
+	void Launcher::Impl::OpenPhonePad()
+	{
+		SetTab(Tab::Settings, true);
+		settingsScreen.category = kControls;
+		SettingRow rows[kRowCapacity];
+		const int count = MakeRows(*this, kControls, rows, kRowCapacity);
+		zone = Zone::Actions;
+		for (int i = 0; i < count; ++i)
+			if (rows[i].phonePad)
+				settingsScreen.row = i;
+		phonePad.Open();
+		phoneFromHome = phonePad.Active();
+	}
+
 	// Settings as the console's System Settings: the category as a large tile, its settings beside it, all the
 	// categories in a row below, and the way out in a dark corner. The console's description stands on the TV;
 	// here it is under the settings.
@@ -589,7 +603,7 @@ namespace ps5::ui
 				st.scroll = st.row - kRows + 1;
 		}
 		st.scroll = std::clamp(st.scroll, 0, std::max(0, count - kRows));
-		if (count > kRows)
+		if (count > kRows && !phonePad.Active())
 		{
 			const float h = kRows * kRowPitch - 10.f;
 			const float y0 = kRowTop + h * st.scroll / count, y1 = kRowTop + h * (st.scroll + kRows) / count;
@@ -598,7 +612,22 @@ namespace ps5::ui
 		}
 		const char* help = nullptr;
 		bool helpRestart = false;
-		for (int i = st.scroll; i < std::min(count, st.scroll + kRows); ++i)
+		if (phonePad.Active()) // its row, opened over the others and their description
+		{
+			constexpr float y1 = 808.f;
+			const Rect r = ctx.R(kX0, kRowTop, kX1, y1);
+			widget::Selection(ctx, r, theme.S(18.f), 1.f);
+			const float mid = theme.P(0, kRowTop + (kRowPitch - 10.f) * 0.5f).y;
+			const char* state = phonePad.State();
+			ImFont* lf = ctx.F(Weight::SemiBold, 38.f);
+			ImFont* vf = ctx.F(Weight::Regular, 28.f);
+			const float lh = kit::TextSize(lf, theme.S(38.f), "A").y;
+			const ImVec2 ts = kit::TextSize(vf, theme.S(28.f), state);
+			kit::Text(dl, lf, theme.S(38.f), ImVec2(r.x0 + theme.S(28.f), mid - lh * 0.5f), p.text, kPhonePadLabel);
+			kit::Text(dl, vf, theme.S(28.f), ImVec2(r.x1 - theme.S(28.f) - ts.x, mid - ts.y * 0.5f), p.textSecondary, state);
+			phonePad.Draw(ctx, theme, kX0, kRowTop + kRowPitch, kX1, y1);
+		}
+		for (int i = phonePad.Active() ? count : st.scroll; i < std::min(count, st.scroll + kRows); ++i)
 		{
 			const SettingRow& row = rows[i];
 			const float y = kRowTop + (i - st.scroll) * kRowPitch;
@@ -649,11 +678,14 @@ namespace ps5::ui
 		}
 
 		// what the setting does; on the category, when its changes are saved
-		if (!help)
-			help = "Saved when you leave the category.";
-		const Rect box = ctx.R(kX0, 642.f, kX1, 808.f);
-		kit::RoundedRect(dl, box, theme.S(18.f), Fade(p.panel, 0.7f));
-		kit::TextWrapped(dl, ctx.F(Weight::Regular, 26.f), theme.S(26.f), theme.P(kX0 + 28.f, 656.f), theme.S(kX1 - kX0 - 56.f), p.textSecondary, help);
+		if (!phonePad.Active())
+		{
+			if (!help)
+				help = "Saved when you leave the category.";
+			const Rect box = ctx.R(kX0, 642.f, kX1, 808.f);
+			kit::RoundedRect(dl, box, theme.S(18.f), Fade(p.panel, 0.7f));
+			kit::TextWrapped(dl, ctx.F(Weight::Regular, 26.f), theme.S(26.f), theme.P(kX0 + 28.f, 656.f), theme.S(kX1 - kX0 - 56.f), p.textSecondary, help);
+		}
 		if (helpRestart)
 		{
 			DrawIcon(dl, Icon::Refresh, theme.P(kX0 + 40.f, 784.f), theme.S(18.f), p.accentText, p.panel);

@@ -18,6 +18,12 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-27 — The phone's code in the place of Screenshot (PC-tested; not run on the console yet)
+
+- **In-Game Menu.** The Screenshot tile is gone: the console takes screenshots. Phone GamePad has its place: pressed, the tile opens with the QR code in it; pressed again it closes. The row in Settings
+  does the same, and the page of its own is gone. It is no longer
+  in More; a kept order of More goes on without it. A screenshots folder from before stays where it is and moves with the data folder.
+
 ## 2026-12-27 — A driver that stopped waiting for the GPU; a shake is a shake (PC-tested; not run on the console yet)
 
 - **The report.** A game whose geometry shatters and flickers in every frame, in the build of commit `f496cef1`.

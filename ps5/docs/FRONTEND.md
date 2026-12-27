@@ -771,8 +771,8 @@ of tiles that are always there; NOW, what the game runs with; and More. The game
 open, as in M7.
 
 - Tiles: **Resume**; **Screen** (the TV's or the GamePad's screen on the TV, as Cemu's toggle screen hotkey);
-  **Screenshot** (the menu closes and the game's next TV picture is saved under Cemu's name,
-  `screenshots/Screenshot_YYYY-MM-DD_HH-MM-SS[_GamePad].png` in the user data folder); **Community Patches**
+  **Phone GamePad** (the tile opens and shows the QR code a phone opens the GamePad's screen with; Cross again hides it, Square turns it
+  off; the console takes screenshots itself, so Cemu's have no entry); **Community Patches**
   (this game's packs, below); **Return to Library**.
 - NOW: the screen on the TV, the size the game renders at (and the game's own size when a pack changes it),
   the frame rate before the pause and the pacing, the graphic packs active, Cemu's CPU mode, the title ID.
@@ -899,15 +899,17 @@ shows the download when one is under way.
 
 ### Phone GamePad
 
-![Phone GamePad's page](frontend/phone-gamepad.png)
+![Phone GamePad's row, opened](frontend/phone-gamepad.png)
 
-Settings, Controls, **Phone GamePad** (and More › Phone GamePad in a game): the GamePad's screen on a phone, whose touch
-screen is then the GamePad's. Off by default. Turned on, the page shows a QR code; the phone's camera opens the link and
+![The In-Game Menu's tile, opened](frontend/ingame-menu-phone.png)
+
+Settings, Controls, **Phone GamePad** (and the In-Game Menu's Phone GamePad tile): the GamePad's screen on a phone, whose touch
+screen is then the GamePad's. Off by default. Pressed, the row opens, turns it on and shows a QR code; pressed again it closes and stays on, Square turns it off; the phone's camera opens the link and
 the picture fills the phone held sideways. The TV keeps showing the TV's screen, and the DualSense its buttons.
 
 - **The connection** is plain HTTP and a WebSocket on port 3312, in the local network only as the router keeps it
   (`src/platform/ps5/phone/PhoneServer.cpp`). The code carries a key after the `#`; without it nothing is shown and no touch
-  is taken. **Make a New Key** lets every phone with the old code go. One phone at a time: the last one that connects.
+  is taken. **Make a New Key** (Triangle) lets every phone with the old code go. One phone at a time: the last one that connects.
 - **The picture** is copied by the GPU to 854x480 (`vulkan/PadCapture.cpp`), read when the GPU is done, and compressed to
   a JPEG on a thread off the game's cores. Nothing waits: a phone that is slow gets fewer pictures, not later ones. Without a
   phone nothing is copied or compressed.
@@ -1027,6 +1029,6 @@ and its ticket are given to anyone. Games and DLC are bought, so they are not he
   screen toggle, and the software keyboard. Left for later: the other emulation settings, the game profile
   editor, Manage Updates, CJK text and profiling.
 - **M8:** done, built only: the GamePad's screen keeps its last picture, the In-Game Menu laid out as Crux2's
-  with More chosen and ordered, Game Settings, Overlay, Audio, Controls, Save Boot Log, Capture Frame, Restart Game and
-  Screenshot; Cemu's graphic packs, Community Patch Folders and the community download. The composite
+  with More chosen and ordered, Game Settings, Overlay, Audio, Controls, Save Boot Log, Capture Frame, Restart Game
+  and Phone GamePad; Cemu's graphic packs, Community Patch Folders and the community download. The composite
   layouts and the touch cursor came on 2026-12-22.

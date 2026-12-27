@@ -25,7 +25,7 @@ namespace ps5::ui
 	namespace
 	{
 		// The tiles, always there, in this order.
-		const char* const kTileIds[InGameMenu::kTiles] = {"resume", "screen", "screenshot", "packs", "quit"};
+		const char* const kTileIds[InGameMenu::kTiles] = {"resume", "screen", "phone", "packs", "quit"};
 
 		template <size_t N>
 		void Copy(char (&to)[N], const char* from)
@@ -267,12 +267,6 @@ namespace ps5::ui
 			Refresh();
 			return InGameChoice::ToggleScreen;
 		}
-		if (which == "screenshot")
-		{
-			v.open = false;
-			m_held = 0.f;
-			return InGameChoice::Screenshot;
-		}
 		if (which == "quit")
 			return InGameChoice::ReturnToLibrary;
 		if (which == "capture")
@@ -290,6 +284,12 @@ namespace ps5::ui
 		{
 			m_pageFrom = v.zone;
 			OpenPage(page, LabelOf(id));
+			// One press to the code: the tile opens with it and turns Phone GamePad on; Square turns it off
+			if (page == MenuPage::Phone && m_services && v.rows > 0 && v.row[0].kind == MenuRow::Kind::Toggle && !v.row[0].accent)
+			{
+				m_services->Change(page, 0, 0);
+				RefreshPage();
+			}
 		}
 		return InGameChoice::None;
 	}
@@ -297,6 +297,22 @@ namespace ps5::ui
 	InGameChoice InGameMenu::PageInput(const NavFrame& in)
 	{
 		View& v = m_view;
+		if (v.page == MenuPage::Phone) // no page: the opened tile (WiiUInGame.cpp). Cross or Circle hides the code
+		{
+			if (in.Pressed(kSquare) && m_services)
+				m_services->Change(v.page, 0, 0);
+			if (in.Pressed(kSquare) || in.Pressed(kCircle) || in.Pressed(kCross))
+			{
+				ClosePage();
+				return InGameChoice::None;
+			}
+			if (in.Pressed(kTriangle) && m_services && v.rows > 1)
+			{
+				ShowMessage(m_services->Change(v.page, 1, 0).c_str());
+				RefreshPage();
+			}
+			return InGameChoice::None;
+		}
 		if (in.Pressed(kCircle))
 		{
 			ClosePage();

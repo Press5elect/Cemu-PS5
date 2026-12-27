@@ -42,8 +42,6 @@ namespace ps5::preview
 			const std::string which = id;
 			if (which == "packs")
 				return "3 active";
-			if (which == "screenshot")
-				return "screenshots folder";
 			if (which == "overlay")
 				return kPositions[position];
 			if (which == "layout")
@@ -148,7 +146,7 @@ namespace ps5::preview
 			if (page == ps5::ui::MenuPage::Controls && row == 1)
 				return ps5::ui::held::Help(held[0]);
 			if (page == ps5::ui::MenuPage::Phone)
-				return !phone.on ? ps5::ui::kPhonePadHelp : row == 1 ? ps5::ui::kPhonePadNewKeyHelp : ps5::ui::kPhonePadScan;
+				return row == 0 && phone.Info().link.empty() ? ps5::ui::kPhonePadHelp : ps5::ui::kPhonePadScan;
 			if (page == ps5::ui::MenuPage::ScreenLayout)
 				return ps5::ui::Info(kScreenRows[row]).description;
 			if (page == ps5::ui::MenuPage::Overlay && row == 0)

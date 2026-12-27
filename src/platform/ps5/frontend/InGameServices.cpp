@@ -138,8 +138,6 @@ namespace ps5::frontend
 			const size_t active = GraphicPack2::GetActiveGraphicPacks().size();
 			return active == 0 ? "None active" : std::to_string(active) + " active";
 		}
-		if (which == "screenshot")
-			return "screenshots folder";
 		if (which == "overlay")
 			return kPositions[std::clamp(static_cast<int>(GetConfig().overlay.position), 0, 6)];
 		if (which == "layout")
@@ -301,9 +299,9 @@ namespace ps5::frontend
 		// Cemu's tooltips (GeneralSettings2.cpp at the pin), on one line
 		switch (key)
 		{
-		case kPhone: return PhonePadSetting().on ? ps5::ui::kPhonePadScan : ps5::ui::kPhonePadHelp;
+		case kPhone: return PhonePad().Info().link.empty() ? ps5::ui::kPhonePadHelp : ps5::ui::kPhonePadScan;
 		case kPhoneStatus: return ps5::ui::kPhonePadScan;
-		case kPhoneKey: return ps5::ui::kPhonePadNewKeyHelp;
+		case kPhoneKey: return {};
 		case kOverlayPosition: return "Controls the overlay which displays technical information while playing";
 		case kOverlayScale: return "Sets the scale of the overlay text";
 		case kOverlayFps: return "The number of frames per second. Average over last 5 seconds";

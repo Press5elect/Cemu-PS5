@@ -166,7 +166,9 @@ namespace ps5::ui
 		GraphicPacksUI packs;	   // a game's Graphic Packs (its options) and the community packs' download: the same
 		ModsUI mods;			   // a game's mods: the same
 		UpdateUI update;		   // a game's update: the same
-		PhonePadUI phonePad; // Phone GamePad: the same as the next
+		PhonePadUI phonePad; // Settings > Controls > Phone GamePad: the code, in its row while it is open
+		bool phoneFromHome = false; // opened with Home's Options: Home again when the code is hidden
+		void OpenPhonePad(); // from Home: Settings, Controls, its row open
 		ShaderCachesUI shaderCaches; // a game's Shader Caches: drawn over the launcher while open
 		HomeState home;
 		LibraryState library;

@@ -17,7 +17,6 @@ namespace ps5::ui
 		"Shows the GamePad's screen on a phone in the same network, and uses the phone's touch screen as the GamePad's. The TV keeps showing the TV's screen.";
 	const char* const kPhonePadScan = "Scan the code with your phone's camera and open the link. Hold the phone sideways.";
 	const char* const kPhonePadNewKey = "Make a New Key";
-	const char* const kPhonePadNewKeyHelp = "Changes the code, so that a phone which has the old one cannot connect any more.";
 	const char* const kPhonePadNewKeyMade = "The old code no longer works. Scan this one.";
 
 	QrCode QrCode::Of(const std::string& text)
@@ -69,8 +68,6 @@ namespace ps5::ui
 			m_codeOf = m_info.link;
 			m_code = QrCode::Of(m_codeOf);
 		}
-		if (!m_info.on)
-			m_focus = 0;
 	}
 
 	void PhonePadUI::Open()
@@ -78,8 +75,9 @@ namespace ps5::ui
 		if (!m_phone)
 			return;
 		m_open = true;
-		m_focus = 0;
 		m_newKey = false;
+		if (!m_phone->Info().on)
+			m_phone->SetOn(true); // one press to the code; Square turns it off
 		Look();
 	}
 
@@ -88,17 +86,14 @@ namespace ps5::ui
 		if (!m_open)
 			return;
 		m_looked += dt;
-		if (in.Pressed(kCircle))
+		if (in.Pressed(kCircle) || in.Pressed(kCross))
 			m_open = false;
-		else if ((in.Repeat(kUp) || in.Repeat(kDown)) && m_info.on)
-			m_focus ^= 1;
-		else if (m_focus == 0 && (in.Pressed(kCross) || in.Pressed(kLeft) || in.Pressed(kRight)))
+		else if (in.Pressed(kSquare))
 		{
-			m_phone->SetOn(!m_info.on);
-			m_newKey = false;
-			Look();
+			m_phone->SetOn(false);
+			m_open = false;
 		}
-		else if (m_focus == 1 && in.Pressed(kCross))
+		else if (in.Pressed(kTriangle))
 		{
 			m_phone->NewKey();
 			m_newKey = true;
@@ -108,44 +103,24 @@ namespace ps5::ui
 			Look(); // a phone came or went
 	}
 
-	void PhonePadUI::Draw(Ctx& ctx, Theme& theme)
+	void PhonePadUI::Draw(Ctx& ctx, Theme& theme, float x0, float y0, float x1, float y1)
 	{
 		if (!m_open)
 			return;
 		const Palette& p = theme.colours;
 		ImDrawList* dl = ctx.dl;
-		ImFont* regular = ctx.F(Weight::Regular, theme.m.fontBody);
-		ImFont* small = ctx.F(Weight::Regular, theme.m.fontSmall);
-		const float size = theme.S(theme.m.fontBody), smallSize = theme.S(theme.m.fontSmall);
-		dl->AddRectFilled(ImVec2(0, 0), ImVec2(theme.OutputW(), theme.OutputH()), p.dim);
-		constexpr float x0 = 330.f, y0 = 190.f, x1 = 1590.f, y1 = 850.f, left = x0 + 50.f, leftW = 620.f, codeSize = 440.f;
-		const float codeX = x1 - 50.f - codeSize, codeY = y0 + 126.f;
-		widget::Dialog(ctx, x0, y0, x1, y1, kPhonePadLabel);
-
-		const float rows = codeY;
-		const Rect toggle = ctx.R(left, rows, left + leftW, rows + 70.f);
-		widget::ActionRow(ctx, toggle, Icon::Gamepad, kPhonePadLabel, true, m_focus == 0 ? 1.f : 0.f);
-		const char* value = m_info.on ? "Enabled" : "Disabled";
-		const ImVec2 vs = kit::TextSize(regular, size, value);
-		kit::Text(dl, regular, size, ImVec2(toggle.x1 - theme.S(30.f) - vs.x, toggle.Centre().y - vs.y * 0.5f), m_info.on ? p.accentText : p.textSecondary, value);
-		widget::ActionRow(ctx, ctx.R(left, rows + 84.f, left + leftW, rows + 154.f), Icon::Refresh, kPhonePadNewKey, m_info.on, m_focus == 1 ? 1.f : 0.f);
-		kit::TextWrapped(dl, regular, size, theme.P(left, rows + 186.f), theme.S(leftW), p.text, !m_code.size ? kPhonePadHelp : m_newKey ? kPhonePadNewKeyMade : kPhonePadScan);
-		if (m_info.on)
+		constexpr float kText = 26.f, kLink = 20.f, kWords = 110.f; // under the code: the link, then two lines
+		const float x = x0 + 28.f, w = x1 - x0 - 56.f, side = y1 - y0 - kWords - 30.f, mid = (x0 + x1) * 0.5f;
+		ImFont* bold = ctx.F(Weight::SemiBold, kText);
+		if (!m_code.size) // no phone could open it: why
 		{
-			kit::TextWrapped(dl, ctx.F(Weight::SemiBold, theme.m.fontBody), size, theme.P(left, rows + 290.f), theme.S(leftW), p.accentText, m_info.status.c_str());
-			kit::TextWrapped(dl, small, smallSize, theme.P(left, rows + 350.f), theme.S(leftW), p.textSecondary, m_focus == 1 ? kPhonePadNewKeyHelp : m_code.size ? kPhonePadHelp : "");
+			kit::TextWrapped(dl, bold, theme.S(kText), theme.P(x, y0 + 10.f), theme.S(w), p.accentText, m_info.status.c_str());
+			return;
 		}
-		const Rect code = ctx.R(codeX, codeY, codeX + codeSize, codeY + codeSize);
-		if (m_code.size)
-		{
-			DrawQrCode(dl, code, m_code);
-			const ImVec2 ls = kit::TextSize(small, smallSize * 0.82f, m_info.link.c_str());
-			kit::TextEllipsis(dl, small, smallSize * 0.82f, ImVec2(std::max(code.x0, code.Centre().x - ls.x * 0.5f), code.y1 + theme.S(10.f)), code.W(), p.textSecondary, m_info.link.c_str());
-		}
-		else
-			kit::RoundedRectOutline(dl, code, theme.S(18.f), p.hairline, theme.S(3.f));
-		if (!m_code.size)
-			DrawIcon(dl, Icon::Gamepad, code.Centre(), theme.S(150.f), p.disabled, p.panel);
-		widget::CloseBar(ctx, 960.f, y1, Glyph::Circle, "Back");
+		DrawQrCode(dl, ctx.R(mid - side * 0.5f, y0, mid + side * 0.5f, y0 + side), m_code);
+		ImFont* small = ctx.F(Weight::Regular, kLink);
+		const float lw = kit::TextSize(small, theme.S(kLink), m_info.link.c_str()).x;
+		kit::Text(dl, small, theme.S(kLink), ImVec2(theme.P(mid, 0).x - lw * 0.5f, theme.P(0, y0 + side + 8.f).y), p.textSecondary, m_info.link.c_str());
+		kit::TextWrapped(dl, ctx.F(Weight::Regular, kText), theme.S(kText), theme.P(x, y0 + side + 48.f), theme.S(w), p.text, m_newKey ? kPhonePadNewKeyMade : kPhonePadScan);
 	}
 }

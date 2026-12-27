@@ -875,12 +875,39 @@ static bool PlayShots(const Harness& base)
 		settle();
 		step(0, "ingame-menu.png"); // the header, the five tiles, NOW and More
 		check(menu.Open() && menu.Snapshot().zone == 0 && menu.Snapshot().tile == 0, "Options opens the menu on Resume");
-		check(menu.Snapshot().more == 9, "More shows its nine entries as it comes");
+		check(menu.Snapshot().more == 8, "More shows its eight entries as it comes");
 		step(kRight);
 		check(step(kCross) == InGameChoice::ToggleScreen && menu.Open() && menu.Snapshot().gamepadScreen,
 			  "the screen tile shows the GamePad's screen and the menu stays open");
 		step(0, "ingame-menu-screen.png");
-		step(kRight);
+		step(kRight); // Phone GamePad
+		check(!services.phone.on, "Phone GamePad is off until it is asked for");
+		step(kCross);
+		check(menu.Snapshot().page == MenuPage::Phone && services.phone.on && menu.Snapshot().code.size > 0, "one press on the Phone GamePad tile turns it on and shows the code");
+		step(0, "ingame-menu-phone.png");
+		services.phone.phone = true;
+		for (int i = 0; i < 40; ++i)
+			step(0);
+		check(std::string(menu.Snapshot().row[2].value) == "A phone is connected.", "a phone that connects is told without a button");
+		step(kTriangle);
+		check(services.phone.keys == 1 && std::string(menu.Snapshot().codeText) == services.phone.Info().link, "Triangle makes a new code");
+		step(0, "ingame-menu-phone-key.png");
+		step(kCross);
+		check(menu.Snapshot().zone == 0 && menu.Snapshot().tile == 2 && services.phone.on, "Cross hides the code, and it stays on");
+		step(kCross);
+		check(menu.Snapshot().page == MenuPage::Phone && services.phone.on && menu.Snapshot().code.size > 0, "Cross again shows it");
+		services.phone.network = false;
+		for (int i = 0; i < 40; ++i)
+			step(0);
+		step(0, "ingame-menu-phone-no-network.png");
+		services.phone.network = true;
+		step(kSquare);
+		check(!services.phone.on && menu.Snapshot().zone == 0, "Square turns it off and closes the tile");
+		step(kCross);
+		step(kCircle);
+		check(services.phone.on && menu.Snapshot().zone == 0 && menu.Open(), "Circle hides the code and the menu stays open");
+		for (int i = 0; i < 300; ++i)
+			step(0); // the message goes
 		step(kRight);
 		step(kCross); // Graphic packs: the page
 		check(menu.Snapshot().zone == 2 && menu.Snapshot().page == MenuPage::GraphicPacks, "the Community patches tile opens the game's packs");
@@ -890,7 +917,7 @@ static bool PlayShots(const Harness& base)
 		check(std::string(menu.Snapshot().message) == kPackRestartRequired, "a preset that needs a restart says so");
 		step(0, "ingame-menu-packs-restart.png");
 		step(kCircle);
-		check(menu.Snapshot().zone == 0 && services.leaves == 1, "Circle closes the page (its changes saved once)");
+		check(menu.Snapshot().zone == 0 && services.leaves == 4, "Circle closes the page (its changes saved once)");
 		step(kRight);
 		step(0, "ingame-menu-return.png");
 		step(kDown); // More: Controls
@@ -941,26 +968,6 @@ static bool PlayShots(const Harness& base)
 		step(kRight);
 		check(services.screen.secondScreenSize == 3, "and the second screen's size with it (40%)");
 		step(kCircle);
-		step(kDown); // Phone GamePad
-		step(kCross);
-		check(menu.Snapshot().page == MenuPage::Phone && menu.Snapshot().rows == 1 && !menu.Snapshot().code.size, "Phone GamePad is off, without a code");
-		step(0, "ingame-menu-phone-off.png");
-		step(kCross);
-		check(services.phone.on && menu.Snapshot().code.size > 0, "Cross turns it on and shows the code");
-		step(0, "ingame-menu-phone.png");
-		services.phone.phone = true;
-		for (int i = 0; i < 40; ++i)
-			step(0);
-		check(std::string(menu.Snapshot().row[2].value) == "A phone is connected.", "a phone that connects is told without a button");
-		step(kDown);
-		step(kRight);
-		check(services.phone.keys == 0, "Make a New Key is Cross's alone");
-		step(kCross);
-		check(services.phone.keys == 1 && std::string(menu.Snapshot().codeText) == services.phone.Info().link, "and makes a new code");
-		step(0, "ingame-menu-phone-key.png");
-		step(kCircle);
-		for (int i = 0; i < 300; ++i)
-			step(0); // the message goes
 		step(kDown); // Overlay
 		step(kCross);
 		step(kRight);
@@ -980,7 +987,7 @@ static bool PlayShots(const Harness& base)
 		check(std::string(menu.Snapshot().entry[menu.Snapshot().moreFocus].id) == "capture", "Capture Frame is under Save Boot Log");
 		step(kDown); // Restart Game: a change waits for it
 		step(0, "ingame-menu-more.png");
-		check(menu.Snapshot().entry[8].accent, "Restart Game is marked while a change waits for a restart");
+		check(menu.Snapshot().entry[7].accent, "Restart Game is marked while a change waits for a restart");
 		check(step(kCross) == InGameChoice::RestartGame, "Restart Game is chosen with Cross");
 		step(kTriangle); // choosing what More shows
 		step(0, "ingame-menu-edit.png");
@@ -990,8 +997,8 @@ static bool PlayShots(const Harness& base)
 		step(kDown);
 		step(kRight); // Screen Layout one place down
 		step(kTriangle);
-		check(services.layout == "controls,phone,layout,overlay,audio,savelog,capture,restart", "the layout is kept: profile hidden, Screen Layout moved down");
-		check(menu.Snapshot().more == 8, "More shows the eight entries chosen");
+		check(services.layout == "controls,overlay,layout,audio,savelog,capture,restart", "the layout is kept: profile hidden, Screen Layout moved down");
+		check(menu.Snapshot().more == 7, "More shows the seven entries chosen");
 		step(0, "ingame-menu-more-chosen.png");
 		while (menu.Snapshot().zone != 0)
 			step(kUp);
@@ -1000,18 +1007,6 @@ static bool PlayShots(const Harness& base)
 		in = NavFrame{};
 		in.pressed = kCross;
 		check(menu.Update(in, 1.f / 60.f) == InGameChoice::ReturnToLibrary, "Return to Library is chosen with Cross");
-		{
-			InGameMenu shot;
-			shot.SetServices(&services);
-			shot.OpenNow();
-			NavFrame r;
-			r.pressed = r.repeated = kRight;
-			shot.Update(r, 1.f / 60.f);
-			shot.Update(r, 1.f / 60.f);
-			NavFrame c;
-			c.pressed = kCross;
-			check(shot.Update(c, 1.f / 60.f) == InGameChoice::Screenshot && !shot.Open(), "Screenshot closes the menu (the game's next picture is saved)");
-		}
 		{
 			InGameMenu capture;
 			capture.SetServices(&services);
@@ -1643,23 +1638,25 @@ static int Shots(Harness& h)
 	h.Shot("settings-controls.png"); // Controls: Input settings, Phone GamePad and In-Game Menu Button
 	h.Press(kDown);
 	h.Press(kCross);
-	h.Shot("phone-gamepad-off.png"); // Phone GamePad: what it is, off
-	h.Press(kCross);
 	h.Shot("phone-gamepad.png"); // on: the code
-	std::printf("phone gamepad: Cross turns it on: %s\n", h.phonePad.on ? "ok" : "FAILED");
+	std::printf("phone gamepad: the row turns it on and shows the code: %s\n", h.phonePad.on ? "ok" : "FAILED");
 	h.phonePad.phone = true;
 	for (int i = 0; i < 40; ++i)
 		h.Step(0);
-	h.Press(kDown);
-	h.Press(kCross);
+	h.Press(kTriangle);
 	h.Shot("phone-gamepad-new-key.png"); // a phone connected, a new key made
-	std::printf("phone gamepad: Make a New Key makes one: %s\n", h.phonePad.keys == 1 ? "ok" : "FAILED");
+	std::printf("phone gamepad: Triangle makes a new key: %s\n", h.phonePad.keys == 1 ? "ok" : "FAILED");
 	h.phonePad.network = false;
 	for (int i = 0; i < 40; ++i)
 		h.Step(0);
 	h.Shot("phone-gamepad-no-network.png");
 	h.phonePad.network = true;
-	h.Press(kCircle);
+	h.Press(kCross);
+	h.Shot("phone-gamepad-hidden.png"); // the row as it was, Enabled
+	std::printf("phone gamepad: Cross hides the code, and it stays on: %s\n", h.phonePad.on ? "ok" : "FAILED");
+	h.Press(kCross);
+	h.Press(kSquare);
+	std::printf("phone gamepad: Square turns it off: %s\n", !h.phonePad.on ? "ok" : "FAILED");
 	h.Press(kUp);
 	// Settings > Controls > Input settings (Cemu's input settings window), with made-up players
 	int controllerFailures = 0;
@@ -2153,6 +2150,13 @@ static int Shots(Harness& h)
 	h.Press(kCross);
 	controllerCheck(h.launcher.ControllersOpen(), "Options, then Cross: the controllers");
 	h.Press(kCircle);
+	h.Press(kOptions);
+	h.Press(kRight);
+	h.Press(kCross);
+	h.Shot("phone-gamepad-from-home.png");
+	controllerCheck(h.phonePad.on && h.launcher.CurrentTab() == Tab::Settings, "Options, Phone GamePad: its row in Settings, opened");
+	h.Press(kCross);
+	controllerCheck(h.launcher.CurrentTab() == Tab::Home, "hiding the code goes back to Home");
 	h.pad.connected = 0;
 	h.Shot("no-controller.png");
 	h.pad.connected = 1;

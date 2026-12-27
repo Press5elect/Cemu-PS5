@@ -367,7 +367,7 @@ ps5/tools/deploy.sh && ps5/tools/run.sh --until 'boot: exit' --fetch cemu-boot.l
 Built (PC-tested; see HISTORY and FRONTEND): the GamePad's screen on the TV keeps its last picture (the
 black screen a console run showed), with `screen:` boot-log lines; the In-Game Menu laid out as Crux2's
 quick menu with More chosen and ordered (Edit game profile, Overlay, Audio, Controls, Save Boot Log,
-Capture Frame, Restart Game; Screenshot and Graphic packs as tiles); Cemu's graphic packs from the data folder and Graphic
+Capture Frame, Restart Game; Phone GamePad and Community Patches as tiles); Cemu's graphic packs from the data folder and Graphic
 Pack Folders, a game's Graphic Packs page, the community download, 120 Hz pacing for 60 FPS packs and the
 render size in the boot log. The console steps are TESTING §5.16. On 2026-12-22 the composite layouts and the
 touch cursor followed (Settings › Graphics › Screen Layout, console steps §5.28), so every deliverable is built.

@@ -10,7 +10,7 @@
 // More's entries have names ("profile", "overlay", "restart"). Triangle in the menu chooses which are
 // shown and moves them; what was chosen is kept as one line in the launcher's config
 // (<Launcher><QuickMenu>), the names shown in their order, empty for the menu as it comes. The tiles
-// (Resume, the screen, Screenshot, Graphic Packs, Return to Library) are always there and are not in
+// (Resume, the screen, Phone GamePad, Community Patches, Return to Library) are always there and are not in
 // the line. Header-only and without drawing, so that the PC preview checks it.
 #pragma once
 
@@ -23,7 +23,7 @@ namespace ps5::ui::quicklayout
 	// More as it comes, in its order.
 	inline const std::vector<std::string>& Defaults()
 	{
-		static const std::vector<std::string> ids = {"controls", "profile", "layout", "phone", "overlay", "audio", "savelog", "capture", "restart"};
+		static const std::vector<std::string> ids = {"controls", "profile", "layout", "overlay", "audio", "savelog", "capture", "restart"};
 		return ids;
 	}
 

@@ -9,7 +9,7 @@
 // Cemu-PS5 - the In-Game Menu: what Interface > In-Game Menu Button opens while a game runs.
 //
 // At the foot of the paused game's picture: the game's name and how long it was played this time; a
-// row of tiles, always there (Resume, the screen on the TV, Screenshot, Graphic packs, Return to
+// row of tiles, always there (Resume, the screen on the TV, Phone GamePad, Community Patches, Return to
 // Library); the NOW panel (what the game runs with: the screen shown, the size it is rendered at, its
 // frame rate, its graphic packs, Cemu's CPU mode); and More, the menu's other entries (Game
 // Settings, Overlay, Audio, Controls, Save Boot Log, Capture Frame, Restart Game), which Triangle chooses and orders
@@ -49,7 +49,6 @@ namespace ps5::ui
 		ReturnToLibrary,
 		ToggleScreen, // the GamePad's screen on the TV, or the TV's again (the menu stays open)
 		ShortOptions, // Hold Options: Options pressed and let go before the menu opened (the game's +)
-		Screenshot,	  // the menu closes, and the game's next picture is saved
 		CaptureFrame, // the menu closes, and the game's next whole frame is recorded (vulkan/DrawCapture.h)
 		SaveBootLog,  // the boot log written out (the menu stays open)
 		RestartGame,  // the game ended and started again
@@ -168,7 +167,7 @@ namespace ps5::ui
 			bool anyOwn = false;	// Game Settings: the game has values of its own (Square)
 			char putBack[32] = ""; // and what Triangle does on the focused row; "" for nothing
 			MenuRow row[kRowsMax];
-			QrCode code;				 // Phone GamePad's, below its rows
+			QrCode code;				 // Phone GamePad's, in its tile while that is open
 			char codeText[64] = ""; // and the link it holds
 			// a sentence shown for a few seconds at the foot ("Screenshot saved", a restart needed)
 			char message[200] = "";

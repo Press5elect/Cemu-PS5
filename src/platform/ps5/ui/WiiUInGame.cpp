@@ -89,8 +89,10 @@ namespace ps5::ui
 			Label(c, x, y, 26.f, 1400.f, Fade(c.C().text, alpha), text);
 		}
 
-		constexpr Icon kTileIcons[InGameMenu::kTiles] = {Icon::Play, Icon::Display, Icon::Camera, Icon::Download, Icon::Home};
+		constexpr Icon kTileIcons[InGameMenu::kTiles] = {Icon::Play, Icon::Display, Icon::Gamepad, Icon::Download, Icon::Home};
 		constexpr float kX0 = 84.f, kX1 = 1836.f;
+
+		bool PhoneOpen(const InGameMenu::View& view) { return view.zone == 2 && view.page == MenuPage::Phone; }
 
 		void DrawTiles(const Ctx& c, const InGameMenu::View& view)
 		{
@@ -99,6 +101,8 @@ namespace ps5::ui
 			for (int i = 0; i < InGameMenu::kTiles; ++i)
 			{
 				const float x = kX0 + static_cast<float>(i) * (w + gap), mid = x + w * 0.5f;
+				if (PhoneOpen(view) && std::abs(view.tile - i) <= 1)
+					continue; // it is opened over these (DrawPhoneTile)
 				const bool on = view.zone == 0 && view.tile == i;
 				const Rect r = c.R(x, y0, x + w, y1);
 				if (on)
@@ -118,6 +122,31 @@ namespace ps5::ui
 			}
 		}
 
+		// The Phone GamePad tile, opened over the tiles beside it: the code a phone scans, inside it.
+		void DrawPhoneTile(const Ctx& c, const InGameMenu::View& view)
+		{
+			constexpr float half = (kX1 - kX0 - 24.f * (InGameMenu::kTiles - 1)) / InGameMenu::kTiles * 1.5f + 24.f, y0 = 150.f, side = 420.f;
+			const float y1 = view.code.size ? 870.f : 440.f;
+			const Palette& p = c.C();
+			const float mid = kX0 + (kX1 - kX0 + 24.f) / InGameMenu::kTiles * (static_cast<float>(view.tile) + 0.5f) - 12.f;
+			const Rect r = c.R(mid - half, y0, mid + half, y1).Expand(c.S(4.f));
+			kit::Glow(c.dl, r, c.S(30.f), c.S(18.f), Fade(p.selection, 0.6f));
+			look::Filled(c.dl, p, r, c.S(30.f), c.theme->Scale());
+			kit::RoundedRect(c.dl, c.R(mid - 66.f, y0 + 12.f, mid + 66.f, y0 + 118.f), c.S(20.f), p.tileBottom);
+			widget::ColourButton(c, c.R(mid - 42.f, y0 + 22.f, mid + 42.f, y0 + 106.f), Icon::Gamepad, 0.f);
+			Centred(c, mid, y0 + 143.f, 28.f, half * 2.f - 36.f, p.textOnAccent, view.tiles[view.tile].label);
+			const char* status = view.rows > 2 ? view.row[2].value : "";
+			if (!view.code.size) // no phone could open it: why
+			{
+				Centred(c, mid, y0 + 215.f, 28.f, half * 2.f - 60.f, p.textOnAccent, status);
+				return;
+			}
+			Centred(c, mid, y0 + 178.f, 21.f, half * 2.f - 36.f, p.textOnAccent, status);
+			DrawQrCode(c.dl, c.R(mid - side * 0.5f, y0 + 208.f, mid + side * 0.5f, y0 + 208.f + side), view.code);
+			Centred(c, mid, y0 + 648.f, 20.f, half * 2.f - 36.f, p.textOnAccent, view.codeText);
+			Centred(c, mid, y0 + 686.f, 26.f, half * 2.f - 60.f, p.textOnAccent, view.help);
+		}
+
 		void DrawPanels(const Ctx& c, const InGameMenu::View& view)
 		{
 			constexpr float mid = 960.f, y0 = 384.f, y1 = 836.f, top = y0 + 62.f, pitch = 63.f;
@@ -132,7 +161,7 @@ namespace ps5::ui
 			if (edit)
 				kit::TextWrapped(c.dl, c.F(Weight::Regular, 26.f), c.S(26.f), c.P(lx0, top + 8.f), c.S(lx1 - lx0), p.text,
 								 "Cross shows an entry in More or takes it out; left and right move it up and down; Square brings back More as it comes. "
-								 "Resume, the screen, Screenshot, Community Patches and Return to Library are always there, as tiles.");
+								 "Resume, the screen, Phone GamePad, Community Patches and Return to Library are always there, as tiles.");
 			else
 				for (int i = 0; i < std::min(view.facts, shown); ++i)
 				{
@@ -183,8 +212,7 @@ namespace ps5::ui
 			switch (page)
 			{
 			case MenuPage::GraphicPacks: return Icon::Download;
-			case MenuPage::Controls:
-			case MenuPage::Phone: return Icon::Gamepad;
+			case MenuPage::Controls: return Icon::Gamepad;
 			default: return Icon::Gear;
 			}
 		}
@@ -234,12 +262,6 @@ namespace ps5::ui
 				}
 				Label(c, left, middle, 30.f, right - left - 20.f, r.enabled ? p.text : p.disabled, r.label);
 			}
-			if (view.code.size)
-			{
-				const float y = top + pitch * static_cast<float>(view.rows) + 14.f;
-				DrawQrCode(c.dl, c.R(960.f - 210.f, y, 960.f + 210.f, y + 420.f), view.code);
-				Centred(c, 960.f, y + 440.f, 20.f, 1200.f, p.textSecondary, view.codeText);
-			}
 			if (view.rows == 0)
 				Label(c, x0 + 28.f, top + 30.f, 28.f, 1200.f, p.textSecondary, "Nothing to show.");
 			if (view.rows > shown)
@@ -273,26 +295,31 @@ namespace ps5::ui
 		const Ctx& c = game.ctx;
 		const Palette& p = c.C();
 		const float t = std::clamp(view.opened, 0.f, 1.f);
-		Veil(c, (view.zone == 2 ? 0.96f : 0.92f) * t);
+		const bool phone = PhoneOpen(view), page = view.zone == 2 && !phone;
+		Veil(c, (page ? 0.96f : 0.92f) * t);
 		if (t < 0.5f)
 			return; // the light first (0.15 s in all), then what stands on it
-		if (view.zone == 2)
+		if (page)
 			DrawMenuPage(c, view);
 		else
 		{
 			Label(c, kX0 + 4.f, 44.f, 22.f, 1200.f, view.zone == 3 ? p.accentText : p.good, view.paused);
 			Label(c, kX0 + 2.f, 96.f, 54.f, 1700.f, p.text, view.title[0] ? view.title : "Game");
 			DrawTiles(c, view);
-			DrawPanels(c, view);
-			if (view.help[0])
+			if (phone)
+				DrawPhoneTile(c, view);
+			else
+				DrawPanels(c, view);
+			if (view.help[0] && !phone)
 				kit::TextWrapped(dl, c.F(Weight::Regular, 26.f), c.S(26.f), c.P(372.f, 872.f), c.S(1450.f), p.textSecondary, view.help);
 			constexpr GameHint edit[] = {{Glyph::Cross, "Show"}, {Glyph::DPad, "Move"}, {Glyph::Square, "As It Comes"}};
 			constexpr GameHint menu[] = {{Glyph::DPad, "Navigate"}, {Glyph::Cross, "Select"}, {Glyph::Triangle, "Edit This Menu"}};
-			Hints(c, view.zone == 3 ? edit : menu, 3);
-			widget::BackCorner(c, view.zone == 3 ? "Done" : "Resume");
+			const GameHint code[] = {{Glyph::Cross, "Hide Code"}, {Glyph::Square, "Turn Off"}, {Glyph::Triangle, kPhonePadNewKey}};
+			Hints(c, phone ? code : view.zone == 3 ? edit : menu, 3);
+			widget::BackCorner(c, phone ? "Back" : view.zone == 3 ? "Done" : "Resume");
 		}
 		if (view.message[0] && view.messageTime > 0.f)
-			Pill(c, view.zone == 2 ? 1034.f : 44.f, view.message, std::min(1.f, view.messageTime / 0.3f), view.zone == 2); // a page's: beside its hints
+			Pill(c, page ? 1034.f : 44.f, view.message, std::min(1.f, view.messageTime / 0.3f), page); // a page's: beside its hints
 	}
 
 	// Under the picture: the name, what is being done and how far it is

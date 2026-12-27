@@ -2,10 +2,10 @@
 // Copyright (C) 2026 Press5elect
 // Additional term (GPL-3.0 section 7(b)): keep the attribution "Cemu-PS5 by Press5elect"; see ps5/notices/NOTICE.
 //
-// Cemu-PS5 - Phone GamePad's page (Settings > Controls, and the In-Game Menu's): on or off, the QR code a phone's
-// camera opens the GamePad's screen with, whether a phone is there, and a new key. In Settings it is drawn over the
-// launcher; the In-Game Menu shows the same as a page of its own. IPhonePad does the work (frontend/PhoneServices,
-// a made-up one in the PC preview).
+// Cemu-PS5 - Phone GamePad: the QR code a phone's camera opens the GamePad's screen with, whether a phone is there, and
+// a new key. The code is shown inside what opens it, only while that is open: its row in Settings > Controls, or its
+// tile in the In-Game Menu (ui/WiiUInGame.cpp). Opening it turns Phone GamePad on. IPhonePad does the work
+// (frontend/PhoneServices, a made-up one in the PC preview).
 #pragma once
 
 #include "ui/Input.h"
@@ -49,7 +49,6 @@ namespace ps5::ui
 	extern const char* const kPhonePadHelp;
 	extern const char* const kPhonePadScan;
 	extern const char* const kPhonePadNewKey;
-	extern const char* const kPhonePadNewKeyHelp;
 	extern const char* const kPhonePadNewKeyMade;
 
 	class PhonePadUI
@@ -58,14 +57,17 @@ namespace ps5::ui
 		void Bind(IPhonePad* phone) { m_phone = phone; }
 		void Open();
 		bool Active() const { return m_open; }
+		const char* State() const { return m_info.link.empty() ? "" : m_info.status.c_str(); } // a phone is there, or not yet
+		void Close() { m_open = false; }
+		// Cross or Circle hides the code, Square turns Phone GamePad off as well, Triangle makes a new key.
 		void Input(const NavFrame& in, float dt);
-		void Draw(Ctx& ctx, Theme& theme);
+		// Inside the opened row: from `y0` to `y1` between `x0` and `x1` of the 1080p layout.
+		void Draw(Ctx& ctx, Theme& theme, float x0, float y0, float x1, float y1);
 
 	private:
 		void Look();
 		IPhonePad* m_phone = nullptr;
 		bool m_open = false;
-		int m_focus = 0; // 0 the switch, 1 a new key
 		float m_looked = 0.f;
 		bool m_newKey = false; // made since the page was opened
 		PhonePadInfo m_info;
