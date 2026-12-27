@@ -6,9 +6,10 @@ Updates > What's New reads it: keep the `## vX.Y.Z (date)` headings and the `- A
 
 ## v0.0.1 (2026-12-27)
 
-- Added: the first version of Cemu for the PlayStation 5.
-- Added: System Updates, which downloads new versions of Cemu PS5 and of the community patches and shows
-  what each version changed.
-- Added: saves can be copied to another account, exported, imported and deleted.
-- Added: a game is not paused or closed while it saves.
-- Changed: the games' covers are kept in a folder, so they show sooner.
+- Added: Wii U games on the PlayStation 5, up to 4K, from the console, a USB drive or a network share.
+- Added: the DualSense as the Wii U GamePad with touch, motion and microphone, and a phone as its screen.
+- Added: Community Patches, shader caches and game updates, downloaded from the menus.
+- Added: saves that can be copied to another account, exported, imported and deleted. A game is not paused or
+  closed while it saves.
+- Added: settings for each game, controller profiles, mods, and an account with a name and a Mii.
+- Added: System Updates, for new versions of Cemu PS5 and what each one changed.
