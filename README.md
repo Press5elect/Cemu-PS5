@@ -4,7 +4,8 @@
 
 Cemu PS5 is an unofficial port of [Cemu](https://github.com/cemu-project/Cemu), the Wii U emulator, packaged as a native homebrew title (`PPSA99250`) for jailbroken PlayStation 5 consoles. The port is developed by **Press5elect**.
 
-![Cemu PS5 library interface](ps5/docs/frontend/wiiu-home.png)
+<img width="3840" height="2160" alt="Cemu PS5_20261226050453" src="https://github.com/user-attachments/assets/8c4a07d8-5d28-4bee-ac5f-884bbb61aedb" />
+
 
 ## Download
 
@@ -99,7 +100,10 @@ Most games do not need these system files. Cemu PS5 includes font replacements, 
 
 Press **OPTIONS** during gameplay to pause the game and open the **In-Game Menu**.
 
-![Cemu PS5 In-Game Menu](ps5/docs/frontend/ingame-menu.png)
+<img width="3840" height="2160" alt="Cemu PS5_20261226050505" src="https://github.com/user-attachments/assets/0b351587-0d15-4152-a382-11eccf471617" />
+
+
+
 
 The menu lets you switch the TV output between the TV and GamePad screens, display the connection code for Phone GamePad, manage Community Patches and return to the library.
 
