@@ -548,15 +548,15 @@ namespace ps5::ui
 						 "Wii's bar has to be plugged into a Wii or Wii U that is on. Nunchuck, Classic Controller and Wii MotionPlus are used as they are plugged in.");
 		if (!m_askRadio)
 			return;
-		dl->AddRectFilled(theme.P(-400.f, -400.f), theme.P(2320.f, 1480.f), Rgb(0x000000, 150));
-		const Rect box = ctx.R(430.f, 270.f, 1490.f, 790.f);
-		look::Raised(dl, p, box, theme.S(24.f), theme.Scale());
-		kit::TextCentred(dl, body, size * 1.15f, ImVec2(box.Centre().x, box.y0 + theme.S(60.f)), p.text, "Use the PS5's own Bluetooth?");
-		kit::TextWrapped(dl, regular, size, ImVec2(box.x0 + theme.S(60.f), box.y0 + theme.S(120.f)), box.W() - theme.S(120.f), p.text,
+		constexpr float x0 = 430.f, x1 = 1490.f, y0 = 270.f, y1 = 770.f;
+		dl->AddRectFilled(ImVec2(0, 0), ImVec2(theme.OutputW(), theme.OutputH()), p.dim);
+		widget::Dialog(ctx, x0, y0, x1, y1, "Use the PS5's own Bluetooth?");
+		kit::TextWrapped(dl, regular, size, theme.P(x0 + 60.f, y0 + 116.f), theme.S(x1 - x0 - 120.f), p.text,
 						 "This is experimental. Cemu then shares the console's Bluetooth with your DualSense.\n\n"
 						 "Keep the DualSense turned on. If it turns off while this is in use, it may not connect again until the console is restarted.\n\n"
 						 "A USB Bluetooth adapter does not have this problem.");
-		kit::TextCentred(dl, body, size, ImVec2(box.Centre().x, box.y1 - theme.S(52.f)), p.accentText, "Cross: Turn On        Circle: Cancel");
+		widget::CloseBar(ctx, 750.f, y1, Glyph::Cross, "Turn On");
+		widget::CloseBar(ctx, 1170.f, y1, Glyph::Circle, "Cancel");
 	}
 
 	void ControllersUI::DrawPlayers(Ctx& ctx, Theme& theme)
@@ -932,11 +932,7 @@ namespace ps5::ui
 			return;
 		}
 		if (m_askRadio)
-		{
-			hint(Glyph::Cross, "Turn On");
-			hint(Glyph::Circle, "Cancel");
-			return;
-		}
+			return; // the question has its own buttons
 		hint(Glyph::DPad, "Navigate");
 		if (m_remotesOpen)
 		{
