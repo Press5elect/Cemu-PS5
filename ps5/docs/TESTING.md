@@ -1,6 +1,6 @@
 # Cemu-PS5: testing strategy
 
-Date: 2026-12-21. Nothing has been run on a console. §9 gives each capability's status; none is Runtime or
+Date: 2026-12-21. The console runs since then are in `HISTORY.md`. §9 gives each capability's status; none is Runtime or
 Hardware verified.
 
 ## 1. Classification scheme

@@ -519,7 +519,7 @@ Game Paths. It is turned off if a USB drive makes Cemu or the console unstable.
 ## Known limits
 
 - Runtime verified only on PC, in the software-rasterised preview. On the PS5 it is build verified (it
-  compiles and links, on Cemu's VulkanRenderer from M3). No frame has been shown on the console yet.
+  compiles and links, on Cemu's VulkanRenderer from M3). It has run on the console since (`HISTORY.md`).
 - The preview's rasteriser is not a GPU: colours and edges are close to, not identical with, what Vulkan
   will draw.
 - The fonts are baked at the output scale once. Changing resolution needs a new atlas, so Display
@@ -763,7 +763,7 @@ only what is set for it, as OGBox and Crux2 do it; every other row follows Setti
 
 ## The In-Game Menu, graphic packs and the GamePad's screen (M8, built only)
 
-None of this has run on a console yet; the pictures are the PC preview's, with made-up games and packs.
+What has run on a console is in `HISTORY.md`; the pictures are the PC preview's, with made-up games and packs.
 
 **The GamePad's screen on the TV.** In a console run, the In-Game Menu's GamePad screen showed black in
 game. I found the cause on the PC with the graphics test program (a GamePad scene, `drc=1` and `drc=2`):
@@ -939,8 +939,8 @@ the picture fills the phone held sideways. The TV keeps showing the TV's screen,
 Square on a game, **Shader Caches**: how many shaders and pipelines Cemu has cached for the game, and two actions.
 
 - **Download shader caches** asks [chriztr's collection](https://chriztr.github.io/cemu_shader_and_pipeline_caches/) for
-  the game's title ID, says how large its caches are, and downloads and installs them after a Yes. Nothing is downloaded
-  by itself, and no cache is part of the package.
+  the game's title ID, says how large its caches are, and downloads and installs them after a Yes. The same download runs by itself
+  before a game starts, when the collection has caches that were not installed before. No cache is part of the package.
 - **Remove shader caches** is Cemu's own (its game list's menu): the game's cached shaders, pipelines and SPIR-V.
 
 How the install works:
