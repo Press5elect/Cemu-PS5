@@ -18,6 +18,17 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-27 — The GamePad's motion: tilting up and down, and slow aiming (PC-tested; not run on the console yet)
+
+- **The report.** In a game played with the GamePad's motion, some of it does nothing, such as raising and lowering the controller.
+- **The tilt was never sent.** A GamePad tells a game how far it is tilted up or down in a value of its own (`accXY` in VPADStatus). Cemu sets it to "level" and leaves it there.
+  Now it is worked out from gravity as the Wii U's library for Wii Remotes does, smoothing included. That the GamePad's library smooths the same way is my assumption.
+- **A slow aim was taken for drift.** Cemu subtracts the average of every turn below 20 degrees a second as the gyro's error. A slow turn of 30 degrees reached the game as 20 to 24 in the test,
+  and as less in the first second. Going up slowly and back quickly left an error behind. The DualSense's drift is now learnt only from a second in which it lies still.
+- **The Wii Remote.** Its tilt (`accVertical`) went to 0 when it was rolled to the side. It has the same sum now, held sideways too, and so does a real Wii Remote.
+- **Not changed.** The directions agree with the values Cemu captured from a real GamePad. Lifting the pad straight up without a tilt was in the acceleration before, and is.
+- **On the PC.** 16 new checks in `--input-test`; 7 of them fail with the behaviour before. `src/input/motion/PS5Motion.h`; TESTING 5.71.
+
 ## 2026-12-27 — A game's very long function ended the title (PC-tested; not run on the console yet)
 
 - **What.** A game closed the app a second after its start, both times with a trap in `_sortSegmentAllSubrangesLinkedList`: Cemu's register allocation keeps the pieces of a segment

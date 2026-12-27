@@ -220,6 +220,13 @@ public:
 		acc[2] = m_acc[2];
 	}
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: how far the controller is tilted up or down (PS5Motion.h's Tilt)
+	void ps5_set_tilt(bool sideways, float across, float up)
+	{
+		m_ps5Tilt[sideways][0] = across;
+		m_ps5Tilt[sideways][1] = up;
+	}
+	const float* ps5_tilt(bool sideways = false) const { return m_ps5Tilt[sideways]; }
 	// PS5: a real Wii Remote's acceleration in its own axes, beside a turning speed from Cemu's motion handler
 	void ps5_set_accelerometer(const float acc[3], float accAcceleration)
 	{
@@ -248,6 +255,9 @@ private:
 		return atan2f(-X, sqrtf(Y * Y + Z * Z));
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	float m_ps5Tilt[2][2]{{1.f, 0.f}, {1.f, 0.f}};
+#endif
 	// provided values
 	float m_gyro[3]{};
 	float m_acc[3]{};

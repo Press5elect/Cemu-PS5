@@ -3,6 +3,9 @@
 #include <math.h>
 #include <cmath>
 #include "util/math/quaternion.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "PS5Motion.h"
+#endif
 
 class MahonySensorFusion
 {
@@ -20,6 +23,16 @@ public:
 		Vector3f gv(gx, gy, gz);
 		if (deltaTime > 0.2f)
 			deltaTime = 0.2f; // dont let stutter mess up the internal state
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (m_ps5LearnWhenStill) // PS5: a DualSense's slow turns are not its drift
+		{
+			const float gyro[3] = {gx, gy, gz}, acc[3] = {ax, ay, az};
+			m_ps5Still.Feed(deltaTime, gyro, acc);
+			for (int i = 0; i < 3; ++i)
+				m_gyroBias[i] = m_ps5Still.Bias()[i];
+		}
+		else
+#endif
 		updateGyroBias(gx, gy, gz);
 		gv.x -= m_gyroBias[0];
 		gv.y -= m_gyroBias[1];
@@ -49,6 +62,11 @@ public:
 		m_imuQ.NormalizeXYZW();
 		updateOrientationAngles();
 	}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: learn the gyro's drift only while the controller lies still (PS5Motion.h)
+	void ps5_learn_when_still() { m_ps5LearnWhenStill = true; }
+#endif
 
 	float getRollRadians()
 	{
@@ -162,4 +180,8 @@ private:
 		float m_gyroBias[3]{};
 		double m_gyroTotalSum[3]{};
 		uint64 m_gyroTotalSampleCount{};
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		bool m_ps5LearnWhenStill = false;
+		ps5::motion::StillBias m_ps5Still;
+#endif
 };

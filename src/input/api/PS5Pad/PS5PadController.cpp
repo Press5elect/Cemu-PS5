@@ -13,6 +13,7 @@ namespace in = ps5::input;
 PS5PadController::PS5PadController(int slot)
 	: base_type(make_uuid(slot), fmt::format("DualSense {}", slot + 1)), m_slot(slot)
 {
+	m_motion.handler.ps5_learn_when_still();
 }
 
 std::string PS5PadController::make_uuid(int slot)

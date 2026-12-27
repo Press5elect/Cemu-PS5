@@ -21,6 +21,11 @@ public:
 		m_acc[0] = accx;
 		m_acc[1] = accy;
 		m_acc[2] = accz;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: the tilt, pointed at the TV and as a Wii Remote held sideways (WiimoteController::ps5_motion's axes)
+		m_ps5Tilt[0].Feed(deltaTime, -accx, -accy, accz);
+		m_ps5Tilt[1].Feed(deltaTime, -accz, -accy, -accx);
+#endif
 		// integrate acc and gyro samples into IMU
 		m_imu.updateIMU(deltaTime, gx, gy, gz, accx, accy, accz);
 
@@ -40,8 +45,18 @@ public:
 		gyroDebiased[0] = m_gyro[0] - gBias[0];
 		gyroDebiased[1] = m_gyro[1] - gBias[1];
 		gyroDebiased[2] = m_gyro[2] - gBias[2];
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		MotionSample sample(m_acc, MotionSample::calculateAccAcceleration(m_prevAcc, m_acc), gyroDebiased, m_orientation, q);
+		for (int i = 0; i < 2; ++i)
+			sample.ps5_set_tilt(i == 1, m_ps5Tilt[i].Across(), m_ps5Tilt[i].Up());
+		return sample;
+#else
 		return MotionSample(m_acc, MotionSample::calculateAccAcceleration(m_prevAcc, m_acc), gyroDebiased, m_orientation, q);
+#endif
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void ps5_learn_when_still() { m_imu.ps5_learn_when_still(); }
+#endif
 private:
 
 	// VPAD orientation unit is 1.0 = one revolution around the axis
@@ -57,4 +72,7 @@ private:
 	float m_prevAcc[3]{};
 	// calculated values
 	float m_orientation[3]{};
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	ps5::motion::Tilt m_ps5Tilt[2];
+#endif
 };

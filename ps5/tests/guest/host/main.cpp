@@ -1516,6 +1516,98 @@ namespace
 		check(!AccountQuestion(), "nor after the settings are read again");
 	}
 
+	// What a game's VPADRead gets from a DualSense that is moved: every way a hand can turn or lift it, in SDL's frame
+	// (x right, y up out of the pad, z to the player). The signs are those of the values Cemu captured from a real GamePad
+	// (MotionSample.h) and of the SDK's notes on accXY.
+	template<typename Check>
+	void GamePadMotionTest(FakePad& pad, const std::shared_ptr<VPADController>& gamepad, Check&& check)
+	{
+		uint64_t clock = 50000000;
+		glm::vec3 up(0.f, 1.f, 0.f); // against gravity, in the pad's frame
+		float turned[3]{};			 // gyroChange added up, in degrees
+		const auto read = [&](int samples, glm::vec3 turn, glm::vec3 push = {}) {
+			VPADStatus_t status{};
+			for (int i = 0; i < samples; ++i)
+			{
+				const float angle = glm::length(turn) * 0.004f;
+				if (angle > 0.f)
+				{
+					// the world turns the other way in the pad's frame
+					const glm::vec3 k = -glm::normalize(turn);
+					up = glm::normalize(up * std::cos(angle) + glm::cross(k, up) * std::sin(angle) + k * glm::dot(k, up) * (1.f - std::cos(angle)));
+				}
+				ps5::input::MotionSample m;
+				m.timestampUs = clock += 4000;
+				for (int a = 0; a < 3; ++a)
+				{
+					m.motion.accel[a] = (up[a] + push[a]) * ps5::input::kSdlGravity;
+					m.motion.gyro[a] = turn[a];
+				}
+				pad.motion.push_back(m);
+				status = {};
+				gamepad->VPADRead(status, {});
+				turned[0] += status.gyroChange.x * 360.f * 0.004f;
+				turned[1] += status.gyroChange.y * 360.f * 0.004f;
+				turned[2] += status.gyroChange.z * 360.f * 0.004f;
+			}
+			return status;
+		};
+		const auto near = [](float a, float b, float by) { return std::fabs(a - b) < by; };
+		const float quick = glm::radians(90.f), slow = glm::radians(10.f);
+		pad.frame = {};
+		pad.frame.connected = true;
+
+		VPADStatus_t flat = read(125, {});
+		check(near(flat.accXY.x, 1.f, 0.01f) && near(flat.accXY.y, 0.f, 0.01f) && near(flat.acc.y, -1.f, 0.01f) && near(flat.accMagnitude, 1.f, 0.01f), "GamePad: lying flat it is level");
+
+		// up and down: 45 degrees in half a second, held, and back
+		read(125, {quick, 0.f, 0.f});
+		VPADStatus_t s = read(125, {});
+		check(near(s.accXY.x, 0.707f, 0.05f) && near(s.accXY.y, 0.707f, 0.05f), fmt::format("GamePad: front edge up 45 degrees: the tilt is ({:.2f}, {:.2f})", (float)s.accXY.x, (float)s.accXY.y).c_str());
+		check(near(s.acc.z, -0.707f, 0.02f) && near(s.dir.z.y, 0.707f, 0.05f) && near((s.gyroOrientation.x - flat.gyroOrientation.x) * 360.f, -45.f, 3.f),
+			  "and gravity, the attitude and the angle say the same");
+		read(250, {-quick, 0.f, 0.f});
+		s = read(125, {});
+		check(near(s.accXY.y, -0.707f, 0.05f) && near(s.dir.z.y, -0.707f, 0.05f), "GamePad: front edge down 45 degrees");
+		read(125, {quick, 0.f, 0.f});
+		read(250, {});
+
+		// a slow aim is not the gyro's drift: 30 degrees at 10 degrees a second, up and to the left
+		for (const int axis : {0, 1})
+		{
+			std::fill_n(turned, 3, 0.f);
+			glm::vec3 turn(0.f);
+			turn[axis] = slow;
+			read(750, turn);
+			check(near(std::fabs(turned[axis]), 30.f, 1.f), fmt::format("GamePad: 30 degrees {} slowly are 30 for the game ({:.1f})", axis ? "to the left" : "up", std::fabs(turned[axis])).c_str());
+			turn[axis] = -quick; // and quickly back: nothing is left over
+			read(83, turn);
+			std::fill_n(turned, 3, 0.f);
+			read(100, {});
+			check(near(turned[axis], 0.f, 0.1f), "and it stands still after the way back");
+		}
+		// a real drift is learnt from a pad that lies still
+		read(750, {0.f, 0.03f, 0.f});
+		std::fill_n(turned, 3, 0.f);
+		read(250, {0.f, 0.03f, 0.f});
+		check(near(turned[1], 0.f, 0.1f), "GamePad: the gyro's drift is gone after it has lain still");
+
+		// rolled to the side: not a tilt up or down
+		up = {0.f, 1.f, 0.f};
+		read(500, {});
+		read(125, {0.f, 0.f, quick});
+		s = read(125, {});
+		check(near(s.accXY.y, 0.f, 0.05f) && near(std::fabs(s.acc.x), 0.707f, 0.02f), "GamePad: rolled to the side the tilt stays level");
+		read(125, {0.f, 0.f, -quick});
+
+		// lifted straight up, without a turn: the acceleration has it, the tilt does not
+		read(125, {});
+		s = read(1, {}, {0.f, 0.6f, 0.f});
+		check(near(s.acc.y, -1.6f, 0.02f) && near(s.accMagnitude, 1.6f, 0.02f) && near(s.accAcceleration, 0.6f, 0.02f) && near(s.accXY.y, 0.f, 0.02f), "GamePad: lifted straight up");
+		s = read(1, {}, {0.f, -0.6f, 0.f});
+		check(near(s.acc.y, -0.4f, 0.02f) && near(s.accAcceleration, 1.2f, 0.02f), "GamePad: and brought down");
+	}
+
 	// What a game's KPADRead gets from a DualSense that is a Wii Remote.
 	template<typename Check>
 	void WiiRemoteTest(FakePad& pad, const std::shared_ptr<WiimoteController>& wiimote, Check&& check)
@@ -1558,6 +1650,15 @@ namespace
 		check(acc(s, 0.f, 0.f, side), "Wii Remote Sideways: the same turn is along its length (z)");
 		s = read(4, flat, still);
 		check(acc(s, 0.f, -1.f, 0.f), "Wii Remote Sideways: lying flat is the same");
+
+		// the tilt: the front edge up is +y, rolled to the side it stays level, and it follows within half a second
+		const auto tilt = [&](const KPADStatus_t& k, float x, float y) { return near(k.accVertical.x, x) && near(k.accVertical.y, y); };
+		wiimote->ps5_set_sideways(false);
+		check(tilt(read(250, {0.f, 0.7071f, -0.7071f}, still), 0.7071f, 0.7071f), "Wii Remote: raised 45 degrees, the tilt says so");
+		check(tilt(read(250, {-0.7071f, 0.7071f, 0.f}, still), 1.f, 0.f), "Wii Remote: rolled to the side it is level");
+		wiimote->ps5_set_sideways(true);
+		check(tilt(read(250, {-0.7071f, 0.7071f, 0.f}, still), 0.7071f, 0.7071f), "Wii Remote Sideways: the left side up is its front up");
+		check(tilt(read(250, flat, still), 1.f, 0.f), "Wii Remote Sideways: flat is level");
 
 		// the DualSense shaken along each of its axes, six times a second, to 3 G
 		for (const bool sideways : {false, true})
@@ -1804,6 +1905,7 @@ namespace
 		}
 		emulated->controllers_update_states();
 		check(emulated->has_motion(), "motion is used when enabled");
+		GamePadMotionTest(pad, std::static_pointer_cast<VPADController>(emulated), check);
 		// the profile, written and read back
 		controller->set_rumble(0.3f);
 		emulated->set_mapping(VPADController::kButtonId_Y, controller, kButton3);

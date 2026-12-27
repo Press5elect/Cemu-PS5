@@ -262,6 +262,11 @@ void VPADController::update_motion(VPADStatus_t& status)
 		status.acc.z = acc.z;
 		status.accMagnitude = motionSample.getVPADAccMagnitude();
 		status.accAcceleration = motionSample.getVPADAccAcceleration();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: how far the GamePad is tilted up or down; Cemu leaves it at level
+		status.accXY.x = motionSample.ps5_tilt()[0];
+		status.accXY.y = motionSample.ps5_tilt()[1];
+#endif
 
 		glm::vec3 gyroChange;
 		motionSample.getVPADGyroChange(&gyroChange[0]);

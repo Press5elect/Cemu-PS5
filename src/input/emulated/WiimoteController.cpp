@@ -203,10 +203,18 @@ void WiimoteController::ps5_motion(KPADStatus_t& status)
 		// A real Wii Remote is a real Wii Remote: KPADRead's own values are right, held sideways as well
 		std::shared_lock lock(m_mutex);
 		if (std::any_of(m_controllers.begin(), m_controllers.end(), [](const auto& c) { return c->api() == InputAPI::Wiimote; }))
+		{
+			// only its tilt: Cemu's goes to 0 when it is rolled to the side
+			const float x = status.acc.x, y = status.acc.y, z = status.acc.z;
+			const float g = std::sqrt(x * x + y * y + z * z);
+			status.accVertical.x = g > 0.f ? std::hypot(x, y) / g : 1.f;
+			status.accVertical.y = g > 0.f ? -z / g : 0.f;
 			return;
+		}
 	}
 	glm::vec3 acc(0.f, -1.f, 0.f); // lying still, with Use motion off
 	float speed = 0.f;
+	glm::vec2 tilt(1.f, 0.f);
 	if (has_motion())
 	{
 		auto sample = get_motion_data();
@@ -214,14 +222,15 @@ void WiimoteController::ps5_motion(KPADStatus_t& status)
 		speed = sample.getVPADAccAcceleration();
 		if (ps5_sideways())
 			acc = {-acc.z, acc.y, acc.x};
+		tilt = {sample.ps5_tilt(ps5_sideways())[0], sample.ps5_tilt(ps5_sideways())[1]};
 	}
 	status.acc.x = acc.x;
 	status.acc.y = acc.y;
 	status.acc.z = acc.z;
 	status.acc_value = glm::length(acc);
 	status.acc_speed = speed;
-	status.accVertical.x = std::min(1.0f, std::abs(acc.x + acc.y));
-	status.accVertical.y = std::min(std::max(-1.0f, -acc.z), 1.0f);
+	status.accVertical.x = tilt.x;
+	status.accVertical.y = tilt.y;
 }
 #endif
 
