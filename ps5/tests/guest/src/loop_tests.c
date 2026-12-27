@@ -14,6 +14,8 @@
 //   entered  a function entered at a conditional branch, whose two ways both lead into a loop that uses more registers
 //            than the PC's processor has: the recompiler's thread never came back from giving them out, and the
 //            title's end waited for that thread
+//   long     a function of 24,000 instructions without a branch, which the recompiler's register allocation cuts into more
+//            pieces than Cemu's list for them held: the title ended there; and that is compiled in seconds, not in 20
 //   sound    waits for AXUserBegin to succeed while the sound thread is in the middle of a frame
 
 #include "report.h"
@@ -310,6 +312,92 @@ static void run_entered(void)
 	gt_check("entered", wrong == 0, "a wrong result");
 }
 
+// One round changes each of 28 registers with others. The one function has 500 rounds one after the other and no branch,
+// the other has one round in a loop: the same results.
+#define LONG_ROUNDS 500
+#define LONG_TEXT_(X) #X
+#define LONG_TEXT(X) LONG_TEXT_(X)
+#define LONG_ROUND \
+	"add 3,3,12\n" \
+	"xor 4,14,4\n" \
+	"slw 5,5,23\nadd 5,5,15\n" \
+	"mullw 6,6,16\naddi 6,6,77\n" \
+	"srw 0,17,25\nsubf 7,0,7\n" \
+	"rlwinm 0,18,7,0,31\nadd 8,8,0\n" \
+	"nor 0,19,27\nxor 9,9,0\n" \
+	"add 10,10,20\n" \
+	"xor 11,21,11\n" \
+	"slw 12,12,30\nadd 12,12,22\n" \
+	"mullw 14,14,23\naddi 14,14,77\n" \
+	"srw 0,24,3\nsubf 15,0,15\n" \
+	"rlwinm 0,25,7,0,31\nadd 16,16,0\n" \
+	"nor 0,26,5\nxor 17,17,0\n" \
+	"add 18,18,27\n" \
+	"xor 19,28,19\n" \
+	"slw 20,20,8\nadd 20,20,29\n" \
+	"mullw 21,21,30\naddi 21,21,77\n" \
+	"srw 0,31,10\nsubf 22,0,22\n" \
+	"rlwinm 0,3,7,0,31\nadd 23,23,0\n" \
+	"nor 0,4,12\nxor 24,24,0\n" \
+	"add 25,25,5\n" \
+	"xor 26,6,26\n" \
+	"slw 27,27,16\nadd 27,27,7\n" \
+	"mullw 28,28,8\naddi 28,28,77\n" \
+	"srw 0,9,18\nsubf 29,0,29\n" \
+	"rlwinm 0,10,7,0,31\nadd 30,30,0\n" \
+	"nor 0,11,20\nxor 31,31,0\n"
+
+#define LONG(NAME, BEFORE, AFTER) \
+	void NAME(uint32_t values[28]); \
+	__asm__(".section .text\n" \
+			".global " #NAME "\n" #NAME ":\n" \
+			"stwu 1, -96(1)\n" \
+			"stmw 13, 16(1)\n" \
+			"stw 3, 8(1)\n" \
+			"li 0, " LONG_TEXT(LONG_ROUNDS) "\n" \
+			"mtctr 0\n" \
+			"mr 13, 3\n" \
+			"lwz 3, 0(13)\nlwz 4, 4(13)\nlwz 5, 8(13)\nlwz 6, 12(13)\nlwz 7, 16(13)\n" \
+			"lwz 8, 20(13)\nlwz 9, 24(13)\nlwz 10, 28(13)\nlwz 11, 32(13)\nlwz 12, 36(13)\n" \
+			"lmw 14, 40(13)\n" \
+			BEFORE LONG_ROUND AFTER \
+			"lwz 13, 8(1)\n" \
+			"stmw 14, 40(13)\n" \
+			"stw 3, 0(13)\nstw 4, 4(13)\nstw 5, 8(13)\nstw 6, 12(13)\nstw 7, 16(13)\n" \
+			"stw 8, 20(13)\nstw 9, 24(13)\nstw 10, 28(13)\nstw 11, 32(13)\nstw 12, 36(13)\n" \
+			"lmw 13, 16(1)\n" \
+			"addi 1, 1, 96\n" \
+			"blr\n" \
+			".previous\n");
+
+LONG(gt_long, ".rept " LONG_TEXT(LONG_ROUNDS) "\n", ".endr\n")
+LONG(gt_long_loop, "1:\n", "bdnz 1b\n")
+
+static uint32_t s_long[32], s_longLoop[32];
+
+static void call_long(void)
+{
+	gt_long(s_long);
+	gt_long_loop(s_longLoop);
+}
+
+static void run_long(void)
+{
+	for (uint32_t i = 0; i < 32; i++)
+		s_long[i] = s_longLoop[i] = i * 0x9e3779b9u + 1;
+	int wrong = 0;
+	call_long();
+	wrong += memcmp(s_long, s_longLoop, 28 * sizeof(uint32_t)) != 0;
+	gt_wait_compiled((const void*)gt_long_loop, call_long, 5);
+	gt_check("long compiled", gt_wait_compiled((const void*)gt_long, call_long, 8), "not within 8 s");
+	for (int i = 0; i < 200; i++)
+	{
+		call_long();
+		wrong += memcmp(s_long, s_longLoop, 28 * sizeof(uint32_t)) != 0;
+	}
+	gt_check("long", wrong == 0, "not the results of the same rounds in a loop");
+}
+
 void gt_run_loops(const char* kind)
 {
 	gt_line("loops %s; the patched function is at %08x", kind, (unsigned)(uintptr_t)gt_patched);
@@ -323,6 +411,8 @@ void gt_run_loops(const char* kind)
 		run_release();
 	else if (strcmp(kind, "entered") == 0)
 		run_entered();
+	else if (strcmp(kind, "long") == 0)
+		run_long();
 	else if (strcmp(kind, "sound") == 0)
 		run_sound();
 	else

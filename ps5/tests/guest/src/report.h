@@ -44,7 +44,7 @@ uint64_t gt_quiet_sum(void);
 // Calls call() until the recompiler has compiled function (which call() runs): prints "compile wait
 // function F flag A" and goes on when the driver (cemu-guest-host) sets the word at A, at once in
 // interpreter mode. Without that driver (the console) it goes on after seconds.
-void gt_wait_compiled(const void* function, void (*call)(void), unsigned seconds);
+int gt_wait_compiled(const void* function, void (*call)(void), unsigned seconds);
 
 // Prints "sum <section> <hash>" and folds it into the run's checksum.
 void gt_sum(const char* section, const GtHash* h);

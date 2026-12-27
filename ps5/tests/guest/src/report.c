@@ -63,7 +63,7 @@ void gt_line(const char* format, ...)
 	OSReport("cemu-guest-test: %s\n", text);
 }
 
-void gt_wait_compiled(const void* function, void (*call)(void), unsigned seconds)
+int gt_wait_compiled(const void* function, void (*call)(void), unsigned seconds)
 {
 	static volatile uint32_t compiled;
 	compiled = 0;
@@ -78,6 +78,7 @@ void gt_wait_compiled(const void* function, void (*call)(void), unsigned seconds
 			call();
 		OSSleepTicks(OSMillisecondsToTicks(5));
 	}
+	return compiled != 0;
 }
 
 uint64_t gt_quiet_sum(void)

@@ -517,17 +517,17 @@ bool _livenessRangeStartCompare(raLivenessRange* lhs, raLivenessRange* rhs)
 
 void _sortSegmentAllSubrangesLinkedList(IMLSegment* imlSegment)
 {
-	raLivenessRange* subrangeList[4096 + 1];
-	sint32 count = 0;
+	// PS5: was an array of 4096, and a trap when a segment had more: a game's long function without a branch ended the title
+	boost::container::small_vector<raLivenessRange*, 1024> subrangeList;
+	size_t count = 0;
 	// disassemble linked list
 	raLivenessRange* subrangeItr = imlSegment->raInfo.linkedList_allSubranges;
 	bool isSorted = true;
 	while (subrangeItr)
 	{
-		cemu_assert(count < 4096);
 		if (count != 0 && _livenessRangeStartCompare(subrangeItr, subrangeList[count - 1]))
 			isSorted = false;
-		subrangeList[count] = subrangeItr;
+		subrangeList.push_back(subrangeItr);
 		count++;
 		// next
 		subrangeItr = subrangeItr->link_allSegmentRanges.next;
@@ -540,20 +540,20 @@ void _sortSegmentAllSubrangesLinkedList(IMLSegment* imlSegment)
 	if (isSorted && count <= 16)
 		return; // more than 16 may change places with others that start where they do
 	// sort
-	std::sort(subrangeList, subrangeList + count, _livenessRangeStartCompare);
+	std::sort(subrangeList.begin(), subrangeList.end(), _livenessRangeStartCompare);
 	// reassemble linked list
-	subrangeList[count] = nullptr;
+	subrangeList.push_back(nullptr);
 	imlSegment->raInfo.linkedList_allSubranges = subrangeList[0];
 	subrangeList[0]->link_allSegmentRanges.prev = nullptr;
 	subrangeList[0]->link_allSegmentRanges.next = subrangeList[1];
-	for (sint32 i = 1; i < count; i++)
+	for (size_t i = 1; i < count; i++)
 	{
 		subrangeList[i]->link_allSegmentRanges.prev = subrangeList[i - 1];
 		subrangeList[i]->link_allSegmentRanges.next = subrangeList[i + 1];
 	}
 	// validate list
 #if DEBUG_RA_EXTRA_VALIDATION
-	sint32 count2 = 0;
+	size_t count2 = 0;
 	subrangeItr = imlSegment->raInfo.linkedList_allSubranges;
 	raInstructionEdge currentStartPosition;
 	currentStartPosition.SetRaw(RA_INTER_RANGE_START);
@@ -1346,7 +1346,7 @@ bool IMLRA_AssignSegmentRegisters(IMLRegisterAllocatorContext& ctx, ppcImlGenCon
 		}
 		return false;
 	}
-	imlSegment->raInfo.isAssigned = rangeCount <= 16; // sorting more than 16 again may change their order
+	imlSegment->raInfo.isAssigned = imlSegment->raInfo.isPart || rangeCount <= 16; // sorting more than 16 again may change their order
 	return true;
 }
 
@@ -1413,8 +1413,53 @@ bool IMLRA_AssignRegisters(IMLRegisterAllocatorContext& ctx, ppcImlGenContext_t*
 	return true;
 }
 
+// PS5: every split of a range starts its segment over: a game's function of 24,000 instructions without a branch would take 21 s.
+// Such a segment is cut into parts of a size that others have, too. What the instructions do stays the same.
+static void IMLRA_ps5CutLongSegments(ppcImlGenContext_t* ppcImlGenContext)
+{
+	constexpr size_t LONGEST = 4096, PART = 512; // instructions; all functions with none above that keep the code they had
+	for (size_t segmentIndex = 0; segmentIndex < ppcImlGenContext->segmentList2.size(); segmentIndex++)
+	{
+		IMLSegment* first = ppcImlGenContext->segmentList2[segmentIndex];
+		const size_t count = first->imlList.size();
+		if (count <= LONGEST)
+			continue;
+		const size_t parts = count / PART; // the last one takes the rest: a jump stays with the comparison before it
+		PPCRecompilerIml_insertSegments(ppcImlGenContext, (sint32)segmentIndex + 1, (sint32)parts - 1);
+		IMLSegment* last = ppcImlGenContext->segmentList2[segmentIndex + parts - 1];
+		// the ways out are the last part's
+		IMLSegment* notTaken = first->nextSegmentBranchNotTaken;
+		IMLSegment* taken = first->nextSegmentBranchTaken;
+		if (notTaken)
+		{
+			IMLSegment_RemoveLink(first, notTaken);
+			IMLSegment_SetLinkBranchNotTaken(last, notTaken);
+		}
+		if (taken)
+		{
+			IMLSegment_RemoveLink(first, taken);
+			IMLSegment_SetLinkBranchTaken(last, taken);
+		}
+		last->nextSegmentIsUncertain = first->nextSegmentIsUncertain;
+		first->nextSegmentIsUncertain = false;
+		first->raInfo.isPart = true;
+		for (size_t part = 1; part < parts; part++)
+		{
+			IMLSegment* segment = ppcImlGenContext->segmentList2[segmentIndex + part];
+			const auto from = first->imlList.begin() + part * PART;
+			segment->imlList.assign(from, part + 1 == parts ? first->imlList.end() : from + PART);
+			segment->ppcAddress = first->ppcAddress;
+			segment->raInfo.isPart = true;
+			IMLSegment_SetLinkBranchNotTaken(ppcImlGenContext->segmentList2[segmentIndex + part - 1], segment);
+		}
+		first->imlList.resize(PART);
+		segmentIndex += parts - 1;
+	}
+}
+
 void IMLRA_ReshapeForRegisterAllocation(ppcImlGenContext_t* ppcImlGenContext)
 {
+	IMLRA_ps5CutLongSegments(ppcImlGenContext);
 	// insert empty segments after every non-taken branch if the linked segment has more than one input
 	// this gives the register allocator more room to create efficient spill code
 	size_t segmentIndex = 0;

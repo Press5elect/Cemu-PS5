@@ -130,6 +130,7 @@ struct PPCSegmentRegisterAllocatorInfo_t
 	struct raLivenessRange* linkedList_allSubranges{};
 	// what there is no need to go over again
 	bool hasFixedRegisters{}; // an instruction needs or reserves a certain register
+	bool isPart{}; // of a segment that was too long (IMLRA_ps5CutLongSegments)
 	bool isAssigned{}; // all ranges have their register and are in order, and none was added or removed since
 };
 

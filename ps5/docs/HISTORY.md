@@ -18,6 +18,15 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-27 — A game's very long function ended the title (PC-tested; not run on the console yet)
+
+- **What.** A game closed the app a second after its start, both times with a trap in `_sortSegmentAllSubrangesLinkedList`: Cemu's register allocation keeps the pieces of a segment
+  (code without a branch) in an array of 4096, and stops the program when there are more. Cemu itself has that limit too.
+- **Fix.** The list grows. That alone was not enough: every piece starts its segment over, and a function of 24,000 instructions took 21 s. A segment of more than
+  4096 instructions is now cut into parts of 512 before the registers are given out: 0.2 to 0.3 s. Functions without such a segment get the code they had.
+- **On the PC.** `loops=long` (guest/src/loop_tests.c) runs such a function against the same rounds in a loop: the build before ends with the same trap, now the results are the same in both
+  recompiler modes. TESTING 5.70.
+
 ## 2026-12-27 — System Updates: new versions of Cemu PS5 from GitHub, and What's New (PC-tested; not run on the console yet)
 
 - **What.** The dock's Community Patches button is System Updates now: Cemu PS5 itself, the community patches and What's New. It flashes and jumps while something
