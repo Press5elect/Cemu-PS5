@@ -231,7 +231,7 @@ namespace ps5::ui
 			return;
 		if (row == kRowMii && in.Pressed(kSquare) && active->ownMii)
 		{
-			if (!SquareAgain("mii", "Press Square again to go back to Cemu's own Mii.")) // a Mii from a Wii U may be nowhere else
+			if (!SquareAgain("mii", "Press " UI_SQUARE " again to go back to Cemu's own Mii.")) // a Mii from a Wii U may be nowhere else
 				return;
 			std::string error;
 			AccountChanged(m_services->DefaultMii(active->persistentId, error), error, "The Mii is Cemu's own again.");
@@ -347,8 +347,8 @@ namespace ps5::ui
 			{"Active account", Name(*active), "Selects the account games use. Each account has its own saves; the number is their folder's name."},
 			{"Mii name", m_accountAsked && active->miiName == "default" ? "Not set" : active->miiName, "The mii name is the profile name. Games show it. At most 10 characters."},
 			{"Mii", reading ? "Reading the file\xE2\x80\xA6" : active->ownMii ? "From a file" : "Cemu's own",
-			 active->ownMii ? "Cross chooses a Mii file (.ffsd, .cfsd); its name becomes the Mii name. Square goes back to Cemu's own Mii."
-							: "Cross chooses a Mii file (.ffsd, .cfsd); its name becomes the Mii name."},
+			 active->ownMii ? UI_CROSS " chooses a Mii file (.ffsd, .cfsd); its name becomes the Mii name. " UI_SQUARE " goes back to Cemu's own Mii."
+							: UI_CROSS " chooses a Mii file (.ffsd, .cfsd); its name becomes the Mii name."},
 			{"Birthday", set(active->birthday), "Year, month and day."},
 			{"Gender", active->gender ? "Male" : "Female", ""},
 			{"Email", set(active->email), ""},

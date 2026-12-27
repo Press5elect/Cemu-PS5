@@ -639,7 +639,20 @@ The code: `input/bluetooth/RemoteHost` is the Bluetooth part (HCI, L2CAP and the
 and `WiiRemoteRadio` the thread that joins them, `src/input/api/Wiimote/ps5` Cemu's end, `frontend/RealRemotes` the settings file. One thread looks at `/dev` every
 three seconds and sleeps otherwise.
 
-**Triangle** opens a player's page. It has Cemu's rows and labels (`InputSettings2.cpp` and the controllers' panels):
+**Triangle** opens Remap Buttons: every button of the emulated controller by Cemu's name (`blow mic`, `show screen`, `1`, `2`,
+`home`), in the panels' boxes (D-pad, Left Axis, Right Axis, and Nunchuck while one is attached), each with a picture of
+the DualSense's button. Under each stick are two **Invert** rows, up/down and left/right: the two mappings of that axis
+change places, so Cemu's profile keeps it with no key of mine, and the pictures show what the stick does. A stick is
+inverted when its "up" (or "left") is a direction that points the other way; with nothing mapped there is nothing to
+invert. Default Mapping puts everything back, the inversion too. A Wii Remote without a Nunchuck has no stick to invert.
+
+![Remap Buttons, the right stick inverted](frontend/controllers-inverted.png)
+
+The buttons' pictures, here, in every hint and inside the sentences, are "PS5 Button Icons and Controls" by Zacksly
+(CC BY 3.0) as a font, `ps5/resources/fonts/PS5Buttons.ttf`, which `ps5/tools/make-button-font.py` makes from the pack's
+SVGs; every font of the interface has it merged in (`ui/Icons.h`).
+
+**Options** opens More Settings, a player's other rows. They have Cemu's labels (`InputSettings2.cpp` and the controllers' panels):
 
 - Profile (Cemu's profile box): the named profiles of `controllerProfiles/`. Save As... types a name, Cross
   loads one for this player, Triangle saves over it and Square deletes it (each asks for a second press). A
@@ -659,10 +672,7 @@ three seconds and sleeps otherwise.
   box is hidden in Cemu, and here too). They set Cemu's device type, which `controllerN.xml` keeps;
 - Held Sideways, for a Wiimote without a Nunchuck: turns the D-pad and the motion. Mine: Cemu has no such setting; `controllerN.xml` keeps it as `<ps5_sideways>`;
 - Rumble and Use motion, under an Options chip as in Cemu's Options box, once for each controller. A player who had no controller starts with
-  both on, as the Wii U's controllers are; a saved player keeps what it has;
-- every mapping, by Cemu's button names (`blow mic`, `show screen`, `1`, `2`, `home`), in the panels' boxes
-  (Left Axis, Right Axis, D-pad, and Nunchuck while one is attached);
-- Default Mapping.
+  both on, as the Wii U's controllers are; a saved player keeps what it has.
 
 Each emulated controller has a default mapping on the DualSense. The Wii U GamePad, the Pro Controller and
 the Classic Controller use Cemu's SDL layout: A on Circle, B on Cross, X on Triangle, Y on Square, + and − on
@@ -672,7 +682,7 @@ stick on the left stick. Without a Nunchuck the D-pad is turned for a Wiimote he
 the Wiimote's right); with one it is upright. Attaching or removing the Nunchuck turns the D-pad too, if its
 mapping is still the default, and so does Held Sideways. Home is not mapped: the PS button never reaches a game.
 
-To capture a mapping, press Cross on its row and press the button or move the stick to use, as in Cemu's
+To capture a mapping, press Cross on it and press the button or move the stick to use, as in Cemu's
 panel; Options, or 5 s with nothing pressed, cancels. Square clears a mapping. Circle leaves the page and
 saves Cemu's `controllerProfiles/controllerN.xml` if something changed. A Disabled player's profile is
 deleted. A player with no profile gets Cemu's default when a game starts: a Wii U GamePad for player 1, a
@@ -686,11 +696,7 @@ Pro Controller for each other connected DualSense.
 
 ![A mapping being captured](frontend/controllers-remap.png)
 
-![Controller 1, scrolled to Default Mapping](frontend/controllers-player-scrolled.png)
-
 ![The profile saved](frontend/controllers-saved.png)
-
-![Controller 3, a Wii U Classic Controller](frontend/controllers-classic.png)
 
 ![Controller 3, a Wiimote with its Extensions](frontend/controllers-wiimote.png)
 

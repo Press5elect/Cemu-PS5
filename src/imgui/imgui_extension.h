@@ -19,7 +19,8 @@ ImFont* ImGui_GetFont(float size);
 // characters `ranges` (ImGui's, 0 at the end), `namesFile` one for those of `namesRanges` it does not have (may be
 // empty); Cemu's is used while none is set. As with ImGui_GetFont, a new size is there at the next frame.
 #include <vector>
-void ImGui_SetInterfaceFont(std::vector<unsigned char> file, std::vector<ImWchar> ranges, std::vector<unsigned char> namesFile, std::vector<ImWchar> namesRanges);
+void ImGui_SetInterfaceFont(std::vector<unsigned char> file, std::vector<ImWchar> ranges, std::vector<unsigned char> namesFile, std::vector<ImWchar> namesRanges,
+							 std::vector<unsigned char> buttonsFile, float buttonsSize, float buttonsDrop);
 ImFont* ImGui_GetInterfaceFont(float size);
 #endif
 void ImGui_UpdateWindowInformation(bool mainWindow);

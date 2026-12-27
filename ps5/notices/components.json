@@ -129,6 +129,23 @@
       }
     },
     {
+      "id": "ps5-button-icons",
+      "name": "PS5 Button Icons and Controls (the DualSense's buttons in the interface, resources/fonts/PS5Buttons.ttf, made by ps5/tools/make-button-font.py)",
+      "licence": "CC-BY-3.0",
+      "copyright": "Zacksly (https://zacksly.itch.io)",
+      "modifications": "34 of the \"Buttons Full Solid\" pictures converted to a font; the shapes are unchanged",
+      "texts": {
+        "CC-BY-3.0.txt": "ps5/notices/texts/CC-BY-3.0.txt"
+      },
+      "artifacts": [
+        "resources/fonts/PS5Buttons.ttf"
+      ],
+      "source": {
+        "url": "https://zacksly.itch.io",
+        "revision": "PS5 Button Icons and Controls, the pack of 2021-01-09"
+      }
+    },
+    {
       "id": "cemu-shared-fonts",
       "name": "Cemu's shared-font stand-ins (bin/resources/sharedFonts: CafeCn, CafeKr, CafeStd and CafeTw, which are Noto Sans SC, KR, JP and TC Medium)",
       "licence": "OFL-1.1",

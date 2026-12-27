@@ -270,6 +270,32 @@ void EmulatedController::ps5_replace_controller(const std::shared_ptr<Controller
 	}
 	*it = controller;
 }
+
+bool EmulatedController::ps5_mapping_button(uint64 mapping, uint64& button) const
+{
+	std::shared_lock lock(m_mutex);
+	const auto it = m_mappings.find(mapping);
+	if (it == m_mappings.cend() || it->second.controller.expired())
+		return false;
+	button = it->second.button;
+	return true;
+}
+
+void EmulatedController::ps5_swap_mappings(uint64 a, uint64 b)
+{
+	std::scoped_lock lock(m_mutex);
+	auto first = m_mappings.extract(a), second = m_mappings.extract(b);
+	if (first)
+	{
+		first.key() = b;
+		m_mappings.insert(std::move(first));
+	}
+	if (second)
+	{
+		second.key() = a;
+		m_mappings.insert(std::move(second));
+	}
+}
 #endif
 
 void EmulatedController::clear_controllers()

@@ -706,6 +706,70 @@ namespace ps5::frontend
 		emulated->set_default_mapping(pad);
 	}
 
+	// The two mappings of an axis of an emulated stick: up and down, or left and right.
+	static bool StickMappings(const EmulatedControllerPtr& emulated, int stick, int axis, uint64& first, uint64& second)
+	{
+		if (!emulated)
+			return false;
+		const auto pick = [&](uint64 up, uint64 down, uint64 left, uint64 right) {
+			first = axis == 0 ? up : left;
+			second = axis == 0 ? down : right;
+			return true;
+		};
+		switch (emulated->type())
+		{
+		case EmulatedController::VPAD:
+			return stick == 0 ? pick(VPADController::kButtonId_StickL_Up, VPADController::kButtonId_StickL_Down, VPADController::kButtonId_StickL_Left, VPADController::kButtonId_StickL_Right)
+							  : pick(VPADController::kButtonId_StickR_Up, VPADController::kButtonId_StickR_Down, VPADController::kButtonId_StickR_Left, VPADController::kButtonId_StickR_Right);
+		case EmulatedController::Pro:
+			return stick == 0 ? pick(ProController::kButtonId_StickL_Up, ProController::kButtonId_StickL_Down, ProController::kButtonId_StickL_Left, ProController::kButtonId_StickL_Right)
+							  : pick(ProController::kButtonId_StickR_Up, ProController::kButtonId_StickR_Down, ProController::kButtonId_StickR_Left, ProController::kButtonId_StickR_Right);
+		case EmulatedController::Classic:
+			return stick == 0 ? pick(ClassicController::kButtonId_StickL_Up, ClassicController::kButtonId_StickL_Down, ClassicController::kButtonId_StickL_Left, ClassicController::kButtonId_StickL_Right)
+							  : pick(ClassicController::kButtonId_StickR_Up, ClassicController::kButtonId_StickR_Down, ClassicController::kButtonId_StickR_Left, ClassicController::kButtonId_StickR_Right);
+		case EmulatedController::Wiimote:
+			return stick == 0 && HasNunchuck(std::static_pointer_cast<WiimoteController>(emulated)->get_device_type()) &&
+				   pick(WiimoteController::kButtonId_Nunchuck_Up, WiimoteController::kButtonId_Nunchuck_Down, WiimoteController::kButtonId_Nunchuck_Left, WiimoteController::kButtonId_Nunchuck_Right);
+		default: return false;
+		}
+	}
+
+	int ControllerSettings::Inverted(int player, int stick, int axis)
+	{
+		auto emulated = InputManager::instance().get_controller(player);
+		uint64 first, second;
+		if (!StickMappings(emulated, stick, axis, first, second))
+			return -1;
+		// -1: the button points up or left, 1: down or right, 0: neither (a face button)
+		const auto direction = [&](uint64 mapping) {
+			uint64 button;
+			const auto pad = emulated->get_mapping_controller(mapping);
+			if (!pad || !emulated->ps5_mapping_button(mapping, button))
+				return 0;
+			const bool dualSense = pad->api() == InputAPI::PS5Pad; // its sticks' down is positive, a real Nunchuck's up
+			switch (button)
+			{
+			case kAxisXN: case kRotationXN: return -1;
+			case kAxisXP: case kRotationXP: return 1;
+			case kAxisYN: case kRotationYN: return dualSense ? -1 : 1;
+			case kAxisYP: case kRotationYP: return dualSense ? 1 : -1;
+			case ps5::input::kUp: case ps5::input::kLeft: return dualSense ? -1 : 0;
+			case ps5::input::kDown: case ps5::input::kRight: return dualSense ? 1 : 0;
+			default: return 0;
+			}
+		};
+		const int way = direction(first) ? direction(first) : -direction(second);
+		return way == 0 ? -1 : way > 0;
+	}
+
+	void ControllerSettings::Invert(int player, int stick, int axis)
+	{
+		auto emulated = InputManager::instance().get_controller(player);
+		uint64 first, second;
+		if (StickMappings(emulated, stick, axis, first, second))
+			emulated->ps5_swap_mappings(first, second);
+	}
+
 	int ControllerSettings::Rumble(int player, int index)
 	{
 		auto pad = PadOf(InputManager::instance().get_controller(player), index);

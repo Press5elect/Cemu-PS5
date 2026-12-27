@@ -3,7 +3,8 @@
 // Additional term (GPL-3.0 section 7(b)): keep the attribution "Cemu-PS5 by Press5elect"; see ps5/notices/NOTICE.
 //
 // Cemu-PS5 - Controllers. First the four players side by side, each with a picture of what they hold; Cross on one, then
-// a picture below, and it is chosen, saved and in use. Triangle opens all there is to set:
+// a picture below, and it is chosen, saved and in use. Triangle opens Remap Buttons: every button of the emulated
+// controller with the DualSense's (its picture), and the sticks' inversion. Options opens More Settings, all the rest:
 //
 // Settings > Controls > Input settings: Cemu's input settings window (src/gui/wxgui/input/
 // InputSettings2.cpp at the pin) on the pad. Its words are Cemu's: "Input settings", "Controller {}",
@@ -114,6 +115,11 @@ namespace ps5::ui
 		virtual CaptureState PollCapture(float dt) = 0;
 		virtual void Clear(int player, uint64_t id) = 0;
 		virtual void DefaultMapping(int player) = 0;
+		// A stick of the emulated controller (0 left or the Nunchuck's, 1 right) turned over, up with down (axis 0) or
+		// left with right (1): the two mappings change places. 1 inverted, 0 not, -1: there is no such stick, or no
+		// stick or D-pad is mapped to it.
+		virtual int Inverted(int player, int stick, int axis) = 0;
+		virtual void Invert(int player, int stick, int axis) = 0;
 
 		virtual int Rumble(int player, int index) = 0; // percent, 0..100
 		virtual void SetRumble(int player, int index, int percent) = 0;
@@ -167,6 +173,7 @@ namespace ps5::ui
 		int Focus() const { return m_focus; }
 		int Choosing() const { return m_choosing ? m_kind : -1; } // the picture in focus
 		bool Capturing() const { return m_capturing; }
+		bool Buttons() const { return m_player >= 0 && m_buttonsOpen; }
 		bool Profiles() const { return m_profilesOpen; }
 		bool Remotes() const { return m_remotesOpen; }
 		bool Asking() const { return m_askRadio; }
@@ -174,7 +181,7 @@ namespace ps5::ui
 		const std::string& Message() const { return m_message; }
 
 	private:
-		enum class RowKind : uint8_t { Profile, Type, Pad, Extension, Sideways, Rumble, Motion, Mapping, Defaults };
+		enum class RowKind : uint8_t { Profile, Type, Pad, Extension, Sideways, Rumble, Motion };
 		struct Row
 		{
 			RowKind kind;
@@ -183,6 +190,21 @@ namespace ps5::ui
 			int index = 0; // Pad, Rumble, Motion: the player's first or second controller
 		};
 		std::vector<Row> PlayerRows();
+		// Remap Buttons: every button of the emulated controller in columns, the sticks' inversion, the default mapping
+		struct Cell
+		{
+			enum class Kind : uint8_t { Heading, Mapping, Invert, Defaults };
+			Kind kind;
+			int column = 0;
+			float y = 0.f; // its top
+			std::string label, value;
+			uint64_t id = 0;
+			int controller = 0;		 // Mapping: whose button it is
+			int stick = 0, axis = 0; // Invert
+		};
+		std::vector<Cell> Cells(int& columns);
+		void InputButtons(const NavFrame& in);
+		void DrawButtons(Ctx& ctx, Theme& theme);
 		void OpenProfiles();
 		void InputProfiles(const NavFrame& in);
 		void DrawProfiles(Ctx& ctx, Theme& theme);
@@ -200,11 +222,10 @@ namespace ps5::ui
 		int m_focus = 0, m_scroll = 0;
 		bool m_choosing = false; // the pictures under the players
 		int m_kind = 0;
+		bool m_buttonsOpen = false; // the player's page is Remap Buttons, not More Settings
 		bool m_dirty = false;
 		bool m_capturing = false;
-		uint64_t m_captureId = 0;
-		bool m_mappingFocused = false; // for the hints: Square clears
-		bool m_defaultsFocused = false;
+		Cell::Kind m_cell = Cell::Kind::Heading; // the one in focus, for the hints
 		// the real Wii Remotes: pairing, the console's own Bluetooth, the four places
 		bool m_remotesOpen = false;
 		bool m_askRadio = false; // the console's Bluetooth is to be turned on: what that can cost, first

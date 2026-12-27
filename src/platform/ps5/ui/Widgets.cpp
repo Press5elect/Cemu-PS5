@@ -130,7 +130,7 @@ namespace ps5::ui::widget
 		const float size = c.S(30.f), mark = c.S(32.f), gap = c.S(12.f);
 		const ImVec2 ts = kit::TextSize(font, size, label);
 		const float x0 = r.Centre().x - (ts.x + mark + gap) * 0.5f;
-		DrawGlyph(c.dl, glyph, ImVec2(x0 + mark * 0.5f, r.Centre().y), mark, Rgb(0xFFFFFF), c.F(Weight::Bold, 18.f));
+		DrawGlyph(c.dl, glyph, ImVec2(x0 + mark * 0.5f, r.Centre().y), mark, Rgb(0xFFFFFF), c.F(Weight::SemiBold, 32.f / kGlyphInText));
 		kit::Text(c.dl, font, size, ImVec2(x0 + mark + gap, r.Centre().y - ts.y * 0.5f), Rgb(0xFFFFFF), label);
 	}
 
@@ -212,14 +212,15 @@ namespace ps5::ui::widget
 			x += c.S(286.f);
 		}
 		const float gs = c.S(m.glyph);
-		const float gw = GlyphWidth(glyph, gs);
 		ImFont* font = c.F(Weight::Regular, m.fontHint);
+		ImFont* marks = c.F(Weight::SemiBold, m.glyph / kGlyphInText);
+		const float gw = GlyphWidth(glyph, gs, marks);
 		const float size = c.S(m.fontHint);
 		const ImVec2 ts = kit::TextSize(font, size, label);
 		const float gap = c.S(11.f);
 		const float w = gw + gap + ts.x;
 		const float x0 = alignRight ? x - w : x;
-		DrawGlyph(c.dl, glyph, ImVec2(x0 + gw * 0.5f, y), gs, c.C().text, c.F(Weight::Bold, 18.f));
+		DrawGlyph(c.dl, glyph, ImVec2(x0 + gw * 0.5f, y), gs, c.C().text, marks);
 		kit::Text(c.dl, font, size, ImVec2(x0 + gw + gap, y - ts.y * 0.5f), c.C().text, label);
 		return w;
 	}

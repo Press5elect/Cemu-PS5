@@ -273,7 +273,7 @@ namespace ps5::ui
 		c.dl->AddPolyline(head, 3, Rgb(0xFFFFFF), ImDrawFlags_None, thick);
 		for (const ImVec2& end : {head[0], head[2], ImVec2(tip.x + c.S(60.f), tip.y)})
 			c.dl->AddCircleFilled(end, thick * 0.5f, Rgb(0xFFFFFF), 16);
-		DrawGlyph(c.dl, Glyph::Circle, c.P(184.f, 952.f), c.S(48.f), Rgb(0xFFFFFF), c.F(Weight::Bold, 18.f));
+		DrawGlyph(c.dl, Glyph::Circle, c.P(184.f, 952.f), c.S(48.f), Rgb(0xFFFFFF), c.F(Weight::SemiBold, 48.f / kGlyphInText));
 		kit::TextCentred(c.dl, c.F(Weight::SemiBold, 38.f), c.S(38.f), c.P(142.f, 1032.f), Rgb(0xFFFFFF), label);
 	}
 

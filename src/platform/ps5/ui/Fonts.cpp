@@ -5,6 +5,7 @@
 // Cemu-PS5 - the launcher's fonts (Fonts.h).
 
 #include "ui/Fonts.h"
+#include "ui/Icons.h"
 #include "ui/Image.h"
 
 #include <algorithm>
@@ -89,8 +90,17 @@ namespace ps5::ui
 		std::vector<uint8_t> namesFile;
 		if (m_characters.namesOnly.size() > 1 && !namesFont.empty())
 			LoadFile(namesFont, namesFile);
-		// After each font: the names' characters it does not have itself
+		LoadFile(fontFolder + "/PS5Buttons.ttf", m_buttons);
+		// After each font: the controller's buttons, and the names' characters it does not have itself
 		const auto addNames = [&](float pixels) {
+			if (!m_buttons.empty())
+			{
+				ImFontConfig config;
+				config.FontDataOwnedByAtlas = false;
+				config.MergeMode = true;
+				config.GlyphOffset.y = pixels * kGlyphDrop;
+				atlas->AddFontFromMemoryTTF(m_buttons.data(), static_cast<int>(m_buttons.size()), pixels * kGlyphInText, &config, kGlyphRange);
+			}
 			if (namesFile.empty())
 				return;
 			ImFontConfig config;

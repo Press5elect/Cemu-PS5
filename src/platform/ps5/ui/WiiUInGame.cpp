@@ -160,7 +160,7 @@ namespace ps5::ui
 			Label(c, rx0, y0 + 32.f, 22.f, 600.f, p.textSecondary, edit ? "More: Shown or Not" : "More");
 			if (edit)
 				kit::TextWrapped(c.dl, c.F(Weight::Regular, 26.f), c.S(26.f), c.P(lx0, top + 8.f), c.S(lx1 - lx0), p.text,
-								 "Cross shows an entry in More or takes it out; left and right move it up and down; Square brings back More as it comes. "
+								 UI_CROSS " shows an entry in More or takes it out; left and right move it up and down; " UI_SQUARE " brings back More as it comes. "
 								 "Resume, the screen, Phone GamePad, Community Patches and Return to Library are always there, as tiles.");
 			else
 				for (int i = 0; i < std::min(view.facts, shown); ++i)
@@ -204,7 +204,7 @@ namespace ps5::ui
 			}
 			if (view.more == 0 && !edit)
 				kit::TextWrapped(c.dl, c.F(Weight::Regular, 26.f), c.S(26.f), c.P(rx0, top + 8.f), c.S(rx1 - rx0), p.textSecondary,
-								 "Nothing else is chosen to be here: Triangle chooses.");
+								 "Nothing else is chosen to be here: " UI_TRIANGLE " chooses.");
 		}
 
 		Icon PageIcon(MenuPage page)

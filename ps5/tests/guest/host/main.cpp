@@ -1243,6 +1243,35 @@ namespace
 					return row;
 			return ps5::ui::MappingRow{};
 		};
+		{
+			// Remap Buttons' Invert: what the game reads of the stick
+			const auto stick = [&](bool right, float x, float y) {
+				(right ? pad.frame.rx : pad.frame.lx) = x;
+				(right ? pad.frame.ry : pad.frame.ly) = y;
+				auto e = manager.get_controller(0);
+				e->controllers_update_states();
+				const glm::vec2 got = right ? e->get_rotation() : e->get_axis();
+				pad.frame.lx = pad.frame.ly = pad.frame.rx = pad.frame.ry = 0.f;
+				return got;
+			};
+			const auto plain = stick(true, 0.f, -1.f), plainLeft = stick(false, 1.f, 0.f);
+			check(s.Inverted(0, 0, 0) == 0 && s.Inverted(0, 0, 1) == 0 && s.Inverted(0, 1, 0) == 0 && s.Inverted(0, 1, 1) == 0, "no stick is inverted at first");
+			s.Invert(0, 1, 0);
+			check(s.Inverted(0, 1, 0) == 1 && s.Inverted(0, 1, 1) == 0 && s.Inverted(0, 0, 0) == 0, "the right stick's up and down inverted, nothing else");
+			check(plain.y > 0.5f && stick(true, 0.f, -1.f).y == -plain.y && stick(true, 0.f, 1.f).y == plain.y, "the right stick up is down in the game, and down is up");
+			s.Invert(0, 0, 1);
+			check(plainLeft.x > 0.5f && s.Inverted(0, 0, 1) == 1 && stick(false, 1.f, 0.f).x == -plainLeft.x, "the left stick right is left");
+			check(s.Save(0, error), "saved");
+			manager.delete_controller(0);
+			check(manager.load(0) && s.Inverted(0, 1, 0) == 1 && s.Inverted(0, 0, 1) == 1 && s.Inverted(0, 0, 0) == 0, "and still so after a restart");
+			s.Invert(0, 1, 0);
+			s.Invert(0, 0, 1);
+			check(s.Inverted(0, 1, 0) == 0 && stick(true, 0.f, -1.f) == plain, "turned back, it is as before");
+			s.Clear(0, VPADController::kButtonId_StickR_Up);
+			s.Clear(0, VPADController::kButtonId_StickR_Down);
+			check(s.Inverted(0, 1, 0) == -1, "a stick with nothing mapped cannot be inverted");
+			s.DefaultMapping(0);
+		}
 		// a second controller: nothing is taken from the first; a button of it mapped as Input settings does
 		s.SetPad(0, 1, 1);
 		check(s.Pad(0, 0) == 0 && s.Pad(0, 1) == 1, "player 1 has a second controller");

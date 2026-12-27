@@ -244,106 +244,55 @@ namespace ps5::ui
 		}
 	}
 
-	float GlyphWidth(Glyph glyph, float size)
+	namespace
 	{
-		switch (glyph)
+		const char* GlyphText(Glyph glyph, char (&text)[4])
 		{
-		case Glyph::L1:
-		case Glyph::R1:
-		case Glyph::L2:
-		case Glyph::R2:
-			return size * 1.45f;
-		case Glyph::Options:
-			return size * 0.8f;
-		case Glyph::TouchPad:
-		case Glyph::TouchPadLeft:
-		case Glyph::TouchPadRight:
-			return size * 1.55f;
-		default:
-			return size;
+			text[0] = '\xEE'; // U+E000 on, in UTF-8
+			text[1] = '\x80';
+			text[2] = static_cast<char>(0x80 + static_cast<int>(glyph));
+			text[3] = 0;
+			return text;
 		}
+	}
+
+	float GlyphWidth(Glyph glyph, float size, ImFont* font)
+	{
+		char text[4];
+		return kit::TextSize(font, size / kGlyphInText, GlyphText(glyph, text)).x;
 	}
 
 	void DrawGlyph(ImDrawList* dl, Glyph glyph, ImVec2 c, float size, ImU32 colour, ImFont* font)
 	{
-		const float h = size * 0.5f;
-		const float w = std::max(1.f, size * 0.075f);
-		switch (glyph)
+		char text[4];
+		const float textSize = size / kGlyphInText;
+		const ImFontBaked* baked = font->GetFontBaked(textSize); // of another size when the renderer cannot add glyphs
+		const float line = (baked->Ascent / baked->Size + kGlyphDrop) * textSize; // the button stands on it
+		kit::Text(dl, font, textSize, ImVec2(c.x - GlyphWidth(glyph, size, font) * 0.5f, c.y + size * 0.5f - line), colour, GlyphText(glyph, text));
+	}
+
+	bool GlyphOf(const std::string& name, Glyph& glyph)
+	{
+		static constexpr struct
 		{
-		case Glyph::Cross:
-		case Glyph::Circle:
-		case Glyph::Square:
-		case Glyph::Triangle:
-		{
-			dl->AddCircle(c, h * 0.9f, colour, 32, w);
-			const float s = h * 0.38f;
-			if (glyph == Glyph::Cross)
+			const char* name;
+			Glyph glyph;
+		} kNames[] = {
+			{"Cross", Glyph::Cross}, {"Circle", Glyph::Circle}, {"Square", Glyph::Square}, {"Triangle", Glyph::Triangle},
+			{"L1", Glyph::L1}, {"R1", Glyph::R1}, {"L2", Glyph::L2}, {"R2", Glyph::R2}, {"L3", Glyph::L3}, {"R3", Glyph::R3},
+			{"X-Trigger+", Glyph::L2}, {"Y-Trigger+", Glyph::R2},
+			{"Up", Glyph::Up}, {"Down", Glyph::Down}, {"Left", Glyph::Left}, {"Right", Glyph::Right},
+			{"Touch Pad", Glyph::TouchPad}, {"Touch Pad Left", Glyph::TouchPadLeft}, {"Touch Pad Right", Glyph::TouchPadRight},
+			{"Y-Axis-", Glyph::LeftStickUp}, {"Y-Axis+", Glyph::LeftStickDown}, {"X-Axis-", Glyph::LeftStickLeft}, {"X-Axis+", Glyph::LeftStickRight},
+			{"Y-Rotation-", Glyph::RightStickUp}, {"Y-Rotation+", Glyph::RightStickDown}, {"X-Rotation-", Glyph::RightStickLeft},
+			{"X-Rotation+", Glyph::RightStickRight},
+		};
+		for (const auto& known : kNames)
+			if (name == known.name)
 			{
-				dl->AddLine(ImVec2(c.x - s, c.y - s), ImVec2(c.x + s, c.y + s), colour, w * 1.25f);
-				dl->AddLine(ImVec2(c.x - s, c.y + s), ImVec2(c.x + s, c.y - s), colour, w * 1.25f);
+				glyph = known.glyph;
+				return true;
 			}
-			else if (glyph == Glyph::Circle)
-			{
-				dl->AddCircle(c, s * 1.05f, colour, 24, w * 1.25f);
-			}
-			else if (glyph == Glyph::Square)
-			{
-				dl->AddRect(ImVec2(c.x - s, c.y - s), ImVec2(c.x + s, c.y + s), colour, 0.f, 0, w * 1.25f);
-			}
-			else
-			{
-				const float t = s * 1.15f;
-				dl->AddTriangle(ImVec2(c.x, c.y - t), ImVec2(c.x + t * 0.95f, c.y + t * 0.62f), ImVec2(c.x - t * 0.95f, c.y + t * 0.62f), colour,
-								w * 1.25f);
-			}
-			break;
-		}
-		case Glyph::DPad:
-		{
-			const float a = h * 0.92f, b = h * 0.32f;
-			dl->AddRectFilled(ImVec2(c.x - b, c.y - a), ImVec2(c.x + b, c.y + a), colour, h * 0.12f);
-			dl->AddRectFilled(ImVec2(c.x - a, c.y - b), ImVec2(c.x + a, c.y + b), colour, h * 0.12f);
-			break;
-		}
-		case Glyph::Options:
-		{
-			const float x = h * 0.55f;
-			for (int i = -1; i <= 1; ++i)
-				dl->AddLine(ImVec2(c.x - x, c.y + i * h * 0.36f), ImVec2(c.x + x, c.y + i * h * 0.36f), colour, w * 1.2f);
-			break;
-		}
-		case Glyph::TouchPad:
-		case Glyph::TouchPadLeft:
-		case Glyph::TouchPadRight:
-		{
-			const float hw = GlyphWidth(glyph, size) * 0.5f;
-			const Rect r(c.x - hw, c.y - h * 0.62f, c.x + hw, c.y + h * 0.62f);
-			if (glyph == Glyph::TouchPadLeft)
-				dl->AddRectFilled(r.Min(), ImVec2(c.x, r.y1), colour, h * 0.22f, ImDrawFlags_RoundCornersLeft);
-			if (glyph == Glyph::TouchPadRight)
-				dl->AddRectFilled(ImVec2(c.x, r.y0), r.Max(), colour, h * 0.22f, ImDrawFlags_RoundCornersRight);
-			kit::RoundedRectOutline(dl, r, h * 0.22f, colour, w);
-			break;
-		}
-		case Glyph::L1:
-		case Glyph::R1:
-		case Glyph::L2:
-		case Glyph::R2:
-		{
-			const float hw = GlyphWidth(glyph, size) * 0.5f;
-			const Rect r(c.x - hw, c.y - h * 0.72f, c.x + hw, c.y + h * 0.72f);
-			kit::RoundedRectOutline(dl, r, h * 0.5f, colour, w);
-			const char* label = glyph == Glyph::L1 ? "L1" : glyph == Glyph::R1 ? "R1" : glyph == Glyph::L2 ? "L2" : "R2";
-			if (font)
-				kit::TextCentred(dl, font, size * 0.62f, ImVec2(c.x, c.y + size * 0.02f), colour, label);
-			break;
-		}
-		case Glyph::LeftStick:
-		{
-			dl->AddCircle(c, h * 0.9f, colour, 32, w);
-			dl->AddCircleFilled(c, h * 0.5f, colour, 24);
-			break;
-		}
-		}
+		return false;
 	}
 }

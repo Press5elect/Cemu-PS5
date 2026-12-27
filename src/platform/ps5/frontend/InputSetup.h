@@ -84,6 +84,8 @@ namespace ps5::frontend
 		ps5::ui::CaptureState PollCapture(float dt) override;
 		void Clear(int player, uint64_t id) override;
 		void DefaultMapping(int player) override;
+		int Inverted(int player, int stick, int axis) override;
+		void Invert(int player, int stick, int axis) override;
 		int Rumble(int player, int index) override;
 		void SetRumble(int player, int index, int percent) override;
 		bool Motion(int player, int index) override;

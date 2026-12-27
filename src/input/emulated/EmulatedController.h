@@ -75,6 +75,9 @@ public:
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	// PS5: another DualSense in a controller's place, with its place in the list and its mappings
 	void ps5_replace_controller(const std::shared_ptr<ControllerBase>& old, const std::shared_ptr<ControllerBase>& controller);
+	// PS5: a mapping's button (false: not mapped), and two mappings changing places (a stick inverted)
+	bool ps5_mapping_button(uint64 mapping, uint64& button) const;
+	void ps5_swap_mappings(uint64 a, uint64 b);
 #endif
 	const std::vector<std::shared_ptr<ControllerBase>>& get_controllers() const { return m_controllers; }
 

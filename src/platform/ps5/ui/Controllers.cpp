@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <utility>
 
 namespace ps5::ui
 {
@@ -40,15 +41,15 @@ namespace ps5::ui
 			constexpr Info kInfo[kKinds] = {
 				{"No Controller", 0, false, false, "This player does not take part."},
 				{"Wii U GamePad", 1, false, false,
-				 "A is Circle, B Cross, X Triangle, Y Square. The touch pad is the touch screen; pressed, its right half is + and its left half -."},
-				{"Wii U Pro Controller", 2, false, false, "A is Circle, B Cross, X Triangle, Y Square. + and - are the touch pad's right and left half, pressed."},
+				 "A is " UI_CIRCLE ", B " UI_CROSS ", X " UI_TRIANGLE ", Y " UI_SQUARE ". The touch pad is the touch screen; pressed, its right half is + and its left half -."},
+				{"Wii U Pro Controller", 2, false, false, "A is " UI_CIRCLE ", B " UI_CROSS ", X " UI_TRIANGLE ", Y " UI_SQUARE ". + and - are the touch pad's " UI_TOUCHPAD_RIGHT " and " UI_TOUCHPAD_LEFT ", pressed."},
 				{"Wii U Classic Controller", 3, false, false,
-				 "A is Circle, B Cross, X Triangle, Y Square. + and - are the touch pad's right and left half, pressed."},
+				 "A is " UI_CIRCLE ", B " UI_CROSS ", X " UI_TRIANGLE ", Y " UI_SQUARE ". + and - are the touch pad's " UI_TOUCHPAD_RIGHT " and " UI_TOUCHPAD_LEFT ", pressed."},
 				{"Wii Remote", 4, false, false,
-				 "Tilt the controller to point, or use the right stick; R3 centers. A is Circle, B R2, 1 Square, 2 Cross."},
-				{"Wii Remote Sideways", 4, true, false, "For games that hold it like a gamepad: the D-pad moves, 2 is Cross, 1 Square, A Circle, B R2."},
+				 "Tilt the controller to point, or use the right stick; " UI_R3 " centers. A is " UI_CIRCLE ", B " UI_R2 ", 1 " UI_SQUARE ", 2 " UI_CROSS "."},
+				{"Wii Remote Sideways", 4, true, false, "For games that hold it like a gamepad: the D-pad moves, 2 is " UI_CROSS ", 1 " UI_SQUARE ", A " UI_CIRCLE ", B " UI_R2 "."},
 				{"Wii Remote + Nunchuck", 4, false, true,
-				 "The left stick moves; C is L1, Z L2. Tilt to point, or use the right stick; R3 centers. A is Circle, B R2."},
+				 "The left stick moves; C is " UI_L1 ", Z " UI_L2 ". Tilt to point, or use the right stick; " UI_R3 " centers. A is " UI_CIRCLE ", B " UI_R2 "."},
 			};
 			const Info& At(int kind) { return kInfo[std::clamp(kind, 0, kKinds - 1)]; }
 		}
@@ -88,7 +89,7 @@ namespace ps5::ui
 		m_game = game;
 		m_player = -1;
 		m_focus = m_scroll = 0;
-		m_dirty = m_capturing = m_profilesOpen = m_choosing = false;
+		m_dirty = m_capturing = m_profilesOpen = m_choosing = m_buttonsOpen = false;
 		m_entry.Close();
 	}
 
@@ -162,10 +163,6 @@ namespace ps5::ui
 			rows.push_back({RowKind::Rumble, group, "Rumble", std::to_string(m_settings->Rumble(m_player, i)) + "%", 0, i});
 			rows.push_back({RowKind::Motion, group, "Use motion", m_settings->Motion(m_player, i) ? "Enabled" : "Disabled", 0, i});
 		}
-		for (const MappingRow& m : m_settings->Rows(m_player))
-			rows.push_back({RowKind::Mapping, m.group, m.label,
-							two && !m.value.empty() ? m_settings->PadName(pads[m.controller]) + "  \xC2\xB7  " + m.value : m.value, m.id});
-		rows.push_back({RowKind::Defaults, "", "Default Mapping", ""});
 		return rows;
 	}
 
@@ -184,7 +181,11 @@ namespace ps5::ui
 				if (state == CaptureState::Mapped)
 				{
 					m_dirty = true;
-					++m_focus; // the next mapping, as Cemu moves to the next box
+					int columns;
+					const std::vector<Cell> cells = Cells(columns);
+					const size_t next = static_cast<size_t>(m_focus) + 1; // the next mapping, as Cemu moves to the next box
+					if (next < cells.size() && cells[next].kind == Cell::Kind::Mapping && cells[next].column == cells[next - 1].column)
+						++m_focus;
 				}
 			}
 			return true;
@@ -211,14 +212,19 @@ namespace ps5::ui
 			return true;
 		}
 
-		std::vector<Row> rows = PlayerRows();
-		const int count = static_cast<int>(rows.size());
-		m_focus = std::clamp(m_focus, 0, count - 1);
 		if (in.Pressed(kCircle))
 		{
 			LeavePlayer();
 			return true;
 		}
+		if (m_buttonsOpen)
+		{
+			InputButtons(in);
+			return true;
+		}
+		std::vector<Row> rows = PlayerRows();
+		const int count = static_cast<int>(rows.size());
+		m_focus = std::clamp(m_focus, 0, count - 1);
 		if (in.Repeat(kUp))
 		{
 			m_focus = (m_focus + count - 1) % count;
@@ -299,29 +305,223 @@ namespace ps5::ui
 				m_dirty = true;
 			}
 			break;
-		case RowKind::Mapping:
-			if (in.Pressed(kCross))
-			{
-				m_settings->BeginCapture(m_player, row.id);
-				m_capturing = true;
-				m_captureId = row.id;
-			}
-			else if (in.Pressed(kSquare))
-			{
-				m_settings->Clear(m_player, row.id);
-				m_dirty = true;
-			}
-			break;
-		case RowKind::Defaults:
-			if (in.Pressed(kCross))
-			{
-				m_settings->DefaultMapping(m_player);
-				m_dirty = true;
-				Toast("The default mapping is set.");
-			}
-			break;
 		}
 		return true;
+	}
+
+	// ------------------------------------------------------------------ Remap Buttons
+
+	namespace
+	{
+		constexpr float kCellW = 336.f, kCellPitch = 350.f, kCellH = 56.f, kCellStep = 64.f, kCellsY = 188.f;
+	}
+
+	std::vector<ControllersUI::Cell> ControllersUI::Cells(int& columns)
+	{
+		using Kind = Cell::Kind;
+		constexpr size_t kMain = 10; // A to -; the rest of the buttons stand under the D-pad
+		const std::vector<MappingRow> rows = m_settings->Rows(m_player);
+		std::vector<Cell> cells;
+		columns = 0;
+		float y = kCellsY;
+		const auto heading = [&](const char* text) {
+			cells.push_back({Kind::Heading, columns, y, text, ""});
+			y += 40.f;
+		};
+		const auto add = [&](Cell cell) {
+			cell.column = columns;
+			cell.y = y;
+			cells.push_back(std::move(cell));
+			y += kCellStep;
+		};
+		const auto mappings = [&](const std::string& group, size_t from, size_t to) {
+			size_t n = 0;
+			for (const MappingRow& m : rows)
+				if (m.group == group && n++ >= from && n <= to)
+					add({Kind::Mapping, 0, 0.f, m.label, m.value, m.id, m.controller});
+		};
+		heading("Buttons");
+		mappings("", 0, kMain);
+		++columns;
+		y = kCellsY;
+		heading("D-pad");
+		mappings("D-pad", 0, rows.size());
+		mappings("", kMain, rows.size());
+		add({Kind::Defaults, 0, 0.f, "Default Mapping", ""});
+		++columns;
+		for (const auto& [group, stick] : {std::pair{"Left Axis", 0}, std::pair{"Nunchuck", 0}, std::pair{"Right Axis", 1}})
+		{
+			if (std::none_of(rows.begin(), rows.end(), [&, name = group](const MappingRow& m) { return m.group == name; }))
+				continue;
+			y = kCellsY;
+			heading(group);
+			mappings(group, 0, rows.size());
+			for (int axis = 0; axis < 2; ++axis)
+			{
+				Cell cell{Kind::Invert, 0, 0.f, "Invert", ""};
+				const int inverted = m_settings->Inverted(m_player, stick, axis);
+				cell.value = inverted < 0 ? "\xE2\x80\x94" : inverted ? "Enabled" : "Disabled";
+				cell.stick = stick;
+				cell.axis = axis;
+				add(std::move(cell));
+			}
+			++columns;
+		}
+		return cells;
+	}
+
+	void ControllersUI::InputButtons(const NavFrame& in)
+	{
+		using Kind = Cell::Kind;
+		int columns;
+		const std::vector<Cell> cells = Cells(columns);
+		const int count = static_cast<int>(cells.size());
+		m_focus = std::clamp(m_focus, 0, count - 1);
+		if (cells[m_focus].kind == Kind::Heading)
+			++m_focus;
+		const Cell& cell = cells[m_focus];
+		// the nearest one in another column, or the next one in this
+		const auto nearest = [&](int column) {
+			int best = m_focus;
+			float distance = 1e9f;
+			for (int i = 0; i < count; ++i)
+				if (const float d = std::abs(cells[i].y - cell.y); cells[i].column == column && cells[i].kind != Kind::Heading && d < distance)
+				{
+					best = i;
+					distance = d;
+				}
+			return best;
+		};
+		if (in.Repeat(kUp) || in.Repeat(kDown))
+		{
+			const int step = in.Repeat(kUp) ? count - 1 : 1;
+			do
+				m_focus = (m_focus + step) % count;
+			while (cells[m_focus].kind == Kind::Heading || cells[m_focus].column != cell.column);
+			return;
+		}
+		if (in.Repeat(kLeft) || in.Repeat(kRight))
+		{
+			m_focus = nearest((cell.column + columns + (in.Repeat(kLeft) ? -1 : 1)) % columns);
+			return;
+		}
+		if (cell.kind == Kind::Mapping && in.Pressed(kCross))
+		{
+			m_settings->BeginCapture(m_player, cell.id);
+			m_capturing = true;
+		}
+		else if (cell.kind == Kind::Mapping && in.Pressed(kSquare))
+		{
+			m_settings->Clear(m_player, cell.id);
+			m_dirty = true;
+		}
+		else if (cell.kind == Kind::Invert && in.Pressed(kCross))
+		{
+			if (m_settings->Inverted(m_player, cell.stick, cell.axis) < 0)
+			{
+				Toast("Map the stick's directions first.");
+				return;
+			}
+			m_settings->Invert(m_player, cell.stick, cell.axis);
+			m_dirty = true;
+		}
+		else if (cell.kind == Kind::Defaults && in.Pressed(kCross))
+		{
+			m_settings->DefaultMapping(m_player);
+			m_dirty = true;
+			Toast("The default mapping is set.");
+		}
+	}
+
+	void ControllersUI::DrawButtons(Ctx& ctx, Theme& theme)
+	{
+		using Kind = Cell::Kind;
+		const Palette& p = theme.colours;
+		ImDrawList* dl = ctx.dl;
+		ImFont* body = ctx.F(Weight::SemiBold, theme.m.fontBody);
+		ImFont* small = ctx.F(Weight::Regular, theme.m.fontSmall);
+		ImFont* marks = ctx.F(Weight::SemiBold, 38.f); // the buttons
+		const float size = theme.S(theme.m.fontBody), smallSize = theme.S(theme.m.fontSmall);
+		const std::string title = "Player " + std::to_string(m_player + 1) + ": Remap Buttons";
+		widget::PageTitle(ctx, Icon::Gamepad, title.c_str());
+		int columns;
+		const std::vector<Cell> cells = Cells(columns);
+		m_focus = std::clamp(m_focus, 0, static_cast<int>(cells.size()) - 1);
+		if (cells[m_focus].kind == Kind::Heading)
+			++m_focus;
+		m_cell = cells[m_focus].kind;
+		const float left = 960.f - (kCellPitch * static_cast<float>(columns) - (kCellPitch - kCellW)) * 0.5f;
+		const bool two = m_settings->Pad(m_player, 1) >= 0;
+		for (int i = 0; i < static_cast<int>(cells.size()); ++i)
+		{
+			const Cell& cell = cells[i];
+			const float x = left + kCellPitch * static_cast<float>(cell.column);
+			if (cell.kind == Kind::Heading)
+			{
+				kit::Text(dl, small, smallSize, theme.P(x + 8.f, cell.y), p.textSecondary, cell.label.c_str());
+				continue;
+			}
+			const Rect r = ctx.R(x, cell.y, x + kCellW, cell.y + kCellH);
+			const bool focus = i == m_focus;
+			look::Raised(dl, p, r, theme.S(14.f), theme.Scale());
+			if (focus)
+				look::Focus(dl, p, r, theme.S(14.f), theme.Scale());
+			const float middle = r.Centre().y;
+			if (cell.kind == Kind::Defaults)
+			{
+				kit::TextCentred(dl, body, size, r.Centre(), p.text, cell.label.c_str());
+				continue;
+			}
+			kit::Text(dl, body, size, ImVec2(r.x0 + theme.S(20.f), middle - size * 0.6f), p.text, cell.label.c_str());
+			float end = r.x1 - theme.S(18.f);
+			const auto right = [&](const std::string& text, ImU32 colour) {
+				const float w = std::min(kit::TextSize(small, smallSize, text.c_str()).x, theme.S(200.f));
+				end -= w;
+				kit::TextEllipsis(dl, small, smallSize, ImVec2(end, middle - smallSize * 0.6f), w + 1.f, colour, text.c_str());
+			};
+			if (cell.kind == Kind::Invert)
+			{
+				right(cell.value, cell.value == "Enabled" ? p.accentText : p.textSecondary);
+				const Glyph axis = cell.stick == 0 ? (cell.axis == 0 ? Glyph::LeftStickUpDown : Glyph::LeftStickLeftRight)
+												   : (cell.axis == 0 ? Glyph::RightStickUpDown : Glyph::RightStickLeftRight);
+				DrawGlyph(dl, axis, ImVec2(r.x0 + theme.S(150.f), middle), theme.S(28.f), p.text, marks);
+				continue;
+			}
+			if (focus && m_capturing)
+			{
+				right("Press\xE2\x80\xA6", p.accentText);
+				continue;
+			}
+			Glyph glyph;
+			if (cell.value.empty())
+				right("\xE2\x80\x94", p.textSecondary);
+			else if (m_settings->Pad(m_player, cell.controller) < 4 && // a DualSense
+					  GlyphOf(cell.value, glyph))
+			{
+				const float mark = theme.S(32.f);
+				DrawGlyph(dl, glyph, ImVec2(end - theme.S(28.f), middle), mark, p.text, marks);
+				end -= theme.S(66.f);
+			}
+			else
+				right(cell.value, p.text); // a real Wii Remote's button, by its name
+			if (two && !cell.value.empty())
+			{
+				end -= theme.S(8.f);
+				right(m_settings->PadName(m_settings->Pad(m_player, cell.controller)), p.textSecondary);
+			}
+		}
+		const char* help = "";
+		if (m_capturing)
+			help = two ? "Press the button on either controller, or move the stick." : "Press the button, or move the stick.";
+		else if (m_cell == Kind::Mapping)
+			help = "Press " UI_CROSS ", then the button that is to do this. " UI_SQUARE " clears it.";
+		else if (m_cell == Kind::Invert)
+			help = cells[m_focus].axis == 0 ? "Turns the stick over: up is down." : "Turns the stick over: left is right.";
+		else if (m_cell == Kind::Defaults)
+			help = "Sets all buttons and sticks back to the default mapping, on the first controller.";
+		kit::Text(dl, small, smallSize, theme.P(left + 8.f, 892.f), p.textSecondary, help);
+		if (m_settings->FromGameProfile(m_player))
+			kit::Text(dl, small, smallSize, theme.P(left + 8.f, 926.f), p.accentText, "controller set by gameprofile. changes won't be saved permanently!");
 	}
 
 	// ------------------------------------------------------------------ the players and their pictures
@@ -363,8 +563,11 @@ namespace ps5::ui
 			m_choosing = true;
 			m_kind = held::Of(*m_settings, m_focus);
 		}
-		else if (in.Pressed(kTriangle))
+		else if (in.Pressed(kTriangle) && (m_settings->Type(m_focus) == 0 || m_settings->Pad(m_focus, 0) < 0))
+			Toast("Choose a controller for this player first.");
+		else if (in.Pressed(kTriangle) || in.Pressed(kOptions))
 		{
+			m_buttonsOpen = in.Pressed(kTriangle);
 			m_player = m_focus;
 			m_focus = m_scroll = 0;
 			m_dirty = false;
@@ -479,7 +682,7 @@ namespace ps5::ui
 		{
 			m_confirm = kSquare;
 			m_confirmTime = 4.f;
-			Toast("Press Square again to forget Real Wii Remote " + std::to_string(place + 1) + ".");
+			Toast("Press " UI_SQUARE " again to forget Real Wii Remote " + std::to_string(place + 1) + ".");
 			return;
 		}
 		m_confirm = 0;
@@ -539,7 +742,7 @@ namespace ps5::ui
 		if (m_remoteFocus == 1)
 			help = "Uses the console's own Bluetooth when no USB adapter is plugged in. Experimental: it can disconnect the DualSense until the console is restarted.";
 		else if (m_remoteFocus >= 2 && remotes.places[m_remoteFocus - 2].connected && remotes.places[m_remoteFocus - 2].player < 0)
-			help = "No player uses it. Give a player a Wii Remote, or choose it as that player's Controller under Buttons and More.";
+			help = "No player uses it. Give a player a Wii Remote, or choose it as that player's Controller under More Settings.";
 		else
 			help = (text = RadioText(remotes)).c_str();
 		kit::TextWrapped(dl, regular, size, theme.P(kListX, 712.f), theme.S(kListW), p.text, help);
@@ -607,7 +810,7 @@ namespace ps5::ui
 			const bool connected = kind != held::None && pad >= 0 && m_settings->PadConnected(pad);
 			DrawHeldController(dl, static_cast<HeldArt>(kind), ImVec2(middle, r.y0 + theme.S(165.f)), theme.S(210.f), theme.S(126.f), connected, p.textSecondary);
 			fitted(bold, size, ImVec2(middle, r.y0 + theme.S(256.f)), r.W() - theme.S(36.f), p.text, held::Name(kind));
-			std::string with = kind == held::None ? "Press Cross to join" : pad < 0 ? "no DualSense" : m_settings->PadName(pad);
+			std::string with = kind == held::None ? "Press " UI_CROSS " to join" : pad < 0 ? "no DualSense" : m_settings->PadName(pad);
 			if (const int second = m_settings->Pad(i, 1); second >= 0 && second != pad)
 				with += " and " + (pad < 4 && second < 4 ? std::to_string(second + 1) : m_settings->PadName(second));
 			if (kind != held::None && pad >= 0 && !connected)
@@ -648,8 +851,8 @@ namespace ps5::ui
 		if (shown >= held::WiiRemote && m_settings->Remotes(remotes))
 			kit::Text(dl, small, smallSize, theme.P(kX + 60.f, 922.f), p.accentText,
 					  std::any_of(std::begin(remotes.places), std::end(remotes.places), [](const RealRemotes::Place& r) { return r.connected; })
-						  ? "A real Wii Remote is connected. Square shows the real Wii Remotes."
-						  : "It can be a real Wii Remote, too: Square pairs one.");
+						  ? "A real Wii Remote is connected. " UI_SQUARE " shows the real Wii Remotes."
+						  : "It can be a real Wii Remote, too: " UI_SQUARE " pairs one.");
 		else if (!gamePad)
 			kit::Text(dl, small, smallSize, theme.P(kX + 60.f, 922.f), p.textSecondary, "Nobody has the GamePad now. Many games need one for their menus or their second screen.");
 	}
@@ -695,7 +898,7 @@ namespace ps5::ui
 			m_profileFocus = static_cast<int>(it - m_profiles.begin()) + 1;
 			m_confirm = kTriangle;
 			m_confirmTime = 6.f;
-			Toast(name + " exists. Press Triangle to save over it.");
+			Toast(name + " exists. Press " UI_TRIANGLE " to save over it.");
 			return;
 		}
 		const int count = static_cast<int>(m_profiles.size()) + 1;
@@ -743,7 +946,7 @@ namespace ps5::ui
 		{
 			m_confirm = pressed;
 			m_confirmTime = 4.f;
-			Toast(pressed == kTriangle ? "Press Triangle again to save over " + name + "." : "Press Square again to delete " + name + ".");
+			Toast(pressed == kTriangle ? "Press " UI_TRIANGLE " again to save over " + name + "." : "Press " UI_SQUARE " again to delete " + name + ".");
 			return;
 		}
 		m_confirm = 0;
@@ -766,7 +969,7 @@ namespace ps5::ui
 		ImFont* regular = ctx.F(Weight::Regular, theme.m.fontBody);
 		ImFont* small = ctx.F(Weight::Regular, theme.m.fontSmall);
 		const float size = theme.S(theme.m.fontBody);
-		const std::string title = "Controller " + std::to_string(m_player + 1) + ": Profile";
+		const std::string title = "Player " + std::to_string(m_player + 1) + ": Profile";
 		widget::PageTitle(ctx, Icon::Gamepad, title.c_str());
 		const int count = static_cast<int>(m_profiles.size()) + 1;
 		m_profileScroll = std::clamp(m_profileScroll, m_profileFocus - kVisible + 1, m_profileFocus);
@@ -829,10 +1032,12 @@ namespace ps5::ui
 			DrawRemotes(ctx, theme);
 		else if (m_player < 0)
 			DrawPlayers(ctx, theme);
+		else if (m_buttonsOpen)
+			DrawButtons(ctx, theme);
 		else
 		{
 			char title[64];
-			std::snprintf(title, sizeof(title), "Controller %d", m_player + 1);
+			std::snprintf(title, sizeof(title), "Player %d: More Settings", m_player + 1);
 			widget::PageTitle(ctx, Icon::Gamepad, title);
 			if (m_settings->FromGameProfile(m_player))
 				kit::Text(dl, small, smallSize, theme.P(kListX, kTopY + 62.f), p.accentText,
@@ -854,13 +1059,8 @@ namespace ps5::ui
 					x += widget::Chip(ctx, ImVec2(x, r.Centre().y - theme.S(20.f)), theme.S(40.f), row.group.c_str(), false, Icon::Gamepad, false) +
 						 theme.S(16.f);
 				kit::Text(dl, body, size, ImVec2(x, r.Centre().y - size * 0.6f), p.text, row.label.c_str());
-				if (row.kind == RowKind::Mapping && focused && m_capturing)
-					right(r, "Press a button\xE2\x80\xA6", true);
-				else if (row.kind != RowKind::Defaults)
-					right(r, row.value.empty() ? "\xE2\x80\x94" : row.value.c_str(), row.kind != RowKind::Mapping);
+				right(r, row.value.empty() ? "\xE2\x80\x94" : row.value.c_str(), true);
 			}
-			m_mappingFocused = rows[m_focus].kind == RowKind::Mapping;
-			m_defaultsFocused = rows[m_focus].kind == RowKind::Defaults;
 			// The focused row's description, as the Settings rows have one
 			const Row& row = rows[m_focus];
 			const char* help = "";
@@ -872,7 +1072,7 @@ namespace ps5::ui
 													   : "Selects the controller this player emulates.";
 				break;
 			case RowKind::Pad: help = row.index == 0 ? "Selects the controller that plays it."
-									  : "Adds a second controller to this player. Each button below is mapped to a button of one of the two."; break;
+									  : "Adds a second controller to this player. Each button is mapped to a button of one of the two (Remap Buttons)."; break;
 			case RowKind::Extension:
 				help = row.id == 0 ? "Attaches a Wii MotionPlus to the Wiimote: its gyro comes from the controller's motion (Use motion)."
 								   : "Attaches a Nunchuck to the Wiimote: C, Z and its stick.";
@@ -880,11 +1080,6 @@ namespace ps5::ui
 			case RowKind::Sideways: help = "Turns the D-pad and the motion for games that hold the Wiimote sideways."; break;
 			case RowKind::Rumble: help = "Sets the strength of the controller's vibration. 0% disables it."; break;
 			case RowKind::Motion: help = "When enabled, the controller's motion sensors are the Wii U controller's."; break;
-			case RowKind::Mapping:
-				help = m_settings->Pad(m_player, 1) >= 0 ? "Cross maps a button: press it on either controller. Square clears the mapping."
-														 : "Cross maps a button: press it on the controller. Square clears the mapping.";
-				break;
-			case RowKind::Defaults: help = "Sets Cemu's default mapping, all of it on the first controller."; break;
 			}
 			kit::Text(dl, small, smallSize, theme.P(kListX, kBottomY - 6.f), p.textSecondary, help);
 		}
@@ -893,7 +1088,7 @@ namespace ps5::ui
 		{
 			const ImVec2 ts = kit::TextSize(body, size, m_message.c_str());
 			const float w = ts.x + theme.S(90.f), h = theme.S(60.f);
-			const ImVec2 c = theme.P(960.f, kBottomY - 60.f);
+			const ImVec2 c = theme.P(960.f, Buttons() ? 958.f : kBottomY - 60.f);
 			const Rect r(c.x - w * 0.5f, c.y - h * 0.5f, c.x + w * 0.5f, c.y + h * 0.5f);
 			widget::Message(ctx, r, std::min(1.f, m_messageTime));
 			kit::Text(dl, body, size, ImVec2(r.x0 + theme.S(45.f), c.y - ts.y * 0.5f), Fade(p.text, std::min(1.f, m_messageTime)),
@@ -952,16 +1147,22 @@ namespace ps5::ui
 			hint(Glyph::Cross, m_choosing ? "Choose" : "Change");
 			if (!m_choosing)
 			{
-				hint(Glyph::Triangle, "Buttons and More");
+				hint(Glyph::Triangle, "Remap Buttons");
+				hint(Glyph::Options, "More Settings");
 				if (RealRemotes remotes; m_settings->Remotes(remotes))
 					hint(Glyph::Square, "Real Wii Remotes");
 			}
 			hint(Glyph::Circle, "Back");
 			return;
 		}
-		hint(Glyph::Cross, m_focus == 0 ? "Open" : m_defaultsFocused ? "Set" : "Change"); // the first row: Profile
-		if (m_mappingFocused)
-			hint(Glyph::Square, "Clear");
+		if (m_buttonsOpen)
+		{
+			hint(Glyph::Cross, m_cell == Cell::Kind::Defaults ? "Set" : "Change");
+			if (m_cell == Cell::Kind::Mapping)
+				hint(Glyph::Square, "Clear");
+		}
+		else
+			hint(Glyph::Cross, m_focus == 0 ? "Open" : "Change"); // the first row: Profile
 		hint(Glyph::Circle, "Back");
 	}
 }

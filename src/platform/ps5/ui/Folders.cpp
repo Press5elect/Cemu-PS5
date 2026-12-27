@@ -405,7 +405,7 @@ namespace ps5::ui
 			}
 			else if (in.Pressed(kSquare) && view.focus < static_cast<int>(m_gamePaths.size()))
 			{
-				if (!SquareAgain(m_gamePaths[view.focus], "Press Square again to remove this folder from the list. Its files stay."))
+				if (!SquareAgain(m_gamePaths[view.focus], "Press " UI_SQUARE " again to remove this folder from the list. Its files stay."))
 					return;
 				m_services->RemoveGamePath(m_gamePaths[view.focus]);
 				m_services->RescanGames();
@@ -423,7 +423,7 @@ namespace ps5::ui
 			}
 			else if (in.Pressed(kSquare) && view.focus < static_cast<int>(m_packFolders.size()))
 			{
-				if (!SquareAgain(m_packFolders[view.focus], "Press Square again to remove this folder from the list. Its files stay."))
+				if (!SquareAgain(m_packFolders[view.focus], "Press " UI_SQUARE " again to remove this folder from the list. Its files stay."))
 					return;
 				m_services->RemoveGraphicPackFolder(m_packFolders[view.focus]);
 				m_packFolders = m_services->GraphicPackFolders();
@@ -486,7 +486,7 @@ namespace ps5::ui
 			}
 			else if (in.Pressed(kSquare) && view.focus < add)
 			{
-				if (!SquareAgain("share " + std::to_string(view.focus), "Press Square again to remove " + m_shares[view.focus].name + ". Its files stay."))
+				if (!SquareAgain("share " + std::to_string(view.focus), "Press " UI_SQUARE " again to remove " + m_shares[view.focus].name + ". Its files stay."))
 					return;
 				m_services->RemoveShare(view.focus);
 				m_shares = m_services->Shares();
@@ -553,7 +553,7 @@ namespace ps5::ui
 				}
 				else if (in.Pressed(kSquare) && file.restorable)
 				{
-					if (SquareAgain(file.id, "Press Square again to delete the copied " + file.label + "."))
+					if (SquareAgain(file.id, "Press " UI_SQUARE " again to delete the copied " + file.label + "."))
 					{
 						std::string error;
 						if (m_services->RestoreSystemFile(file.id, error))

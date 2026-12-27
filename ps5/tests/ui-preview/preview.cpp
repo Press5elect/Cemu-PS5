@@ -454,7 +454,12 @@ namespace
 					{
 						void* data = IM_ALLOC(file.size()); // the atlas frees it
 						std::memcpy(data, file.data(), file.size());
-						*font = io.Fonts->AddFontFromMemoryTTF(data, static_cast<int>(file.size()), std::round(size * height / 1080.f), nullptr, ranges);
+						const float pixels = std::round(size * height / 1080.f);
+						*font = io.Fonts->AddFontFromMemoryTTF(data, static_cast<int>(file.size()), pixels, nullptr, ranges);
+						ImFontConfig merged;
+						merged.MergeMode = true;
+						merged.GlyphOffset.y = pixels * kGlyphDrop;
+						io.Fonts->AddFontFromFileTTF((resources + "/fonts/PS5Buttons.ttf").c_str(), pixels * kGlyphInText, &merged, kGlyphRange);
 					}
 			}
 			unsigned char* pixels = nullptr;
@@ -1700,19 +1705,39 @@ static int Shots(Harness& h)
 	h.Press(kLeft);
 	h.controllers.players[1].motion[0] = false;
 	h.controllers.saves = 0;
+	h.Press(kOptions);
+	h.Shot("controllers-player.png"); // More Settings: Profile, Emulated controller, Controller, Second Controller, Rumble, Use motion
+	h.Press(kCircle);
 	h.Press(kTriangle);
-	h.Shot("controllers-player.png"); // Controller 1: Profile, Emulated controller, Controller, Second Controller, Rumble, Use motion, A, B, ...
-	h.Press(kDown, 6); // the A mapping
+	for (int i = 0; i < 300; ++i) // the message before it is gone
+		h.Step(0);
+	h.Shot("controllers-buttons.png"); // Remap Buttons, A in focus
 	h.Step(kCross);
-	h.Step(0, true, "controllers-remap.png"); // "Press a button..."
+	h.Step(0, true, "controllers-remap.png"); // "Press..."
 	for (int i = 0; i < 5; ++i)
 		h.Step(0);
 	controllerCheck(h.controllers.captures == 1 && h.controllers.players[0].rows[0].value == "Circle", "a mapping takes the button pressed");
-	controllerCheck(h.launcher.ControllersFocus() == 7, "after a mapping the focus moves to the next one, as in Cemu");
+	controllerCheck(h.launcher.ControllersFocus() == 2, "after a mapping the focus moves to the next one, as in Cemu");
 	h.Press(kSquare);
 	controllerCheck(h.controllers.clears == 1 && h.controllers.players[0].rows[1].value.empty(), "Square clears a mapping");
-	h.Press(kDown, 12);
-	h.Shot("controllers-player-scrolled.png"); // the Left Axis and Right Axis boxes
+	h.Press(kRight, 3); // the Right Axis
+	h.Press(kDown, 4);
+	h.Press(kCross);
+	{
+		const auto& rows = h.controllers.players[0].rows;
+		controllerCheck(rows[16].value == "Y-Rotation+" && rows[17].value == "Y-Rotation-", "Invert: the right stick's up and down change places");
+		h.Press(kDown);
+		h.Press(kCross);
+		controllerCheck(rows[18].value == "X-Rotation+" && rows[19].value == "X-Rotation-", "and its left and right");
+		h.Shot("controllers-inverted.png");
+		h.Press(kCross);
+		h.Press(kUp);
+		h.Press(kCross);
+		controllerCheck(rows[16].value == "Y-Rotation-" && rows[17].value == "Y-Rotation+" && rows[18].value == "X-Rotation-" && rows[19].value == "X-Rotation+",
+						"pressed again, both as they were");
+	}
+	h.Press(kLeft, 2); // the D-pad's column
+	h.Press(kUp, 6);
 	h.Press(kCircle);
 	controllerCheck(h.controllers.saves == 1, "leaving a changed player saves it once (Cemu's \"profile saved\")");
 	h.Shot("controllers-saved.png");
@@ -1720,14 +1745,17 @@ static int Shots(Harness& h)
 	h.Press(kCircle);
 	controllerCheck(h.controllers.saves == 1, "leaving an unchanged player writes nothing");
 	// a second controller for Controller 1: DualSense 1 is skipped, a button of it, its own Rumble
-	h.Press(kTriangle);
+	h.Press(kOptions);
 	h.Press(kDown, 3);
 	h.Press(kRight);
 	controllerCheck(h.controllers.players[0].pads[0] == 0 && h.controllers.players[0].pads[1] == 1, "Second Controller: DualSense 2 (the first one's own is skipped)");
 	h.Press(kDown, 3); // the second one's Rumble
 	h.Press(kRight, 3);
 	controllerCheck(h.controllers.players[0].rumble[1] == 30 && h.controllers.players[0].rumble[0] == 0, "each controller has its own Rumble row");
-	h.Press(kDown, 2); // A
+	h.Press(kUp, 3);
+	h.Shot("controllers-second.png"); // Second Controller focused
+	h.Press(kCircle);
+	h.Press(kTriangle); // A
 	h.controllers.captureFrom = 1;
 	h.controllers.captureButton = "Up";
 	h.Step(kCross);
@@ -1735,10 +1763,10 @@ static int Shots(Harness& h)
 		h.Step(0);
 	h.controllers.captureFrom = 0;
 	h.controllers.captureButton = "Circle";
-	h.Press(kUp, 6);
-	h.Shot("controllers-second.png"); // Second Controller focused; A is DualSense 2's Up
+	h.Shot("controllers-second-buttons.png"); // A is DualSense 2's Up
+	h.Press(kCircle);
+	h.Press(kOptions);
 	// its profile: Save As with the keyboard, a name that exists, load, delete
-	h.Press(kUp, 3);
 	h.Press(kCross);
 	controllerCheck(h.launcher.ControllersFocus() == 0, "Profile is the page's first row, as in Cemu's window");
 	h.Press(kCross);
@@ -1764,11 +1792,12 @@ static int Shots(Harness& h)
 	h.Press(kCross);
 	controllerCheck(h.controllers.profileLoads == 1 && h.controllers.players[0].pads[1] == -1 && h.controllers.used[0] == "One pad", "Cross loads a profile for the player");
 	h.Press(kCircle);
-	controllerCheck(h.controllers.saves == 2, "and the player is saved when its page is left");
+	controllerCheck(h.controllers.saves == 4, "and the player is saved when its page is left"); // the second controller, its button, and now
 	const int savesSoFar = h.controllers.saves;
 	// every emulated controller of Cemu's list, in its order: Controller 3 from Disabled
 	h.Press(kRight, 2);
 	h.Press(kTriangle);
+	h.Press(kOptions);
 	h.Press(kDown); // Emulated controller
 	h.Press(kRight);
 	controllerCheck(h.controllers.players[2].type == 1, "Disabled, then Wii U GamePad (a second GamePad is allowed)");
@@ -1783,19 +1812,20 @@ static int Shots(Harness& h)
 	h.Press(kDown, 4); // Extensions: Nunchuck
 	h.Press(kCross);
 	controllerCheck(h.controllers.players[2].extensions[1] && !h.controllers.players[2].extensions[0], "Cross attaches the Nunchuck (and only it)");
-	h.Press(kDown, 18); // down to the Nunchuck box
+	h.Press(kCircle);
+	h.Press(kTriangle);
 	h.Shot("controllers-wiimote-nunchuck.png"); // the upright D-pad and the Nunchuck's C, Z and stick
 	h.Press(kCircle);
 	controllerCheck(h.controllers.saves == savesSoFar + 1, "the Wiimote is saved when its page is left");
 	// Cemu's limit of two GamePads: Controller 4 takes the second, then Controller 3 cannot have a third
 	h.Press(kRight);
-	h.Press(kTriangle);
+	h.Press(kOptions);
 	h.Press(kDown); // Emulated controller
 	h.Press(kRight);
 	controllerCheck(h.controllers.players[3].type == 1, "Controller 4: a second Wii U GamePad");
 	h.Press(kCircle);
 	h.Press(kLeft);
-	h.Press(kTriangle);
+	h.Press(kOptions);
 	h.Press(kDown);
 	h.Press(kLeft, 3);
 	controllerCheck(h.controllers.players[2].type == 0, "Controller 3 back from Wiimote: Classic, Pro, then Disabled (no third GamePad, as in Cemu's list)");

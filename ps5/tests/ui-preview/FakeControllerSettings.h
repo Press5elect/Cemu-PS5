@@ -60,12 +60,12 @@ namespace ps5::preview
 			// Cemu's panel rows and the default mapping's names (input/emulated/VPADController.cpp, PS5Pad)
 			std::vector<ps5::ui::MappingRow> r = {
 				{"", "A", "Circle", 0}, {"", "B", "Cross", 1}, {"", "X", "Triangle", 2}, {"", "Y", "Square", 3},
-				{"", "L", "L1", 4}, {"", "R", "R1", 5}, {"", "ZL", "L2", 6}, {"", "ZR", "R2", 7},
+				{"", "L", "L1", 4}, {"", "R", "R1", 5}, {"", "ZL", "X-Trigger+", 6}, {"", "ZR", "Y-Trigger+", 7},
 				{"", "+", "Touch Pad Right", 8}, {"", "-", "Touch Pad Left", 9},
-				{"Left Axis", "click", "L3", 14}, {"Left Axis", "up", "Left Stick Up", 16}, {"Left Axis", "down", "Left Stick Down", 17},
-				{"Left Axis", "left", "Left Stick Left", 18}, {"Left Axis", "right", "Left Stick Right", 19},
-				{"Right Axis", "click", "R3", 15}, {"Right Axis", "up", "Right Stick Up", 20}, {"Right Axis", "down", "Right Stick Down", 21},
-				{"Right Axis", "left", "Right Stick Left", 22}, {"Right Axis", "right", "Right Stick Right", 23},
+				{"Left Axis", "click", "L3", 14}, {"Left Axis", "up", "Y-Axis-", 16}, {"Left Axis", "down", "Y-Axis+", 17},
+				{"Left Axis", "left", "X-Axis-", 18}, {"Left Axis", "right", "X-Axis+", 19},
+				{"Right Axis", "click", "R3", 15}, {"Right Axis", "up", "Y-Rotation-", 20}, {"Right Axis", "down", "Y-Rotation+", 21},
+				{"Right Axis", "left", "X-Rotation-", 22}, {"Right Axis", "right", "X-Rotation+", 23},
 				{"D-pad", "up", "Up", 10}, {"D-pad", "down", "Down", 11}, {"D-pad", "left", "Left", 12}, {"D-pad", "right", "Right", 13},
 			};
 			if (type == 1)
@@ -183,6 +183,24 @@ namespace ps5::preview
 		{
 			players[player].rows = DefaultRows(players[player].type, !Sideways(player), players[player].extensions[1]);
 			++defaults;
+		}
+		ps5::ui::MappingRow* StickRow(int player, int stick, const char* way)
+		{
+			for (auto& row : players[player].rows)
+				if (row.label == way && row.group == (players[player].type == 4 ? "Nunchuck" : stick == 0 ? "Left Axis" : "Right Axis"))
+					return &row;
+			return nullptr;
+		}
+		int Inverted(int player, int stick, int axis) override
+		{
+			const auto* row = StickRow(player, stick, axis == 0 ? "up" : "left");
+			return !row || (players[player].type == 4 && stick == 1) || row->value.empty() ? -1 : row->value.back() == '+';
+		}
+		void Invert(int player, int stick, int axis) override
+		{
+			auto *a = StickRow(player, stick, axis == 0 ? "up" : "left"), *b = StickRow(player, stick, axis == 0 ? "down" : "right");
+			std::swap(a->value, b->value);
+			std::swap(a->controller, b->controller);
 		}
 		int Rumble(int player, int index) override { return players[player].rumble[index]; }
 		void SetRumble(int player, int index, int percent) override { players[player].rumble[index] = percent; }

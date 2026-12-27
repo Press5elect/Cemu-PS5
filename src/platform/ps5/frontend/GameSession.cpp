@@ -27,6 +27,7 @@
 #include "frontend/RendererLifetime.h"
 #include "phone/PhoneGamePad.h"
 #include "ui/Fonts.h"
+#include "ui/Icons.h"
 #include "ui/Image.h"
 #include "ui/InGameMenu.h"
 #include "ui/OnScreenKeyboard.h"
@@ -523,7 +524,10 @@ namespace ps5::frontend
 			std::vector<uint8_t> names; // the characters of the game's name the letters do not have (a Japanese one)
 			if (characters.namesOnly.size() > 1)
 				ps5::ui::LoadFile(_pathToUtf8(ActiveSettings::GetDataPath("resources/sharedFonts/CafeStd.ttf")), names);
-			ImGui_SetInterfaceFont(std::move(letters), std::move(characters.ranges), std::move(names), std::move(characters.namesOnly));
+			std::vector<uint8_t> buttons;
+			ps5::ui::LoadFile(_pathToUtf8(ActiveSettings::GetDataPath("resources/fonts/PS5Buttons.ttf")), buttons);
+			ImGui_SetInterfaceFont(std::move(letters), std::move(characters.ranges), std::move(names), std::move(characters.namesOnly), std::move(buttons),
+								   ps5::ui::kGlyphInText, ps5::ui::kGlyphDrop);
 		}
 		g_ps5BackbufferHook = OnBackbuffer;
 		g_ps5OverlayHook = OnOverlay;

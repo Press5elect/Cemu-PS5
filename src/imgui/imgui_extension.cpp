@@ -55,16 +55,21 @@ std::unordered_map<int, ImFont*> g_imgui_fonts;
 std::stack<int> g_font_requests;
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-static std::vector<unsigned char> s_interface_font, s_interface_names_font;
+static std::vector<unsigned char> s_interface_font, s_interface_names_font, s_interface_buttons;
+static float s_interface_buttons_size, s_interface_buttons_drop; // in the text's size
 static std::vector<ImWchar> s_interface_ranges, s_interface_names_ranges;
 constexpr int kInterfaceFont = 100000; // the keys of its sizes in g_imgui_fonts start here
 
-void ImGui_SetInterfaceFont(std::vector<unsigned char> file, std::vector<ImWchar> ranges, std::vector<unsigned char> namesFile, std::vector<ImWchar> namesRanges)
+void ImGui_SetInterfaceFont(std::vector<unsigned char> file, std::vector<ImWchar> ranges, std::vector<unsigned char> namesFile, std::vector<ImWchar> namesRanges,
+							 std::vector<unsigned char> buttonsFile, float buttonsSize, float buttonsDrop)
 {
 	s_interface_font = std::move(file);
 	s_interface_ranges = std::move(ranges);
 	s_interface_names_font = std::move(namesFile);
 	s_interface_names_ranges = std::move(namesRanges);
+	s_interface_buttons = std::move(buttonsFile);
+	s_interface_buttons_size = buttonsSize;
+	s_interface_buttons_drop = buttonsDrop;
 }
 
 ImFont* ImGui_GetInterfaceFont(float size)
@@ -94,6 +99,16 @@ void ImGui_PrecacheFonts()
 			config.OversampleH = 2;
 			config.OversampleV = 1;
 			g_imgui_fonts[size] = io.Fonts->AddFontFromMemoryTTF(data, (int)s_interface_font.size(), (float)(size - kInterfaceFont), &config, s_interface_ranges.data());
+			if (!s_interface_buttons.empty())
+			{
+				void* buttons = IM_ALLOC(s_interface_buttons.size());
+				std::memcpy(buttons, s_interface_buttons.data(), s_interface_buttons.size());
+				static const ImWchar kButtons[] = {0xE000, 0xE03F, 0}; // ui/Icons.h kGlyphRange
+				ImFontConfig merged{};
+				merged.MergeMode = true;
+				merged.GlyphOffset.y = (float)(size - kInterfaceFont) * s_interface_buttons_drop;
+				io.Fonts->AddFontFromMemoryTTF(buttons, (int)s_interface_buttons.size(), (float)(size - kInterfaceFont) * s_interface_buttons_size, &merged, kButtons);
+			}
 			if (!s_interface_names_font.empty())
 			{
 				void* names = IM_ALLOC(s_interface_names_font.size());

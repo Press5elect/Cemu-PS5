@@ -14,6 +14,7 @@
 // The display's rows are not among them: the video output is opened once, when Cemu starts.
 #pragma once
 
+#include "ui/Icons.h"
 #include "ui/Controllers.h"
 #include "ui/Input.h"
 #include "ui/Settings.h"
@@ -99,7 +100,7 @@ namespace ps5::ui
 	int NextChoice(SettingId id, int now, int dir);
 
 	constexpr const char* kGameSettingsNote = "Only for this game. A setting that is not set here follows Settings.";
-	constexpr const char* kGameSettingsAsk = "Press Square again to remove all of this game's own settings.";
+	constexpr const char* kGameSettingsAsk = "Press " UI_SQUARE " again to remove all of this game's own settings.";
 	constexpr const char* kGameSettingsRemoved = "This game follows Settings again.";
 
 	// A game's settings; frontend/GameSettingsServices.cpp's on the console, a stand-in in the preview.

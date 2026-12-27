@@ -15,7 +15,8 @@
 #   sce_module/libc.prx       PS5_Vulkan's runtime/libc.prx, checked against its sha256 manifest
 #   build-identity.txt        what the build is made of (build.sh)
 #   symbols.txt               the program's function names, for Debug > CPU Profiler (link-title.sh)
-#   resources/fonts/          the launcher's M PLUS 1 (ps5/resources/fonts, made by make-fonts.sh)
+#   resources/fonts/          the launcher's M PLUS 1 (ps5/resources/fonts, made by make-fonts.sh) and
+#                             the DualSense's buttons (make-button-font.py)
 #   resources/ui/cemu-banner.png     the wide logo (ps5/art): About, the splash
 #   resources/ui/cemu-button.png     the square logo (ps5/art): Home
 #   resources/sharedFonts/    Cemu's own stand-ins for the Wii U's shared fonts (bin/resources/sharedFonts:
@@ -83,6 +84,7 @@ cp "$work/link/symbols.txt" "$app/symbols.txt"
 for font in Regular Medium Bold; do
     cp "$ps5/resources/fonts/MPLUS1-$font.ttf" "$app/resources/fonts/MPLUS1-$font.ttf"
 done
+cp "$ps5/resources/fonts/PS5Buttons.ttf" "$app/resources/fonts/PS5Buttons.ttf"
 cp "$ps5/art/cemu-banner.png" "$app/resources/ui/cemu-banner.png"
 cp "$ps5/art/cemu-button.png" "$app/resources/ui/cemu-button.png"
 for font in CafeCn CafeKr CafeStd CafeTw; do

@@ -18,6 +18,15 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-27 — Remap Buttons, inverted sticks, the DualSense's buttons as pictures (PC-tested; not run on the console yet)
+
+- **Remap Buttons.** Triangle on a player opens every button of its controller on one screen, each with a picture of what is pressed for it. The rest of the
+  player's rows moved to More Settings, on Options.
+- **Inverted sticks.** Each stick has Invert for up and down and for left and right. It changes the two mappings of the axis over, so it is kept in Cemu's
+  own controller file and in the profiles, and Default Mapping undoes it. The right stick as a Wii Remote's pointer is not a mapping: Invert leaves it.
+- **Pictures for words.** Every hint and sentence that named a button has the button itself: "PS5 Button Icons and Controls" by Zacksly (CC BY 3.0), as a
+  font made by `ps5/tools/make-button-font.py`. The pack's PS logo is left out.
+
 ## 2026-12-27 — The phone's code in the place of Screenshot (PC-tested; not run on the console yet)
 
 - **In-Game Menu.** The Screenshot tile is gone: the console takes screenshots. Phone GamePad has its place: pressed, the tile opens with the QR code in it; pressed again it closes. The row in Settings
