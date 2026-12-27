@@ -1,229 +1,275 @@
 # Cemu PS5
 
-<img width="1728" height="576" alt="Cemu PS5" src="https://github.com/user-attachments/assets/26795395-49be-432e-a68c-b02faa5dd9b6" />
+<img width="1280" height="640" alt="cemu-ps5-banner-A-1280x640" src="https://github.com/user-attachments/assets/cb677ac5-698a-4329-9b5d-a405b05889c1" />
 
-**Native PlayStation 5 port of [Cemu](https://github.com/cemu-project/Cemu), the Wii U emulator.** Cemu PS5 is
-an unofficial homebrew title (`PPSA99250`) for jailbroken PlayStation 5 consoles, made by Press5elect.
 
-![The menu, with made-up test titles](ps5/docs/frontend/wiiu-home.png)
+**The Wii U, on your PS5.**
 
-**Downloads** are on the [Releases](https://github.com/Press5elect/Cemu-PS5/releases) page: one ZIP and
-its `SHA256SUMS`.
+Cemu PS5 is an unofficial port of [Cemu](https://github.com/cemu-project/Cemu), the Wii U emulator, packaged as a native homebrew title (`PPSA99250`) for jailbroken PlayStation 5 consoles. The port is developed by **Press5elect**.
 
-> **It's free, and it lives here only.** Cemu PS5 costs nothing and is only published on this GitHub
-> page. If someone asks you to pay for it, or offers it from somewhere else, that isn't this project.
+![Cemu PS5 library interface](ps5/docs/frontend/wiiu-home.png)
+
+## Download
+
+Get Cemu PS5 from the project's [GitHub Releases](https://github.com/Press5elect/Cemu-PS5/releases) page. Each release provides a ZIP package and its `SHA256SUMS` checksum file.
+
+> **Free and distributed here.** Cemu PS5 is free. This GitHub repository and its Releases page are the only official distribution sources. Do not pay for copies or download packages from unofficial mirrors.
 >
-> **No piracy, ever.** There are no games, keys, system files or firmware in this repository or in any
-> release, and there never will be. Play backups of games you own, made yourself.
+> **No games or system files are included.** This project does not distribute games, title keys, console system files or firmware. Use your own legally obtained game data and backups that you have created yourself.
 >
-> **Please report problems here, not to Cemu.** The Cemu team doesn't make or support this port.
+> **Report port-specific issues here.** This is an independent port. The Cemu team does not develop or support Cemu PS5; please use this project's [issue tracker](https://github.com/Press5elect/Cemu-PS5/issues) for problems with the PS5 version.
 
-## What to expect
+## Overview and compatibility
 
-This is **experimental** software. Some games play well. Others slow down, show wrong graphics, lose
-sound, or stop. Demanding games can drop below full speed at 4K, and the first minutes of a game can
-stutter while its shaders are built.
+Cemu PS5 is experimental. Compatibility and performance vary by game. Some titles run well, while others may have performance drops, graphical glitches, audio problems or crashes. Demanding games may not maintain full speed at 4K. Shader compilation can also cause stutter, particularly during the first minutes of gameplay.
 
-How it works: the Wii U's PowerPC code is translated to the PS5's processor by Cemu's own recompiler,
-on several cores. The graphics go through Cemu's Vulkan renderer and RADV, Mesa's Vulkan driver, which
-is part of the title.
+The Wii U's PowerPC code is translated for the PS5's processor by Cemu's multi-core recompiler. Graphics are rendered through Cemu's Vulkan renderer and RADV, Mesa's Vulkan driver, which is included with the title.
 
-Not everything below has been tried on a console yet:
+The following table distinguishes features that have been used on a PS5 from those that have only been tested on PC or have not yet been confirmed on console.
 
-| | |
+| Status | Features |
 | --- | --- |
-| **Used on a PS5** | Games from a network share, community patches, rendering at 4K, downloaded shader caches, 120 Hz output, start-up sounds, the GamePad's screen on a phone with touch, motion aiming, Return to Library |
-| **Tested on a PC only, or not confirmed yet** | Real Wii Remotes, the microphone, Remap Buttons and inverted sticks, Game Update, mods and `.cemod` packages, VRR |
-| **Not there** | Online play, save states (Cemu has none) |
+| **Used on a PS5** | Games loaded from network shares; Community Patches; 4K rendering; downloaded shader caches; 120 Hz output; start-up sounds; the GamePad screen displayed on a phone with touch input; motion aiming; Return to Library. |
+| **PC-tested only or not yet confirmed on PS5** | Real Wii Remotes; microphone input; Remap Buttons and inverted sticks; Game Update; mods and `.cemod` packages; VRR. |
+| **Not available** | Online play; save states (Cemu does not provide save states). |
+
+This list reflects the status described by the project documentation. Features in the second row should not be assumed to work on a PS5 until they have been tested there.
 
 ## Getting started
 
-1. **Install it.** Copy the `PPSA99250` folder from the ZIP to `/data/homebrew/` on the console. To
-   update, replace that folder: your games, saves and settings are not in it.
-2. **Start it** with your homebrew launcher. The first time, it asks where to keep its data (the console's
-   storage, a USB drive, extended or M.2 storage, or a folder you choose) and lets you set up your account:
-   the name, Mii, birthday and country that games see (all optional). **Settings > Folders > Data Folder** moves
-   the data later.
-3. **Bring your games.** Put them in `/data/cemu/games/`, or choose any folder in **Settings > Folders >
-   Game Paths**:
-   - on the console, extended or M.2 storage;
-   - on a USB drive. Folders named `wiiu`, `wii u`, `games`, `cemu` or `cemu-ps5` at its top are looked
-     through by themselves;
-   - on a computer or NAS. **Settings > Folders > Network Shares** finds SMB and NFS servers for you.
+### 1. Install Cemu PS5
 
-   USB drives, extended and M.2 storage need the payload loader (elfldr, port 9021) running when Cemu PS5
-   starts. Without it everything else works.
-4. **Start a game** with CROSS. Before it begins, its shader cache is downloaded when there is one, and
-   shaders are built. The first start takes longest.
+Extract the release ZIP and copy the `PPSA99250` folder to `/data/homebrew/` on your console.
 
-### Formats
+To update, replace the existing `PPSA99250` folder with the one from the new release. Your games, saves and settings are stored separately and are not removed by replacing the application folder.
 
-| Format | Needs keys |
+### 2. Launch and choose a data location
+
+Start Cemu PS5 from your homebrew launcher. On first launch, the application asks where to store its data. You can use the console's storage, a USB drive, extended storage, M.2 storage or a folder you choose.
+
+The first-run setup also lets you create an optional emulated account profile. Its name, Mii, birthday and country are the details that Wii U games will see; all of these fields are optional.
+
+You can move the data location later through **Settings > Folders > Data Folder**.
+
+### 3. Add your games
+
+The default game directory is:
+
+```text
+/data/cemu/games/
+```
+
+You can add or change game locations under **Settings > Folders > Game Paths**. Games can be stored on:
+
+- The PS5's internal storage, extended storage or M.2 storage.
+- A USB drive. Cemu PS5 automatically checks top-level folders named `wiiu`, `wii u`, `games`, `cemu` or `cemu-ps5`.
+- A computer or NAS using an SMB or NFS network share. Use **Settings > Folders > Network Shares** to discover and configure available servers.
+
+**Storage access note:** USB drives, extended storage and M.2 storage require the payload loader (`elfldr`, port `9021`) to be running when Cemu PS5 starts. Other application features remain available without the loader.
+
+### 4. Start a game
+
+Select a game in the library and press **CROSS**. If a matching shader cache is available, Cemu PS5 downloads it before launch. The emulator then builds any remaining shaders. The first launch is usually the longest.
+
+## Supported game formats
+
+| Format | Requires a key? |
 | --- | --- |
-| Extracted game: a folder with `code`, `content` and `meta` | no |
-| `.wua` | no |
-| Installable package: `title.tmd`, `title.tik` and `.app` files | no |
-| Homebrew: `.wuhb` | no |
-| Disc image: `.wud`, `.wux`, `.iso` | yes: your disc's key in `keys.txt`, or in a `.key` file beside the image |
+| Extracted game directory containing `code`, `content` and `meta` | No |
+| `.wua` | No |
+| Installable package containing `title.tmd`, `title.tik` and `.app` files | No |
+| Wii U homebrew (`.wuhb`) | No |
+| Disc image (`.wud`, `.wux`, `.iso`) | Yes. Provide your disc's key in `keys.txt` or in a `.key` file beside the image. |
 
-`keys.txt` and the optional files (the Wii U's shared fonts, the Mii files, `otp.bin`, `seeprom.bin`) are
-copied in with **Settings > Folders > System Files**, from any folder. Most games need none of them:
-replacements are built in for the fonts, and games that check for the Mii files start without them.
+To add `keys.txt` or optional Wii U system files, open **Settings > Folders > System Files** and select the folder containing them. Optional files include the Wii U shared fonts, Mii files, `otp.bin` and `seeprom.bin`.
 
-### Around the menu
+Most games do not need these system files. Cemu PS5 includes font replacements, and games that check for Mii files can start without those files being supplied.
 
-- **CROSS** starts a game, **SQUARE** opens its options, **TRIANGLE** shows its details, **CIRCLE** goes back.
-- **DOWN** from the last row goes to the dock: Library, account, Community Patches, Controllers, Folders,
-  Settings and About.
-- **OPTIONS** opens a short menu: controllers, Phone GamePad, add or refresh games, color, close.
+## Using the interface
 
-### In a game
+### Library navigation
 
-**OPTIONS** opens the **In-Game Menu**, and the game pauses.
+| Button | Action |
+| --- | --- |
+| **CROSS** | Start the selected game. |
+| **SQUARE** | Open the selected game's options. |
+| **TRIANGLE** | Show the selected game's details. |
+| **CIRCLE** | Go back. |
+| **DOWN** from the last library row | Open the dock: Library, Account, Community Patches, Controllers, Folders, Settings and About. |
+| **OPTIONS** | Open the quick menu for controllers, Phone GamePad, adding or refreshing games, menu colour and closing the application. |
 
-![The In-Game Menu](ps5/docs/frontend/ingame-menu.png)
+### In-game menu
 
-It switches the TV between the TV's and the GamePad's screen, shows the code for your phone, changes
-community patches, and goes back to the library. **More** has this game's settings, the screen layout, the
-overlay, the volume, the controllers, the boot log and Restart Game. TRIANGLE chooses what More shows.
+Press **OPTIONS** during gameplay to pause the game and open the **In-Game Menu**.
 
-## The controller
+![Cemu PS5 In-Game Menu](ps5/docs/frontend/ingame-menu.png)
 
-Your DualSense is a Wii U GamePad, for player 1. Other connected DualSenses are Pro Controllers. A is
-CIRCLE, B is CROSS, X is TRIANGLE and Y is SQUARE, where they are on the Wii U. Click the right half of the
-touch pad for + and the left half for −. The touch pad is also the GamePad's touch screen, the DualSense's
-motion is the GamePad's, and its microphone is the GamePad's when a game listens.
+The menu lets you switch the TV output between the TV and GamePad screens, display the connection code for Phone GamePad, manage Community Patches and return to the library.
 
-If you'd rather have OPTIONS as +, **Settings > Controls > In-Game Menu Button** puts the menu on holding it.
+The **More** section provides access to the current game's settings, screen layout, on-screen overlay, volume, controllers, boot log and Restart Game. Press **TRIANGLE** to choose which items appear in More.
 
-**Controllers**, in the dock, changes what each of up to four players holds: a GamePad, a Pro Controller, a
-Classic Controller or a Wii Remote (pointed at the TV, sideways, or with a Nunchuk).
+## Controllers
 
-- **A DualSense as a Wii Remote:** turn it to point, shake it to shake.
-- **TRIANGLE** opens **Remap Buttons**: every button on one page, and each stick can be inverted.
-- **OPTIONS** has profiles, a second controller for the same player, rumble and motion.
-- **SQUARE** pairs a **real Wii Remote** (experimental). It needs a USB Bluetooth adapter that works without
-  a firmware file, such as one with a CSR8510 chip, and for the pointer a sensor bar with its own power. The
-  console's own Bluetooth can be used instead; that is off, and the page explains the risk before you turn it on.
+By default, the first connected DualSense is mapped as a Wii U GamePad. Additional connected DualSense controllers are mapped as Pro Controllers.
 
-A game can have its own controllers: **Game Settings > Own Controllers**.
+The Wii U button layout is preserved:
 
-### The GamePad's screen on your phone
+| Wii U button | DualSense button |
+| --- | --- |
+| A | CIRCLE |
+| B | CROSS |
+| X | TRIANGLE |
+| Y | SQUARE |
+| + | Right half of the touch pad |
+| − | Left half of the touch pad |
 
-Choose **Phone GamePad** in the In-Game Menu and scan the code with your phone's camera. The phone shows the
-GamePad's screen and its touch screen is the GamePad's, while the TV keeps the TV's picture and you play on
-the DualSense. No app is needed. The phone has to be in the same network. It works over plain HTTP, so use
-it in a network you trust.
+The DualSense touch pad also acts as the GamePad's touch screen. Its motion controls are used for GamePad motion, and its microphone is available to games that request microphone input.
+
+To use **OPTIONS** as the + button instead, open **Settings > Controls > In-Game Menu Button** and configure the In-Game Menu to open when OPTIONS is held.
+
+### Controller configuration
+
+Open **Controllers** from the dock to configure up to four players. Each player can use a Wii U GamePad, Pro Controller, Classic Controller or Wii Remote configuration. Wii Remote modes include pointing at the TV, sideways orientation and use with a Nunchuk.
+
+Additional controller options include:
+
+- **DualSense as a Wii Remote:** rotate the controller to point and shake it to perform shake actions.
+- **Remap Buttons:** press **TRIANGLE** to open the button-remapping page. Buttons are shown together, and each stick can be inverted.
+- **Profiles and accessories:** press **OPTIONS** to configure profiles, a second controller for the same player, rumble and motion controls.
+- **Real Wii Remote pairing:** press **SQUARE** to start pairing. This feature is experimental. It requires a USB Bluetooth adapter that works without a firmware file (for example, an adapter using a CSR8510 chip). Pointer controls also require a separately powered sensor bar.
+
+The PS5's built-in Bluetooth can be enabled as an alternative, but it is disabled by default. Cemu PS5 explains the risk before allowing you to enable it.
+
+Some games can use a custom controller configuration. Set this under **Game Settings > Own Controllers**.
+
+### Phone GamePad
+
+Phone GamePad displays the Wii U GamePad screen on a phone while the TV continues to show the TV screen. You can keep playing with the DualSense and use the phone's touch screen as the GamePad's touch screen.
+
+To connect:
+
+1. Open **Phone GamePad** from the In-Game Menu.
+2. Scan the displayed code with your phone's camera.
+3. Open the page on your phone. No additional app is required.
+
+The phone and PS5 must be connected to the same network. Phone GamePad uses plain HTTP rather than HTTPS, so use it only on a network you trust.
 
 ## Settings
 
-**The defaults are the most accurate settings, not the prettiest.** What changes the picture is off until
-you turn it on. Where a setting is Cemu's, it has Cemu's name, and the text beside the list explains it.
+The default settings favour accuracy over visual enhancement. Optional image-altering features are disabled until you enable them. Settings inherited from Cemu retain Cemu's names, with explanatory text available alongside the options.
 
-- **General:** the color of the menus (White, Dark, Blue, Green, Orange, Red, Pink or Purple), the clock,
-  motion, and the CPU mode.
-- **Graphics:** the output (up to 2160p, 60 or 120 Hz, VRR), both screens on the TV side by side, one above
-  the other or picture in picture, the upscale filter with FSR1, and how shaders are built.
-- **Audio:** the TV's sound, the GamePad's sound (it can play on the DualSense's speaker), the microphone and
-  the games' start-up sounds.
-- **Controls:** the controllers, Phone GamePad and the In-Game Menu's button.
-- **Folders:** games, data, shares, USB drives and system files.
-- **Debug:** the boot log and tools for finding faults. Leave these alone unless I ask for them.
+| Section | What it controls |
+| --- | --- |
+| **General** | Menu colour (White, Dark, Blue, Green, Orange, Red, Pink or Purple), clock, motion and CPU mode. |
+| **Graphics** | Display output up to 2160p, 60 or 120 Hz, VRR, TV and GamePad screen arrangement (side by side, vertical or picture-in-picture), FSR1 upscaling and shader compilation behaviour. |
+| **Audio** | TV audio, GamePad audio (including output through the DualSense speaker), microphone input and game start-up sounds. |
+| **Controls** | Controller configuration, Phone GamePad and the In-Game Menu button. |
+| **Folders** | Game paths, data location, network shares, USB drives and system files. |
+| **Debug** | Boot logs and diagnostic tools. Change these settings only when troubleshooting or when following specific instructions. |
 
-**Game Settings** (SQUARE on a game, or More in the In-Game Menu) gives one game its own values. Everything
-else follows Settings.
+**Game Settings** are available by pressing **SQUARE** on a game or through **More** in the In-Game Menu. They override the global settings for that game; other games continue to use the values in Settings.
 
-## More to explore
+## Game enhancements and additional features
 
-**Community Patches.** Cemu's community graphic packs: higher resolutions, 60 FPS, fixes and enhancements. They
-are downloaded at the first start and kept up to date, and each game lists its own. Those Cemu turns on by
-default are on; the others are your choice. **To play at 4K, turn on a game's resolution pack:** Display
-Resolution alone only scales the picture.
+### Community Patches
 
-**Shader caches.** Before a game starts, its cache is looked up in
-[chriztr's collection](https://chriztr.github.io/cemu_shader_and_pipeline_caches/) and downloaded if it is new.
-What your console built itself is kept. SQUARE on a game > **Shader Caches** shows or removes them.
+Community Patches are Cemu's community graphic packs. Depending on the game, they can provide higher resolutions, 60 FPS options, fixes and other enhancements.
 
-**Mods.** SQUARE on a game > **Mods** > **Add Mod...** takes a folder or a ZIP file with the game's replaced files,
-and Cemu Extend's `.cemod` packages. The game's own files are never changed. A `.cemod` is a program: it stays
-off until you have read what it asks for and allowed it.
+Patches are downloaded on first launch and kept up to date. Each game lists the patches available for it. Patches that Cemu enables by default are enabled automatically; other patches can be selected manually.
 
-**Game Update.** SQUARE on a game > **Game Update** downloads the newest update from Nintendo's servers, checks it
-and installs it. Games and DLC can't be downloaded.
+**For 4K rendering, enable the game's resolution patch.** Changing Display Resolution by itself only scales the rendered image; it does not make the game render at a higher internal resolution.
 
-**Where your data lives.** Settings and controllers are in `/data/cemu/config`. Saves and installed titles
-(`mlc01`), caches, patches and mods are in the data folder, `/data/cemu` unless you chose another.
+### Shader caches
+
+Before a game starts, Cemu PS5 checks [chriztr's shader and pipeline cache collection](https://chriztr.github.io/cemu_shader_and_pipeline_caches/) and downloads a cache when a matching one is available and has not already been downloaded. Shaders compiled locally on your console are retained.
+
+To view or remove a game's caches, press **SQUARE** on the game and open **Shader Caches**.
+
+### Mods
+
+Use **SQUARE > Mods > Add Mod...** on a game to add a folder or ZIP containing replacement game files, or a Cemu Extend `.cemod` package. The original game files are not modified.
+
+A `.cemod` package can execute code. It remains disabled until you have reviewed what it requests and explicitly allowed it. Only enable packages from sources you trust.
+
+### Game updates
+
+The **Game Update** option, available through a game's **SQUARE** menu, downloads the latest update for that title from Nintendo's servers, verifies it and installs it. It does not download games or DLC.
+
+## Where Cemu PS5 stores data
+
+- **Settings and controller configuration:** `/data/cemu/config`
+- **Application data folder:** `/data/cemu` by default, unless you selected another location. This folder contains saves, installed titles (`mlc01`), caches, Community Patches and mods.
+
+The application folder at `/data/homebrew/PPSA99250/` is separate from your game data. Replacing the application folder during an update does not replace the data folder.
 
 ## Reporting a problem
 
-First try the game with its community patches and mods turned off and default settings. Then open an
-[issue](https://github.com/Press5elect/Cemu-PS5/issues) with:
+Before reporting a game issue, test it with default settings and with Community Patches and mods disabled. This helps establish whether the problem is caused by the port, a patch, a mod or a custom setting.
 
-1. what happened and how to make it happen again;
-2. the game's **title ID**, shown in the In-Game Menu, and its version;
-3. your Cemu PS5 version (About), your PS5's firmware and your launcher;
-4. `cemu-boot.log` from the title folder, `/data/homebrew/PPSA99250/`. After a crash it is there by itself. If
-   nothing crashed, choose **More > Save Boot Log** in the In-Game Menu first. Copy it **before you start Cemu
-   PS5 again**; the run before is kept as `cemu-boot.previous.log`.
+Then open an issue in the [Cemu PS5 issue tracker](https://github.com/Press5elect/Cemu-PS5/issues) and include:
 
-For wrong graphics, a photo or a screenshot helps most. The log can name your folders and network shares, so
-look through it before you post it. Never attach or link games, keys or system files.
+1. What happened and the steps needed to reproduce it.
+2. The game's **title ID** (shown in the In-Game Menu) and game version.
+3. Your Cemu PS5 version (shown in About), PS5 firmware version and homebrew launcher.
+4. The game's `cemu-boot.log`, normally located in the title folder under `/data/homebrew/PPSA99250/`.
 
-## Building it yourself
+After a crash, the boot log is saved automatically. If the game did not crash, choose **More > Save Boot Log** in the In-Game Menu. Copy the log before launching Cemu PS5 again; the previous run is retained as `cemu-boot.previous.log`.
 
-You need Linux, clang and LLD, CMake, Ninja and Python 3 with Pillow, and next to this repository my PS5 stack:
+For graphics issues, include a photo or screenshot where possible. Review logs before posting them because they may contain folder names and network share details. **Never attach or link game files, title keys or system files to an issue.**
 
-- [PS5_PayloadSDK](https://github.com/mihawk-99/PS5_PayloadSDK): the toolchain and the platform layer;
-- [PS5_Vulkan](https://github.com/mihawk-99/PS5_Vulkan): the link recipe and the packaging tool;
-- [PS5_Mesa](https://github.com/mihawk-99/PS5_Mesa): the driver.
+## Building from source
+
+The documented build environment requires Linux, clang, LLD, CMake, Ninja and Python 3 with Pillow. The following PS5 development repositories should be checked out alongside this repository:
+
+- [PS5_PayloadSDK](https://github.com/mihawk-99/PS5_PayloadSDK) — toolchain and platform layer.
+- [PS5_Vulkan](https://github.com/mihawk-99/PS5_Vulkan) — link recipe and packaging tools.
+- [PS5_Mesa](https://github.com/mihawk-99/PS5_Mesa) — Vulkan driver source.
+
+Run the following commands from the repository root:
 
 ```bash
 git submodule update --init dependencies/imgui dependencies/ZArchive dependencies/Vulkan-Headers
-ps5/tools/bootstrap.sh              # what is missing on this machine; changes nothing
-ps5/tools/build-radv.sh release     # the driver, with my patches from ps5/patches
-ps5/tools/build.sh                  # the title: dist/PPSA99250/
-ps5/tests/run-host-tests.sh         # the tests that need no console
+ps5/tools/bootstrap.sh              # Check what is missing; does not change the machine.
+ps5/tools/build-radv.sh release     # Build RADV with the project's patches from ps5/patches.
+ps5/tools/build.sh                  # Build the title into dist/PPSA99250/.
+ps5/tests/run-host-tests.sh         # Run tests that do not require a console.
 ```
 
-`ps5/deps.lock` pins every revision. The port's own code is in `src/platform/ps5` and `ps5`; each change to
-Cemu's files is marked `PS5:`. To build Cemu for Windows, Linux or macOS, use
-[Cemu's repository](https://github.com/cemu-project/Cemu).
+`ps5/deps.lock` pins the dependency revisions. Port-specific code is located in `src/platform/ps5` and `ps5`. Changes made to Cemu source files are marked with `PS5:`.
 
-| Document | What is in it |
+For standard Cemu builds on Windows, Linux or macOS, use the [upstream Cemu repository](https://github.com/cemu-project/Cemu).
+
+### Developer documentation
+
+| Document | Description |
 | --- | --- |
-| [History](ps5/docs/HISTORY.md) | every change, with how it was tested |
-| [Testing](ps5/docs/TESTING.md) | the tests, and the steps for the console |
-| [Frontend](ps5/docs/FRONTEND.md) | every page and setting in detail |
-| [Architecture](ps5/docs/ARCHITECTURE.md) | how the port is built |
-| [Roadmap](ps5/docs/ROADMAP.md) | what is done and what is next |
+| [History](ps5/docs/HISTORY.md) | Changes and how each change was tested. |
+| [Testing](ps5/docs/TESTING.md) | Test coverage and console testing procedures. |
+| [Frontend](ps5/docs/FRONTEND.md) | Frontend pages and settings in detail. |
+| [Architecture](ps5/docs/ARCHITECTURE.md) | Port architecture and build structure. |
+| [Roadmap](ps5/docs/ROADMAP.md) | Completed work and planned work. |
 
 ## Credits
 
-- **[Cemu](https://github.com/cemu-project/Cemu)** by the Cemu team and its contributors: the emulator.
-- **[Cemu's community graphic packs](https://github.com/cemu-project/cemu_graphic_packs)** and
-  **[chriztr's shader caches](https://chriztr.github.io/cemu_shader_and_pipeline_caches/)**: downloaded, not
-  included.
-- **PS5_PayloadSDK, PS5_Vulkan, PS5_Mesa and PS5_VulkanTemplate** by Mihawk, and **Mesa's RADV**: the foundation
-  and the driver.
-- **Crux2** and **OGBox** by Press5elect: the network shares, the data folder, the write helper and the In-Game
-  Menu's layout.
-- **ps5-native-app-boilerplate** by BlackBearReloaded: the start-up code and the sandbox helper.
-- **[Porpoise](https://github.com/elripalda/Porpoise-Dolphin-Emulator-for-PS5)** by Ruben: finding servers and shares.
-- **[Cemu Extend](https://github.com/CemuExtend/CemuExtend)**: the code that runs `.cemod` packages.
-- **PS5 Button Icons and Controls** by Zacksly (CC BY 3.0): the button pictures.
-- **AMD FidelityFX Super Resolution 1** (MIT): FSR1.
-- The Cemu PS5 logo and banner by Press5elect.
+Cemu PS5 builds on the work of the following projects and contributors:
 
-Every part, its authors and its license are in [`ps5/notices`](ps5/notices), and in `licenses/README.txt` in the
-title folder.
+- **[Cemu](https://github.com/cemu-project/Cemu)** — the emulator, by the Cemu team and contributors.
+- **[Cemu community graphic packs](https://github.com/cemu-project/cemu_graphic_packs)** and **[chriztr's shader caches](https://chriztr.github.io/cemu_shader_and_pipeline_caches/)** — downloaded by the application; not included in this repository.
+- **PS5_PayloadSDK, PS5_Vulkan, PS5_Mesa and PS5_VulkanTemplate** by Mihawk, together with **Mesa RADV** — the PS5 development foundation and Vulkan driver.
+- **Crux2** and **OGBox** by Press5elect — network shares, data-folder handling, the write helper and the In-Game Menu layout.
+- **ps5-native-app-boilerplate** by BlackBearReloaded — start-up code and sandbox helper.
+- **[Porpoise](https://github.com/elripalda/Porpoise-Dolphin-Emulator-for-PS5)** by Ruben — server and network-share discovery.
+- **[Cemu Extend](https://github.com/CemuExtend/CemuExtend)** — execution support for `.cemod` packages.
+- **PS5 Button Icons and Controls** by Zacksly, licensed under CC BY 3.0 — controller button artwork.
+- **[AMD FidelityFX Super Resolution 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR)**, licensed under MIT — FSR1.
+- **Cemu PS5 logo and banner** by Press5elect.
 
-## License
+Detailed authorship and licensing information for included components is available in [`ps5/notices`](ps5/notices) and `licenses/README.txt` in the title folder.
 
-Cemu is licensed under the [Mozilla Public License 2.0](LICENSE.txt), and so are its files that I changed. The
-port's own files are GPL-3.0-or-later with an attribution term under section 7(b): keep **"Cemu-PS5 by
-Press5elect"** in the source and legal notices of anything based on them, however it is made, with AI tools
-included. The files that came from Crux2 and OGBox keep their attributions too. [`NOTICE`](ps5/notices/NOTICE)
-has the terms in full.
+## License and trademarks
 
-"Wii U" is a trademark of Nintendo; "PlayStation", "PS5" and "DualSense" are trademarks of Sony Interactive
-Entertainment. This project is not affiliated with either, or with the Cemu team.
+Cemu is licensed under the [Mozilla Public License 2.0](LICENSE.txt). The files in this port that are derived from or changed from Cemu remain under that license.
+
+The port's original files are licensed under GPL-3.0-or-later with an additional attribution term under section 7(b). Source code and legal notices for derivative works must retain **"Cemu-PS5 by Press5elect"**, regardless of how the derivative work is produced, including with AI tools. Files originating from Crux2 and OGBox retain their respective attributions. See [`NOTICE`](ps5/notices/NOTICE) for the complete terms.
+
+"Wii U" is a trademark of Nintendo. "PlayStation", "PS5" and "DualSense" are trademarks of Sony Interactive Entertainment. Cemu PS5 is an independent project and is not affiliated with Nintendo, Sony Interactive Entertainment or the Cemu team.
