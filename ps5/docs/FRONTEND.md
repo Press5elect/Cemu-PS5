@@ -682,6 +682,9 @@ stick on the left stick. Without a Nunchuck the D-pad is turned for a Wiimote he
 the Wiimote's right); with one it is upright. Attaching or removing the Nunchuck turns the D-pad too, if its
 mapping is still the default, and so does Held Sideways. Home is not mapped: the PS button never reaches a game.
 
+`blow mic` has no default: a game that listens hears the DualSense's own microphone (Settings, Audio, Microphone: Device),
+opened only while the game has the GamePad's open. A button mapped to it works as well.
+
 To capture a mapping, press Cross on it and press the button or move the stick to use, as in Cemu's
 panel; Options, or 5 s with nothing pressed, cancels. Square clears a mapping. Circle leaves the page and
 saves Cemu's `controllerProfiles/controllerN.xml` if something changed. A Disabled player's profile is

@@ -180,6 +180,15 @@ extern std::vector<fs::path> g_ps5GraphicPackFolders; // GraphicPack2.cpp's PS5 
 
 void PS5_ShaderCacheSummary(const char* what); // the renderer's (VulkanRendererCore.cpp)
 
+// Cafe/OS/libs/mic/mic.cpp, for the microphone's test; and how many of the console's are open (live_settings.cpp)
+void micExport_MICInit(PPCInterpreter_t* hCPU);
+void micExport_MICOpen(PPCInterpreter_t* hCPU);
+void micExport_MICClose(PPCInterpreter_t* hCPU);
+void micExport_MICGetStatus(PPCInterpreter_t* hCPU);
+void micExport_MICSetDataConsumed(PPCInterpreter_t* hCPU);
+void mic_updateOnAXFrame();
+extern std::atomic<int> g_hostMicrophones;
+
 namespace coreinit
 {
 	std::vector<std::thread::native_handle_type>& OSGetSchedulerThreads();
@@ -1222,6 +1231,78 @@ namespace
 
 	// Input settings as the launcher has them (frontend/InputSetup.cpp): a player's second controller and the
 	// named profiles. The accounts (frontend/AccountServices.cpp): a rename games see, a Mii file, a save.
+	// The GamePad's microphone as a game uses it (the mic library), on the stand-in for the console's (live_settings.cpp)
+	template<typename Check>
+	void MicrophoneTest(FakePad& pad, Check&& check)
+	{
+		pad.frame = {};
+		pad.frame.connected = true;
+		InputManager::instance().delete_controller(0);
+		ps5::frontend::EnsureDefaultControllers("the microphone's test");
+		constexpr uint32 kRing = 0x1000, kInfo = 0x100, kResult = 0x110, kStatus = 0x120, kSamples = 32000;
+		std::vector<uint8> memory(kRing + kSamples * 2);
+		uint8* const before = std::exchange(memory_base, memory.data());
+		memory_writeU32(kInfo, kSamples);
+		memory_writeU32(kInfo + 4, kRing);
+		auto cpu = std::make_unique<PPCInterpreter_t>();
+		auto call = [&](void (*function)(PPCInterpreter_t*), uint32 a, uint32 b = 0, uint32 c = 0, uint32 d = 0) {
+			cpu->gpr[3] = a, cpu->gpr[4] = b, cpu->gpr[5] = c, cpu->gpr[6] = d;
+			function(cpu.get());
+			return static_cast<sint32>(cpu->gpr[3]);
+		};
+		uint32 at = 0;
+		struct Heard
+		{
+			int loudest = 0, rises = 0;
+		};
+		auto listen = [&](int ms) { // 3 ms of sound every 3 ms, as AX does
+			for (int i = 0; i < ms / 3; ++i)
+			{
+				mic_updateOnAXFrame();
+				std::this_thread::sleep_for(std::chrono::milliseconds(3));
+			}
+			Heard h;
+			call(micExport_MICGetStatus, 0, kStatus);
+			const uint32 count = memory_readU32(kStatus + 4);
+			sint16 last = 0;
+			for (uint32 i = 0; i < count; ++i, at = (at + 1) % kSamples)
+			{
+				const auto v = static_cast<sint16>(memory_readU16(kRing + at * 2));
+				h.loudest = std::max(h.loudest, std::abs(static_cast<int>(v)));
+				h.rises += last <= 0 && v > 0;
+				last = v;
+			}
+			call(micExport_MICSetDataConsumed, 0, count);
+			return h;
+		};
+		GetConfig().input_device = L"pad_microphone";
+		check(call(micExport_MICInit, 0, 0, kInfo, kResult) == 0 && memory_readU32(kResult) == 0, "a game has the GamePad's microphone");
+		std::this_thread::sleep_for(std::chrono::milliseconds(60));
+		check(g_hostMicrophones == 0, "the DualSense's stays closed until the game opens it");
+		check(call(micExport_MICOpen, 0) == 0, "opened");
+		listen(150);
+		const Heard tone = listen(600);
+		check(g_hostMicrophones == 1 && tone.loudest > 9500 && tone.loudest < 10500 && tone.rises > 200,
+			  fmt::format("the game hears the DualSense: loudest {}, {} waves", tone.loudest, tone.rises).c_str());
+		auto vpad = InputManager::instance().get_vpad_controller(0);
+		vpad->controllers_update_states(); // at rest first: Cemu takes what the first state has for that
+		pad.frame.buttons = 1u << ps5::input::kL3;
+		vpad->set_mapping(VPADController::kButtonId_Mic, vpad->get_controllers().front(), ps5::input::kL3);
+		VPADStatus_t vpadStatus{};
+		BtnRepeat repeat{};
+		vpad->VPADRead(vpadStatus, repeat);
+		check(listen(150).loudest > 25000, "\"blow mic\" is louder than the microphone");
+		pad.frame.buttons = 0;
+		vpad->VPADRead(vpadStatus, repeat);
+		check(listen(150).loudest < 10500, "let go, the microphone again");
+		check(call(micExport_MICClose, 0) == 0, "closed");
+		mic_updateOnAXFrame();
+		std::this_thread::sleep_for(std::chrono::milliseconds(80));
+		check(g_hostMicrophones == 0, "and the DualSense's with it");
+		g_inputAudio.reset();
+		memory_base = before;
+	}
+
 	template<typename Check>
 	void LauncherServicesTest(FakePad& pad, Check&& check)
 	{
@@ -1254,6 +1335,7 @@ namespace
 				pad.frame.lx = pad.frame.ly = pad.frame.rx = pad.frame.ry = 0.f;
 				return got;
 			};
+			manager.get_controller(0)->controllers_update_states(); // at rest first, as at a game's start
 			const auto plain = stick(true, 0.f, -1.f), plainLeft = stick(false, 1.f, 0.f);
 			check(s.Inverted(0, 0, 0) == 0 && s.Inverted(0, 0, 1) == 0 && s.Inverted(0, 1, 0) == 0 && s.Inverted(0, 1, 1) == 0, "no stick is inverted at first");
 			s.Invert(0, 1, 0);
@@ -1264,6 +1346,7 @@ namespace
 			check(s.Save(0, error), "saved");
 			manager.delete_controller(0);
 			check(manager.load(0) && s.Inverted(0, 1, 0) == 1 && s.Inverted(0, 0, 1) == 1 && s.Inverted(0, 0, 0) == 0, "and still so after a restart");
+			manager.get_controller(0)->controllers_update_states(); // at rest again: it is a new controller
 			s.Invert(0, 1, 0);
 			s.Invert(0, 0, 1);
 			check(s.Inverted(0, 1, 0) == 0 && stick(true, 0.f, -1.f) == plain, "turned back, it is as before");
@@ -1835,6 +1918,7 @@ namespace
 			check(loaded && loaded->get_data_format() == loaded->get_default_data_format(), "with that device's data format");
 		}
 		manager.delete_controller(1, true);
+		MicrophoneTest(pad, check);
 		LauncherServicesTest(pad, check);
 		RealWiiRemoteTest(pad, check);
 		ps5::input::SetPadSource(nullptr);

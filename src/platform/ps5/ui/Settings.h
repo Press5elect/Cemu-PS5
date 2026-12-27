@@ -131,6 +131,7 @@ namespace ps5::ui
 		TvVolume,
 		PadDevice,
 		PadVolume,
+		Microphone, // Cemu's input_device, on here (kept by the launcher, for the reason below)
 		IntroSound, // Cemu's play_boot_sound, on here (kept by the launcher: Cemu's own key says off in every settings.xml so far)
 		BootLog,
 		PlatformSelfTest,
@@ -217,6 +218,7 @@ namespace ps5::ui
 		// Cemu's Audio tab, as Cemu's defaults (CemuConfig.h): latency 2 blocks (24ms), the TV on the
 		// default device in stereo at 50%, no GamePad sound
 		int audioLatency = 2;
+		bool microphone = true; // the DualSense's is the GamePad's, opened when a game opens it
 		bool introSound = true; // as the console: a title's own start-up sound
 		int tvDevice = 1;	// 0 Disabled, 1 Default Device, 2 DualSense Speaker
 		int tvChannels = 1; // Mono, Stereo, Surround

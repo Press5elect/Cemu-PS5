@@ -144,6 +144,29 @@ extern "C"
 
 int CemuPS5_PadUserId(int) { return 1; }
 
+// The console's microphone: a 500 Hz tone, 256 samples of 16 kHz at a time
+std::atomic<int> g_hostMicrophones{0};
+extern "C"
+{
+	int sceAudioInOpen(int, uint32_t kind, uint32_t, uint32_t samples, uint32_t rate, uint32_t format)
+	{
+		return kind == 0 && samples == 256 && rate == 16000 && format == 0 ? ++g_hostMicrophones : -1;
+	}
+	int sceAudioInInput(int, void* samples)
+	{
+		static int s_at = 0;
+		for (int i = 0; i < 256; ++i)
+			static_cast<int16_t*>(samples)[i] = static_cast<int16_t>(std::lround(10000.0 * std::sin(2.0 * M_PI * 500.0 * s_at++ / 16000.0)));
+		std::this_thread::sleep_for(std::chrono::milliseconds(16));
+		return 0;
+	}
+	int sceAudioInClose(int)
+	{
+		--g_hostMicrophones;
+		return 0;
+	}
+}
+
 namespace ps5::live
 {
 	namespace

@@ -603,6 +603,23 @@
   {
     "category": "Audio",
     "section": "Launcher",
+    "key": "microphone",
+    "label": "Device",
+    "description": "Select the active audio input device for Wii U GamePad",
+    "origin": "exact",
+    "source": "src/gui/wxgui/GeneralSettings2.cpp:646",
+    "default": 1,
+    "next_start": false,
+    "choices": [
+      "Disabled",
+      "DualSense Microphone"
+    ],
+    "group": "Microphone",
+    "choice_source": "src/audio/PS5MicrophoneAPI.h"
+  },
+  {
+    "category": "Audio",
+    "section": "Launcher",
     "key": "intro_sound",
     "label": "Enable intro sound",
     "description": "Play bootSound file while compiling shaders/pipelines.",

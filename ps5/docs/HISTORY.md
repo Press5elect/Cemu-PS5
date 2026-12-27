@@ -18,6 +18,14 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-27 — The GamePad's microphone (PC-tested; not run on the console yet)
+
+- **Before.** A game that opened the GamePad's microphone heard silence, or noise while a mapped "blow mic" was held.
+- **Now.** It hears the first controller's: the DualSense's own or its headset's, through libSceAudioIn (voice chat, 16 kHz mono, 256 samples at a time: the
+  call that opened it on the console in PSFlycast), brought to the GamePad's 32 kHz. `src/audio/PS5MicrophoneAPI.cpp`, behind Cemu's own microphone interface.
+- **On by default**, with Cemu's Device row in Settings > Audio to turn it off. It is open only between a game's MICOpen and MICClose.
+- **"blow mic"** still works, now beside the microphone.
+
 ## 2026-12-27 — Remap Buttons, inverted sticks, the DualSense's buttons as pictures (PC-tested; not run on the console yet)
 
 - **Remap Buttons.** Triangle on a player opens every button of its controller on one screen, each with a picture of what is pressed for it. The rest of the

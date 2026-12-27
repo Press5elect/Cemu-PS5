@@ -144,9 +144,18 @@ void micExport_MICInit(PPCInterpreter_t* hCPU)
 	osLib_returnFromFunction(hCPU, (drcIndex==0)?MIC_HANDLE_DRC0:MIC_HANDLE_DRC1); // success
 
 	auto& config = GetConfig();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	const auto audio_api = IAudioInputAPI::PS5AudioIn; // PS5: the DualSense's microphone
+#else
 	const auto audio_api = IAudioInputAPI::Cubeb; // change this if more input apis get implemented
+#endif
 
 	std::unique_lock lock(g_audioInputMutex);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: it may have been turned off since the last title
+	if (config.input_device.empty())
+		g_inputAudio.reset();
+#endif
 	if (!g_inputAudio)
 	{
 		IAudioInputAPI::DeviceDescriptionPtr device_description;
@@ -432,6 +441,18 @@ void mic_updateOnAXFrame()
 	{
 		sint16 micSampleData[MIC_SAMPLES_PER_3MS_32KHZ];
 		g_inputAudio->ConsumeBlock(micSampleData);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: the "blow mic" button works beside the microphone (Cemu has it only without one): noise, as breath makes
+		if (const auto controller = InputManager::instance().get_vpad_controller(drcIndex); controller && controller->is_mic_active())
+		{
+			static uint32 s_noise = 0x2545F491;
+			for (sint16& sample : micSampleData)
+			{
+				s_noise ^= s_noise << 13, s_noise ^= s_noise >> 17, s_noise ^= s_noise << 5;
+				sample = static_cast<sint16>(static_cast<sint32>(s_noise % 60001) - 30000);
+			}
+		}
+#endif
 		mic_feedSamples(0, micSampleData, MIC_SAMPLES_PER_3MS_32KHZ);
 	}
 	else

@@ -35,8 +35,11 @@ if(CEMU_PS5 OR CEMU_GUEST_TEST_HOST)
 	target_sources(CemuAudio PRIVATE
 		PS5AudioAPI.cpp
 		PS5AudioAPI.h
+		PS5MicrophoneAPI.cpp
+		PS5MicrophoneAPI.h
 		../platform/ps5/audio/AudioStream.cpp
 		../platform/ps5/audio/AudioStream.h
+		../platform/ps5/audio/MicrophoneStream.h
 	)
 endif()
 

@@ -93,12 +93,14 @@ cc() { PS5_PAYLOAD_SDK="$sdk" sh "$vulkan/tooling/prospero-clang18" "$@"; }
 # RADV calls AGC, which the SDK has no usable stubs for: these name its imports.
 stub() {
     local library=$1 source=$2
-    cc -std=c11 -O2 -fPIC -c "$vulkan/$source" -o "$link/obj/${library}_stub.o"
+    cc -std=c11 -O2 -fPIC -c "$source" -o "$link/obj/${library}_stub.o"
     "$sdk/bin/prospero-lld" --shared -soname "${library}.prx" \
         -o "$link/stubs/${library}.so" "$link/obj/${library}_stub.o"
 }
-stub libSceAgc vendor/ps5/sdk/stubs/agc_canary_link_stub.c
-stub libSceAgcDriver vendor/ps5/sdk/stubs/agc_driver_canary_link_stub.c
+stub libSceAgc "$vulkan/vendor/ps5/sdk/stubs/agc_canary_link_stub.c"
+stub libSceAgcDriver "$vulkan/vendor/ps5/sdk/stubs/agc_driver_canary_link_stub.c"
+# The microphone's (src/audio/PS5MicrophoneAPI.cpp), which the SDK has no import library for
+stub libSceAudioIn "$ps5/stubs/audio_in_link_stub.c"
 
 # shellcheck source=/dev/null
 source "$vulkan/tools/radv-link.sh"
@@ -208,7 +210,7 @@ done
     -e _start -o "$link/llvm-pie.elf" -Map="$link/llvm-pie.map" \
     --whole-archive "$title_archive" --no-whole-archive \
     --start-group "${core_archives[@]}" "${dep_archives[@]}" --end-group \
-    "$link/stubs/libSceAgc.so" "$link/stubs/libSceAgcDriver.so" \
+    "$link/stubs/libSceAgc.so" "$link/stubs/libSceAgcDriver.so" "$link/stubs/libSceAudioIn.so" \
     "${radv_link_inputs[@]}" \
     --as-needed "$sdk"/target/lib/*.so 2>&1 | tee "$link/lld.log"
 [[ ${PIPESTATUS[0]} == 0 ]] || { echo "link-title.sh: the link failed (see $link/lld.log)" >&2; exit 1; }
@@ -223,7 +225,7 @@ fi
 null_imports=$(comm -23 \
     <("$sdk/bin/llvm-nm" -D --undefined-only "$link/llvm-pie.elf" |
         awk '$1 == "U" { sub(/@.*/, "", $2); print $2 }' | sort -u) \
-    <(for library in "$sdk"/target/lib/*.so "$link/stubs/libSceAgc.so" "$link/stubs/libSceAgcDriver.so"; do
+    <(for library in "$sdk"/target/lib/*.so "$link/stubs/libSceAgc.so" "$link/stubs/libSceAgcDriver.so" "$link/stubs/libSceAudioIn.so"; do
         case ${library##*/} in libkernel_sys.so | libScePosixForWebKit.so) continue ;; esac
         "$sdk/bin/llvm-nm" -D --defined-only "$library" 2>/dev/null | awk '{ print $NF }'
     done | sort -u))
@@ -239,7 +241,7 @@ rm -f "$link/llvm-pie.map"
 
 "$tool" link --in "$link/llvm-pie.elf" --out "$link/eboot.elf.new" \
     --stub-dir "$sdk/target/lib" --stub "$link/stubs/libSceAgc.so" \
-    --stub "$link/stubs/libSceAgcDriver.so" --module-sdk 0x02000009 \
+    --stub "$link/stubs/libSceAgcDriver.so" --stub "$link/stubs/libSceAudioIn.so" --module-sdk 0x02000009 \
     --companion-sdk 0x08050001 --file-name eboot.elf
 "$tool" self --sign --in "$link/eboot.elf.new" --out "$work/eboot.bin" --magic 0x1D3D154F
 "$tool" self --inspect --file "$work/eboot.bin" > "$link/self-inspect.txt"

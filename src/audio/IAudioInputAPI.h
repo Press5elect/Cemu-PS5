@@ -29,6 +29,9 @@ public:
 	enum AudioInputAPI
 	{
 		Cubeb,
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		PS5AudioIn, // PS5: the DualSense's microphone (PS5MicrophoneAPI.h)
+#endif
 
 		AudioInputAPIEnd,
 	};

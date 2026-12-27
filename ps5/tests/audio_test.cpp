@@ -11,6 +11,7 @@
 //   - the mix: stereo as it is, 5.1 to stereo at -3 dB, mono ports, the volume
 
 #include "audio/AudioStream.h"
+#include "audio/MicrophoneStream.h"
 #include "host_check.h"
 
 #include <cmath>
@@ -223,9 +224,79 @@ namespace
 	}
 }
 
+namespace
+{
+	// The microphone: a tone at the console's rate in, 256 samples every 16 ms, 96 of twice the rate out every 3 ms
+	void Microphone(double tone)
+	{
+		ps5::audio::MicrophoneStream s;
+		int16_t block[256], out[96];
+		size_t at = 0;
+		std::vector<double> got;
+		for (int ms = 0; ms < 3000; ++ms)
+		{
+			if (ms % 16 == 0)
+			{
+				for (int16_t& v : block)
+					v = static_cast<int16_t>(std::lround(12000.0 * std::sin(2.0 * M_PI * tone * at++ / 16000.0)));
+				s.Push(block, 256);
+			}
+			if (ms % 3 != 0)
+				continue;
+			s.Pull(out, 96);
+			if (ms >= 1000)
+				got.insert(got.end(), out, out + 96);
+		}
+		// the tone's part of what came out, and what is left without it
+		double c = 0, d = 0, all = 0;
+		for (size_t i = 0; i < got.size(); ++i)
+			c += got[i] * std::cos(2.0 * M_PI * tone * i / 32000.0), d += got[i] * std::sin(2.0 * M_PI * tone * i / 32000.0);
+		c *= 2.0 / got.size(), d *= 2.0 / got.size();
+		for (size_t i = 0; i < got.size(); ++i)
+		{
+			const double left = got[i] - c * std::cos(2.0 * M_PI * tone * i / 32000.0) - d * std::sin(2.0 * M_PI * tone * i / 32000.0);
+			all += left * left;
+		}
+		const double level = std::sqrt(c * c + d * d), noise = std::sqrt(2.0 * all / got.size());
+		CHECK(std::abs(level - 12000.0) < 120.0 && noise < level / 1000.0, "the microphone at %.0f Hz: level %.0f of 12000, everything else %.1f", tone, level, noise);
+		CHECK(s.Holes() == 0, "no hole in three seconds (%llu)", (unsigned long long)s.Holes());
+	}
+
+	void MicrophoneEdges()
+	{
+		ps5::audio::MicrophoneStream s;
+		int16_t block[256], out[96];
+		std::fill(std::begin(block), std::end(block), int16_t(1000));
+		s.Pull(out, 96);
+		CHECK(out[0] == 0 && out[95] == 0 && s.Holes() == 0, "nothing heard yet: silence");
+		s.Push(block, 256);
+		s.Pull(out, 96);
+		CHECK(out[95] == 0, "one block: it waits for the second");
+		s.Push(block, 256);
+		s.Pull(out, 96);
+		CHECK(out[95] == 1000, "two: it is heard (%d)", out[95]);
+		std::fill(std::begin(block), std::end(block), int16_t(-2000));
+		for (int i = 0; i < 40; ++i) // the game stood still
+			s.Push(block, 256);
+		s.Pull(out, 96);
+		CHECK(out[95] == -2000, "after a pause it is what is said now (%d)", out[95]);
+		int blocks = 0;
+		while (s.Holes() == 0 && ++blocks < 100)
+			s.Pull(out, 96);
+		CHECK(blocks < 24 && out[95] == 0, "it runs dry within four blocks, then silence (%d)", blocks);
+		s.Clear();
+		s.Push(block, 256);
+		s.Pull(out, 96);
+		CHECK(out[95] == 0, "opened again it starts anew");
+	}
+}
+
 int main()
 {
 	std::printf("audio stream:\n");
+	Microphone(500.0);
+	Microphone(3000.0);
+	MicrophoneEdges();
 	FullSpeed(1.0, "the audio clock the guest's");
 	FullSpeed(1.0 - 100e-6, "the audio clock 100 ppm slow");
 	FullSpeed(1.0 + 100e-6, "the audio clock 100 ppm fast");
