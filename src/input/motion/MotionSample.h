@@ -219,6 +219,17 @@ public:
 		acc[1] = m_acc[1];
 		acc[2] = m_acc[2];
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: a real Wii Remote's acceleration in its own axes, beside a turning speed from Cemu's motion handler
+	void ps5_set_accelerometer(const float acc[3], float accAcceleration)
+	{
+		m_acc[0] = acc[0];
+		m_acc[1] = acc[1];
+		m_acc[2] = acc[2];
+		m_accAcceleration = accAcceleration;
+		m_accMagnitude = sqrtf(acc[0] * acc[0] + acc[1] * acc[1] + acc[2] * acc[2]);
+	}
+#endif
 	void getGyrometer(float gyro[3])
 	{
 		gyro[0] = m_gyro[0];

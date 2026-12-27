@@ -9,6 +9,7 @@
 #include "frontend/AccountServices.cpp"
 #include "frontend/GameSettingsFile.cpp"
 #include "frontend/InputSetup.cpp"
+#include "frontend/RealRemotes.cpp"
 
 #include <cstdarg>
 

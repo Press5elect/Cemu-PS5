@@ -6,15 +6,18 @@
 
 #include "frontend/GameSettingsFile.h"
 #include "frontend/InputSetup.h"
+#include "frontend/RealRemotes.h"
 
 #include "diag/bootlog.h"
 #include "input/PadMath.h"
+#include "input/WiiRemotes.h"
 #include "ui/PadHubPS5.h"
 
 #include "config/ActiveSettings.h"
 #include "input/ControllerFactory.h"
 #include "input/InputManager.h"
 #include "input/api/PS5Pad/PS5PadController.h"
+#include "input/api/Wiimote/NativeWiimoteController.h"
 #include "input/emulated/ClassicController.h"
 #include "input/emulated/ProController.h"
 #include "input/emulated/VPADController.h"
@@ -44,8 +47,14 @@ namespace
 		return path;
 	}
 
+	// Slots 0 to 3 are the DualSense controllers, 4 to 7 the real Wii Remotes by their place.
+	constexpr int kDualSenses = 4;
+	bool IsRemote(int slot) { return slot >= kDualSenses; }
+
 	std::shared_ptr<ControllerBase> MakePad(int slot)
 	{
+		if (IsRemote(slot))
+			return ControllerFactory::CreateController(InputAPI::Wiimote, std::to_string(slot - kDualSenses), fmt::format("Real Wii Remote {}", slot - kDualSenses + 1));
 		return ControllerFactory::CreateController(InputAPI::PS5Pad, PS5PadController::make_uuid(slot), fmt::format("DualSense {}", slot + 1));
 	}
 
@@ -59,20 +68,20 @@ namespace
 		return pad;
 	}
 
-	// The DualSense a player's emulated controller uses (its first PS5Pad controller; index 1: the second), or null.
+	// The DualSense or real Wii Remote a player's emulated controller uses (its first; index 1: the second), or null.
 	std::shared_ptr<ControllerBase> PadOf(const EmulatedControllerPtr& emulated, int index = 0)
 	{
 		if (!emulated)
 			return {};
 		for (const auto& c : emulated->get_controllers())
-			if (c->api() == InputAPI::PS5Pad && index-- == 0)
+			if ((c->api() == InputAPI::PS5Pad || c->api() == InputAPI::Wiimote) && index-- == 0)
 				return c;
 		return {};
 	}
 
 	int SlotOf(const std::shared_ptr<ControllerBase>& pad)
 	{
-		return pad ? std::clamp(std::atoi(pad->uuid().c_str()), 0, 3) : -1;
+		return pad ? std::clamp(std::atoi(pad->uuid().c_str()), 0, 3) + (pad->api() == InputAPI::Wiimote ? kDualSenses : 0) : -1;
 	}
 
 	// The player whose controller the DualSense in `slot` is, but for `except`; -1: nobody's.
@@ -232,7 +241,7 @@ namespace
 		const auto pad = PadOf(emulated);
 		const auto settings = pad ? pad->get_settings() : ControllerBase::Settings{};
 		ps5::bootlog::Line("input: player %zu: %s on %s, %s (%s; rumble %.0f%%, motion %s)", player + 1, TypeForLog(emulated).c_str(),
-						   pad ? pad->display_name().c_str() : "no controller", !pad ? "nothing to read" : pad->is_connected() ? "connected" : "not connected",
+						   !pad ? "no controller" : IsRemote(SlotOf(pad)) ? fmt::format("real Wii Remote {}", SlotOf(pad) - kDualSenses + 1).c_str() : pad->display_name().c_str(), !pad ? "nothing to read" : pad->is_connected() ? "connected" : "not connected",
 						   how, settings.rumble * 100.f, settings.motion ? "on" : "off");
 		if (const auto second = PadOf(emulated, 1))
 			ps5::bootlog::Line("input: player %zu: second controller: %s, %s (rumble %.0f%%, motion %s)", player + 1, second->display_name().c_str(),
@@ -285,6 +294,23 @@ namespace ps5::frontend
 			LogPlayer(player, emulated, "the default, not saved");
 		}
 	}
+
+	// What RemotesTick did without the player's word: which Remote a player waits for, and what the player had before.
+	struct RemotePlayer
+	{
+		int place = -1;		// the Remote this player has back when it comes
+		int dualSense = -1; // what was in its stead
+		bool made = false;	// the player took part only because of it
+	};
+	static struct
+	{
+		RemotePlayer players[ps5::ui::IControllerSettings::kPlayers];
+		uint32_t connection[ps5::input::WiiRemotes::kPlaces] = {};
+		int extension[ps5::input::WiiRemotes::kPlaces] = {-1, -1, -1, -1}; // the last one that was made the player's
+		int newer[ps5::input::WiiRemotes::kPlaces] = {-1, -1, -1, -1}, steady[ps5::input::WiiRemotes::kPlaces] = {};
+		int away[ps5::input::WiiRemotes::kPlaces] = {}; // ticks without it
+		std::chrono::steady_clock::time_point next{};
+	} s_remotes;
 
 	static int TypeNumber(EmulatedController::Type type)
 	{
@@ -425,6 +451,8 @@ namespace ps5::frontend
 		for (int i = 0; old && i < static_cast<int>(old->get_controllers().size()); ++i)
 		{
 			const auto was = PadOf(old, i);
+			if (was && IsRemote(SlotOf(was)) && type != 4 && type != 3) // a real Wii Remote is not a GamePad
+				continue;
 			if (!was || std::any_of(pads.begin(), pads.end(), [&](const auto& c) { return SlotOf(c) == SlotOf(was); }) || pads.size() >= kPads)
 				continue;
 			pads.push_back(MakePad(SlotOf(was)));
@@ -462,6 +490,10 @@ namespace ps5::frontend
 		auto& manager = InputManager::instance();
 		s_gameControllers = titleId;
 		manager.reset_game_profile();
+		for (RemotePlayer& player : s_remotes.players)
+			player = {}; // the profiles say who has which; the next tick gives out the rest
+		std::fill(std::begin(s_remotes.connection), std::end(s_remotes.connection), 0u);
+		std::fill(std::begin(s_remotes.away), std::end(s_remotes.away), 0);
 		for (int player = 0; player < static_cast<int>(InputManager::kMaxController); ++player)
 		{
 			manager.delete_controller(player);
@@ -505,11 +537,13 @@ namespace ps5::frontend
 
 	std::string ControllerSettings::PadName(int pad)
 	{
-		return fmt::format("DualSense {}", pad + 1);
+		return IsRemote(pad) ? fmt::format("Real Wii Remote {}", pad - kDualSenses + 1) : fmt::format("DualSense {}", pad + 1);
 	}
 
 	bool ControllerSettings::PadConnected(int pad)
 	{
+		if (IsRemote(pad))
+			return ps5::input::WiiRemotes::Instance().Connection(pad - kDualSenses) != 0;
 		ps5::input::IPadSource* source = ps5::input::PadSource();
 		ps5::input::PadFrame frame;
 		return source && source->Frame(pad, frame) && frame.connected;
@@ -520,12 +554,31 @@ namespace ps5::frontend
 		return SlotOf(PadOf(InputManager::instance().get_controller(player), index));
 	}
 
+	bool ControllerSettings::PadOffered(int player, int pad)
+	{
+		if (!IsRemote(pad))
+			return true;
+		const int type = Type(player);
+		return (type == 4 || type == 3) && (PadConnected(pad) || Pad(player, 0) == pad || Pad(player, 1) == pad);
+	}
+
 	void ControllerSettings::SetPad(int player, int index, int pad)
 	{
 		auto emulated = InputManager::instance().get_controller(player);
 		if (!emulated)
 			return;
+		s_remotes.players[player] = {}; // the player's own choice stays
 		const auto old = PadOf(emulated, index);
+		if (pad >= 0 && old && IsRemote(pad) != IsRemote(SlotOf(old)))
+		{
+			// a DualSense for a real Wii Remote or the other way round: other buttons, so the default mapping
+			auto c = MakeNewPad(pad);
+			emulated->remove_controller(old);
+			emulated->add_controller(c);
+			emulated->set_default_mapping(c);
+			c->connect(); // a Remote's player light
+			return;
+		}
 		if (pad >= 0 && old)
 		{
 			// another one in its place: its settings and mappings stay
@@ -598,7 +651,7 @@ namespace ps5::frontend
 			return ps5::ui::CaptureState::Cancelled;
 		// from either of the player's controllers
 		for (int index = 0; index < kPads; ++index)
-			if (const int slot = Pad(m_capturePlayer, index); hub && slot >= 0 && (hub->RawButtons(slot) & ps5::input::kPadOptions))
+			if (const int slot = Pad(m_capturePlayer, index); hub && slot >= 0 && !IsRemote(slot) && (hub->RawButtons(slot) & ps5::input::kPadOptions))
 				return ps5::ui::CaptureState::Cancelled;
 		for (int index = 0; index < kPads; ++index)
 		{
@@ -677,6 +730,177 @@ namespace ps5::frontend
 			pad->set_use_motion(on);
 	}
 
+	// ------------------------------------------------------------------ real Wii Remotes
+
+	bool ControllerSettings::Remotes(ps5::ui::RealRemotes& remotes)
+	{
+		RealRemotesView(remotes);
+		for (int place = 0; place < ps5::input::WiiRemotes::kPlaces; ++place)
+		{
+			auto& p = remotes.places[place];
+			p.player = PlayerOn(kDualSenses + place, -1);
+			if (p.player < 0 || !p.connected)
+				continue;
+			for (int index = 0; index < kPads; ++index)
+				if (const auto pad = PadOf(InputManager::instance().get_controller(p.player), index); SlotOf(pad) == kDualSenses + place)
+					p.lowBattery = pad->has_low_battery();
+		}
+		return true;
+	}
+
+	void ControllerSettings::PairRemote(bool on) { ps5::input::WiiRemotes::Instance().Search(on); }
+	void ControllerSettings::ForgetRemote(int place) { ps5::input::WiiRemotes::Instance().Forget(place); }
+
+	namespace
+	{
+		constexpr int kPlayerCount = ps5::ui::IControllerSettings::kPlayers;
+
+		// The player who gets a Remote that came; -1: nobody.
+		int PlayerFor(int place, ControllerSettings& settings)
+		{
+			const int slot = kDualSenses + place;
+			if (const int player = PlayerOn(slot, -1); player >= 0)
+				return player;
+			for (int player = 0; player < kPlayerCount; ++player)
+				if (s_remotes.players[player].place == place)
+					return player;
+			const auto wii = [&](int player) { return settings.Type(player) == 4 && !IsRemote(settings.Pad(player, 0)); };
+			for (int player = 0; player < kPlayerCount; ++player)
+				if (const int pad = settings.Pad(player, 0); wii(player) && (pad < 0 || !settings.PadConnected(pad) || PlayerOn(pad, player) >= 0))
+					return player;
+			for (int player = 0; player < kPlayerCount; ++player)
+				if (wii(player))
+					return player;
+			for (int player = 0; player < kPlayerCount; ++player)
+				if (settings.Type(player) == 0)
+					return player;
+			return -1;
+		}
+
+		void Came(int place, ControllerSettings& settings)
+		{
+			const int slot = kDualSenses + place;
+			const int player = PlayerFor(place, settings);
+			if (player < 0)
+			{
+				ps5::bootlog::Line("input: real Wii Remote %d is there; every player has a controller", place + 1);
+				return;
+			}
+			if (settings.Pad(player, 0) != slot && settings.Pad(player, 1) != slot)
+			{
+				RemotePlayer now{place, settings.Pad(player, 0), s_remotes.players[player].made};
+				if (settings.Type(player) == 0)
+				{
+					settings.SetType(player, 4);
+					now.dualSense = -1;
+					now.made = true;
+				}
+				settings.SetPad(player, 0, slot);
+				s_remotes.players[player] = now;
+			}
+			if (const auto emulated = InputManager::instance().get_controller(player))
+			{
+				for (const auto& c : emulated->get_controllers())
+					c->connect(); // its player light
+				LogPlayer(player, emulated, "a real Wii Remote came, not saved");
+			}
+		}
+
+		// Gone for some seconds: the player goes on with a DualSense.
+		void Went(int place, ControllerSettings& settings)
+		{
+			const int player = PlayerOn(kDualSenses + place, -1);
+			if (player < 0 || settings.Pad(player, 0) != kDualSenses + place)
+				return;
+			RemotePlayer now = s_remotes.players[player];
+			now.place = place;
+			if (now.made)
+				settings.SetType(player, 0);
+			else
+			{
+				if (settings.Type(player) == 3 && s_remotes.extension[place] == NativeWiimoteController::Classic)
+					settings.SetType(player, 4);
+				settings.SetPad(player, 0, now.dualSense >= 0 && !IsRemote(now.dualSense) ? now.dualSense : player);
+			}
+			s_remotes.players[player] = now;
+			ps5::bootlog::Line("input: player %d: real Wii Remote %d is not there; %s", player + 1, place + 1, now.made ? "the player waits for it" : "the DualSense plays until it is back");
+		}
+
+		// What is plugged into it, once it has been the same for a second.
+		void Follow(int place, int player, const std::shared_ptr<NativeWiimoteController>& remote, ControllerSettings& settings)
+		{
+			if (!remote->ps5_is_settled())
+				return;
+			const int extension = remote->get_extension();
+			if (extension != s_remotes.newer[place])
+			{
+				s_remotes.newer[place] = extension;
+				s_remotes.steady[place] = 0;
+			}
+			if (++s_remotes.steady[place] < 5 || s_remotes.extension[place] == extension)
+				return;
+			const int before = std::exchange(s_remotes.extension[place], extension);
+			if (before < 0 && extension == NativeWiimoteController::None && settings.Type(player) == 4 && !settings.Extension(player, 1))
+				return;
+			const RemotePlayer keep = s_remotes.players[player];
+			const int type = extension == NativeWiimoteController::Classic ? 3 : 4;
+			if (settings.Type(player) != type)
+				settings.SetType(player, type);
+			if (type == 4 && settings.Extension(player, 1) != (extension == NativeWiimoteController::Nunchuck))
+				settings.SetExtension(player, 1, extension == NativeWiimoteController::Nunchuck);
+			s_remotes.players[player] = keep;
+			for (int index = 0; index < ps5::ui::IControllerSettings::kPads; ++index)
+				if (const auto pad = PadOf(InputManager::instance().get_controller(player), index))
+					pad->connect();
+			ps5::bootlog::Line("input: player %d: real Wii Remote %d has %s", player + 1, place + 1,
+							   extension == NativeWiimoteController::Nunchuck ? "a Nunchuck" : extension == NativeWiimoteController::Classic ? "a Classic Controller" : "nothing plugged in");
+		}
+	}
+
+	void RemotesTick()
+	{
+		const auto now = std::chrono::steady_clock::now();
+		if (now < s_remotes.next)
+			return;
+		s_remotes.next = now + std::chrono::milliseconds(250);
+		RealRemotesPower();
+		ControllerSettings settings;
+		auto& remotes = ps5::input::WiiRemotes::Instance();
+		for (int place = 0; place < ps5::input::WiiRemotes::kPlaces; ++place)
+		{
+			const uint32_t connection = remotes.Connection(place);
+			if (connection != s_remotes.connection[place])
+			{
+				s_remotes.connection[place] = connection;
+				s_remotes.extension[place] = s_remotes.newer[place] = -1;
+				if (connection)
+					Came(place, settings);
+			}
+			if (!connection)
+			{
+				if (++s_remotes.away[place] == 20) // five seconds
+					Went(place, settings);
+				continue;
+			}
+			s_remotes.away[place] = 0;
+			const int player = PlayerOn(kDualSenses + place, -1);
+			if (player < 0)
+				continue;
+			const auto emulated = InputManager::instance().get_controller(player);
+			for (int index = 0; index < ps5::ui::IControllerSettings::kPads; ++index)
+			{
+				const auto pad = PadOf(emulated, index);
+				if (SlotOf(pad) != kDualSenses + place)
+					continue;
+				const auto remote = std::static_pointer_cast<NativeWiimoteController>(pad);
+				remote->ps5_want_motion_plus(settings.Type(player) == 4 && settings.Extension(player, 0));
+				if (index == 0)
+					Follow(place, player, remote, settings);
+				break;
+			}
+		}
+	}
+
 	// ------------------------------------------------------------------ the named profiles
 
 	// Cemu's rule (is_valid_profilename), without two names that would not come back: one with a '.', which
@@ -750,7 +974,7 @@ namespace ps5::frontend
 		if (emulated && !mapped)
 		{
 			if (!PadOf(emulated))
-				emulated->add_controller(MakePad(had ? before : player));
+				emulated->add_controller(MakePad(had && !IsRemote(before) ? before : player));
 			emulated->set_default_mapping(PadOf(emulated));
 		}
 		LogPlayer(player, emulated, "a named profile loaded");
@@ -813,6 +1037,7 @@ namespace ps5::frontend
 			manager.delete_controller(player);
 			std::error_code ec;
 			fs::remove(profile, ec);
+			s_remotes.players[player] = {};
 			ps5::bootlog::Line("input: player %d: Disabled; %s deleted", player + 1, _pathToUtf8(profile.filename()).c_str());
 			return true;
 		}

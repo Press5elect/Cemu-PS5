@@ -35,6 +35,11 @@ public:
 	Extension get_extension() const;
 	bool is_mpls_attached() const;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void ps5_want_motion_plus(bool want) { m_provider->ps5_want_motion_plus(m_index, want); } // PS5
+	bool ps5_is_settled() const; // PS5: what is plugged into it is known
+#endif
+
 	ControllerState raw_state() override;
 
 	bool has_position() override;

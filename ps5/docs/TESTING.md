@@ -213,7 +213,7 @@ rounds differently, so it passes when at most 0.5% of the pixels differ by more 
 
 ### 2.4 Audio, controller and pause (M7)
 
-Four parts of `run-host-tests.sh` cover M7 without the console:
+Five parts of `run-host-tests.sh` cover M7 without the console:
 
 - `audio` drives `platform/ps5/audio/AudioStream` (the ring `PS5AudioAPI` owns per port) on a simulated
   clock.
@@ -223,6 +223,10 @@ Four parts of `run-host-tests.sh` cover M7 without the console:
   stand-in pad, through Cemu's VPAD controller, with the profile saved and read back. Then the launcher's own
   services on two stand-in pads: a second controller, the named profiles, and the account (a rename inside
   the Mii's data, Mii files good and bad, accounts made and deleted, a save cut short, an unreadable file).
+  Last a real Wii Remote, made up (`FakeBluetooth.h`): paired, given to its player, read by KPADRead, with a Nunchuck,
+  a MotionPlus and a Classic Controller, switched off and back.
+- `wii remotes` runs the Bluetooth part against the same made-up adapter: both ways to pair, refused PINs, four at once,
+  the adapter pulled out, garbage.
 - The `pause` and `gfx` sections pause the CPU and graphics test programs for 1.5 s mid-run. The CPU program
   still matches the PC's results (87 of 87), and the graphics program's picture 60 is still the reference's.
 
@@ -418,6 +422,7 @@ These follow the `ps5-console` skill:
 | 5.58 | Game Update | (1) A game without its update: Square, Game Update, Yes. (2) Game Update again. (3) A large one: Circle in the middle. (4) A game that never had one. | (1) It installs, Game Information shows the update's version, the game starts with it. `update:` in the log has the time and the speed. (2) The newest is installed already. (3) "Nothing was changed.", and the game starts as before. (4) There is no update for this game. |
 | 5.59 | Controllers and the Wii Remote | (1) Options on Home, Controllers: give player 1 the Wii Remote; play a game that has a Wii Remote pointer. (2) Wii Remote Sideways, a platform game: the D-pad, 2, 1 and R1. (3) Wii Remote + Nunchuck, a game that wants one. (4) In a game: In-Game Menu, Controls, another controller for player 1. (5) Close Cemu, start it and the third game again. | (1) The pointer follows the DualSense the right way and stays on the TV; R3 centers it. (2) The character walks the right way, R1 is a shake. (3) The stick, C and Z work. (4) The game goes on with the new controller, or asks for the one it needs. (5) The Nunchuck's stick still works. |
 | 5.60 | A `.cemod` mod | Boot Log: Always. A game with a `.cemod` made for its title and region. (1) Square, Mods, Add Mod..., the file from a USB drive; turn it on, Circle. Play. (2) Turn it on, Allow. Play 5 minutes, Return to Library, play again. (3) Turn it off, play. | (1) The row stays Off and the game is as it was. (2) `cemod:` names the mod as started, and the mod shows in the game both times; the end takes no more than five seconds longer. (3) No `cemod:` line. |
+| 5.61 | A real Wii Remote, USB adapter | Boot Log: Always, Search USB Drives on, a CSR8510 adapter in a USB port, a sensor bar with its own power. (1) Settings, Controls, Input settings, Square. (2) Pair a Wii Remote, SYNC. (3) A Wii game in Wii U format or a Wii U game with a Wii Remote: buttons, pointer, motion, rumble, a Nunchuck plugged in and out. (4) Hold its power button until it is off, wait ten seconds, press A. (5) Pull the adapter out while it is connected; plug it in. (6) Return to Library, close Cemu, start it, press A. (7) Rest mode with the Remote connected, back. | (1) `wii remotes:` names the adapter as ready. (2) The first light, `connected`, one line `1 paired ... saved`. (3) As on a Wii U. (4) DualSense plays, then the Remote again. (5) `gone`, no crash; ready again. (6) Connected without the page. (7) It switches off before the console rests and connects after it. The DualSense works all the time, and `/dev/ugen0.2` is in no line. |
 
 ## 6. Performance methodology
 

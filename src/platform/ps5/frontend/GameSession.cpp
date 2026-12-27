@@ -778,6 +778,7 @@ namespace ps5::frontend
 				result.faulted = true;
 				return true;
 			}
+			RemotesTick(); // real Wii Remotes that came or went
 			if (!request.menu)
 				return false;
 			hub.Poll(pad);

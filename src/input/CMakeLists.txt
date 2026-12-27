@@ -109,7 +109,23 @@ if(CEMU_PS5 OR CEMU_GUEST_TEST_HOST)
 		../platform/ps5/input/PadMath.h
 		../platform/ps5/input/PadSource.cpp
 		../platform/ps5/input/PadSource.h
+		# real Wii Remotes: Cemu's Wiimote code above on the port's own Bluetooth host
+		api/Wiimote/ps5/PS5Wiimote.h
+		../platform/ps5/input/WiiMotionPlus.h
+		../platform/ps5/input/WiiRemoteRadio.cpp
+		../platform/ps5/input/WiiRemotes.cpp
+		../platform/ps5/input/WiiRemotes.h
+		../platform/ps5/input/WiiRemotesInternal.h
+		../platform/ps5/input/bluetooth/RemoteHost.cpp
+		../platform/ps5/input/bluetooth/RemoteHost.h
+		../platform/ps5/usb/UsbBus.cpp
+		../platform/ps5/usb/UsbBus.h
 	)
+endif()
+if(CEMU_PS5)
+	target_sources(CemuInput PRIVATE ../platform/ps5/usb/UgenBus.cpp)
+	# the SDK's kernel headers and FreeBSD's names in them, without Cemu's types
+	set_source_files_properties(../platform/ps5/usb/UgenBus.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 endif()
 
 target_include_directories(CemuInput PUBLIC "../")

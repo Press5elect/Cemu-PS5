@@ -18,6 +18,15 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-27 — Real Wii Remotes by Bluetooth (PC-tested; not run on the console yet)
+
+- **What it is.** A small Bluetooth host of my own for one kind of device: a USB adapter is driven over HCI, a Wii Remote is found, paired (SYNC or 1+2) and connected, and
+  Cemu's own Wiimote code gets its reports. FRONTEND, "Real Wii Remotes", has the player's side.
+- **Adapters.** Those that work without firmware (CSR8510). One that needs a firmware file is named and not used; I ship no such files.
+- **In Cemu.** Its Wiimote provider sleeps until a report comes, starts its threads with the first Remote, and turns a MotionPlus on when the player's Wii Remote has one (Cemu
+  detects it and reads nothing from it). A PC build is as before.
+- **Read, not copied.** NOTICE names the projects I learned from. No code of theirs is in it.
+
 ## 2026-12-27 — Mods that are programs: `.cemod` (PC-tested; not run on the console yet)
 
 - **What runs.** Add Mod... takes a `.cemod` package as well: a WUPS plugin (`plugin.wps`) or a PowerPC program (`mod.elf`), trusted or isolated. It starts with the game and is

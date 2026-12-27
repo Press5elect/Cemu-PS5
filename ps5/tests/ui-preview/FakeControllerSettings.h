@@ -117,9 +117,28 @@ namespace ps5::preview
 			players[player].sideways = on;
 			players[player].rows = DefaultRows(4, !Sideways(player), players[player].extensions[1]);
 		}
-		int PadCount() override { return 4; }
-		std::string PadName(int pad) override { return "DualSense " + std::to_string(pad + 1); }
-		bool PadConnected(int pad) override { return pad < 2; }
+		int PadCount() override { return 8; }
+		std::string PadName(int pad) override { return pad >= 4 ? "Real Wii Remote " + std::to_string(pad - 3) : "DualSense " + std::to_string(pad + 1); }
+		bool PadConnected(int pad) override { return pad < 2 || (pad >= 4 && real.places[pad - 4].connected); }
+		bool PadOffered(int player, int pad) override { return pad < 4 || (PadConnected(pad) && players[player].type >= 3); }
+		ps5::ui::RealRemotes real; // the real Wii Remotes' page
+		int pairs = 0, forgets = 0;
+		bool Remotes(ps5::ui::RealRemotes& remotes) override
+		{
+			remotes = real;
+			return true;
+		}
+		void PairRemote(bool on) override
+		{
+			pairs += on;
+			real.result = on ? ps5::ui::RealRemotes::Result::Searching : real.result == ps5::ui::RealRemotes::Result::Searching ? ps5::ui::RealRemotes::Result::None : real.result;
+			real.secondsLeft = on ? 47 : 0;
+		}
+		void ForgetRemote(int place) override
+		{
+			real.places[place] = {};
+			++forgets;
+		}
 		int Pad(int player, int index) override { return players[player].pads[index]; }
 		void SetPad(int player, int index, int pad) override
 		{

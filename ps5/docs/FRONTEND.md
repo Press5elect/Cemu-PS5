@@ -604,6 +604,35 @@ and R3 centers it. R1 shakes it, also with Use motion off. The right stick, R3 a
 MotionPlus gets the DualSense's gyro as Cemu gives it, which is not turned for a Wii Remote held sideways. A game that reads a Wii Remote's raw
 acceleration or infrared camera itself (WPADRead) gets neither, as in Cemu.
 
+**Real Wii Remotes** (tested on the PC with a made-up adapter and Remote; no console has run it yet). Square on the Controllers page pairs one. The
+Remote then goes through Cemu's own Wiimote code, so its motion, its pointer, its rumble, a Nunchuck, a Classic Controller and a Wii
+MotionPlus are the real ones (its speaker stays silent, as in Cemu), and nothing of a DualSense's motion is mixed in.
+
+- **What is needed.** A USB Bluetooth adapter that works without firmware: one with a CSR8510 chip (USB id `0a12:0001`) is what I wrote it for. Most
+  adapters sold today have a Realtek chip, which does nothing until the computer sends it a firmware file. I do not ship such files, so the page says
+  "needs firmware" and names the adapter's id. Search USB Drives (Settings › Folders) has to be on, because a title in its sandbox cannot open USB devices.
+  For the pointer, a sensor bar near the TV with power of its own.
+- **Pairing.** Pair a Wii Remote searches for a minute. The red SYNC button under the battery cover pairs it for good: from then on any button of it
+  connects it. Holding 1 and 2 connects it for this time only. Up to four.
+- **Who gets it.** The player who had it; else the first player with a Wii Remote, one without a DualSense of their own first; else the next free player. It can
+  be chosen by hand as a player's Controller, too. What is plugged into it becomes the player's within about a second. When it is switched off, the player's
+  DualSense plays after five seconds, and the Remote has its place again when it is back. None of this is written to the player's profile.
+- **What is written.** `wiiRemotes.xml` in Cemu's settings folder: the keys of the paired Remotes, when one is added or forgotten.
+- **The console's own Bluetooth chip** is never opened.
+- **When it is not sure** which of two Bluetooth controllers is the console's, Cemu uses neither and says so.
+
+![Real Wii Remotes: pairing](frontend/controllers-real-pairing.png)
+
+![Real Wii Remotes: one connected, one paired](frontend/controllers-real-connected.png)
+
+![Real Wii Remotes: an adapter that needs firmware](frontend/controllers-real-firmware.png)
+
+![A player with a real Wii Remote](frontend/controllers-real-player.png)
+
+The code: `input/bluetooth/RemoteHost` is the Bluetooth part (HCI, L2CAP and the two HID channels, no USB in it), `usb/` the USB devices, `input/WiiRemotes`
+and `WiiRemoteRadio` the thread that joins them, `src/input/api/Wiimote/ps5` Cemu's end, `frontend/RealRemotes` the settings file. One thread looks at `/dev` every
+three seconds and sleeps otherwise.
+
 **Triangle** opens a player's page. It has Cemu's rows and labels (`InputSettings2.cpp` and the controllers' panels):
 
 - Profile (Cemu's profile box): the named profiles of `controllerProfiles/`. Save As... types a name, Cross

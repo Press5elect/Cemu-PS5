@@ -4,6 +4,9 @@
 #ifdef HAS_SDL
 #include "input/api/SDL/SDLController.h"
 #endif
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "input/api/Wiimote/WiimoteMessages.h" // PS5: a real Classic Controller's buttons
+#endif
 
 ClassicController::ClassicController(size_t player_index)
 	: WPADController(player_index, kDataFormat_CLASSIC)
@@ -246,6 +249,42 @@ bool ClassicController::set_default_mapping(const std::shared_ptr<ControllerBase
 		break;
 	}
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	case InputAPI::Wiimote: // PS5: a Classic Controller plugged into a real Wii Remote, button for button
+	{
+		const auto button = [](uint64 id) { return static_cast<uint64>(kHighestWiimote) + id; };
+		mapping =
+		{
+			{kButtonId_A, button(kClassicButton_A)},
+			{kButtonId_B, button(kClassicButton_B)},
+			{kButtonId_X, button(kClassicButton_X)},
+			{kButtonId_Y, button(kClassicButton_Y)},
+
+			{kButtonId_L, button(kClassicButton_L)},
+			{kButtonId_R, button(kClassicButton_R)},
+			{kButtonId_ZL, button(kClassicButton_ZL)},
+			{kButtonId_ZR, button(kClassicButton_ZR)},
+
+			{kButtonId_Plus, button(kClassicButton_Plus)},
+			{kButtonId_Minus, button(kClassicButton_Minus)},
+			{kButtonId_Home, button(kClassicButton_Home)},
+
+			{kButtonId_Up, button(kClassicButton_Up)},
+			{kButtonId_Down, button(kClassicButton_Down)},
+			{kButtonId_Left, button(kClassicButton_Left)},
+			{kButtonId_Right, button(kClassicButton_Right)},
+
+			{kButtonId_StickL_Up, kAxisYP},
+			{kButtonId_StickL_Down, kAxisYN},
+			{kButtonId_StickL_Left, kAxisXN},
+			{kButtonId_StickL_Right, kAxisXP},
+
+			{kButtonId_StickR_Up, kRotationYP},
+			{kButtonId_StickR_Down, kRotationYN},
+			{kButtonId_StickR_Left, kRotationXN},
+			{kButtonId_StickR_Right, kRotationXP},
+		};
+		break;
+	}
 	case InputAPI::PS5Pad:
 	{
 		// PS5: Cemu's SDL layout for the Classic Controller on the DualSense (the SDL case above, as the Pro

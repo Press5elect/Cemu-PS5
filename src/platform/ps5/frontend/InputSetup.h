@@ -51,6 +51,16 @@ namespace ps5::frontend
 	bool GameControllersInUse();
 	bool GameProfileControllers(); // a player has one from Cemu's game profile (controllerN in gameProfiles/)
 
+	// Real Wii Remotes (input/WiiRemotes.h; started and stopped by RealRemotes.h). Four times a second at most, on the
+	// main thread, in the launcher and in a game: a Remote that comes goes to its player, and one that is gone gives the
+	// player the DualSense until it is back. Neither is saved: the player's profile is what the player chose.
+	//   - to the player who has it (chosen under Buttons and More, or before it went away);
+	//   - else to the first player with a Wii Remote whose DualSense is not there or plays for another one as well;
+	//   - else to the first player with a Wii Remote at all: who takes a real one in the hand wants to play with it;
+	//   - else to the first player who does not take part, who gets a Wii Remote.
+	// What is plugged into it (Nunchuck, Classic Controller) becomes the player's when it changes.
+	void RemotesTick();
+
 	class ControllerSettings final : public ps5::ui::IControllerSettings
 	{
 	public:
@@ -63,9 +73,10 @@ namespace ps5::frontend
 		void SetExtension(int player, int extension, bool on) override;
 		bool Sideways(int player) override;
 		void SetSideways(int player, bool on) override;
-		int PadCount() override { return 4; }
+		int PadCount() override { return 8; } // the DualSense controllers, then the real Wii Remotes
 		std::string PadName(int pad) override;
 		bool PadConnected(int pad) override;
+		bool PadOffered(int player, int pad) override;
 		int Pad(int player, int index) override;
 		void SetPad(int player, int index, int pad) override;
 		std::vector<ps5::ui::MappingRow> Rows(int player) override;
@@ -82,6 +93,9 @@ namespace ps5::frontend
 		bool LoadProfile(int player, const std::string& name, std::string& error) override;
 		bool SaveProfile(int player, const std::string& name, std::string& error) override;
 		bool DeleteProfile(const std::string& name, std::string& error) override;
+		bool Remotes(ps5::ui::RealRemotes& remotes) override;
+		void PairRemote(bool on) override;
+		void ForgetRemote(int place) override;
 		bool FromGameProfile(int player) override;
 		bool Save(int player, std::string& error) override;
 

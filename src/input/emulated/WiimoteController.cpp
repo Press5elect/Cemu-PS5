@@ -201,6 +201,12 @@ void WiimoteController::ps5_before_read()
 // the second. Held sideways, the Wii Remote's own right is away from the player and its back is the player's right.
 void WiimoteController::ps5_motion(KPADStatus_t& status)
 {
+	{
+		// A real Wii Remote is a real Wii Remote: KPADRead's own values are right, held sideways as well
+		std::shared_lock lock(m_mutex);
+		if (std::any_of(m_controllers.begin(), m_controllers.end(), [](const auto& c) { return c->api() == InputAPI::Wiimote; }))
+			return;
+	}
 	glm::vec3 acc(0.f, -1.f, 0.f); // lying still, with Use motion off
 	float speed = 0.f;
 	bool shaken = false;

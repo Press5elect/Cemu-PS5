@@ -257,6 +257,10 @@ if (ENABLE_HIDAPI)
 	add_compile_definitions(HAS_HIDAPI)
 endif ()
 
+if (CEMU_PS5 OR CEMU_GUEST_TEST_HOST) # PS5: real Wii Remotes by Bluetooth (src/input/api/Wiimote/ps5)
+	set(HAS_WIIMOTE ON)
+endif ()
+
 if (HAS_WIIMOTE)
 	add_compile_definitions(HAS_WIIMOTE=1)
 endif ()

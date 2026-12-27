@@ -41,6 +41,7 @@ enum RegisterAddress : uint32
 	kRegisterMotionPlusDetect = 0x4a600fa,
 	kRegisterMotionPlusInit = 0x4a600f0,
 	kRegisterMotionPlusEnable = 0x4a600fe,
+	kRegisterMotionPlusCalibration = 0x4a60020, // PS5
 };
 
 enum ExtensionType : uint64
@@ -79,6 +80,7 @@ enum StatusBitmask : uint8
 
 enum OutputReportId : uint8
 {
+	kRumble = 0x10, // PS5: the motor alone; it has no answer
 	kLED = 0x11,
 	kType = 0x12,
 	kIR = 0x13,

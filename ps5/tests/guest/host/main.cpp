@@ -132,6 +132,7 @@
 #include "input/InputManager.h"
 #include "input/PadSource.h"
 #include "input/api/PS5Pad/PS5PadController.h"
+#include "input/api/Wiimote/NativeWiimoteController.h"
 #include "input/emulated/ClassicController.h"
 #include "input/emulated/ProController.h"
 #include "input/emulated/VPADController.h"
@@ -1176,8 +1177,10 @@ namespace
 #include "frontend/AccountServices.h"
 #include "frontend/GameSettingsFile.h"
 #include "frontend/InputSetup.h"
+#include "input/WiiRemotes.h"
 #include "ui/GameSettings.h"
 #include "Cafe/Account/Account.h"
+#include "../../FakeBluetooth.h"
 
 namespace
 {
@@ -1481,6 +1484,147 @@ namespace
 		read(1, flat, still);
 	}
 
+	// Real Wii Remotes: the port's Bluetooth host with a made-up adapter and Remote (ps5/tests/FakeBluetooth.h), Cemu's
+	// Wiimote code on it, the launcher's part (frontend/InputSetup.cpp), and what a game's KPADRead gets.
+	template<typename Check>
+	void RealWiiRemoteTest(FakePad& pad, Check&& check)
+	{
+		using namespace ps5::frontend;
+		using ps5::test::FakeRemote;
+		auto& manager = InputManager::instance();
+		std::error_code ec;
+		fs::remove_all(ActiveSettings::GetConfigPath("controllerProfiles"), ec);
+		for (size_t i = 0; i < InputManager::kMaxController; ++i)
+			manager.delete_controller(i);
+		pad.frame = pad.second = {};
+		pad.frame.connected = pad.second.connected = true;
+		EnsureDefaultControllers("test");
+		ControllerSettings s;
+		std::string error;
+		s.SetType(1, 4);
+		check(s.Save(1, error), "player 2 has a Wii Remote on DualSense 2, saved");
+		const auto text = [] {
+			std::ifstream in(ActiveSettings::GetConfigPath("controllerProfiles/controller1.xml"));
+			return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+		};
+		const std::string saved = text();
+
+		ps5::test::FakeBus bus;
+		ps5::test::FakeController adapter;
+		FakeRemote& remote = adapter.Add(0x21);
+		bus.Plug("/dev/ugen0.2", 0x0E8D, 0x3603, nullptr); // the console's own, which is left alone
+		bus.Plug("/dev/ugen1.2", 0x0A12, 0x0001, &adapter);
+		auto& remotes = ps5::input::WiiRemotes::Instance();
+		ps5::input::WiiRemotes::Options options;
+		options.look = 50;
+		remotes.Start(&bus, options);
+		const auto wait = [&](const std::function<bool()>& done, int ms = 5000) {
+			for (int i = 0; i < ms / 5 && !done(); ++i)
+			{
+				RemotesTick();
+				std::this_thread::sleep_for(std::chrono::milliseconds(5));
+			}
+			return done();
+		};
+		const auto with = [&](const std::function<void()>& what) {
+			std::scoped_lock lock(bus.mutex);
+			what();
+		};
+		ps5::ui::RealRemotes view;
+		const auto look = [&]() -> ps5::ui::RealRemotes& {
+			view = {};
+			(void)s.Remotes(view);
+			return view;
+		};
+		check(wait([&] { return look().radio == ps5::ui::RealRemotes::Radio::Ready; }), "the adapter is ready");
+		check(!s.PadOffered(1, 4) && s.PadCount() == 8, "a real Wii Remote that is not there is not offered");
+		with([&] { remote.mode = FakeRemote::Mode::Sync; });
+		s.PairRemote(true);
+		check(wait([&] { return s.Pad(1, 0) == 4; }), "SYNC: the Remote is paired and player 2's, who had a Wii Remote");
+		check(s.Pad(0, 0) == 0 && s.Type(0) == 1, "player 1 keeps the GamePad");
+		check(look().places[0].connected && view.places[0].player == 1 && view.result == ps5::ui::RealRemotes::Result::Connected, "the page shows it");
+		check(wait([&] { return remote.leds == 2; }), "its light is the player's");
+		check(text() == saved, "nothing of it is saved");
+		s.PairRemote(false);
+
+		const auto kpad = [&] {
+			KPADStatus_t status{};
+			if (const auto wiimote = std::dynamic_pointer_cast<WiimoteController>(manager.get_controller(1)))
+				wiimote->KPADRead(status, {});
+			return status;
+		};
+		const auto near = [](float a, float b) { return std::fabs(a - b) < 0.12f; };
+		check(wait([&] { return near(kpad().acc.y, -1.f); }), "lying flat, gravity is where KPAD has it");
+		with([&] { remote.accel[0] = 0x9A, remote.accel[2] = 0x80; });
+		check(wait([&] { return near(std::fabs(kpad().acc.x), 1.f); }), "on its side, it is along x");
+		if (const auto wiimote = std::dynamic_pointer_cast<WiimoteController>(manager.get_controller(1)))
+			wiimote->ps5_set_sideways(true);
+		std::this_thread::sleep_for(std::chrono::milliseconds(50));
+		check(near(std::fabs(kpad().acc.x), 1.f), "Held Sideways turns only a DualSense, not a real one");
+		with([&] { remote.accel[0] = 0x80, remote.accel[2] = 0x9A; });
+		with([&] { remote.buttons = 0x0800; });
+		check(wait([&] { return manager.get_controller(1)->is_mapping_down(WiimoteController::kButtonId_A) || (kpad(), false); }), "A presses A");
+		with([&] { remote.buttons = 0; });
+		check(wait([&] { kpad(); return !manager.get_controller(1)->is_mapping_down(WiimoteController::kButtonId_A); }), "and lets go");
+		with([&] { remote.dots = {{412, 384}, {612, 384}}; });
+		check(wait([&] { return kpad().dpd_valid_fg != 0; }), "a sensor bar in sight: the pointer is there");
+		const auto middle = manager.get_controller(1)->get_position();
+		with([&] { remote.dots = {{212, 384}, {412, 384}}; });
+		check(wait([&] { kpad(); return std::fabs(manager.get_controller(1)->get_position().x - middle.x) > 0.1f; }), "and moves");
+		check(near(middle.x, 0.5f), "in the middle when the bar is");
+
+		manager.get_controller(1)->start_rumble();
+		check(wait([&] { return remote.rumble; }, 1000), "it rumbles");
+		manager.get_controller(1)->stop_rumble();
+		check(wait([&] { return !remote.rumble; }, 1000), "and stops");
+
+		with([&] { remote.nunchuck = true, remote.nunchuckData[0] = 0xE0, remote.nunchuckData[5] = 0x02; adapter.Plugged(remote); });
+		check(wait([&] { return s.Extension(1, 1); }), "a Nunchuck plugged in is the player's");
+		check(wait([&] { kpad(); return manager.get_controller(1)->is_mapping_down(WiimoteController::kButtonId_Nunchuck_Z); }), "its Z");
+		check(manager.get_controller(1)->get_axis().x > 0.7f, "its stick");
+		check(s.Pad(1, 0) == 4 && text() == saved, "still the same Remote, still not saved");
+
+		s.SetExtension(1, 0, true); // the player's MotionPlus
+		with([&] { remote.hasMotionPlus = true; });
+		const auto native = [&] { return std::dynamic_pointer_cast<NativeWiimoteController>(manager.get_controller(1)->get_controllers()[0]); };
+		check(wait([&] { return remote.motionPlusOn && native()->is_mpls_attached(); }, 15000), "its MotionPlus is turned on");
+		with([&] { remote.gyro[1] += 1000; });
+		std::this_thread::sleep_for(std::chrono::milliseconds(100));
+		check(s.Extension(1, 1) && (kpad(), manager.get_controller(1)->get_axis().x > 0.7f), "with the Nunchuck behind it");
+		check(near(kpad().acc.y, -1.f), "and gravity where it was");
+		s.SetExtension(1, 0, false);
+		check(wait([&] { return !remote.motionPlusOn; }, 4000), "and off when no game wants it");
+		with([&] { remote.hasMotionPlus = false, remote.nunchuck = false; adapter.Plugged(remote); });
+		check(wait([&] { return !s.Extension(1, 1); }), "the Nunchuck pulled out");
+		with([&] { remote.classic = true; adapter.Plugged(remote); });
+		check(wait([&] { return s.Type(1) == 3; }, 8000), "a Classic Controller plugged in: the player has one");
+		with([&] { remote.classicData[5] = 0xEF; }); // its A
+		check(wait([&] { manager.get_controller(1)->controllers_update_states(); return manager.get_controller(1)->is_mapping_down(ClassicController::kButtonId_A); }), "its A");
+		with([&] { remote.classic = false; adapter.Plugged(remote); });
+		check(wait([&] { return s.Type(1) == 4; }), "unplugged: a Wii Remote again");
+
+		with([&] { remote.mode = FakeRemote::Mode::Off; adapter.SwitchOff(remote); });
+		check(wait([&] { return !look().places[0].connected; }), "switched off");
+		check(s.Pad(1, 0) == 4, "the player keeps it for a moment");
+		check(wait([&] { return s.Pad(1, 0) == 1; }, 8000), "then DualSense 2 plays");
+		check(s.Type(1) == 4 && view.places[0].paired, "as a Wii Remote; the real one stays paired");
+		with([&] { adapter.PressAny(remote, 0); });
+		check(wait([&] { return s.Pad(1, 0) == 4; }), "a button of it: the player has it back");
+		check(text() == saved, "and nothing was saved");
+		s.SetPad(1, 0, 1);
+		std::this_thread::sleep_for(std::chrono::milliseconds(300));
+		RemotesTick();
+		check(s.Pad(1, 0) == 1, "a DualSense chosen by hand stays");
+		s.SetPad(1, 0, 4);
+		check(s.Pad(1, 0) == 4 && s.PadOffered(1, 4) && !s.PadOffered(0, 4), "and the Remote can be chosen by hand, not for a GamePad");
+		s.ForgetRemote(0);
+		check(wait([&] { return !look().places[0].connected && !view.places[0].paired; }), "forgotten: it is off and has no place");
+		check(remotes.Stop(1500), "the end is in time");
+		with([&] { for (const auto& v : adapter.violations) check(false, v.c_str()); });
+		for (size_t i = 0; i < InputManager::kMaxController; ++i)
+			manager.delete_controller(i);
+	}
+
 	int InputTest()
 	{
 		unsigned checks = 0, failed = 0;
@@ -1653,6 +1797,7 @@ namespace
 		}
 		manager.delete_controller(1, true);
 		LauncherServicesTest(pad, check);
+		RealWiiRemoteTest(pad, check);
 		ps5::input::SetPadSource(nullptr);
 		std::printf("input test: %u checks, %u failed: %s\n", checks, failed, failed ? "FAIL" : "pass");
 		// Ended as the other modes end (_exit): Cemu's static InputManager keeps its update thread, which a

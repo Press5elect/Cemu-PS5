@@ -51,6 +51,10 @@
 #   input     input/PadMath.cpp: the sticks, triggers, buttons, touch filter, the GamePad touch point
 #             within 2% of the finger's place, the motion units as SDL's, the light bar colours, the
 #             In-Game Menu's hold (nothing reaches the game after the close until every button is up)
+#   wii remotes  input/bluetooth/RemoteHost, input/WiiRemotes and usb/UsbBus against a made-up Bluetooth controller
+#             with made-up Wii Remotes (FakeBluetooth.h): pairing by SYNC and by 1+2, the way back with any button, four
+#             at once, refused PINs, an adapter pulled out, one that needs firmware or is stuck, garbage; the
+#             console's own chip is not opened
 #   game settings   ui/GameSettings.cpp: the file of a game's own settings, what follows Settings and
 #             what does not, a damaged file
 #   folders   Settings > Folders without its screen: a system file copied in (put in place whole,
@@ -105,7 +109,8 @@
 #             (phone/run-phone-performance.py); the page skipped, and said so, without Node.js and Playwright
 #   input profile  cemu-guest-host --input-test (pc-core): the PS5 pad controller in Cemu's input
 #             manager with a stand-in pad, controller0.xml saved and read back, presses, sticks,
-#             touch and motion through Cemu's VPAD controller
+#             touch and motion through Cemu's VPAD controller; a real Wii Remote (FakeBluetooth.h) through
+#             Cemu's Wiimote code to KPADRead
 #
 # Only the platform layer's headers come from the payload SDK (its ps5platform folder); the C and
 # C++ libraries are the PC's.
@@ -226,6 +231,15 @@ echo "== input"
 "$CXX" -std=c++20 -O1 "${common[@]}" -fsanitize=address,undefined -fno-sanitize-recover=all \
     "$here/input_test.cpp" "$port/input/PadMath.cpp" "$port/ui/Input.cpp" -o "$work/input_test"
 run input "$work/input_test"
+
+echo "== wii remotes"
+# threads and real time in the second half: with the thread sanitizer as well
+for sanitizer in address,undefined thread; do
+    "$CXX" -std=c++20 -O1 "${common[@]}" "-fsanitize=$sanitizer" -fno-sanitize-recover=all "$here/wii_remotes_test.cpp" \
+        "$port/input/bluetooth/RemoteHost.cpp" "$port/input/WiiRemotes.cpp" "$port/input/WiiRemoteRadio.cpp" "$port/usb/UsbBus.cpp" \
+        -lpthread -o "$work/wii_remotes_test_${sanitizer%%,*}"
+    run "wii remotes" "$work/wii_remotes_test_${sanitizer%%,*}"
+done
 
 echo "== write wraps"
 # The title's --wrap list (ps5/tools/link-title.sh); the undefined-behaviour sanitizer only (the

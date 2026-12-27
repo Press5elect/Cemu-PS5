@@ -43,6 +43,7 @@
 #include "frontend/GameSession.h"
 #include "frontend/GraphicPackServices.h"
 #include "frontend/ModServices.h"
+#include "frontend/RealRemotes.h"
 #include "frontend/ShaderCacheServices.h"
 #include "frontend/TitleTest.h"
 #include "frontend/UpdateServices.h"
@@ -308,6 +309,7 @@ int main(int, char**)
 			drives += (drives.empty() ? "" : ", ") + drive.label + " " + drive.root;
 		ps5::bootlog::Line("sandbox: drives: %s", drives.empty() ? "none mounted" : drives.c_str());
 	}
+	ps5::frontend::SetRealRemotesSandbox(sandbox.elevated);
 	if (logFromTheStart)
 		(void)ps5::bootlog::Stream("Debug > Boot Log: Always");
 	ps5::writehelper::SetTitleFolder(s_titleFolder); // the elevation is over: the payload loader is free
@@ -497,6 +499,7 @@ int main(int, char**)
 	ps5::frontend::StopShaderCacheDownload(true);
 	ps5::frontend::StopModWork();
 	ps5::frontend::StopGameUpdate(true);
+	ps5::frontend::StopRealRemotes(); // they are switched off, and the adapter or the console's Bluetooth is let go
 	if (started)
 	{
 		// ARCHITECTURE.md 4.1 step 4: the core shut down, after the title list's refresh (and the

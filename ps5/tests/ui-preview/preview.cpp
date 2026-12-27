@@ -1803,6 +1803,49 @@ static int Shots(Harness& h)
 	h.Press(kLeft, 3);
 	controllerCheck(h.controllers.players[2].type == 0, "Controller 3 back from Wiimote: Classic, Pro, then Disabled (no third GamePad, as in Cemu's list)");
 	h.Press(kCircle);
+	// the real Wii Remotes' page: Square on the players
+	{
+		using Real = ps5::ui::RealRemotes;
+		Real& real = h.controllers.real;
+		h.Press(kSquare);
+		for (int i = 0; i < 300; ++i) // the message before it is gone
+			h.Step(0);
+		h.Shot("controllers-real-no-adapter.png");
+		h.Press(kCross);
+		controllerCheck(h.controllers.pairs == 0, "without an adapter Pair does nothing");
+		real.radio = Real::Radio::NeedsFirmware;
+		real.adapter = "0bda:8771";
+		h.Shot("controllers-real-firmware.png");
+		real.sandboxed = true;
+		h.Shot("controllers-real-sandbox.png");
+		real.sandboxed = false;
+		real.radio = Real::Radio::Ready;
+		h.Press(kCross);
+		controllerCheck(h.controllers.pairs == 1, "Cross searches");
+		h.Shot("controllers-real-pairing.png");
+		real.result = Real::Result::Connected;
+		real.place = 0;
+		real.places[0] = {true, true, false, 1};
+		real.places[1] = {false, true, false, -1};
+		h.Shot("controllers-real-connected.png");
+		h.Press(kDown, 2);
+		h.Press(kSquare);
+		controllerCheck(h.controllers.forgets == 0, "Square asks before it forgets one");
+		h.Press(kSquare);
+		controllerCheck(h.controllers.forgets == 1 && !real.places[1].paired && real.places[0].connected, "and forgets it the second time");
+		h.Press(kCircle);
+		controllerCheck(h.launcher.ControllersOpen(), "Circle goes back to the players");
+		const auto before = h.controllers.players[1];
+		h.controllers.players[1].type = 4;
+		h.controllers.players[1].sideways = false;
+		h.controllers.players[1].pads[0] = 4;
+		h.Press(kLeft);
+		for (int i = 0; i < 300; ++i) // the message before it is gone
+			h.Step(0);
+		h.Shot("controllers-real-player.png");
+		h.controllers.players[1] = before;
+		real = {};
+	}
 	h.Press(kCircle);
 	controllerCheck(!h.launcher.ControllersOpen(), "Circle closes Input settings");
 	h.Press(kCircle);

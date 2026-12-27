@@ -22,6 +22,7 @@
 #include "frontend/ShaderCacheServices.h"
 #include "frontend/GameSettingsServices.h"
 #include "frontend/InputSetup.h"
+#include "frontend/RealRemotes.h"
 #include "frontend/RendererLifetime.h"
 #include "frontend/LauncherConfig.h"
 #include "frontend/ModServices.h"
@@ -388,6 +389,7 @@ namespace ps5::frontend
 		ps5::frontend::StartPhonePad();
 		// Settings > Controls > Input settings: Cemu's controllers, a default for each player that has none
 		EnsureDefaultControllers("in use");
+		StartRealRemotes();
 		ControllerSettings controllers;
 		env.controllers = &controllers;
 		GameSettingsServices gameSettings;
@@ -453,6 +455,7 @@ namespace ps5::frontend
 				const double shownMs = std::chrono::duration<double, std::milli>(now - lastShown).count();
 
 				hub.Poll(pad);
+				RemotesTick(); // real Wii Remotes that came or went
 				const ps5::ui::NavFrame input = nav.Update(pad, dt);
 				if (!CemuPS5RendererAccess::BeginFrame(vk))
 				{

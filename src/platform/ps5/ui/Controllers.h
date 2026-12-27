@@ -56,6 +56,25 @@ namespace ps5::ui
 		Cancelled, // Options, or 5 s without a press
 	};
 
+	// Real Wii Remotes, for the page about them (ControllersUI): what the radio does, and the four places.
+	struct RealRemotes
+	{
+		enum class Radio : uint8_t { NoAccess, NoAdapter, Unsure, NeedsFirmware, Busy, Failed, Starting, Ready, Resting };
+		enum class Result : uint8_t { None, Searching, Connecting, Connected, NotFound, Refused, Full };
+		struct Place
+		{
+			bool connected = false, paired = false, lowBattery = false;
+			int player = -1;
+		};
+		Radio radio = Radio::NoAdapter;
+		bool sandboxed = false;		 // Search USB Drives is off, or the helper did not run: nothing of USB can be opened
+		std::string adapter;		 // "0a12:0001"
+		Result result = Result::None;
+		int secondsLeft = 0;
+		int place = -1; // the Remote that was paired
+		Place places[4];
+	};
+
 	class IControllerSettings
 	{
 	public:
@@ -82,6 +101,7 @@ namespace ps5::ui
 		virtual int PadCount() = 0;
 		virtual std::string PadName(int pad) = 0;
 		virtual bool PadConnected(int pad) = 0;
+		virtual bool PadOffered(int, int) { return true; } // player, pad: whether the player can choose it now
 		// A player's controllers: `index` 0 is the first, 1 the second (none without a first).
 		static constexpr int kPads = 2;
 		virtual int Pad(int player, int index) = 0; // -1: none
@@ -106,6 +126,11 @@ namespace ps5::ui
 		virtual bool LoadProfile(int player, const std::string& name, std::string& error) = 0;
 		virtual bool SaveProfile(int player, const std::string& name, std::string& error) = 0;
 		virtual bool DeleteProfile(const std::string& name, std::string& error) = 0;
+
+		// Real Wii Remotes; false: not in this build.
+		virtual bool Remotes(RealRemotes&) { return false; }
+		virtual void PairRemote(bool) {}
+		virtual void ForgetRemote(int) {}
 
 		virtual bool FromGameProfile(int player) = 0;
 		// Writes controllerN.xml; false and a sentence when it could not.
@@ -141,6 +166,7 @@ namespace ps5::ui
 		int Choosing() const { return m_choosing ? m_kind : -1; } // the picture in focus
 		bool Capturing() const { return m_capturing; }
 		bool Profiles() const { return m_profilesOpen; }
+		bool Remotes() const { return m_remotesOpen; }
 		bool Typing() const { return m_entry.Active(); }
 		const std::string& Message() const { return m_message; }
 
@@ -157,6 +183,8 @@ namespace ps5::ui
 		void OpenProfiles();
 		void InputProfiles(const NavFrame& in);
 		void DrawProfiles(Ctx& ctx, Theme& theme);
+		void InputRemotes(const NavFrame& in);
+		void DrawRemotes(Ctx& ctx, Theme& theme);
 		void LeavePlayer();
 		void InputPlayers(const NavFrame& in);
 		void DrawPlayers(Ctx& ctx, Theme& theme);
@@ -174,6 +202,9 @@ namespace ps5::ui
 		uint64_t m_captureId = 0;
 		bool m_mappingFocused = false; // for the hints: Square clears
 		bool m_defaultsFocused = false;
+		// the real Wii Remotes: pairing, the four places
+		bool m_remotesOpen = false;
+		int m_remoteFocus = 0;
 		// the player's profiles: "Save As...", then each name
 		bool m_profilesOpen = false;
 		std::vector<std::string> m_profiles;

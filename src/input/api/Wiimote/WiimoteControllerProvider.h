@@ -7,6 +7,10 @@
 #include "input/api/ControllerProvider.h"
 #include "input/api/ControllerState.h"
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "platform/ps5/input/WiiMotionPlus.h" // PS5: Cemu detects a MotionPlus and does not read it
+#endif
+
 #include <list>
 #include <variant>
 #include <boost/ptr_container/ptr_vector.hpp>
@@ -19,7 +23,13 @@ class WiimoteControllerProvider : public ControllerProviderBase
 public:
 	constexpr static uint32 kDefaultPacketDelay = 25;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	WiimoteControllerProvider(); // PS5: no thread runs until there is a Remote
+	// PS5: whether the game's controller has a MotionPlus: only then the real one is turned on.
+	void ps5_want_motion_plus(size_t index, bool want);
+#else
 	WiimoteControllerProvider() = default;
+#endif
 	~WiimoteControllerProvider();
 
 	inline static InputAPI::Type kAPIType = InputAPI::Wiimote;
@@ -66,6 +76,21 @@ public:
 
 		std::optional<MotionPlusData> m_motion_plus;
 		std::variant<std::monostate, NunchuckData, ClassicData> m_extension{};
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+
+		// PS5: the MotionPlus: how far it is, what it was turned on as, and its last speed
+		struct
+		{
+			ps5::input::motionplus::Phase phase{};
+			ps5::input::motionplus::Calibration calibration{};
+			std::chrono::steady_clock::time_point since{}, measured{};
+			std::array<float, 3> speed{};
+			int tries = 0, parts = 0, differs = 0;
+			bool asked = false, fresh = false;
+			bool runs() const { return phase == ps5::input::motionplus::Phase::Starting || phase == ps5::input::motionplus::Phase::On; }
+		} ps5_mp;
+		int ps5_calibration_tries = 0; // the Nunchuck's, asked for again when it did not come
+#endif
 	};
 	WiimoteState get_state(size_t index);
 	
@@ -93,6 +118,11 @@ private:
 
 		std::atomic_uint32_t data_delay = kDefaultPacketDelay;
 		std::chrono::high_resolution_clock::time_point data_ts{};
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+
+		std::atomic_bool ps5_want_mp = false;
+		std::chrono::steady_clock::time_point ps5_asked{}; // PS5: the reader's last question for its status
+#endif
 	};
 	boost::ptr_vector<Wiimote> m_wiimotes;
 
@@ -127,6 +157,18 @@ private:
 	void set_motion_plus(size_t index, bool state);
 
 	void update_report_type(size_t index);
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: Cemu's index is the Remote's place (platform/ps5/input/WiiRemotes.h), so paired Remotes keep their players when they come back
+	void ps5_place_devices(const std::vector<WiimoteDevicePtr>& devices);
+	void ps5_ask_again();
+	bool ps5_motion_plus_read(size_t index, WiimoteState& state, bool failed, const uint8* address, bool& update_report);
+	void ps5_motion_plus_step(size_t index, WiimoteState& state, bool& update_report);
+	void ps5_motion_plus_begin(size_t index, WiimoteState& state, bool& update_report);
+	void ps5_motion_plus_end(size_t index, WiimoteState& state, bool& update_report);
+	std::array<std::atomic<uint8>, 4> m_ps5_led{};
+	uint32 m_ps5_changes = 0; // the reader's: the changes of the places it has seen
+#endif
 };
 
 

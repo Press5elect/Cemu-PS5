@@ -83,6 +83,7 @@ namespace ps5::ui
 	{
 		if (!m_settings)
 			return;
+		m_remotesOpen = false;
 		m_open = true;
 		m_game = game;
 		m_player = -1;
@@ -95,6 +96,9 @@ namespace ps5::ui
 	{
 		if (m_player >= 0)
 			LeavePlayer();
+		if (m_open && m_remotesOpen)
+			m_settings->PairRemote(false);
+		m_remotesOpen = false;
 		m_open = false;
 	}
 
@@ -193,6 +197,14 @@ namespace ps5::ui
 			InputProfiles(in);
 			return true;
 		}
+		if (m_remotesOpen)
+		{
+			m_confirmTime = std::max(0.f, m_confirmTime - dt);
+			if (m_confirmTime <= 0.f)
+				m_confirm = 0;
+			InputRemotes(in);
+			return true;
+		}
 		if (m_player < 0)
 		{
 			InputPlayers(in);
@@ -268,7 +280,7 @@ namespace ps5::ui
 				int pad = m_settings->Pad(m_player, row.index); // -1 .. n-1, cycled as n+1 choices
 				do
 					pad = ((pad + 1 + (n + 1) + step) % (n + 1)) - 1;
-				while (pad >= 0 && pad == other); // one DualSense is one of the player's two
+				while (pad >= 0 && (pad == other || !m_settings->PadOffered(m_player, pad))); // one DualSense is one of the player's two
 				m_settings->SetPad(m_player, row.index, pad);
 				m_dirty = true;
 			}
@@ -357,8 +369,154 @@ namespace ps5::ui
 			m_focus = m_scroll = 0;
 			m_dirty = false;
 		}
+		else if (RealRemotes remotes; in.Pressed(kSquare) && m_settings->Remotes(remotes))
+		{
+			m_remotesOpen = true;
+			m_remoteFocus = 0;
+			m_confirm = 0;
+		}
 		else if (in.Pressed(kCircle))
 			m_open = false;
+	}
+
+	// ------------------------------------------------------------------ real Wii Remotes
+
+	namespace
+	{
+		constexpr int kRemoteRows = 5; // Pair, the four places
+
+		bool CanSearch(const RealRemotes& r)
+		{
+			using Radio = RealRemotes::Radio;
+			return r.radio == Radio::Ready || r.radio == Radio::Starting || r.radio == Radio::Resting;
+		}
+
+		bool Searching(const RealRemotes& r) { return r.result == RealRemotes::Result::Searching || r.result == RealRemotes::Result::Connecting; }
+
+		std::string RadioText(const RealRemotes& r)
+		{
+			using Radio = RealRemotes::Radio;
+			if (r.sandboxed && r.radio != Radio::Ready)
+				return "Cemu cannot use USB devices now. Turn on Settings > Folders > Search USB Drives, then start Cemu again.";
+			switch (r.radio)
+			{
+			case Radio::NoAccess: return "The console does not let Cemu see its USB devices.";
+			case Radio::NoAdapter:
+				return "No USB Bluetooth adapter is plugged in. Use one with a CSR8510 chip: most newer ones (Realtek) need firmware that Cemu does not have.";
+			case Radio::Unsure:
+				return "Cemu cannot tell this Bluetooth controller (" + r.adapter + ") from the console's own, so it does not use it.";
+			case Radio::NeedsFirmware: return "This Bluetooth adapter (" + r.adapter + ") needs firmware that Cemu does not have. Use one with a CSR8510 chip.";
+			case Radio::Busy: return "Another program uses this Bluetooth controller. Close it and try again.";
+			case Radio::Failed: return "The Bluetooth controller (" + r.adapter + ") does not answer. Unplug the adapter and plug it in again.";
+			default: break;
+			}
+			switch (r.result)
+			{
+			case RealRemotes::Result::Searching:
+				return "Press the red SYNC button under the battery cover: the Remote is remembered. Or hold 1 and 2: only for this time.";
+			case RealRemotes::Result::Connecting: return "A Wii Remote answered. Connecting\xE2\x80\xA6 Hold 1 and 2 if you used them.";
+			case RealRemotes::Result::Connected: return "Real Wii Remote " + std::to_string(r.place + 1) + " is connected.";
+			case RealRemotes::Result::NotFound: return "No Wii Remote answered. Its lights blink while it can be found: about 20 seconds after SYNC.";
+			case RealRemotes::Result::Refused: return "A Wii Remote answered, but it could not be connected. Hold its power button until its lights are off, then try again with SYNC.";
+			case RealRemotes::Result::Full: return "Four Wii Remotes are connected already.";
+			default: break;
+			}
+			return "A Wii Remote that was paired connects by itself when one of its buttons is pressed.";
+		}
+	}
+
+	void ControllersUI::InputRemotes(const NavFrame& in)
+	{
+		RealRemotes remotes;
+		(void)m_settings->Remotes(remotes);
+		if (in.Pressed(kCircle))
+		{
+			m_settings->PairRemote(false);
+			m_remotesOpen = false;
+			return;
+		}
+		if (in.Repeat(kUp) || in.Repeat(kDown))
+		{
+			m_remoteFocus = (m_remoteFocus + kRemoteRows + (in.Repeat(kUp) ? -1 : 1)) % kRemoteRows;
+			m_confirm = 0;
+			return;
+		}
+		if (m_remoteFocus == 0)
+		{
+			if (!in.Pressed(kCross))
+				return;
+			if (Searching(remotes))
+				m_settings->PairRemote(false);
+			else if (CanSearch(remotes) && !remotes.sandboxed)
+				m_settings->PairRemote(true);
+			return;
+		}
+		const int place = m_remoteFocus - 1;
+		if (!in.Pressed(kSquare) || (!remotes.places[place].paired && !remotes.places[place].connected))
+			return;
+		if (!m_confirm)
+		{
+			m_confirm = kSquare;
+			m_confirmTime = 4.f;
+			Toast("Press Square again to forget Real Wii Remote " + std::to_string(place + 1) + ".");
+			return;
+		}
+		m_confirm = 0;
+		m_settings->ForgetRemote(place);
+		Toast("Real Wii Remote " + std::to_string(place + 1) + " is forgotten.");
+	}
+
+	void ControllersUI::DrawRemotes(Ctx& ctx, Theme& theme)
+	{
+		const Palette& p = theme.colours;
+		ImDrawList* dl = ctx.dl;
+		ImFont* body = ctx.F(Weight::SemiBold, theme.m.fontBody);
+		ImFont* regular = ctx.F(Weight::Regular, theme.m.fontBody);
+		ImFont* small = ctx.F(Weight::Regular, theme.m.fontSmall);
+		const float size = theme.S(theme.m.fontBody), smallSize = theme.S(theme.m.fontSmall);
+		RealRemotes remotes;
+		(void)m_settings->Remotes(remotes);
+		widget::PageTitle(ctx, Icon::Gamepad, "Real Wii Remotes");
+		constexpr float kY = 200.f;
+		for (int i = 0; i < kRemoteRows; ++i)
+		{
+			const float y = kY + static_cast<float>(i) * kRowH + (i >= 1 ? 24.f : 0.f);
+			const Rect r = ctx.R(kListX, y, kListX + kListW, y + kRowH - 10.f);
+			widget::Row(ctx, r, i == m_remoteFocus);
+			std::string label, value;
+			bool accent = false;
+			if (i == 0)
+			{
+				label = Searching(remotes) ? "Stop Searching" : "Pair a Wii Remote";
+				value = remotes.result == RealRemotes::Result::Connecting ? "Connecting\xE2\x80\xA6"
+						: Searching(remotes)							  ? "Searching\xE2\x80\xA6 " + std::to_string(remotes.secondsLeft) + " s"
+						: CanSearch(remotes) && !remotes.sandboxed		  ? ""
+																		  : "Not available";
+				accent = Searching(remotes);
+			}
+			else
+			{
+				const RealRemotes::Place& place = remotes.places[i - 1];
+				label = "Real Wii Remote " + std::to_string(i);
+				value = place.connected ? (place.player >= 0 ? "Player " + std::to_string(place.player + 1) : std::string("Connected")) + (place.lowBattery ? ", low battery" : "")
+						: place.paired	? "Press a button on it"
+										: "\xE2\x80\x94";
+				accent = place.connected;
+			}
+			kit::Text(dl, body, size, ImVec2(r.x0 + theme.S(28.f), r.Centre().y - size * 0.6f), p.text, label.c_str());
+			const ImVec2 ts = kit::TextSize(regular, size, value.c_str());
+			kit::Text(dl, regular, size, ImVec2(r.x1 - theme.S(28.f) - ts.x, r.Centre().y - size * 0.6f), accent ? p.accentText : p.textSecondary, value.c_str());
+		}
+		const char* help = nullptr;
+		std::string text;
+		if (m_remoteFocus >= 1 && remotes.places[m_remoteFocus - 1].connected && remotes.places[m_remoteFocus - 1].player < 0)
+			help = "No player uses it. Give a player a Wii Remote, or choose it as that player's Controller under Buttons and More.";
+		else
+			help = (text = RadioText(remotes)).c_str();
+		kit::TextWrapped(dl, regular, size, theme.P(kListX, 712.f), theme.S(kListW), p.text, help);
+		kit::TextWrapped(dl, small, smallSize, theme.P(kListX, 868.f), theme.S(kListW), p.textSecondary,
+						 "The Remote points with infrared light: put a sensor bar above or below the TV. One that has its own power (USB or batteries) works; the "
+						 "Wii's bar has to be plugged into a Wii or Wii U that is on. Nunchuck, Classic Controller and Wii MotionPlus are used as they are plugged in.");
 	}
 
 	void ControllersUI::DrawPlayers(Ctx& ctx, Theme& theme)
@@ -411,7 +569,7 @@ namespace ps5::ui
 			fitted(bold, size, ImVec2(middle, r.y0 + theme.S(256.f)), r.W() - theme.S(36.f), p.text, held::Name(kind));
 			std::string with = kind == held::None ? "Press Cross to join" : pad < 0 ? "no DualSense" : m_settings->PadName(pad);
 			if (const int second = m_settings->Pad(i, 1); second >= 0 && second != pad)
-				with += " and " + std::to_string(second + 1);
+				with += " and " + (pad < 4 && second < 4 ? std::to_string(second + 1) : m_settings->PadName(second));
 			if (kind != held::None && pad >= 0 && !connected)
 				with += " (not connected)";
 			fitted(small, smallSize, ImVec2(middle, r.y0 + theme.S(294.f)), r.W() - theme.S(36.f), connected ? p.accentText : p.textSecondary, with.c_str());
@@ -442,8 +600,17 @@ namespace ps5::ui
 				dl->AddPolyline(tick, 3, Rgb(0xFFFFFF), ImDrawFlags_None, theme.S(3.f));
 			}
 		}
-		kit::TextWrapped(dl, ctx.F(Weight::Regular, theme.m.fontBody), size, theme.P(kX + 60.f, 846.f), theme.S(1240.f), p.text, held::Help(shown));
-		if (!gamePad)
+		kit::TextWrapped(dl, ctx.F(Weight::Regular, theme.m.fontBody), size, theme.P(kX + 60.f, 846.f), theme.S(1240.f), p.text,
+						 shown >= held::Classic && shown == held::Of(*m_settings, m_focus) && m_settings->Pad(m_focus, 0) >= 4
+							 ? "A real Wii Remote, with its own buttons and motion. It points at the sensor bar by the TV."
+							 : held::Help(shown));
+		RealRemotes remotes;
+		if (shown >= held::WiiRemote && m_settings->Remotes(remotes))
+			kit::Text(dl, small, smallSize, theme.P(kX + 60.f, 922.f), p.accentText,
+					  std::any_of(std::begin(remotes.places), std::end(remotes.places), [](const RealRemotes::Place& r) { return r.connected; })
+						  ? "A real Wii Remote is connected. Square shows the real Wii Remotes."
+						  : "It can be a real Wii Remote, too: Square pairs one.");
+		else if (!gamePad)
 			kit::Text(dl, small, smallSize, theme.P(kX + 60.f, 922.f), p.textSecondary, "Nobody has the GamePad now. Many games need one for their menus or their second screen.");
 	}
 
@@ -618,6 +785,8 @@ namespace ps5::ui
 
 		if (m_profilesOpen)
 			DrawProfiles(ctx, theme);
+		else if (m_remotesOpen)
+			DrawRemotes(ctx, theme);
 		else if (m_player < 0)
 			DrawPlayers(ctx, theme);
 		else
@@ -723,11 +892,28 @@ namespace ps5::ui
 			return;
 		}
 		hint(Glyph::DPad, "Navigate");
+		if (m_remotesOpen)
+		{
+			if (m_remoteFocus < 1)
+				{
+				RealRemotes remotes;
+				(void)m_settings->Remotes(remotes);
+				hint(Glyph::Cross, Searching(remotes) ? "Stop" : "Pair");
+			}
+			else
+				hint(Glyph::Square, "Forget");
+			hint(Glyph::Circle, "Back");
+			return;
+		}
 		if (m_player < 0)
 		{
 			hint(Glyph::Cross, m_choosing ? "Choose" : "Change");
 			if (!m_choosing)
+			{
 				hint(Glyph::Triangle, "Buttons and More");
+				if (RealRemotes remotes; m_settings->Remotes(remotes))
+					hint(Glyph::Square, "Real Wii Remotes");
+			}
 			hint(Glyph::Circle, "Back");
 			return;
 		}

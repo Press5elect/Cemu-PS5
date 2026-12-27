@@ -75,6 +75,14 @@ NativeWiimoteController::Extension NativeWiimoteController::get_extension() cons
 	return result;
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+bool NativeWiimoteController::ps5_is_settled() const
+{
+	const auto state = m_provider->get_state(m_index);
+	return state.m_calibrated && (!HAS_FLAG(state.flags, kExtensionConnected) || state.m_extension.index() != 0 || state.ps5_mp.runs());
+}
+#endif
+
 bool NativeWiimoteController::is_mpls_attached() const
 {
 	return m_provider->get_state(m_index).m_motion_plus.has_value();

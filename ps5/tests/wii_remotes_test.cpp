@@ -1,0 +1,567 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Press5elect
+// Additional term (GPL-3.0 section 7(b)): keep the attribution "Cemu-PS5 by Press5elect"; see ps5/notices/NOTICE.
+//
+// Cemu-PS5 - real Wii Remotes on the PC: the Bluetooth host (input/bluetooth/RemoteHost), the places and the USB side
+// (input/WiiRemotes, input/WiiRemoteRadio, usb/UsbBus) against a made-up controller and made-up Remotes (FakeBluetooth.h).
+// The first part has a clock of its own; the second one the threads and real time.
+#include "FakeBluetooth.h"
+#include "input/WiiRemotesInternal.h"
+
+#include <cstdio>
+#include <functional>
+
+using namespace ps5::test;
+using ps5::bluetooth::Bond;
+using ps5::bluetooth::RemoteHost;
+using ps5::input::RadioState;
+using ps5::input::WiiRemotes;
+using Mode = FakeRemote::Mode;
+
+namespace
+{
+	int s_checks = 0, s_failed = 0;
+	void Check(bool ok, const std::string& what)
+	{
+		++s_checks;
+		if (ok)
+			return;
+		++s_failed;
+		std::printf("FAIL %s\n", what.c_str());
+	}
+
+	// The host and the controller without USB or threads
+	struct Rig
+	{
+		FakeController controller;
+		int64_t now = 1000;
+		std::vector<Bond> saved;
+		unsigned saves = 0, came = 0, left = 0, reports = 0;
+		std::array<bool, 4> there{};
+		Bytes last;
+		std::vector<std::string> log;
+		std::unique_ptr<RemoteHost> host;
+
+		void Begin(RemoteHost::Kind kind = RemoteHost::Kind::Own, std::vector<Bond> bonds = {})
+		{
+			controller.shared = kind == RemoteHost::Kind::Shared;
+			RemoteHost::Hooks hooks;
+			hooks.came = [this](int place) { ++came, there[static_cast<size_t>(place)] = true; };
+			hooks.left = [this](int place, const char*) { ++left, there[static_cast<size_t>(place)] = false; };
+			hooks.report = [this](int, const uint8_t* r, size_t n) { ++reports, last.assign(r, r + n); };
+			hooks.bonds = [this](const std::vector<Bond>& b) { ++saves, saved = b; };
+			hooks.log = [this](const std::string& line) { log.push_back(line); };
+			host = std::make_unique<RemoteHost>(kind, std::move(bonds), std::move(hooks), now);
+		}
+		bool Taken() { return controller.shared && static_cast<int>(controller.random() % 100) < controller.takenPercent; }
+		void Step()
+		{
+			now += 2;
+			controller.Tick(now);
+			while (!controller.events.empty())
+			{
+				const Bytes e = controller.events.front();
+				controller.events.pop_front();
+				if (!Taken())
+					host->Event(e.data(), e.size(), now);
+			}
+			while (!controller.data.empty())
+			{
+				const Bytes d = controller.data.front();
+				controller.data.pop_front();
+				if (!Taken())
+					host->Data(d.data(), d.size(), now);
+			}
+			host->Tick(now);
+			for (RemoteHost::Packet p; host->Next(p);)
+				p.command ? controller.Command(p.bytes, now) : controller.Data(p.bytes, now);
+		}
+		void Run(int ms)
+		{
+			for (const int64_t end = now + ms; now < end;)
+				Step();
+		}
+		bool Until(const std::function<bool()>& done, int ms)
+		{
+			for (const int64_t end = now + ms; now < end && !done();)
+				Step();
+			return done();
+		}
+		void Clean(const char* what)
+		{
+			for (const auto& v : controller.violations)
+				Check(false, std::string(what) + ": " + v);
+		}
+		bool Said(const char* text)
+		{
+			return std::any_of(log.begin(), log.end(), [&](const std::string& l) { return l.find(text) != std::string::npos; });
+		}
+		bool Continuous(int place)
+		{
+			const uint8_t r[] = {0x12, 0x04, 0x31};
+			return host->Send(place, r, 3);
+		}
+	};
+
+	void Pairing()
+	{
+		Rig r;
+		r.Begin();
+		Check(r.Until([&] { return r.host->Now() == RemoteHost::State::Ready; }, 500), "an adapter is ready");
+		r.Run(20);
+		Check(r.controller.scan == 2, "it can be called, and not found");
+		FakeRemote& a = r.controller.Add(0x10);
+		r.Run(3000);
+		Check(r.controller.commands[0x0401] == 0, "nothing is searched before the player asks");
+		r.host->Search(true, r.now);
+		r.Run(7000);
+		Check(r.came == 0 && r.controller.commands[0x0401] >= 2, "nobody answers: the search goes on");
+		a.mode = Mode::Sync;
+		Check(r.Until([&] { return r.came == 1; }, 8000), "SYNC: it is connected");
+		Check(r.saves == 1 && r.saved.size() == 1 && r.saved[0].place == 0 && Bytes(r.saved[0].key.begin(), r.saved[0].key.end()) == a.keys[r.controller.address], "and its key is kept, once");
+		Check(!r.controller.inquiry && r.host->SearchState() == RemoteHost::Progress::Connected && r.host->SearchPlace() == 0, "the search is over");
+		Check(r.controller.commands[0x0405] == 1, "it was called once");
+		// reports, both ways
+		Check(r.Continuous(0), "a report is taken");
+		a.buttons = 0x0800;
+		r.Run(1000);
+		Check(r.reports > 80 && r.last.size() == 6 && r.last[0] == 0x31 && r.last[2] == 0x08, "its reports come, the id first");
+		const uint8_t light[] = {0x11, 0x20};
+		(void)r.host->Send(0, light, 2);
+		r.Run(20);
+		Check(a.leds == 2, "its lights");
+		// switched off, and any button again
+		a.mode = Mode::Off;
+		r.controller.SwitchOff(a);
+		r.Run(20);
+		Check(r.left == 1 && !r.host->Connected(0), "switched off");
+		const uint8_t late[] = {0x11, 0x10};
+		Check(!r.host->Send(0, late, 2), "nothing can be sent to one that is gone");
+		r.Run(500);
+		r.controller.PressAny(a, r.now);
+		Check(r.Until([&] { return r.came == 2; }, 3000), "a button: it is back");
+		Check(r.saves == 1, "the same key is not written again");
+		Check(r.controller.commands[0x040D] == 1, "without a PIN");
+		// Cemu ends
+		r.host->Close(r.now);
+		const int64_t from = r.now;
+		Check(r.Until([&] { return r.host->Now() == RemoteHost::State::Closed; }, 700), "the end");
+		Check(r.now - from < 500 && !a.handle && r.controller.scan == 0, "in time, with the Remote switched off");
+		r.Clean("pairing");
+
+		// the next start: the key from the file
+		Rig s;
+		s.controller.Add(0x10).keys = a.keys;
+		s.Begin(RemoteHost::Kind::Own, r.saved);
+		s.Run(300);
+		s.controller.PressAny(*s.controller.remotes[0], s.now);
+		Check(s.Until([&] { return s.came == 1; }, 3000), "after a new start a button connects it");
+		s.host->Forget(0);
+		s.Run(100);
+		Check(s.left == 1 && s.saves == 1 && s.saved.empty(), "forgotten");
+		s.controller.PressAny(*s.controller.remotes[0], s.now);
+		s.Run(1000);
+		Check(s.came == 1 && s.controller.rejected == 1, "and refused when it calls");
+		// another adapter: its keys are not this one's
+		Rig t;
+		t.controller.address[0] = 0x67;
+		t.controller.Add(0x10).keys[t.controller.address] = Bytes(16, 1);
+		t.Begin(RemoteHost::Kind::Own, r.saved);
+		t.Run(300);
+		t.controller.PressAny(*t.controller.remotes[0], t.now);
+		t.Run(1000);
+		Check(t.came == 0, "a key of another adapter is not used");
+		// it has forgotten the key
+		Rig u;
+		u.controller.Add(0x10).keys[u.controller.address] = Bytes(16, 9);
+		u.Begin(RemoteHost::Kind::Own, r.saved);
+		u.Run(300);
+		u.controller.PressAny(*u.controller.remotes[0], u.now);
+		u.Run(2000);
+		Check(u.came == 0 && u.saved.empty() && u.saves == 1 && u.Said("paired again"), "a key it does not know is dropped");
+	}
+
+	void Pins()
+	{
+		{
+			Rig r;
+			r.Begin();
+			FakeRemote& a = r.controller.Add(0x11);
+			a.mode = Mode::Guest;
+			a.plus = true;
+			a.cls = 0x000508;
+			a.name = "Nintendo RVL-CNT-01-TR";
+			r.Run(100);
+			r.host->Search(true, r.now);
+			Check(r.Until([&] { return r.came == 1; }, 18000), "1 and 2 held: connected within the 20 s it can be found");
+			Check(r.saves == 0 && r.controller.commands[0x0405] == 2, "for this time only, on the second PIN");
+			r.Clean("1 and 2");
+		}
+		{
+			Rig r;
+			r.Begin();
+			FakeRemote& a = r.controller.Add(0x12);
+			a.mode = Mode::Guest;
+			a.openPins = true;
+			r.Run(100);
+			r.host->Search(true, r.now);
+			Check(r.Until([&] { return r.came == 1; }, 20000), "an old one that takes no PIN is connected without");
+			r.Clean("no PIN");
+		}
+		{
+			Rig r;
+			r.Begin();
+			FakeRemote& a = r.controller.Add(0x13);
+			a.mode = Mode::Sync;
+			a.stubborn = a.plus = true;
+			r.Run(100);
+			r.host->Search(true, r.now);
+			r.Run(70000);
+			Check(r.came == 0 && r.host->SearchState() == RemoteHost::Progress::Refused, "every PIN refused: the player is told");
+			Check(r.controller.commands[0x0405] == 4, "after four tries");
+			Check(!a.handle && !r.host->AnyLink(), "and nothing of it is left");
+		}
+		{
+			Rig r;
+			r.Begin();
+			FakeRemote& board = r.controller.Add(0x14);
+			board.mode = Mode::Sync;
+			board.name = "Nintendo RVL-WBC-01";
+			FakeRemote& pad = r.controller.Add(0x15);
+			pad.mode = Mode::Sync;
+			pad.cls = 0x002508;
+			pad.name = "Wireless Controller";
+			r.Run(100);
+			r.host->Search(true, r.now);
+			r.Run(65000);
+			Check(r.controller.commands[0x0405] == 0 && r.host->SearchState() == RemoteHost::Progress::NotFound, "other devices are left alone");
+			Check(r.controller.commands[0x0419] == 1, "only what has a Remote's class is asked for its name");
+		}
+	}
+
+	void Four()
+	{
+		Rig r;
+		r.Begin();
+		r.Run(100);
+		for (uint8_t i = 0; i < 5; ++i)
+		{
+			r.controller.Add(static_cast<uint8_t>(0x20 + i)).mode = Mode::Sync;
+			r.host->Search(true, r.now);
+			(void)r.Until([&] { return r.came == i + 1u || r.host->SearchState() == RemoteHost::Progress::Full; }, 20000);
+			if (i < 4)
+				Check(r.host->SearchPlace() == i && r.Continuous(i), "Remote " + std::to_string(i + 1) + " has the next place");
+		}
+		Check(r.came == 4 && r.host->SearchState() == RemoteHost::Progress::Full, "a fifth one has no place");
+		r.reports = 0;
+		r.Run(1000);
+		Check(r.reports > 350, "four at once, a hundred reports a second each");
+		// each comes back to its place, whatever the order
+		for (auto& remote : r.controller.remotes)
+			remote->mode = Mode::Off, r.controller.SwitchOff(*remote);
+		r.Run(100);
+		Check(r.left == 4, "all switched off");
+		r.controller.PressAny(*r.controller.remotes[2], r.now);
+		r.Run(2000);
+		Check(r.there[2] && !r.there[0], "the third is the third again");
+		r.Clean("four");
+	}
+
+	void Trouble()
+	{
+		{
+			Rig r;
+			r.controller.maker = 0x005D;
+			r.Begin();
+			r.Run(500);
+			Check(r.host->Now() == RemoteHost::State::NeedsFirmware, "an adapter that wants firmware says so");
+		}
+		{
+			Rig r;
+			r.controller.mute = true;
+			r.Begin();
+			r.Run(15000);
+			Check(r.host->Now() == RemoteHost::State::Silent, "one that does not answer is given up");
+		}
+		{
+			// it stops answering in the middle of everything: the end still comes
+			Rig r;
+			r.Begin();
+			r.controller.Add(0x30).mode = Mode::Sync;
+			r.Run(100);
+			r.host->Search(true, r.now);
+			(void)r.Until([&] { return r.came == 1; }, 9000);
+			r.controller.mute = true;
+			r.host->Close(r.now);
+			Check(r.Until([&] { return r.host->Now() == RemoteHost::State::Closed; }, 600), "the end does not wait for a controller that is stuck");
+		}
+	}
+
+	void Garbage()
+	{
+		for (unsigned seed = 1; seed <= 60; ++seed)
+		{
+			Rig r;
+			std::mt19937 random(seed);
+			r.controller.random.seed(seed);
+			r.Begin(seed % 2 ? RemoteHost::Kind::Own : RemoteHost::Kind::Shared);
+			r.controller.Add(0x50).mode = Mode::Sync;
+			r.Run(100);
+			r.host->Search(true, r.now);
+			for (int i = 0; i < 6000; ++i)
+			{
+				r.Step();
+				const unsigned what = random() % 12;
+				if (what == 0) // an event of no sense
+				{
+					Bytes e(2 + random() % 60);
+					for (auto& b : e)
+						b = static_cast<uint8_t>(random());
+					static const uint8_t codes[] = {1, 2, 3, 4, 5, 6, 7, 0x0E, 0x0F, 0x13, 0x16, 0x17, 0x18, 0x22, 0x2F};
+					e[0] = codes[random() % std::size(codes)];
+					if (random() % 4)
+						e[1] = static_cast<uint8_t>(e.size() - 2);
+					if (e.size() >= 9 && random() % 2)
+						std::copy(r.controller.remotes[0]->address.begin(), r.controller.remotes[0]->address.end(), e.begin() + 2 + random() % 2);
+					r.host->Event(e.data(), e.size(), r.now);
+				}
+				else if (what == 1) // data of no sense on its own link
+				{
+					Bytes d(4 + random() % 60);
+					for (auto& b : d)
+						b = static_cast<uint8_t>(random());
+					const uint16_t handle = r.controller.remotes[0]->handle;
+					d[0] = static_cast<uint8_t>(handle);
+					d[1] = static_cast<uint8_t>(handle >> 8 | (random() % 4) << 4);
+					if (random() % 8)
+						d[2] = static_cast<uint8_t>(d.size() - 4), d[3] = 0;
+					if (d.size() >= 8 && random() % 4)
+						d[4] = static_cast<uint8_t>(d.size() - 8), d[5] = 0, d[6] = random() % 2 ? 1 : static_cast<uint8_t>(0x40 + random() % 4), d[7] = 0;
+					if (d.size() >= 12 && d[6] == 1 && random() % 4)
+						d[8] = static_cast<uint8_t>(1 + random() % 12), d[10] = static_cast<uint8_t>(d.size() - 12), d[11] = 0;
+					r.host->Data(d.data(), d.size(), r.now);
+				}
+			}
+			r.controller.violations.clear(); // it answers what it was told
+			r.host->Close(r.now);
+			Check(r.Until([&] { return r.host->Now() == RemoteHost::State::Closed; }, 600), "garbage: the end is in time");
+		}
+	}
+
+	void Pieces()
+	{
+		using ps5::input::EventPieces;
+		std::vector<Bytes> got;
+		EventPieces p(16);
+		const auto feed = [&](const Bytes& b, int64_t now) { p.Piece(b.data(), b.size(), now, [&](const uint8_t* d, size_t n) { got.emplace_back(d, d + n); }); };
+		Bytes longOne(2 + 40, 7);
+		longOne[1] = 40;
+		feed(Bytes(longOne.begin(), longOne.begin() + 16), 0);
+		feed(Bytes(longOne.begin() + 16, longOne.begin() + 32), 1);
+		feed(Bytes(longOne.begin() + 32, longOne.end()), 2);
+		Check(got.size() == 1 && got[0] == longOne, "an event in three pieces");
+		feed(Bytes(longOne.begin(), longOne.begin() + 16), 3);
+		feed({0x01, 0x01, 0x00}, 4); // the rest went to the system
+		feed({0x01, 0x01, 0x00}, 5);
+		Check(got.size() == 2 && got[1].size() == 3 && p.dropped == 1, "a lost piece costs one event more, not the ones after it");
+		feed(Bytes(longOne.begin(), longOne.begin() + 16), 6);
+		Bytes full(16, 1);
+		full[1] = 14;
+		feed(full, 300);
+		Check(got.size() == 3 && got[2] == full, "a half one is not waited for for ever");
+		const Bytes cut{9, 2, 200, 0, 1, 1, 0, 0, 0, 9, 4, 0};
+		Check(ps5::usb::Interfaces(cut).empty() && ps5::usb::Interfaces({0, 0, 0}).empty(), "descriptors that are cut off");
+	}
+
+	// ------------------------------------------------------------------ with the threads
+
+	bool Wait(const std::function<bool()>& done, int ms)
+	{
+		for (int i = 0; i < ms / 5 && !done(); ++i)
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		return done();
+	}
+
+	void Threads()
+	{
+		FakeBus bus;
+		FakeController controller;
+		controller.Add(0x60);
+		std::mutex savedLock;
+		std::vector<Bond> saved;
+		std::atomic<unsigned> calls{0};
+		WiiRemotes remotes;
+		WiiRemotes::Options options;
+		options.look = 50;
+		options.save = [&](const std::vector<Bond>& bonds) {
+			std::scoped_lock lock(savedLock);
+			saved = bonds;
+		};
+		bus.listError = EPERM;
+		remotes.OnRemote([&] { ++calls; });
+		remotes.Start(&bus, options);
+		Check(Wait([&] { return remotes.Info().state == RadioState::NoAccess && remotes.Info().error == EPERM; }, 1000), "no access to /dev");
+		bus.listError = 0;
+		auto hub = bus.Plug("/dev/ugen0.1", 0, 0, nullptr, false);
+		auto chip = bus.Plug("/dev/ugen0.2", 0x0E8D, 0x3603, nullptr);
+		Check(Wait([&] { return remotes.Info().state == RadioState::NoRadio; }, 1000), "no adapter");
+		{
+			std::scoped_lock lock(bus.mutex);
+			bus.lists = 0;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(500));
+		{
+			std::scoped_lock lock(bus.mutex);
+			Check(bus.lists <= 11 && hub->opened == 1, "without one: a list now and then, and each device is opened once");
+			Check(chip->opened == 0, "the console's own chip is not even opened");
+		}
+		remotes.Search(true);
+		std::this_thread::sleep_for(std::chrono::milliseconds(100));
+		Check(remotes.Info().state == RadioState::NoRadio, "a search without an adapter does nothing");
+
+		auto adapter = bus.Plug("/dev/ugen1.3", 0x0A12, 0x0001, &controller);
+		Check(Wait([&] { return remotes.Info().state == RadioState::Ready; }, 2000), "an adapter is plugged in");
+		{
+			std::scoped_lock lock(bus.mutex);
+			controller.remotes[0]->mode = Mode::Sync;
+		}
+		remotes.Search(true);
+		Check(Wait([&] { return remotes.Info().connected[0]; }, 5000), "a Remote is paired");
+		Check(Wait([&] { return calls == 1; }, 500) && remotes.Info().paired[0], "and Cemu's side is told");
+		const uint32_t connection = remotes.Connection(0);
+		const uint8_t mode[] = {0x12, 0x04, 0x31};
+		Check(remotes.Send(0, connection, mode, 3), "a report is taken");
+		WiiRemotes::Report report{};
+		size_t length = 0, got = 0;
+		for (int i = 0; i < 200 && got < 50; ++i)
+		{
+			remotes.WaitForReport(50);
+			while (remotes.Take(0, connection, report, length) && length)
+				got += length == 6 && report[0] == 0x31;
+		}
+		Check(got >= 50, "reports come");
+		bus.Unplug(adapter);
+		Check(Wait([&] { return !remotes.Info().connected[0]; }, 1000), "the adapter is unplugged");
+		Check(!remotes.Take(0, connection, report, length) && !remotes.Send(0, connection, mode, 3), "the connection is over for its user");
+		{
+			std::scoped_lock lock(bus.mutex);
+			controller.remotes[0]->mode = Mode::Off;
+			controller.remotes[0]->handle = 0;
+		}
+		adapter = bus.Plug("/dev/ugen1.3", 0x0A12, 0x0001, &controller);
+		Check(Wait([&] { return remotes.Info().state == RadioState::Ready; }, 2000), "and plugged in again");
+		{
+			std::scoped_lock lock(bus.mutex);
+			controller.PressAny(*controller.remotes[0], 0);
+		}
+		Check(Wait([&] { return remotes.Info().connected[0]; }, 3000) && remotes.Connection(0) != connection, "the Remote is back, as another connection");
+		remotes.Pause(1000);
+		{
+			std::scoped_lock lock(bus.mutex);
+			Check(adapter->open == 0 && controller.remotes[0]->handle == 0, "rest mode: the Remote is off and the node closed");
+		}
+		remotes.Resume();
+		Check(Wait([&] { return remotes.Info().state == RadioState::Ready; }, 2000), "and again after it");
+		const auto from = std::chrono::steady_clock::now();
+		Check(remotes.Stop(1500), "the end");
+		Check(std::chrono::steady_clock::now() - from < std::chrono::milliseconds(700), "without a long wait");
+		{
+			std::scoped_lock lock(bus.mutex);
+			Check(adapter->open == 0 && controller.violations.empty(), "the node is closed");
+		}
+		std::scoped_lock lock(savedLock);
+		Check(saved.size() == 1, "one key was saved");
+	}
+
+	void OddAdapters()
+	{
+		const auto state = [](FakeBus& bus, bool console, RadioState wanted, const char* what) {
+			WiiRemotes remotes;
+			WiiRemotes::Options options;
+			options.look = 30;
+			options.consoleRadio = console;
+			remotes.Start(&bus, options);
+			Check(Wait([&] { return remotes.Info().state == wanted; }, 1500), what);
+			std::this_thread::sleep_for(std::chrono::milliseconds(100));
+			Check(remotes.Info().state == wanted, std::string(what) + ", still");
+			(void)remotes.Stop(1500);
+		};
+		{
+			FakeBus bus;
+			FakeController controller;
+			auto port = bus.Plug("/dev/ugen0.3", 0x0A12, 0x0001, &controller);
+			state(bus, true, RadioState::Unsure, "without the console's chip at its node nothing is used");
+			Check(controller.commands.empty(), "and nothing is said to it");
+		}
+		{
+			FakeBus bus;
+			FakeController controller;
+			bus.Plug("/dev/ugen0.2", 0x0E8D, 0x3603, nullptr);
+			bus.Plug("/dev/ugen0.4", 0x0E8D, 0x3605, &controller);
+			state(bus, true, RadioState::Unsure, "one of the console's kind at another node");
+			Check(controller.commands.empty(), "is not spoken to");
+		}
+		{
+			FakeBus bus;
+			FakeController controller;
+			auto port = bus.Plug("/dev/ugen0.2", 0x0A12, 0x0001, &controller);
+			WiiRemotes remotes;
+			WiiRemotes::Options options;
+			options.look = 30;
+			options.consoleRadio = true;
+			remotes.Start(&bus, options);
+			remotes.Search(true);
+			Check(Wait([&] { return remotes.Info().state == RadioState::Unsure; }, 1500), "an unknown one at the console's node");
+			(void)remotes.Stop(1500);
+			Check(controller.commands.empty(), "is not spoken to either");
+		}
+		{
+			FakeBus bus;
+			FakeController controller;
+			controller.maker = 0x005D;
+			bus.Plug("/dev/ugen0.2", 0x0E8D, 0x3603, nullptr);
+			bus.Plug("/dev/ugen1.2", 0x0BDA, 0x8771, &controller);
+			state(bus, false, RadioState::NeedsFirmware, "an adapter that needs firmware");
+		}
+		{
+			FakeBus bus;
+			FakeController controller;
+			bus.Plug("/dev/ugen0.2", 0x0E8D, 0x3603, nullptr);
+			bus.Plug("/dev/ugen1.2", 0x0A12, 0x0001, &controller)->busy = true;
+			state(bus, false, RadioState::Busy, "an adapter another program has");
+		}
+		{
+			// a request that stays in the kernel
+			FakeBus bus;
+			FakeController controller;
+			bus.Plug("/dev/ugen0.2", 0x0E8D, 0x3603, nullptr);
+			bus.Plug("/dev/ugen1.2", 0x0A12, 0x0001, &controller)->controlDelay = 1500;
+			WiiRemotes remotes;
+			WiiRemotes::Options options;
+			options.look = 30;
+			remotes.Start(&bus, options);
+			std::this_thread::sleep_for(std::chrono::milliseconds(200));
+			const auto from = std::chrono::steady_clock::now();
+			Check(!remotes.Stop(300), "a stuck request: Stop says so");
+			Check(std::chrono::steady_clock::now() - from < std::chrono::milliseconds(600), "and does not wait for it");
+			std::this_thread::sleep_for(std::chrono::milliseconds(3500)); // the thread ends by itself
+		}
+	}
+
+}
+
+int main(int argc, char**)
+{
+	if (argc > 1)
+		ps5::usb::SetHooks([](const char* line) { std::printf("  %s\n", line); }, nullptr);
+	Pairing();
+	Pins();
+	Four();
+	Trouble();
+	Pieces();
+	Garbage();
+	Threads();
+	OddAdapters();
+	std::printf("wii remotes: %d checks, %d failed\n", s_checks, s_failed);
+	return s_failed ? 1 : 0;
+}

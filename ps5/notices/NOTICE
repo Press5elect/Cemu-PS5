@@ -57,6 +57,18 @@ Other authors whose work the port builds on
     TCP check before a share connects follow its code (src/platform/ps5/vfs: ps5_shares.cpp,
     ps5_vfs_smb.cpp, ps5_vfs_nfs.cpp; each place names the Porpoise commit it follows).
 
+    Real Wii Remotes (src/platform/ps5/input/bluetooth, src/platform/ps5/input/WiiRemote*,
+    src/platform/ps5/usb): written for this port from the Bluetooth Core Specification, WiiBrew's
+    "Wiimote" page and FreeBSD's usb(4) interface. To learn how the console and its Bluetooth chip
+    behave, these projects were read; no code of theirs is used:
+      Porpoise (named above): that a title can open the console's USB nodes;
+      WhateverPad (https://github.com/andrescera/WhateverPad);
+      AnyACE-PS5 (https://github.com/Laborde674/AnyACE-PS5 and https://github.com/blitzaceking-ux/AnyACE-PS5);
+      AnyPad-PS5-English (https://github.com/S-Mohammad-A/AnyPad-PS5-English);
+      ps5-wireless-pads (https://github.com/AngelLopezTorres/ps5-wireless-pads);
+      Ghostcontrol-PS5-USB-Controller-Patcher
+      (https://github.com/StonedModder/Ghostcontrol-PS5-USB-Controller-Patcher).
+
     SSimco: the Cemu fork whose names for pausing and resuming a running title and whose idea of
     hooks around the Wii U software keyboard the port follows (MPL-2.0; no code taken).
 

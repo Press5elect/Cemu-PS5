@@ -9,6 +9,10 @@
 #include "input/api/Wiimote/l2cap/L2CapWiimote.h"
 #endif
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "input/api/Wiimote/ps5/PS5Wiimote.h"
+#endif
+
 #include <numbers>
 #include <queue>
 
@@ -19,12 +23,24 @@ void WiimoteControllerProvider::StartThreads()
 		FindDevices(); // get controller list immediately so it's available when StartThreads() returns (as it is called by get_controllers initially)
 		m_reader_thread = std::thread(&WiimoteControllerProvider::reader_thread, this);
 		m_writer_thread = std::thread(&WiimoteControllerProvider::writer_thread, this);
+#if !defined(__PROSPERO__) && !defined(CEMU_GUEST_TEST_HOST)
 		m_connectionThread = std::thread(&WiimoteControllerProvider::connectionThread, this);
+#endif // PS5: the places say when a Remote comes or goes
 	}
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+WiimoteControllerProvider::WiimoteControllerProvider()
+{
+	ps5::input::WiiRemotes::Instance().OnRemote([this] { StartThreads(); });
+}
+#endif
+
 WiimoteControllerProvider::~WiimoteControllerProvider()
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	ps5::input::WiiRemotes::Instance().OnRemote({});
+#endif
 	StopThreads();
 }
 
@@ -41,6 +57,9 @@ void WiimoteControllerProvider::StopThreads()
 			std::scoped_lock lock(m_connectionMutex);
 			m_connectionCond.notify_all();
 		}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		ps5::input::WiiRemotes::Instance().Wake(); // PS5: the reader waits there
+#endif
 
 		if (m_writer_thread.joinable())
 		{
@@ -61,6 +80,10 @@ void WiimoteControllerProvider::StopThreads()
 
 std::vector<std::shared_ptr<ControllerBase>> WiimoteControllerProvider::get_controllers()
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (!m_threadsRunning && PS5Wiimote::get_devices().empty())
+		return {}; // PS5: OnRemote starts them
+#endif
 	StartThreads();
 	RefreshControllers();
 
@@ -80,6 +103,10 @@ void WiimoteControllerProvider::RefreshControllers()
 	m_connectedDeviceMutex.lock();
 	auto devices = m_connectedDevices;
 	m_connectedDeviceMutex.unlock();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	ps5_place_devices(devices);
+	return;
+#endif
 
 	std::scoped_lock lock(m_device_mutex);
 
@@ -133,6 +160,15 @@ void WiimoteControllerProvider::set_rumble(size_t index, bool state)
 	if (index >= m_wiimotes.size())
 		return;
 	
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: only a change is sent, as the motor's own report: a status request's answer sets the whole Remote up again
+	if (m_wiimotes[index].rumble.exchange(state) != state)
+	{
+		lock.unlock();
+		send_packet(index, {kRumble, 0x00});
+	}
+	return;
+#endif
 	m_wiimotes[index].rumble = state;
 	lock.unlock();
 
@@ -150,6 +186,10 @@ void WiimoteControllerProvider::set_led(size_t index, size_t player_index)
 	mask |= 1 << (4 + (player_index % 4));
 	if (player_index >= 4)
 		mask |= 1 << (4 + ((player_index - 3) % 4));
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (index < m_ps5_led.size())
+		m_ps5_led[index] = mask; // PS5: for when it comes, or comes back
+#endif
 	send_packet(index, {kLED, mask});
 }
 
@@ -192,6 +232,9 @@ void WiimoteControllerProvider::FindDevices()
 	const auto& hidDevices = HidapiWiimote::get_devices();
 	std::ranges::move(hidDevices, std::back_inserter(devices));
 #endif
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	devices = PS5Wiimote::get_devices();
+#endif
 #ifdef HAS_BLUEZ
 	const auto& l2capDevices = L2CapWiimote::get_devices();
 	std::ranges::move(l2capDevices, std::back_inserter(devices));
@@ -221,7 +264,23 @@ void WiimoteControllerProvider::reader_thread()
 	while (m_threadsRunning.load(std::memory_order_relaxed))
 	{
 		const auto now = std::chrono::steady_clock::now();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: the places say when something changed, and once a second what has not come yet is asked for again
+		if (const uint32 changes = ps5::input::WiiRemotes::Instance().Changes(); changes != m_ps5_changes)
+		{
+			m_ps5_changes = changes;
+			FindDevices();
+			RefreshControllers();
+		}
+		if (now - lastCheck >= std::chrono::seconds(1))
+		{
+			ps5_ask_again();
+			lastCheck = now;
+		}
+		if (false)
+#else
 		if (std::chrono::duration_cast<std::chrono::seconds>(now - lastCheck) > std::chrono::milliseconds(500))
+#endif
 		{
 			// check for new connected wiimotes
 			RefreshControllers();
@@ -272,9 +331,19 @@ void WiimoteControllerProvider::reader_thread()
 					if(!new_state.m_calibrated)
 						calibrate(index);
 
+#if !defined(__PROSPERO__) && !defined(CEMU_GUEST_TEST_HOST)
 					if(!new_state.m_motion_plus)
 						detect_motion_plus(index);
-
+#else
+					// PS5: turned on only when a game's controller has one (ps5_motion_plus_step). While it runs, the
+					// flag is its own, not that of what is plugged into it.
+					if (new_state.ps5_mp.runs())
+					{
+						if (new_state.ps5_mp.phase == ps5::input::motionplus::Phase::On && !HAS_FLAG(new_state.flags, kExtensionConnected))
+							ps5_motion_plus_end(index, new_state, update_report);
+					}
+					else
+#endif
 					if (HAS_FLAG(new_state.flags, kExtensionConnected))
 					{
                         cemuLog_logDebug(LogType::Force,"Extension flag is set");
@@ -297,6 +366,10 @@ void WiimoteControllerProvider::reader_thread()
 					const uint8 error_flag = *data & 0xF, size = (*data >> 4) + 1;
 					++data;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+					if (ps5_motion_plus_read(index, new_state, error_flag != 0, data, update_report))
+						break;
+#endif
 					if (error_flag)
 					{
 
@@ -522,6 +595,32 @@ void WiimoteControllerProvider::reader_thread()
 					parse_acceleration(new_state, data);
 					data += parse_ir(new_state, data); // 10
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+					// PS5: with a MotionPlus these are its bytes, or the Nunchuck's as they come through it
+					std::array<uint8, 6> through;
+					if (auto& mp = new_state.ps5_mp; mp.runs())
+					{
+						const auto reading = ps5::input::motionplus::Read(data, mp.calibration);
+						if (mp.phase != ps5::input::motionplus::Phase::On || !reading.valid)
+							break;
+						mp.differs = reading.extension != (new_state.m_extension.index() != 0) ? mp.differs + 1 : 0;
+						if (mp.differs >= 20) // a fifth of a second: something was plugged into it, or out
+						{
+							if (!reading.extension)
+								new_state.m_extension = {};
+							ps5_motion_plus_end(index, new_state, update_report);
+							break;
+						}
+						if (reading.gyro)
+						{
+							mp.speed = reading.speed;
+							mp.fresh = true;
+							break;
+						}
+						through = ps5::input::motionplus::Nunchuck(data);
+						data = through.data();
+					}
+#endif
 					std::visit(
 						overloaded
 						{
@@ -729,6 +828,25 @@ void WiimoteControllerProvider::reader_thread()
 				zero4
 			);
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			// PS5: the turning speed through Cemu's motion handler, as a DualSense's (PS5PadController.cpp: SDL's axes)
+			if (auto& mp = new_state.ps5_mp; mp.phase == ps5::input::motionplus::Phase::On)
+			{
+				if (mp.fresh)
+				{
+					const auto at = std::chrono::steady_clock::now();
+					const float dt = std::min(0.1f, std::chrono::duration<float>(at - mp.measured).count());
+					mp.measured = at;
+					mp.fresh = false;
+					new_state.motion_handler.processMotionSample(dt, DegToRad(mp.speed[0]), -DegToRad(mp.speed[1]), -DegToRad(mp.speed[2]), tacc.x, tacc.z, tacc.y);
+				}
+				const float speed = new_state.motion_sample.getVPADAccAcceleration();
+				new_state.motion_sample = new_state.motion_handler.getMotionSample();
+				new_state.motion_sample.ps5_set_accelerometer(acc, speed); // in a real Wii Remote's axes, as above
+			}
+			ps5_motion_plus_step(index, new_state, update_report);
+#endif
+
 			std::unique_lock data_lock(wiimote.mutex);
 			wiimote.state = new_state;
 			data_lock.unlock();
@@ -740,7 +858,11 @@ void WiimoteControllerProvider::reader_thread()
 		lock.unlock();
 		if (!receivedAnyPacket)
 		{
+#if !defined(__PROSPERO__) && !defined(CEMU_GUEST_TEST_HOST)
 			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+#else
+			ps5::input::WiiRemotes::Instance().WaitForReport(1000); // PS5: asleep until one comes
+#endif
 		}
 	}
 }
@@ -1011,7 +1133,9 @@ void WiimoteControllerProvider::writer_thread()
 				data[1] |= 1;
 			if (!wiimote.device->write_data(data))
 			{
+#if !defined(__PROSPERO__) && !defined(CEMU_GUEST_TEST_HOST)
 				wiimote.device.reset();
+#endif // PS5: the reader finds it gone too; two threads must not both let go of it
 				wiimote.rumble = false;
 			}
 			else
@@ -1034,7 +1158,11 @@ void WiimoteControllerProvider::update_report_type(size_t index)
 	std::shared_lock read_lock(m_wiimotes[index].mutex);
 	auto& state = m_wiimotes[index].state;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	const bool extension = state.m_extension.index() != 0 || state.ps5_mp.runs(); // PS5
+#else
 	const bool extension = state.m_extension.index() != 0; // TODO || HasMotionPlus();
+#endif
 	const bool ir = state.ir_camera.mode != kIRDisabled;
 	const bool motion = true; // UseMotion();
 
@@ -1073,6 +1201,10 @@ IRMode WiimoteControllerProvider::set_ir_camera(size_t index, bool state)
 	else
 	{
 		mode = wiimote_state.m_extension.index() == 0 ? kExtendedIR : kBasicIR;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (wiimote_state.ps5_mp.runs())
+			mode = kBasicIR; // PS5: the report with a MotionPlus's bytes has room for that one
+#endif
 	}
 
 	if (wiimote_state.ir_camera.mode == mode)
@@ -1135,3 +1267,208 @@ void WiimoteControllerProvider::send_write_packet(size_t index, MemoryType type,
 	std::copy(data.begin(), data.end(), packet.data() + 2 + 3 + 1);
 	send_packet(index, std::move(packet));
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// ------------------------------------------------------------------ PS5: real Wii Remotes
+
+using ps5::input::motionplus::Phase;
+
+void WiimoteControllerProvider::ps5_want_motion_plus(size_t index, bool want)
+{
+	std::shared_lock lock(m_device_mutex);
+	if (index < m_wiimotes.size())
+		m_wiimotes[index].ps5_want_mp.store(want, std::memory_order_relaxed);
+}
+
+void WiimoteControllerProvider::ps5_place_devices(const std::vector<WiimoteDevicePtr>& devices)
+{
+	std::vector<size_t> came;
+	{
+		std::scoped_lock lock(m_device_mutex);
+		for (const auto& device : devices)
+		{
+			const auto place = static_cast<size_t>(static_cast<const PS5Wiimote&>(*device).place());
+			while (m_wiimotes.size() <= place)
+				m_wiimotes.push_back(std::make_unique<Wiimote>(WiimoteDevicePtr{}));
+			auto& wiimote = m_wiimotes[place];
+			if (wiimote.device && *wiimote.device == *device)
+				continue;
+			wiimote.device = device;
+			wiimote.state = {}; // everything about it is asked for anew
+			wiimote.rumble = false;
+			wiimote.ps5_asked = std::chrono::steady_clock::now();
+			came.push_back(place);
+		}
+	}
+	for (const size_t index : came)
+	{
+		const uint8 led = m_ps5_led[index];
+		send_packet(index, {kLED, led ? led : static_cast<uint8>(0x10 << index)}); // without a player: its place
+		request_status(index); // Cemu's code sets the Remote up on the answer
+	}
+}
+
+// Once a second. An answer can be lost on the way (on the console's own chip the system's driver takes some): the status is
+// asked for again until the accelerometer's calibration and the extension are known, then every ten seconds (the battery).
+void WiimoteControllerProvider::ps5_ask_again()
+{
+	const auto now = std::chrono::steady_clock::now();
+	std::vector<size_t> status, calibration;
+	{
+		std::shared_lock lock(m_device_mutex);
+		for (size_t index = 0; index < m_wiimotes.size(); ++index)
+		{
+			auto& wiimote = m_wiimotes[index];
+			if (!wiimote.device)
+				continue;
+			std::scoped_lock state_lock(wiimote.mutex);
+			auto& state = wiimote.state;
+			const bool known = state.m_calibrated && (!HAS_FLAG(state.flags, kExtensionConnected) || state.m_extension.index() != 0 || state.ps5_mp.runs());
+			if (now - wiimote.ps5_asked >= (known ? std::chrono::seconds(10) : std::chrono::seconds(1)))
+			{
+				wiimote.ps5_asked = now;
+				status.push_back(index);
+			}
+			if (const auto* nunchuck = std::get_if<NunchuckData>(&state.m_extension); nunchuck && !state.ps5_mp.runs() && state.ps5_calibration_tries < 5 &&
+				nunchuck->calibration.max == NunchuchCalibration{}.max && nunchuck->calibration.min == NunchuchCalibration{}.min)
+			{
+				++state.ps5_calibration_tries;
+				calibration.push_back(index);
+			}
+		}
+	}
+	for (const size_t index : status)
+		request_status(index);
+	for (const size_t index : calibration)
+		send_read_packet(index, kRegisterMemory, kRegisterExtensionCalibration, 0x10);
+}
+
+// The answer to a read of a register, from its address on. True when it was asked for here.
+bool WiimoteControllerProvider::ps5_motion_plus_read(size_t index, WiimoteState& state, bool failed, const uint8* address, bool& update_report)
+{
+	auto& mp = state.ps5_mp;
+	const uint32 from = address[0] << 8 | address[1];
+	const uint8* bytes = address + 2;
+	const auto now = std::chrono::steady_clock::now();
+	switch (mp.phase)
+	{
+	case Phase::Asked: // 0xA600FA: 00 00 A6 20 xx 05
+		if (from != 0x00FA || (!failed && bytes[2] != 0xA6))
+			return false; // the extension's own
+		mp.since = now;
+		if (failed)
+		{
+			mp.phase = Phase::None;
+			return true;
+		}
+		mp.phase = Phase::Calibration;
+		mp.parts = 0;
+		send_read_packet(index, kRegisterMemory, kRegisterMotionPlusCalibration, 0x20);
+		return true;
+	case Phase::Calibration:
+		if (from != 0x0020 && from != 0x0030)
+			return false;
+		if (!failed)
+			(void)ps5::input::motionplus::ReadScale(bytes, from == 0x0020 ? mp.calibration.fast : mp.calibration.slow);
+		if (failed || ++mp.parts == 2)
+			ps5_motion_plus_begin(index, state, update_report);
+		return true;
+	case Phase::Starting: // 0xA400FA, where it is once it runs: 00 00 A4 20 04 05 (or 05, 07: with something behind it)
+		if (from != 0x00FA)
+			return false;
+		if (!failed && bytes[2] == 0xA4 && bytes[4] >= 0x04 && bytes[4] <= 0x07 && bytes[5] == 0x05)
+		{
+			mp.phase = Phase::On;
+			mp.since = mp.measured = now;
+			mp.tries = mp.differs = 0;
+			mp.fresh = false;
+			state.m_motion_plus = MotionPlusData{};
+			state.motion_handler = {};
+			update_report = true;
+		}
+		else
+			mp.asked = false; // not yet: asked again
+		return true;
+	default:
+		return false;
+	}
+}
+
+void WiimoteControllerProvider::ps5_motion_plus_begin(size_t index, WiimoteState& state, bool& update_report)
+{
+	auto& mp = state.ps5_mp;
+	send_write_packet(index, kRegisterMemory, kRegisterMotionPlusInit, {0x55});
+	send_write_packet(index, kRegisterMemory, kRegisterMotionPlusEnable, {static_cast<uint8>(state.m_extension.index() != 0 ? 0x05 : 0x04)});
+	mp.phase = Phase::Starting;
+	mp.since = std::chrono::steady_clock::now();
+	mp.asked = false;
+	update_report = true;
+}
+
+void WiimoteControllerProvider::ps5_motion_plus_end(size_t index, WiimoteState& state, bool& update_report)
+{
+	auto& mp = state.ps5_mp;
+	send_write_packet(index, kRegisterMemory, kRegisterExtension1, {0x55}); // what is behind it is the extension again
+	mp.phase = Phase::Off;
+	mp.since = std::chrono::steady_clock::now();
+	mp.differs = 0;
+	state.m_motion_plus.reset();
+	request_status(index);
+	update_report = true;
+}
+
+// With every report: turned on when it is wanted and what is plugged in is known, and off when it is not wanted any more.
+void WiimoteControllerProvider::ps5_motion_plus_step(size_t index, WiimoteState& state, bool& update_report)
+{
+	using namespace std::chrono_literals;
+	auto& mp = state.ps5_mp;
+	const bool wanted = m_wiimotes[index].ps5_want_mp.load(std::memory_order_relaxed);
+	const auto now = std::chrono::steady_clock::now();
+	const auto passed = now - mp.since;
+	const auto failed = [&] {
+		mp.phase = ++mp.tries >= 3 ? Phase::None : Phase::Off;
+		mp.since = now;
+		update_report = true;
+	};
+	switch (mp.phase)
+	{
+	case Phase::Off:
+	case Phase::None:
+	{
+		if (!wanted || !state.m_calibrated || passed < (mp.phase == Phase::None ? 8s : 1s))
+			return;
+		// what is plugged in first; behind a MotionPlus only a Nunchuck is read
+		const auto* nunchuck = std::get_if<NunchuckData>(&state.m_extension);
+		if (HAS_FLAG(state.flags, kExtensionConnected) ? !nunchuck : state.m_extension.index() != 0)
+			return;
+		if (nunchuck && nunchuck->calibration.max == NunchuchCalibration{}.max && nunchuck->calibration.min == NunchuchCalibration{}.min && state.ps5_calibration_tries < 5)
+			return;
+		send_read_packet(index, kRegisterMemory, kRegisterMotionPlusDetect, 6);
+		mp.phase = Phase::Asked;
+		mp.since = now;
+		return;
+	}
+	case Phase::Asked:
+		if (passed > 1s)
+			failed();
+		return;
+	case Phase::Calibration:
+		if (passed > 1s)
+			ps5_motion_plus_begin(index, state, update_report); // with the usual figures
+		return;
+	case Phase::Starting:
+		if (passed > 3s)
+			failed();
+		else if (!mp.asked && passed > 300ms)
+		{
+			mp.asked = true;
+			send_read_packet(index, kRegisterMemory, kRegisterExtensionType, 6);
+		}
+		return;
+	case Phase::On:
+		if (!wanted)
+			ps5_motion_plus_end(index, state, update_report);
+		return;
+	}
+}
+#endif
