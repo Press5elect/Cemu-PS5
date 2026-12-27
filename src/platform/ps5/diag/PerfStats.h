@@ -193,6 +193,8 @@ namespace ps5::perf
 	// ---- the counters
 
 	inline std::atomic<uint64_t> g_submits{0};
+	// new vertex and uniform data: written by the CPU, copied ahead of the draws, copied between two (vulkan/BufferUses.h)
+	inline std::atomic<uint64_t> g_uploads[3]{};
 	inline std::atomic<uint64_t> g_gpuBusyNs{0}; // the GPU had work, by its own clock (0: it doesn't tell)
 	inline std::atomic<uint64_t> g_audioUnderruns{0};
 
@@ -310,7 +312,7 @@ namespace ps5::perf
 	{
 		uint64_t at = 0, pictures = 0, submits = 0, underruns = 0, gpuBusy = 0;
 		std::array<uint64_t, kWaits> waits{};
-		std::array<uint64_t, 3> idle{};
+		std::array<uint64_t, 3> idle{}, uploads{};
 	};
 	inline Snapshot Take()
 	{
@@ -324,6 +326,8 @@ namespace ps5::perf
 			s.waits[i] = g_waitNs[i].load(std::memory_order_relaxed);
 		for (int i = 0; i < 3; ++i)
 			s.idle[static_cast<size_t>(i)] = CoreIdleTotal(i, s.at);
+		for (size_t i = 0; i < 3; ++i)
+			s.uploads[i] = g_uploads[i].load(std::memory_order_relaxed);
 		return s;
 	}
 
@@ -416,7 +420,7 @@ namespace ps5::perf
 	{
 		const double time = static_cast<double>(std::max<uint64_t>(1, to.at - from.at));
 		const auto share = [time](uint64_t a, uint64_t b) { return b > a ? std::min(100.0, 100.0 * static_cast<double>(b - a) / time) : 0.0; };
-		char text[96];
+		char text[128];
 		double waited = 0.0;
 		std::string waits;
 		for (size_t i = 0; i < kWaits; ++i)
@@ -438,6 +442,12 @@ namespace ps5::perf
 		const uint64_t pictures = to.pictures - from.pictures;
 		std::snprintf(text, sizeof(text), "; %.1f submits a picture", pictures ? static_cast<double>(to.submits - from.submits) / static_cast<double>(pictures) : 0.0);
 		out += text;
+		if (pictures && to.uploads != from.uploads)
+		{
+			const auto each = [&](size_t i) { return static_cast<double>(to.uploads[i] - from.uploads[i]) / static_cast<double>(pictures); };
+			std::snprintf(text, sizeof(text), "; vertices and uniforms new: %.1f written, %.1f copied ahead, %.1f between draws", each(0), each(1), each(2));
+			out += text;
+		}
 		std::snprintf(text, sizeof(text), "; the Wii U's cores are busy %.0f / %.0f / %.0f%%", 100.0 - share(from.idle[0], to.idle[0]),
 					  100.0 - share(from.idle[1], to.idle[1]), 100.0 - share(from.idle[2], to.idle[2]));
 		return out + text;

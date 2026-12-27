@@ -1999,6 +1999,9 @@ void VulkanRenderer::draw_execute_first(uint32 baseVertex, uint32 baseInstance, 
 		// synchronize vertex and uniform cache and update buffer bindings
 		uint8 stageUniformModifiedMask = 0;
 		LatteBufferCache_Sync(indexMax + baseVertex, baseInstance, instanceCount, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, stageUniformModifiedMask);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		m_ps5SequenceCommandBuffer = m_numSubmittedCmdBuffers;
+#endif
 	}
 
 	PipelineInfo* pipeline_info = draw_getOrCreateGraphicsPipeline(count);
@@ -2171,6 +2174,10 @@ void VulkanRenderer::draw_execute_continued(uint32 baseVertex, uint32 baseInstan
 	}
 	else
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (m_ps5SequenceCommandBuffer != m_numSubmittedCmdBuffers) [[unlikely]]
+			m_ps5BufferUses.UsesUnknown(m_numSubmittedCmdBuffers);
+#endif
 		// synchronize vertex and uniform cache and update buffer bindings
 		LatteBufferCache_Sync(indexMax + baseVertex, baseInstance, instanceCount, drawcallContext.vertexBufferDirtyMask, drawcallContext.vsUniformBufferDirtyMask, drawcallContext.psUniformBufferDirtyMask, drawcallContext.gsUniformBufferDirtyMask, stageUniformModifiedMask, true);
 	}

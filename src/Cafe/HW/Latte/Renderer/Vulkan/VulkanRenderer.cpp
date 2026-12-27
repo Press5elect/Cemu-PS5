@@ -1896,7 +1896,11 @@ void VulkanRenderer::CreateCommandBuffers()
 	allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
 	allocInfo.commandBufferCount = (uint32_t)m_commandBuffers.size();
 
-	const VkResult result = vkAllocateCommandBuffers(m_logicalDevice, &allocInfo, m_commandBuffers.data());
+	VkResult result = vkAllocateCommandBuffers(m_logicalDevice, &allocInfo, m_commandBuffers.data());
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (result == VK_SUCCESS)
+		result = vkAllocateCommandBuffers(m_logicalDevice, &allocInfo, m_ps5CommandBuffersAhead.data());
+#endif
 	if (result != VK_SUCCESS)
 	{
 		cemuLog_log(LogType::Force, "Failed to allocate command buffers: {}", result);
@@ -2533,6 +2537,30 @@ void VulkanRenderer::PS5_NextPictureTimes()
 			gap->ms += at[i * 2] > at[i * 2 - 1] ? (double)(at[i * 2] - at[i * 2 - 1]) * m_ps5TimestampNs / 1e6 : 0.0;
 			++gap->count;
 		}
+		// The GPU's longest stretch without waiting for draws: only there does less of its work make the picture shorter
+		size_t longestFrom = 0, longestTo = 0;
+		for (size_t i = 1, from = 0; i <= times.passes.size(); ++i)
+		{
+			const bool waited = i < times.passes.size() && (times.betweens[i] & PS5PassTimes::Submitted) && at[i * 2] > at[i * 2 - 1] && (double)(at[i * 2] - at[i * 2 - 1]) * m_ps5TimestampNs > 50e3;
+			if (!waited && i < times.passes.size())
+				continue;
+			if (at[i * 2 - 1] - at[from * 2] > at[longestTo * 2 + 1] - at[longestFrom * 2])
+				longestFrom = from, longestTo = i - 1;
+			from = i;
+		}
+		double inCopies = 0.0, inUploads = 0.0;
+		uint32 copies = 0, uploads = 0;
+		for (size_t i = longestFrom + 1; i <= longestTo; ++i)
+		{
+			const double ms = at[i * 2] > at[i * 2 - 1] ? (double)(at[i * 2] - at[i * 2 - 1]) * m_ps5TimestampNs / 1e6 : 0.0;
+			if (times.betweens[i] & PS5PassTimes::Copied)
+				inCopies += ms, ++copies;
+			else if (times.betweens[i] & PS5PassTimes::Uploaded)
+				inUploads += ms, ++uploads;
+		}
+		line += fmt::format("; its longest stretch without a wait for draws {:.2f} ms, from {:.2f}: {} passes, {:.2f} ms {}x a copy, {:.2f} ms {}x vertices or uniforms between them",
+			(double)(at[longestTo * 2 + 1] - at[longestFrom * 2]) * m_ps5TimestampNs / 1e6, (double)(at[longestFrom * 2] - at.front()) * m_ps5TimestampNs / 1e6,
+			longestTo - longestFrom + 1, inCopies, copies, inUploads, uploads);
 		line += fmt::format("; {} times a draw that reads what it writes; between them ({} decompressions):", times.loopsTimed, times.movesTimed);
 		for (const auto& gap : gaps)
 			line += fmt::format("{} {:.2f} ms {}x {}", &gap == gaps ? "" : ",", gap.ms, gap.count, gap.name);
@@ -2677,6 +2705,14 @@ void VulkanRenderer::SubmitCommandBuffer(VkSemaphore signalSemaphore, VkSemaphor
 	submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
 	submitInfo.commandBufferCount = 1;
 	submitInfo.pCommandBuffers = &m_state.currentCommandBuffer;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	const VkCommandBuffer withAhead[2] = {PS5_RecordCopiesAhead(), m_state.currentCommandBuffer};
+	if (withAhead[0] != VK_NULL_HANDLE)
+	{
+		submitInfo.commandBufferCount = 2;
+		submitInfo.pCommandBuffers = withAhead;
+	}
+#endif
 
 	// signal current command buffer semaphore
 	VkSemaphore signalSemArray[2];
@@ -4509,6 +4545,9 @@ void VulkanRenderer::buffer_bindVertexBuffers(std::span<BindBufferParam> binding
 	VkBuffer buffer = m_bufferCache;
 	for (auto& binding : bindings)
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		m_ps5BufferUses.Use(binding.bindOffset, binding.bindSize, m_numSubmittedCmdBuffers);
+#endif
 		if (m_state.currentVertexBinding[binding.index].offset == binding.bindOffset)
 			continue;
 		m_state.currentVertexBinding[binding.index].offset = binding.bindOffset;
@@ -4565,6 +4604,7 @@ void VulkanRenderer::buffer_bindUniformBuffer(LatteConst::ShaderType shaderType,
 		PS5_NoteOutOfRange("a uniform block", bufferIndex, offset);
 		offset = 0;
 	}
+	m_ps5BufferUses.Use(offset, size, m_numSubmittedCmdBuffers);
 #endif
 	switch (shaderType)
 	{
@@ -4602,6 +4642,20 @@ void VulkanRenderer::bufferCache_init(const sint32 bufferSize)
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	m_ps5BufferCacheSize = (uint32)bufferSize;
 	const VkDeviceSize vkBufferSize = (VkDeviceSize)bufferSize + PS5_UNIFORM_BLOCK_MAX; // a block at the end is inside it whole
+	m_ps5BufferUses.Init((uint32)vkBufferSize);
+	{
+		// the PS5's memory is all one kind to the GPU, the CPU's mapping of it cached and coherent
+		constexpr VkMemoryPropertyFlags HV = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, HC = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, DL = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+		VKRMemoryManager::PS5MappedBuffer mapped;
+		if (memoryManager->PS5_CreateMappedBuffer("vertex and uniform buffer", vkBufferSize,
+				VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, {DL | HV | HC}, mapped))
+		{
+			m_bufferCache = mapped.buffer;
+			m_bufferCacheMemory = mapped.memory;
+			m_ps5BufferCachePtr = (uint8*)mapped.ptr;
+			return;
+		}
+	}
 #else
 	const VkDeviceSize vkBufferSize = bufferSize;
 #endif
@@ -4609,8 +4663,84 @@ void VulkanRenderer::bufferCache_init(const sint32 bufferSize)
 		memoryManager->CreateBuffer(vkBufferSize, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, 0, m_bufferCache, m_bufferCacheMemory);
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// false: a draw of the command buffer being recorded needs what is there now, so the copy goes behind it
+bool VulkanRenderer::PS5_UploadOffPass(const uint8* data, uint32 size, uint32 bufferOffset)
+{
+	using Way = ps5::vulkan::BufferUses::Way;
+	Way way = m_ps5BufferUses.WayFor(bufferOffset, size, m_numSubmittedCmdBuffers, m_countCommandBufferFinished);
+	if (way == Way::Direct && !m_ps5BufferCachePtr)
+		way = Way::Ahead;
+#if defined(CEMU_GUEST_TEST_HOST)
+	static const char* s_only = getenv("CEMU_TEST_UPLOADS"); // the pictures must be the same with "ahead" and "between"
+	if (s_only)
+		way = s_only[0] == 'b' ? Way::Between : std::max(way, Way::Ahead);
+#endif
+	ps5::perf::g_uploads[(size_t)way].fetch_add(1, std::memory_order_relaxed);
+	if (way == Way::Direct)
+	{
+		memcpy(m_ps5BufferCachePtr + bufferOffset, data, size);
+		return true;
+	}
+	m_ps5BufferUses.Use(bufferOffset, size, m_numSubmittedCmdBuffers); // more for the same place comes after this
+	if (way == Way::Between)
+		return false;
+	VKRSynchronizedRingAllocator& staging = memoryManager->getStagingAllocator();
+	auto reservation = staging.AllocateBufferMemory(size, 256);
+	memcpy(reservation.memPtr, data, size);
+	staging.FlushReservation(reservation);
+	m_ps5CopiesAhead.push_back({reservation.vkBuffer, {reservation.bufferOffset, bufferOffset, size}});
+	return true;
+}
+
+// The copies to run before the command buffer that is submitted now, or none
+VkCommandBuffer VulkanRenderer::PS5_RecordCopiesAhead()
+{
+	if (m_ps5CopiesAhead.empty())
+		return VK_NULL_HANDLE;
+	const VkCommandBuffer commands = m_ps5CommandBuffersAhead[m_commandBufferIndex];
+	vkResetCommandBuffer(commands, 0);
+	VkCommandBufferBeginInfo beginInfo{};
+	beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+	beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+	vkBeginCommandBuffer(commands, &beginInfo);
+
+	VkPipelineStageFlags readStages = 0, copyStages = 0;
+	VkMemoryBarrier before{VK_STRUCTURE_TYPE_MEMORY_BARRIER}, after{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+	barrier_calcStageAndMask<BUFFER_SHADER_READ>(readStages, after.dstAccessMask);
+	barrier_calcStageAndMask<ANY_TRANSFER>(copyStages, before.srcAccessMask);
+	// submissions before may still read the places, or copy to them
+	before.dstAccessMask = before.srcAccessMask;
+	vkCmdPipelineBarrier(commands, readStages | copyStages, copyStages, 0, 1, &before, 0, nullptr, 0, nullptr);
+	std::vector<VkBufferCopy> regions;
+	for (size_t i = 0; i < m_ps5CopiesAhead.size(); i++)
+	{
+		const auto& [buffer, copy] = m_ps5CopiesAhead[i];
+		if (!regions.empty() && regions.back().srcOffset + regions.back().size == copy.srcOffset && regions.back().dstOffset + regions.back().size == copy.dstOffset)
+			regions.back().size += copy.size;
+		else
+			regions.push_back(copy);
+		if (i + 1 == m_ps5CopiesAhead.size() || m_ps5CopiesAhead[i + 1].first != buffer)
+		{
+			vkCmdCopyBuffer(commands, buffer, m_bufferCache, (uint32)regions.size(), regions.data());
+			regions.clear();
+		}
+	}
+	after.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+	after.dstAccessMask |= before.srcAccessMask;
+	vkCmdPipelineBarrier(commands, copyStages, readStages | copyStages, 0, 1, &after, 0, nullptr, 0, nullptr);
+	vkEndCommandBuffer(commands);
+	m_ps5CopiesAhead.clear();
+	return commands;
+}
+#endif
+
 void VulkanRenderer::bufferCache_upload(uint8* buffer, sint32 size, uint32 bufferOffset)
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (PS5_UploadOffPass(buffer, (uint32)size, bufferOffset))
+		return;
+#endif
 	draw_endRenderPass();
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	m_ps5PassTimes.between |= PS5PassTimes::Uploaded;
@@ -4646,6 +4776,11 @@ void VulkanRenderer::bufferCache_copy(uint32 srcOffset, uint32 dstOffset, uint32
 
 	bool isOverlapping = (srcOffset + size) > dstOffset && (srcOffset) < (dstOffset + size);
 	cemu_assert_debug(!isOverlapping);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	m_ps5BufferUses.Use(srcOffset, size, m_numSubmittedCmdBuffers);
+	m_ps5BufferUses.Use(dstOffset, size, m_numSubmittedCmdBuffers);
+	barrier_bufferRange<BUFFER_SHADER_READ, TRANSFER_WRITE>(m_bufferCache, dstOffset, size); // Cemu's upload to the place just before had this one
+#endif
 
 	VkBufferCopy bufferCopy{};
 	bufferCopy.srcOffset = srcOffset;
@@ -4669,6 +4804,9 @@ void VulkanRenderer::bufferCache_copyStreamoutToMainBuffer(uint32 srcOffset, uin
 	}
 	else
 		dstBuffer = m_bufferCache;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	m_ps5BufferUses.Use(dstOffset, size, m_numSubmittedCmdBuffers);
+#endif
 
 	barrier_bufferRange<BUFFER_SHADER_WRITE, TRANSFER_READ,
 		ANY_TRANSFER | BUFFER_SHADER_READ, TRANSFER_WRITE>(

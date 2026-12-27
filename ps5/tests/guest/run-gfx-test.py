@@ -52,6 +52,8 @@
 #
 # Then draws into one colour buffer whose clip is all of it, nothing and parts of it (clipped_draws).
 #
+# Then a uniform block the GPU changes between draws (rewritten_blocks), with each way new data gets into the buffer.
+#
 # Then sixty render passes into one colour buffer and textures the CPU gets back (passes_and_readbacks;
 # expected/gfx-passes.png).
 #
@@ -900,6 +902,43 @@ def clipped_draws(host, rpx, work):
     return 0 if ok else 1
 
 
+def rewritten_blocks(host, rpx, work):
+    """rewrite=1: sixteen squares from one uniform block that changes between the draws, with no wait. Each has its own
+    place and colour whichever way the new data takes (BufferUses.h: written by the CPU, copied ahead of the command
+    buffer, copied between the draws, as Cemu does), and all pictures are the same. draws=300 has new uniforms for half
+    its draws and vertices that stay: the data must not go between the draws there. Nothing from the validation layer"""
+    work.mkdir(parents=True, exist_ok=True)
+    layer = {"VK_INSTANCE_LAYERS": "VK_LAYER_KHRONOS_validation", "VK_LAYER_ENABLES": "VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT"} if HAVE_LAYER else {}
+    failed = 0
+    for scene, args in (("rewrite", "scene=2d rewrite=1 frames=200"), ("draws", "draws=300 frames=200")):
+        runs = {}
+        for way in ("", "ahead", "between"):
+            out, log = work / f"{scene}-{way}.ppm", work / f"{scene}-{way}.log"
+            out.unlink(missing_ok=True)
+            env = dict(os.environ, **layer, **({"CEMU_TEST_UPLOADS": way} if way else {}))
+            with open(log, "w") as f:
+                runs[way] = subprocess.Popen([str(host), "--rpx", str(rpx), "--mode", "multicore", "--args", args, "--capture", "20", "--capture-out", str(out),
+                                              "--work", str(work / f"cemu-{scene}-{way}"), "--timeout", "100"], stdout=f, stderr=subprocess.STDOUT, env=env)
+        ended = {way: run.wait() for way, run in runs.items()}
+        pictures = {way: load(work / f"{scene}-{way}.ppm") for way in runs if (work / f"{scene}-{way}.ppm").exists()}
+        same = len(pictures) == 3 and all(p.tobytes() == pictures["between"].tobytes() for p in pictures.values())
+        text = {way: (work / f"{scene}-{way}.log").read_text(errors="replace") for way in runs}
+        messages = sum(len(re.findall(r"VUID-|SYNC-HAZARD", t)) for t in text.values())
+        counts = {way: [tuple(float(n) for n in m) for m in re.findall(r"uniforms new: ([\d.]+) written, ([\d.]+) copied ahead, ([\d.]+) between", t)] for way, t in text.items()}
+        ok = not any(ended.values()) and same and not messages and all(counts.values())
+        if ok and scene == "rewrite":
+            # each square's brightest texel is its tint, green to red from left to right
+            squares = [pictures[""].crop((int((0.1 + 0.115 * i) * 640) + 1, 74, int((0.1 + 0.115 * i) * 640) + 31, 98)).getextrema() for i in range(16)]
+            ok = all(abs(s[0][1] - i * 17) <= 17 and abs(s[1][1] - (255 - i * 17)) <= 17 for i, s in enumerate(squares))
+            ok = ok and counts[""][-1][2] > 10
+        elif ok:
+            ok = counts[""][-1][2] < 1 and counts["ahead"][-1][2] < 1 and counts["between"][-1][2] > 30
+        print(f"gfx: new uniforms, {scene}: status {list(ended.values())}, pictures {'the same' if same else 'DIFFERENT'}, a picture's new data (written, ahead, between) "
+              f"{', '.join(f'{way or chr(45)}: {c[-1] if c else None}' for way, c in counts.items())}, {messages} validation messages: {'passed' if ok else 'FAILED'} ({work})")
+        failed += not ok
+    return failed
+
+
 def main():
     ap = argparse.ArgumentParser(description="Cemu-PS5 graphics test")
     ap.add_argument("work", nargs="?")
@@ -1002,6 +1041,7 @@ def main():
         print(f"gfx: stored pipelines: {text}: {'passed' if ok else 'FAILED'}")
         failed += volume_copies(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-volume")
         failed += streamed_levels(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-levels")
+        failed += rewritten_blocks(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-uniforms")
         failed += clipped_draws(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-strips")
         failed += depth_buffers(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-depth", expected)
         failed += color_buffers(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-color", expected)

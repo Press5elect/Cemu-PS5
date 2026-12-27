@@ -14,6 +14,7 @@
 #include "util/containers/robin_hood.h"
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 #include "platform/ps5/vulkan/CopyLimits.h"
+#include "platform/ps5/vulkan/BufferUses.h"
 #include "platform/ps5/vulkan/DescriptorPools.h"
 #include "platform/ps5/diag/PerfStats.h"
 #endif
@@ -525,6 +526,13 @@ private:
 	// PS5: the shared buffers as they were made (VKRMemoryManager::PS5_CreateMappedBuffer), the memory type each got
 	void PS5_NoteOutOfRange(const char* what, uint32 index, uint32 offset);
 	uint32 m_ps5BufferCacheSize = 0; // m_bufferCache's size (Capture Frame reads inside it)
+	// PS5: new vertex and uniform data without a copy between two draws (platform/ps5/vulkan/BufferUses.h)
+	ps5::vulkan::BufferUses m_ps5BufferUses;
+	uint8* m_ps5BufferCachePtr = nullptr; // where the CPU writes m_bufferCache; none when its memory isn't coherent
+	std::vector<std::pair<VkBuffer, VkBufferCopy>> m_ps5CopiesAhead; // of the command buffer being recorded
+	uint64 m_ps5SequenceCommandBuffer = 0; // the one the draw sequence's buffers were bound in
+	bool PS5_UploadOffPass(const uint8* data, uint32 size, uint32 bufferOffset);
+	VkCommandBuffer PS5_RecordCopiesAhead();
 	VKRMemoryManager::PS5MappedBuffer m_ps5UniformRing, m_ps5TextureReadback, m_ps5QueryResults;
 #endif
 
@@ -821,6 +829,9 @@ private:
 	std::array<size_t, kCommandBufferPoolSize> m_cmdBufferUniformRingbufIndices {}; // read index in the uniform ringbuffer after the command buffer finishes
 	std::array<VkFence, kCommandBufferPoolSize> m_cmdBufferFences;
 	std::array<VkCommandBuffer, kCommandBufferPoolSize> m_commandBuffers;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	std::array<VkCommandBuffer, kCommandBufferPoolSize> m_ps5CommandBuffersAhead{}; // PS5: run before the one of the same index (PS5_RecordCopiesAhead)
+#endif
 	std::array<VkSemaphore, kCommandBufferPoolSize> m_commandBufferSemaphores;
 
 	VkSemaphore GetLastSubmittedCmdBufferSemaphore()

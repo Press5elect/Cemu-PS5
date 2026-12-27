@@ -18,6 +18,22 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-27 — New vertices and uniforms without a copy between two draws (PC-tested; not run on the console yet)
+
+- **Before.** Cemu copies changed vertices and uniforms into its buffer between two draws: the render pass ends, the GPU finishes, copies, begins the pass again. A
+  game at 3840x2160 that dips below 60 has 66 to 99 of these a picture, 0.8 to 1.5 ms of the GPU's time by the console's log.
+- **Now (`vulkan/BufferUses.h`).** The renderer knows which command buffer last used each KiB. What nothing unfinished uses, the CPU writes itself; what only
+  earlier command buffers use is copied ahead of the one being recorded; only what a draw of the same command buffer needs unchanged is copied between the
+  draws, as before. Every draw reads the same bytes.
+- **On the PC.** The graphics test program with 300 draws: 37.3 copies between draws a picture before, 0.3 after, the pictures the same to the byte. The GPU thread
+  with 9000 draws and 1124 uploads a picture (RADV without a GPU, that thread alone on a core, median of four runs each): 26.2 ms before (26.0 to 26.6), 25.8 ms after
+  (25.3 to 26.0): the ranges touch, so I claim no gain for that thread at a game's 66 to 99.
+- **What only the console can say.** In that game's slow pictures the GPU waits for draws until about 9 ms and then works without a pause to the end; copies saved in the
+  second part make the picture shorter, copies saved in the first don't. The log now has that part ("its longest stretch without a wait for draws") and how each
+  picture's new data went ("vertices and uniforms new"). TESTING 5.66.
+- **Tests.** `buffer_uses_test.cpp` (random draws and data against a GPU that runs late: it found that data a carried-over draw reads was written too soon), and a uniform
+  block that the GPU changes between draws, in all three ways, with the validation layer (`rewritten_blocks` in run-gfx-test.py).
+
 ## 2026-12-27 — The GamePad's microphone (PC-tested; not run on the console yet)
 
 - **Before.** A game that opened the GamePad's microphone heard silence, or noise while a mapped "blow mic" was held.

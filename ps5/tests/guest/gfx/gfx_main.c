@@ -58,6 +58,8 @@
 // two thirds and its upper third, and draws it at the top left (scene_strips below; run-gfx-test.py).
 // "levels=1" (with any scene) draws four textures whose levels come at different times, as in a game that streams them
 // (levels_* below; run-gfx-test.py).
+// "rewrite=1" (with any scene) draws sixteen squares from one uniform block, which the GPU itself changes between the
+// draws: each must have its own place and colour (scene_rewrite below; run-gfx-test.py).
 // The shaders are written in the GPU's own code (latte_asm.h): homebrew has no shader compiler.
 // This program is a test tool: it is never part of a release.
 
@@ -524,6 +526,51 @@ static void scene_draws(uint32_t frame)
 	}
 	GX2SetShaderModeEx(GX2_SHADER_MODE_UNIFORM_REGISTER, 48, 64, 0, 0, 200, 192);
 	GX2SetPixelTexture(&s_texture, 0);
+}
+
+// "rewrite=1" (above). The block changes in the order of the draws, with no wait and nothing the CPU does between them:
+// GX2SubmitUserTimeStamp writes eight bytes when the GPU gets there. Every draw needs the block as it is then, also when
+// a draw before it in the same command buffer still needs what it was.
+void GX2SubmitUserTimeStamp(uint64_t* at, uint64_t value, uint32_t pipe, BOOL interrupt); // not in wut's headers with these types
+static Program s_rewriteProgram;
+static uint8_t* s_rewriteBlocks; // 16 blocks 1 KiB apart: only the first and the last are used, in turn
+
+static uint64_t two_floats(float a, float b) // as the GPU reads them from a block: little-endian; the GPU itself writes b first
+{
+	union { float f; uint32_t u; } x = {a}, y = {b};
+	return (uint64_t)__builtin_bswap32(x.u) << 32 | __builtin_bswap32(y.u);
+}
+
+static void scene_rewrite(const Program* sprites, uint32_t frame)
+{
+	if (!s_rewriteBlocks)
+	{
+		make_indexed_program(&s_rewriteProgram, sprites, 1);
+		s_rewriteBlocks = (uint8_t*)galloc(0x400, 16 * 0x400);
+		for (int block = 0; block < 16; block += 15)
+		{
+			uint64_t* b = (uint64_t*)(s_rewriteBlocks + block * 0x400);
+			b[1] = two_floats(0.05f, 0.08f); // the square's size
+			b[3] = b[5] = two_floats(0.2f, 1.f); // blue, alpha
+		}
+		to_gpu(s_rewriteBlocks, 16 * 0x400, GX2_INVALIDATE_MODE_CPU | GX2_INVALIDATE_MODE_UNIFORM_BLOCK);
+	}
+	GX2SetShaderModeEx(GX2_SHADER_MODE_UNIFORM_BLOCK, 48, 64, 0, 0, 200, 192);
+	use_program(&s_rewriteProgram);
+	blend(FALSE);
+	GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quad);
+	for (int i = 0; i < 16; ++i)
+	{
+		uint8_t* block = s_rewriteBlocks + (i % 3 == 2 ? 15 * 0x400 : 0);
+		uint64_t* b = (uint64_t*)block;
+		GX2SubmitUserTimeStamp(b, two_floats(0.75f - 0.01f * (float)(frame % 8), -0.9f + 0.115f * (float)i), 2, FALSE);
+		GX2SubmitUserTimeStamp(b + 2, two_floats(1.f - (float)i / 15.f, (float)i / 15.f), 2, FALSE);
+		GX2SubmitUserTimeStamp(b + 4, two_floats(1.f - (float)i / 15.f, (float)i / 15.f), 2, FALSE);
+		GX2Invalidate(GX2_INVALIDATE_MODE_UNIFORM_BLOCK, block, 0x100);
+		GX2SetVertexUniformBlock(0, 0x100, block);
+		GX2DrawEx(GX2_PRIMITIVE_MODE_TRIANGLES, 6, 0, 1);
+	}
+	GX2SetShaderModeEx(GX2_SHADER_MODE_UNIFORM_REGISTER, 48, 64, 0, 0, 200, 192);
 }
 
 // "passes=N" (above)
@@ -1443,7 +1490,7 @@ static void levels_draw(const Program* sp, uint32_t frame)
 
 int main(int argc, char** argv)
 {
-	int threeD = 0, capture = 0, defaults = 0, depthScene = 0, loop = 0, target = 0, copy = 0, drc = 0, readback = 0, query = 0, touch = 0, readRate = 0, relaunch = 0, volume = 0, passes = 0, leaves = 0, strips = 0, levels = 0;
+	int threeD = 0, capture = 0, defaults = 0, depthScene = 0, loop = 0, target = 0, copy = 0, drc = 0, readback = 0, query = 0, touch = 0, readRate = 0, relaunch = 0, volume = 0, passes = 0, leaves = 0, strips = 0, levels = 0, rewrite = 0;
 	uint32_t frames = 180, draws = 0;
 	for (int i = 1; i < argc; i++)
 	{
@@ -1467,6 +1514,8 @@ int main(int argc, char** argv)
 			leaves = atoi(argv[i] + 5);
 		else if (strcmp(argv[i], "strips=1") == 0)
 			strips = 1;
+		else if (strcmp(argv[i], "rewrite=1") == 0)
+			rewrite = 1;
 		else if (strcmp(argv[i], "levels=1") == 0)
 			levels = 1;
 		else if (strcmp(argv[i], "volume=1") == 0)
@@ -1658,6 +1707,8 @@ int main(int argc, char** argv)
 			volume_draw();
 		if (levels)
 			levels_draw(&sprites, frame);
+		if (rewrite)
+			scene_rewrite(&sprites, frame);
 		if (passes)
 			scene_passes(&sprites, &depth, passes);
 		if (strips)
