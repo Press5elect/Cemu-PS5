@@ -254,6 +254,11 @@ python3 "$here/mods-zips.py" "$work/mods/zips"
     "$here/mods_test.cpp" "$port/mods/Mods.cpp" "$port/mods/ZipFile.cpp" -lz -o "$work/mods_test"
 run mods "$work/mods_test" "$work"
 
+echo "== updates"
+"$CXX" -std=c++20 -O1 "${common[@]}" -fsanitize=address,undefined -fno-sanitize-recover=all \
+    "$here/updates_test.cpp" "$port/updates/Package.cpp" -lcrypto -o "$work/updates_test"
+run updates "$work/updates_test" "$work"
+
 echo "== shader caches"
 "$CXX" -std=c++20 -O1 "${common[@]}" -fsanitize=address,undefined -fno-sanitize-recover=all \
     "$here/shader_cache_test.cpp" "$port/shadercache/CacheInstall.cpp" "$port/gfxpack/MiniZip.cpp" -lz -o "$work/shader_cache_test"
@@ -375,6 +380,8 @@ if [ -x "${DEVKITPRO:-/opt/devkitpro}/devkitPPC/bin/powerpc-eabi-gcc" ]; then
     run "titles guest" bash "$root/ps5/tests/guest/build.sh" "$work/titles-guest"
     run titles python3 "$here/titles/run-title-test.py" "$work/titles" --host "$root/build/pc-core/guest-test-host/cemu-guest-host" \
         --rpx "$work/titles-guest/cemu-guest-test.rpx" --zarchive "$root/build/pc-core/dependencies/ZArchive/zarchive"
+    run "game update" python3 "$here/titles/run-update-test.py" "$work/updates-titles" --host "$root/build/pc-core/guest-test-host/cemu-guest-host" \
+        --rpx "$work/titles-guest/cemu-guest-test.rpx"
 else
     echo "titles: skipped (no devkitPPC: ps5/deps.lock, GUEST_*)"
 fi

@@ -76,6 +76,7 @@ namespace ps5::frontend
 			kPhoneKey,
 			kRumble = 100,	// + player, + kPlayers for the second controller
 			kMotion = 200,	// the same
+			kHeld = 300,	// + player: what the player holds
 		};
 
 		std::string OnOff(bool on) { return on ? "Enabled" : "Disabled"; }
@@ -257,9 +258,10 @@ namespace ps5::frontend
 		{
 			for (int player = 0; player < ps5::ui::IControllerSettings::kPlayers; ++player)
 			{
+				add(kNone, Row(MenuRow::Kind::Heading, "Player " + std::to_string(player + 1)));
+				add(kHeld + player, Row(MenuRow::Kind::Choice, "Controller", ps5::ui::held::Name(ps5::ui::held::Of(m_controllers, player))));
 				if (m_controllers.Type(player) == 0)
 					continue;
-				add(kNone, Row(MenuRow::Kind::Heading, "Controller " + std::to_string(player + 1) + " (" + m_controllers.TypeName(m_controllers.Type(player)) + ")"));
 				const bool two = m_controllers.Pad(player, 1) >= 0;
 				for (int index = 0; index < (two ? 2 : 1); ++index)
 				{
@@ -312,6 +314,8 @@ namespace ps5::frontend
 		case kPadVolume: return "Sets the volume of the GamePad's sound. The change is heard when the game resumes.";
 		default: break;
 		}
+		if (key >= kHeld)
+			return ps5::ui::held::Help(ps5::ui::held::Of(m_controllers, key - kHeld));
 		if (key >= kMotion)
 			return "When enabled, the controller's motion sensor is used as the Wii U controller's.";
 		if (key >= kRumble)
@@ -384,7 +388,17 @@ namespace ps5::frontend
 			break;
 		default:
 			constexpr int kPlayers = ps5::ui::IControllerSettings::kPlayers, kKeys = kPlayers * ps5::ui::IControllerSettings::kPads;
-			if (key >= kMotion && key < kMotion + kKeys)
+			if (key >= kHeld && key < kHeld + kPlayers)
+			{
+				const int player = key - kHeld;
+				int kind = ps5::ui::held::Of(m_controllers, player);
+				do
+					kind = (kind + ps5::ui::held::kKinds + (step < 0 ? -1 : 1)) % ps5::ui::held::kKinds;
+				while (!ps5::ui::held::Available(m_controllers, player, kind)); // a third GamePad is passed over
+				ps5::ui::held::Set(m_controllers, player, kind);
+				m_controllersChanged[player] = true;
+			}
+			else if (key >= kMotion && key < kMotion + kKeys)
 			{
 				const int player = (key - kMotion) % kPlayers, index = (key - kMotion) / kPlayers;
 				m_controllers.SetMotion(player, index, !m_controllers.Motion(player, index));
@@ -484,7 +498,8 @@ namespace ps5::frontend
 				m_controllersChanged[player] = false;
 				std::string error;
 				const bool saved = m_controllers.Save(player, error);
-				ps5::bootlog::Line("menu: controller %d: rumble %d%%, motion %s; %s%s", player + 1, m_controllers.Rumble(player, 0),
+				ps5::bootlog::Line("menu: controller %d: %s, rumble %d%%, motion %s; %s%s", player + 1,
+								   ps5::ui::held::Name(ps5::ui::held::Of(m_controllers, player)), m_controllers.Rumble(player, 0),
 								   m_controllers.Motion(player, 0) ? "on" : "off", saved ? "saved" : "NOT saved: ", error.c_str());
 			}
 			break;

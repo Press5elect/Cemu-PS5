@@ -14,6 +14,7 @@
 #include "ui/Folders.h"
 #include "ui/Launcher.h"
 #include "ui/ModsPage.h"
+#include "ui/UpdatePage.h"
 #include "ui/Widgets.h"
 
 #include <vector>
@@ -115,6 +116,18 @@ namespace ps5::ui
 		int index = 0;
 	};
 
+	// The menu (Options): what is not among Home's own buttons, or not found there at once.
+	enum class MainAction : uint8_t
+	{
+		Controllers,
+		Phone,
+		Folders,
+		Rescan,
+		Theme,
+		Quit,
+	};
+	constexpr int kMenuColumns = 3; // both menus are tiles
+
 	// A game's menu (Square), in the order shown; an entry whose services are not there is left out.
 	enum class GameAction : uint8_t
 	{
@@ -122,6 +135,7 @@ namespace ps5::ui
 		Settings,
 		Patches,
 		Mods,
+		Update,
 		ShaderCaches,
 	};
 
@@ -151,6 +165,7 @@ namespace ps5::ui
 		GameSettingsUI gameSettings; // a game's own settings: the same
 		GraphicPacksUI packs;	   // a game's Graphic Packs (its options) and the community packs' download: the same
 		ModsUI mods;			   // a game's mods: the same
+		UpdateUI update;		   // a game's update: the same
 		PhonePadUI phonePad; // Phone GamePad: the same as the next
 		ShaderCachesUI shaderCaches; // a game's Shader Caches: drawn over the launcher while open
 		HomeState home;
@@ -198,6 +213,7 @@ namespace ps5::ui
 		void HandleOverlay(const NavFrame& in);
 		void HandleTabs(const NavFrame& in);
 		bool ClockText(char* out, size_t size) const; // Interface > Clock: false when it is off or there is no time
+		std::vector<MainAction> MainActions() const;
 		std::vector<GameAction> GameActions() const;
 		void DrawHints();
 		void DrawHintRow();

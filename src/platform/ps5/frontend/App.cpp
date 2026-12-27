@@ -45,6 +45,7 @@
 #include "frontend/ModServices.h"
 #include "frontend/ShaderCacheServices.h"
 #include "frontend/TitleTest.h"
+#include "frontend/UpdateServices.h"
 #include "frontend/GuestRun.h"
 #include "frontend/Init.h"
 #include "frontend/LauncherConfig.h"
@@ -495,6 +496,7 @@ int main(int, char**)
 	ps5::frontend::StopGraphicPackDownload(true);
 	ps5::frontend::StopShaderCacheDownload(true);
 	ps5::frontend::StopModWork();
+	ps5::frontend::StopGameUpdate(true);
 	if (started)
 	{
 		// ARCHITECTURE.md 4.1 step 4: the core shut down, after the title list's refresh (and the

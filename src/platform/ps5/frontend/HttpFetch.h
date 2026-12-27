@@ -10,6 +10,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -27,4 +28,20 @@ namespace ps5::frontend
 	// asks for the headers alone (HEAD).
 	bool HttpFetch(const std::string& url, std::vector<uint8_t>& out, std::string& why, std::atomic<float>* progress, const std::atomic<bool>* cancel,
 				   HttpAnswer* answer = nullptr, bool headOnly = false);
+
+	// The same as they arrive, for files too large for memory: from byte `from` on (the server has to agree),
+	// over one connection for all of them, https or http. `sink` false ends it.
+	class HttpStream
+	{
+	public:
+		HttpStream();
+		~HttpStream();
+		HttpStream(const HttpStream&) = delete;
+		HttpStream& operator=(const HttpStream&) = delete;
+		bool Get(const std::string& url, uint64_t from, const std::function<bool(const uint8_t* data, size_t size)>& sink, std::string& why,
+				 const std::atomic<bool>* cancel, long* status = nullptr);
+
+	private:
+		void* m_curl;
+	};
 }

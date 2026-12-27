@@ -27,6 +27,16 @@ bool PS5PadController::is_connected()
 	return source && source->Frame(m_slot, frame) && frame.connected;
 }
 
+void PS5PadController::UseAsPointer(bool stick, bool centre)
+{
+	std::scoped_lock lock(m_stateMutex);
+	if (!m_pointer.on)
+		m_touch.now = m_touch.before = {0.5f, 0.5f};
+	m_pointer.on = true;
+	m_pointer.stick = stick;
+	m_pointer.centre = centre;
+}
+
 ControllerState PS5PadController::raw_state()
 {
 	ControllerState result{};
@@ -58,6 +68,7 @@ ControllerState PS5PadController::raw_state()
 	in::MotionSample samples[64];
 	const int count = source->TakeMotion(m_slot, samples, 64);
 	std::scoped_lock lock(m_stateMutex);
+	glm::vec2 aim{};
 	for (int i = 0; i < count; ++i)
 	{
 		const in::MotionSample& s = samples[i];
@@ -76,12 +87,28 @@ ControllerState PS5PadController::raw_state()
 		const float gz = -s.motion.gyro[2];
 		m_motion.handler.processMotionSample(dt, gx, gy, gz, ax, -ay, -az);
 		m_motion.latest = m_motion.handler.getMotionSample();
+		// SDL's axes: a turn to the left is +Y, up is +X. 35 degrees are the TV's width.
+		if (std::abs(s.motion.gyro[0]) + std::abs(s.motion.gyro[1]) > 0.02f)
+			aim -= glm::vec2(s.motion.gyro[1], s.motion.gyro[0] * 16.f / 9.f) * (dt / 0.61f);
 	}
 	// the touch pad as the GamePad's touch screen
 	m_touch.before = m_touch.now;
 	m_touch.down = frame.touching;
 	if (frame.touching)
 		m_touch.now = {frame.touchX, frame.touchY};
+	else if (m_pointer.on)
+	{
+		const auto now = std::chrono::steady_clock::now();
+		const float dt = std::clamp(std::chrono::duration<float>(now - m_pointer.at).count(), 0.f, 0.05f);
+		m_pointer.at = now;
+		if (use_motion())
+			m_touch.now += aim;
+		if (m_pointer.stick && std::hypot(frame.rx, frame.ry) > 0.15f)
+			m_touch.now += glm::vec2(frame.rx, frame.ry * 16.f / 9.f) * dt * 0.8f;
+		if (m_pointer.centre && (frame.buttons & (1u << in::kR3)))
+			m_touch.now = {0.5f, 0.5f};
+		m_touch.now = glm::clamp(m_touch.now, glm::vec2(0.f), glm::vec2(1.f));
+	}
 	return result;
 }
 
@@ -94,7 +121,7 @@ MotionSample PS5PadController::get_motion_sample()
 bool PS5PadController::has_position()
 {
 	std::scoped_lock lock(m_stateMutex);
-	return m_touch.down;
+	return m_touch.down || m_pointer.on;
 }
 
 glm::vec2 PS5PadController::get_position()
@@ -112,9 +139,9 @@ glm::vec2 PS5PadController::get_prev_position()
 PositionVisibility PS5PadController::GetPositionVisibility()
 {
 	// As Cemu's DSU controller's touch pad (DSUController::GetPositionVisibility): the finger is the
-	// Wiimote's pointer, seen while the pad is touched (the GamePad's touch screen does not ask)
+	// Wiimote's pointer (the GamePad's touch screen does not ask); a Wii Remote's own pointer is always seen
 	std::scoped_lock lock(m_stateMutex);
-	return m_touch.down ? PositionVisibility::FULL : PositionVisibility::NONE;
+	return m_touch.down || m_pointer.on ? PositionVisibility::FULL : PositionVisibility::NONE;
 }
 
 void PS5PadController::start_rumble()

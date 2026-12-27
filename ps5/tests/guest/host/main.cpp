@@ -222,6 +222,7 @@ namespace
 		std::string nextPreset;		// --next-preset: chosen in every pack after the first run
 		std::string settings;		// --settings: the settings.xml to start with
 		std::string live;			// --live: a setting changed while the title of --games runs (live_settings.cpp)
+		std::string update;			// --update: Game Update for a title of --games (launcher_updates.cpp)
 		unsigned play = 0;			// --play: the title of --games for this many seconds (play.cpp)
 		std::string net;			// --net: a network share mounted for --games
 		std::string phone;			// --phone: Phone GamePad with this key
@@ -500,6 +501,8 @@ namespace
 				o.settings = value;
 				continue;
 			}
+			if (a == "--update" && next(o.update))
+				continue;
 			if (a == "--live" && next(o.live))
 				continue;
 			if (a == "--keep-shaders")
@@ -1265,7 +1268,7 @@ namespace
 			  "A is pressed by the second controller only");
 		check(down(false, ps5::input::kCross, VPADController::kButtonId_B) && !down(true, ps5::input::kCross, VPADController::kButtonId_B), "B by the first only");
 		s.SetRumble(0, 1, 40);
-		check(s.Rumble(0, 0) == 0 && s.Rumble(0, 1) == 40, "each controller has its own rumble");
+		check(s.Rumble(0, 0) == 100 && s.Rumble(0, 1) == 40, "each controller has its own rumble, 100% until it is set");
 		check(s.Save(0, error) && s.Type(1) == 0, "saved; player 2, only a default on that DualSense, is Disabled");
 		manager.delete_controller(0);
 		check(manager.load(0) && s.Pad(0, 0) == 0 && s.Pad(0, 1) == 1 && value("A").controller == 1 && value("B").controller == 0 && s.Rumble(0, 1) == 40,
@@ -1396,6 +1399,86 @@ namespace
 		check(!AccountQuestion(), "answered: not asked again");
 		GetConfigHandle().Load();
 		check(!AccountQuestion(), "nor after the settings are read again");
+	}
+
+	// What a game's KPADRead gets from a DualSense that is a Wii Remote.
+	template<typename Check>
+	void WiiRemoteTest(FakePad& pad, const std::shared_ptr<WiimoteController>& wiimote, Check&& check)
+	{
+		uint64_t clock = 100000000;
+		// `reads` KPADReads, each with 4 ms of motion at 250 Hz: `accel` in G and `gyro` in rad/s, in SDL's frame
+		const auto read = [&](int reads, glm::vec3 accel, glm::vec3 gyro) {
+			KPADStatus_t status{};
+			for (int i = 0; i < reads; ++i)
+			{
+				ps5::input::MotionSample m;
+				m.timestampUs = clock += 4000;
+				for (int k = 0; k < 3; ++k)
+				{
+					m.motion.accel[k] = accel[k] * ps5::input::kSdlGravity;
+					m.motion.gyro[k] = gyro[k];
+				}
+				pad.motion.push_back(m);
+				status = {};
+				wiimote->KPADRead(status, {});
+			}
+			return status;
+		};
+		const auto near = [](float a, float b) { return std::fabs(a - b) < 0.12f; };
+		const auto acc = [&](const KPADStatus_t& s, float x, float y, float z) { return near(s.acc.x, x) && near(s.acc.y, y) && near(s.acc.z, z); };
+		const glm::vec3 flat(0.f, 1.f, 0.f), still(0.f);
+		pad.frame = {};
+		pad.frame.connected = true;
+		wiimote->get_controllers()[0]->set_use_motion(true);
+
+		wiimote->ps5_set_sideways(false);
+		KPADStatus_t s = read(4, flat, still);
+		check(acc(s, 0.f, -1.f, 0.f) && near(s.acc_value, 1.f), "Wii Remote: lying flat, gravity is where a real one has it (0, -1, 0)");
+		// the DualSense lying on its right side: SDL's x is up
+		s = read(4, {-1.f, 0.f, 0.f}, still);
+		const float side = s.acc.x;
+		check(near(std::fabs(side), 1.f) && near(s.acc.y, 0.f), "Wii Remote: on its side, gravity is along x");
+		wiimote->ps5_set_sideways(true);
+		s = read(4, {-1.f, 0.f, 0.f}, still);
+		check(acc(s, 0.f, 0.f, side), "Wii Remote Sideways: the same turn is along its length (z)");
+		s = read(4, flat, still);
+		check(acc(s, 0.f, -1.f, 0.f), "Wii Remote Sideways: lying flat is the same");
+
+		wiimote->ps5_set_sideways(false);
+		s = read(1, flat, still);
+		const glm::vec2 start = wiimote->get_position();
+		check(wiimote->GetPositionVisibility() == PositionVisibility::FULL && s.dpd_valid_fg != 0, "the pointer is on the TV without a finger");
+		read(25, flat, {0.f, -1.f, 0.f}); // a tenth of a second to the right
+		const glm::vec2 right = wiimote->get_position();
+		check(right.x > start.x + 0.1f && near(right.y, start.y), "a turn to the right moves it right");
+		read(25, flat, {1.f, 0.f, 0.f});
+		check(wiimote->get_position().y < right.y - 0.1f, "a turn up moves it up");
+		pad.frame.buttons = 1u << ps5::input::kR3;
+		read(1, flat, still);
+		check(near(wiimote->get_position().x, 0.5f) && near(wiimote->get_position().y, 0.5f), "R3 centers it");
+		pad.frame.buttons = 0;
+		pad.frame.rx = -1.f;
+		for (int i = 0; i < 5; ++i)
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds(30));
+			read(1, flat, still);
+		}
+		check(wiimote->get_position().x < 0.45f, "the right stick moves it");
+		pad.frame.rx = 0.f;
+
+		wiimote->get_controllers()[0]->set_use_motion(false);
+		s = read(2, flat, still);
+		check(acc(s, 0.f, -1.f, 0.f), "with Use motion off it lies still");
+		pad.frame.buttons = 1u << ps5::input::kR1;
+		float most = 0.f;
+		for (int i = 0; i < 40; ++i)
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+			most = std::max(most, static_cast<float>(read(1, flat, still).acc_value));
+		}
+		check(most > 2.5f, "R1 shakes it, with Use motion off as well");
+		pad.frame.buttons = 0;
+		read(1, flat, still);
 	}
 
 	int InputTest()
@@ -1545,7 +1628,8 @@ namespace
 				  "the touch pad points the Wiimote (position seen while touched)");
 			pad.frame.touching = false;
 			wiimote->controllers_update_states();
-			check(wiimote && wiimote->GetPositionVisibility() == PositionVisibility::NONE, "no pointer without a finger");
+			check(wiimote && wiimote->GetPositionVisibility() == PositionVisibility::NONE, "no pointer without a finger, before a game reads it");
+			WiiRemoteTest(pad, wiimote, check);
 			// the Nunchuck: Cemu's device type, the upright D-pad by default
 			wiimote->set_device_type(kWAPDevMPLSFreeStyle);
 			wiimote->clear_mappings();
@@ -1565,6 +1649,7 @@ namespace
 			}
 			check(loaded && loaded->type() == EmulatedController::Wiimote && loaded->get_device_type() == kWAPDevMPLSFreeStyle,
 				  "a Wiimote with MotionPlus and Nunchuck again");
+			check(loaded && loaded->get_data_format() == loaded->get_default_data_format(), "with that device's data format");
 		}
 		manager.delete_controller(1, true);
 		LauncherServicesTest(pad, check);
@@ -1577,6 +1662,8 @@ namespace
 		_exit(failed ? 1 : 0);
 	}
 }
+
+int UpdateTest(const std::string& what); // launcher_updates.cpp
 
 int main(int argc, char** argv)
 {
@@ -1629,6 +1716,8 @@ int main(int argc, char** argv)
 		std::fprintf(stderr, "--play: no title in --games\n");
 		return 2;
 	}
+	if (!o.update.empty())
+		return UpdateTest(o.update);
 	if (!o.live.empty())
 	{
 		CafeTitleList::JoinRefresh();

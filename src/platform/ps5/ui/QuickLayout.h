@@ -23,7 +23,7 @@ namespace ps5::ui::quicklayout
 	// More as it comes, in its order.
 	inline const std::vector<std::string>& Defaults()
 	{
-		static const std::vector<std::string> ids = {"profile", "layout", "phone", "overlay", "audio", "controls", "savelog", "capture", "restart"};
+		static const std::vector<std::string> ids = {"controls", "profile", "layout", "phone", "overlay", "audio", "savelog", "capture", "restart"};
 		return ids;
 	}
 

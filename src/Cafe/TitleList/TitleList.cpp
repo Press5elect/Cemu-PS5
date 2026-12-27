@@ -643,7 +643,12 @@ void CafeTitleList::AddTitle(TitleInfo* titleInfo)
 		auto it = std::find_if(sTLList.begin(), sTLList.end(), [titleInfo](const TitleInfo* it) { return it->IsEqualByLocation(*titleInfo); });
 		if (it != sTLList.end())
 		{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			// PS5: an update installed over an older one while Cemu runs is at the same place with another version
+			if ((*it)->IsCached() || (*it)->GetAppTitleId() != titleInfo->GetAppTitleId() || (*it)->GetAppTitleVersion() != titleInfo->GetAppTitleVersion())
+#else
 			if ((*it)->IsCached())
+#endif
 			{
 				// replace cached entry with newly parsed title
 				TitleInfo* deletedInfo = *it;

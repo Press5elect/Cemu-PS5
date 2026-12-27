@@ -38,12 +38,6 @@ namespace ps5::ui
 			const Metrics was;
 			const float wasShift;
 		};
-
-		struct MenuItem
-		{
-			const char* label;
-			Icon icon;
-		};
 	}
 
 	Launcher::Launcher() : m(std::make_unique<Impl>()) {}
@@ -78,6 +72,7 @@ namespace ps5::ui
 		s.packs.Bind(env.graphicPacks);
 		s.gameSettings.Bind(env.gameSettings, env.controllers);
 		s.shaderCaches.Bind(env.shaderCaches);
+		s.update.Bind(env.updates);
 		s.mods.Bind(env.mods, &s.folders);
 		s.phonePad.Bind(env.phonePad);
 		s.started = s.settings;
@@ -216,7 +211,7 @@ namespace ps5::ui
 				s.folders.OpenAccountQuestion();
 			}
 			std::string notice;
-			if (s.accountAsked && s.env.graphicPacks && !s.folders.Active() && !s.packs.Active() && !s.gameSettings.Active() && !s.mods.Active() && !s.shaderCaches.Active() && !s.phonePad.Active() && s.toastTime <= 0.f && s.env.graphicPacks->AutomaticUpdate(notice))
+			if (s.accountAsked && s.env.graphicPacks && !s.folders.Active() && !s.packs.Active() && !s.gameSettings.Active() && !s.mods.Active() && !s.update.Active() && !s.shaderCaches.Active() && !s.phonePad.Active() && s.toastTime <= 0.f && s.env.graphicPacks->AutomaticUpdate(notice))
 				s.ShowToast(notice.c_str(), 4.f);
 		}
 
@@ -258,6 +253,8 @@ namespace ps5::ui
 		s.DrawHints();
 		if (s.shaderCaches.Active())
 			s.shaderCaches.Draw(s.ctx, s.theme);
+		if (s.update.Active())
+			s.update.Draw(s.ctx, s.theme);
 		s.phonePad.Draw(s.ctx, s.theme);
 		s.DrawOverlay();
 		s.DrawToast(dt);
@@ -459,6 +456,11 @@ namespace ps5::ui
 			phonePad.Input(in, dt);
 			return;
 		}
+		if (update.Active())
+		{
+			update.Input(in, dt);
+			return;
+		}
 		if (shaderCaches.Active())
 		{
 			shaderCaches.Input(in);
@@ -472,7 +474,7 @@ namespace ps5::ui
 		if (in.Pressed(kOptions))
 		{
 			overlay = Overlay::MainMenu;
-			menu.index = static_cast<int>(tab);
+			menu.index = 0;
 			return;
 		}
 		if (in.Pressed(kL1) && tab != Tab::Home)
@@ -529,33 +531,51 @@ namespace ps5::ui
 				overlay = Overlay::None;
 			return;
 		}
-		MenuState& state = overlay == Overlay::MainMenu ? menu : context;
-		const int count = overlay == Overlay::MainMenu ? (env.requestQuit ? 6 : 5) : static_cast<int>(GameActions().size());
-		if (in.Repeat(kUp))
+		const bool main = overlay == Overlay::MainMenu;
+		MenuState& state = main ? menu : context;
+		const std::vector<MainAction> mains = main ? MainActions() : std::vector<MainAction>();
+		const int count = static_cast<int>(main ? mains.size() : GameActions().size());
+		const int column = state.index % kMenuColumns;
+		if (in.Repeat(kLeft))
 			state.index = (state.index + count - 1) % count;
-		else if (in.Repeat(kDown))
+		else if (in.Repeat(kRight))
 			state.index = (state.index + 1) % count;
-		else if (in.Pressed(kCircle) || (overlay == Overlay::MainMenu && in.Pressed(kOptions)) ||
-				 (overlay == Overlay::Context && in.Pressed(kSquare)))
+		else if (in.Repeat(kUp))
+			state.index -= state.index >= kMenuColumns ? kMenuColumns : 0;
+		else if (in.Repeat(kDown))
+		{
+			if (state.index / kMenuColumns < (count - 1) / kMenuColumns)
+				state.index = std::min(count - 1, (state.index / kMenuColumns + 1) * kMenuColumns + column);
+		}
+		else if (in.Pressed(kCircle) || (main && in.Pressed(kOptions)) || (!main && in.Pressed(kSquare)))
 			overlay = Overlay::None;
 		else if (in.Pressed(kCross))
 		{
-			const Overlay was = overlay;
-			overlay = Overlay::None;
-			if (was == Overlay::MainMenu)
+			if (main && mains[static_cast<size_t>(state.index)] == MainAction::Theme) // the next colour; the menu stays
 			{
-				if (state.index < 4)
-					SetTab(static_cast<Tab>(state.index), true);
-				else if (state.index == 4 && env.library)
+				const SettingInfo& theme = Info(SettingId::Theme);
+				settings.Set(SettingId::Theme, (settings.Get(SettingId::Theme) + 1) % theme.choiceCount);
+				SaveChangedSettings();
+				return;
+			}
+			overlay = Overlay::None;
+			if (main)
+			{
+				switch (mains[static_cast<size_t>(state.index)])
 				{
+				case MainAction::Controllers: controllers.Open(); break;
+				case MainAction::Phone: phonePad.Open(); break;
+				case MainAction::Folders: folders.Open(FoldersUI::Page::GamePaths); break;
+				case MainAction::Rescan:
 					env.library->Rescan();
-					ShowToast("Looking for games again.");
-				}
-				else if (state.index == 5 && env.requestQuit)
-				{
+					ShowToast("Looking for new games\xE2\x80\xA6");
+					break;
+				case MainAction::Theme: break;
+				case MainAction::Quit:
 					if (tab == Tab::Settings)
 						SaveChangedSettings();
 					env.requestQuit(env.quitUser);
+					break;
 				}
 			}
 			else
@@ -577,6 +597,10 @@ namespace ps5::ui
 				case GameAction::Mods:
 					if (Selected())
 						mods.Open(Selected()->titleId, Selected()->name);
+					break;
+				case GameAction::Update:
+					if (Selected())
+						update.Open(Selected()->titleId, Selected()->name);
 					break;
 				case GameAction::ShaderCaches:
 					if (Selected())
@@ -692,8 +716,27 @@ namespace ps5::ui
 			actions.push_back(GameAction::Patches);
 		if (env.mods)
 			actions.push_back(GameAction::Mods);
+		if (env.updates)
+			actions.push_back(GameAction::Update);
 		if (env.shaderCaches)
 			actions.push_back(GameAction::ShaderCaches);
+		return actions;
+	}
+
+	std::vector<MainAction> Launcher::Impl::MainActions() const
+	{
+		std::vector<MainAction> actions;
+		if (env.controllers)
+			actions.push_back(MainAction::Controllers);
+		if (env.phonePad)
+			actions.push_back(MainAction::Phone);
+		if (env.folders)
+			actions.push_back(MainAction::Folders);
+		if (env.library)
+			actions.push_back(MainAction::Rescan);
+		actions.push_back(MainAction::Theme);
+		if (env.requestQuit)
+			actions.push_back(MainAction::Quit);
 		return actions;
 	}
 
@@ -759,7 +802,7 @@ namespace ps5::ui
 			items[count++] = {Glyph::DPad, "Navigate"};
 			items[count++] = {Glyph::Cross, "Confirm"};
 			items[count++] = {Glyph::Circle, "Back"};
-			items[count++] = {Glyph::Square, "Options"};
+			items[count++] = {Glyph::Square, "Game Options"};
 			items[count++] = {Glyph::Triangle, "Info"};
 		}
 		else if (tab == Tab::Settings)
@@ -826,19 +869,31 @@ namespace ps5::ui
 			DrawMessage();
 			return;
 		}
-		MenuItem items[6];
-		int count = 0;
-		const char* title = "";
+		// A tile each: its button in colour, its name, and what it is for.
+		struct Tile
+		{
+			std::string label, about;
+			Icon icon;
+		};
+		std::vector<Tile> tiles;
+		const char* title = "Menu";
 		if (overlay == Overlay::MainMenu)
 		{
-			title = "Menu";
-			items[count++] = {"Home", Icon::Home};
-			items[count++] = {"Library", Icon::Grid};
-			items[count++] = {"Settings", Icon::Gear};
-			items[count++] = {"About", Icon::Info};
-			items[count++] = {"Look for games again", Icon::Refresh};
-			if (env.requestQuit)
-				items[count++] = {"Quit Cemu-PS5", Icon::Power};
+			for (const MainAction action : MainActions())
+				switch (action)
+				{
+				case MainAction::Controllers: tiles.push_back({"Controllers", std::string("Player 1: ") + held::Name(held::Of(*env.controllers, 0)), Icon::Gamepad}); break;
+				case MainAction::Phone: tiles.push_back({"Phone GamePad", "Use your phone as the GamePad's screen", Icon::Display}); break;
+				case MainAction::Folders: tiles.push_back({"Add Games", "Choose the folders with your games", Icon::Folder}); break;
+				case MainAction::Rescan: tiles.push_back({"Refresh Games", "Look for games you just copied", Icon::Refresh}); break;
+				case MainAction::Theme:
+				{
+					const std::string colour = Info(SettingId::Theme).choices[settings.Get(SettingId::Theme)];
+					tiles.push_back({"Color", "Now: " + colour.substr(0, colour.find(" (")), Icon::Star});
+					break;
+				}
+				case MainAction::Quit: tiles.push_back({"Close Cemu", "Back to the PS5's home screen", Icon::Power}); break;
+				}
 		}
 		else
 		{
@@ -847,18 +902,19 @@ namespace ps5::ui
 			for (const GameAction action : GameActions())
 				switch (action)
 				{
-				case GameAction::Information: items[count++] = {"Game Information", Icon::Info}; break;
-				case GameAction::Settings: items[count++] = {"Game Settings", Icon::Gear}; break;
-				case GameAction::Patches: items[count++] = {"Community Patches", Icon::Display}; break;
-				case GameAction::Mods: items[count++] = {"Mods", Icon::Star}; break;
-				case GameAction::ShaderCaches: items[count++] = {"Shader Caches", Icon::Chip}; break;
+				case GameAction::Information: tiles.push_back({"Game Information", "Version, update, play time", Icon::Info}); break;
+				case GameAction::Settings: tiles.push_back({"Game Settings", "Settings for this game only", Icon::Gear}); break;
+				case GameAction::Patches: tiles.push_back({"Community Patches", "60 FPS, resolution, fixes", Icon::Display}); break;
+				case GameAction::Mods: tiles.push_back({"Mods", "Add mods, turn them on or off", Icon::Star}); break;
+				case GameAction::Update: tiles.push_back({"Game Update", "Get the newest update", Icon::Download}); break;
+				case GameAction::ShaderCaches: tiles.push_back({"Shader Caches", "For less stutter while playing", Icon::Chip}); break;
 				}
 		}
 		const MenuState& state = overlay == Overlay::MainMenu ? menu : context;
-		const float w = 620.f;
-		const float rowH = 88.f;
-		const float h = 110.f + rowH * count + 66.f;
-		const float x0 = 960.f - w * 0.5f, y0 = 540.f - h * 0.5f;
+		const int count = static_cast<int>(tiles.size()), rows = (count + kMenuColumns - 1) / kMenuColumns;
+		constexpr float tileW = 356.f, tileH = 262.f, gap = 22.f;
+		const float w = 60.f + tileW * kMenuColumns + gap * (kMenuColumns - 1), h = 124.f + (tileH + gap) * static_cast<float>(rows) + 40.f;
+		const float x0 = 960.f - w * 0.5f, y0 = 520.f - h * 0.5f;
 		const Rect panel = ctx.R(x0, y0, x0 + w, y0 + h);
 		widget::Panel(ctx, panel, theme.S(28.f), false, 1.4f);
 		ImFont* titleFont = ctx.F(Weight::Bold, theme.m.fontLarge);
@@ -869,8 +925,23 @@ namespace ps5::ui
 		widget::CloseBar(ctx, 960.f, y0 + h, Glyph::Circle, "Close");
 		for (int i = 0; i < count; ++i)
 		{
-			const Rect row = ctx.R(x0 + 24.f, y0 + 108.f + rowH * i, x0 + w - 24.f, y0 + 94.f + rowH * (i + 1));
-			widget::ActionRow(ctx, row, items[i].icon, items[i].label, true, state.index == i ? 1.f : 0.f);
+			const Tile& tile = tiles[static_cast<size_t>(i)];
+			const float x = x0 + 30.f + (tileW + gap) * static_cast<float>(i % kMenuColumns), y = y0 + 118.f + (tileH + gap) * static_cast<float>(i / kMenuColumns);
+			const Rect r = ctx.R(x, y, x + tileW, y + tileH);
+			const bool focus = i == state.index;
+			look::Raised(dl, p, r, theme.S(22.f), theme.Scale());
+			if (focus)
+				look::Focus(dl, p, r, theme.S(22.f), theme.Scale());
+			const float half = theme.S(focus ? 58.f : 52.f);
+			const ImVec2 o(r.Centre().x, r.y0 + theme.S(90.f));
+			widget::ColourButton(ctx, Rect(o.x - half, o.y - half, o.x + half, o.y + half), tile.icon, 0.f);
+			const auto line = [&](Weight weight, float size, float below, ImU32 colour, const std::string& text) {
+				ImFont* font = ctx.F(weight, size);
+				const float wide = kit::TextSize(font, theme.S(size), text.c_str()).x, most = r.W() - theme.S(28.f);
+				kit::TextCentred(dl, font, theme.S(size) * std::min(1.f, most / std::max(1.f, wide)), ImVec2(o.x, r.y0 + theme.S(below)), colour, text.c_str());
+			};
+			line(Weight::Bold, theme.m.fontBody, 184.f, p.text, tile.label);
+			line(Weight::Regular, theme.m.fontSmall, 222.f, p.textSecondary, tile.about);
 		}
 	}
 

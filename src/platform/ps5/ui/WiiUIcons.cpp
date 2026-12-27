@@ -37,6 +37,10 @@ namespace ps5::ui
 			case Icon::Gamepad: return {Rgb(0x2F7DFF), Rgb(0x0B4FE0), Rgb(0x0836A0)};
 			case Icon::Folder: return {Rgb(0xFF4A5C), Rgb(0xF01B33), Rgb(0xB40D22)};
 			case Icon::Info: return {Rgb(0x39B8FF), Rgb(0x0A8EF0), Rgb(0x0765B4)};
+			case Icon::Star: return {Rgb(0xFF5FA2), Rgb(0xEC2B7C), Rgb(0xB01458)};
+			case Icon::Refresh: return {Rgb(0x3FCB1C), Rgb(0x1FA80A), Rgb(0x127A02)};
+			case Icon::Power: return {Rgb(0x8E989D), Rgb(0x636D73), Rgb(0x434B51)};
+			case Icon::Chip: return {Rgb(0xB18CFF), Rgb(0x7A4FE6), Rgb(0x5836B2)};
 			default: return {Rgb(0x27CDD0), Rgb(0x08A9B2), Rgb(0x067C86)};
 			}
 		}

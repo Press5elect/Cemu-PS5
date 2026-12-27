@@ -5,6 +5,7 @@
 // Cemu-PS5 - Settings > Controls > Input settings. See Controllers.h.
 #include "ui/Controllers.h"
 
+#include "ui/ControllerArt.h"
 #include "ui/Icons.h"
 #include "ui/Theme.h"
 #include "ui/Widgets.h"
@@ -25,6 +26,59 @@ namespace ps5::ui
 		constexpr int kVisible = static_cast<int>((kBottomY - kFirstRow) / kRowH);
 	}
 
+	namespace held
+	{
+		namespace
+		{
+			struct Info
+			{
+				const char* name;
+				int type;
+				bool sideways, nunchuck;
+				const char* help;
+			};
+			constexpr Info kInfo[kKinds] = {
+				{"No Controller", 0, false, false, "This player does not take part."},
+				{"Wii U GamePad", 1, false, false,
+				 "A is Circle, B Cross, X Triangle, Y Square. The touch pad is the touch screen; pressed, its right half is + and its left half -."},
+				{"Wii U Pro Controller", 2, false, false, "A is Circle, B Cross, X Triangle, Y Square. + and - are the touch pad's right and left half, pressed."},
+				{"Wii U Classic Controller", 3, false, false,
+				 "A is Circle, B Cross, X Triangle, Y Square. + and - are the touch pad's right and left half, pressed."},
+				{"Wii Remote", 4, false, false,
+				 "Tilt the controller to point, or use the right stick; R3 centers. A is Circle, B R2, 1 Square, 2 Cross. R1 shakes it."},
+				{"Wii Remote Sideways", 4, true, false, "For games that hold it like a gamepad: the D-pad moves, 2 is Cross, 1 Square, A Circle, B R2. R1 shakes it."},
+				{"Wii Remote + Nunchuck", 4, false, true,
+				 "The left stick moves; C is L1, Z L2. Tilt to point, or use the right stick; R3 centers. A is Circle, B R2. R1 shakes it."},
+			};
+			const Info& At(int kind) { return kInfo[std::clamp(kind, 0, kKinds - 1)]; }
+		}
+		const char* Name(int kind) { return At(kind).name; }
+		const char* Help(int kind) { return At(kind).help; }
+
+		int Of(IControllerSettings& settings, int player)
+		{
+			const int type = settings.Type(player);
+			if (type != 4)
+				return type;
+			return settings.Extension(player, 1) ? WiiRemoteNunchuck : settings.Sideways(player) ? WiiRemoteSideways : WiiRemote;
+		}
+
+		bool Available(IControllerSettings& settings, int player, int kind) { return settings.TypeAvailable(player, At(kind).type); }
+
+		void Set(IControllerSettings& settings, int player, int kind)
+		{
+			const Info& info = At(kind);
+			if (Of(settings, player) == kind || !Available(settings, player, kind))
+				return;
+			settings.SetType(player, info.type);
+			if (info.type != 4)
+				return;
+			settings.SetExtension(player, 1, info.nunchuck);
+			settings.SetSideways(player, info.sideways);
+			settings.SetMotion(player, 0, true);
+		}
+	}
+
 	void ControllersUI::Open(const std::string& game)
 	{
 		if (!m_settings)
@@ -33,7 +87,7 @@ namespace ps5::ui
 		m_game = game;
 		m_player = -1;
 		m_focus = m_scroll = 0;
-		m_dirty = m_capturing = m_profilesOpen = false;
+		m_dirty = m_capturing = m_profilesOpen = m_choosing = false;
 		m_entry.Close();
 	}
 
@@ -93,6 +147,8 @@ namespace ps5::ui
 			for (int e = 0; e < IControllerSettings::kExtensions; ++e)
 				rows.push_back({RowKind::Extension, "Extensions:", kExtensionNames[e], m_settings->Extension(m_player, e) ? "Enabled" : "Disabled",
 								static_cast<uint64_t>(e)});
+			if (!m_settings->Extension(m_player, 1))
+				rows.push_back({RowKind::Sideways, "", "Held Sideways", m_settings->Sideways(m_player) ? "Enabled" : "Disabled"});
 		}
 		if (pads[0] < 0)
 			return rows;
@@ -139,18 +195,7 @@ namespace ps5::ui
 		}
 		if (m_player < 0)
 		{
-			if (in.Repeat(kUp))
-				m_focus = (m_focus + IControllerSettings::kPlayers - 1) % IControllerSettings::kPlayers;
-			else if (in.Repeat(kDown))
-				m_focus = (m_focus + 1) % IControllerSettings::kPlayers;
-			else if (in.Pressed(kCross))
-			{
-				m_player = m_focus;
-				m_focus = m_scroll = 0;
-				m_dirty = false;
-			}
-			else if (in.Pressed(kCircle))
-				m_open = false;
+			InputPlayers(in);
 			return true;
 		}
 
@@ -208,6 +253,13 @@ namespace ps5::ui
 				m_dirty = true;
 			}
 			break;
+		case RowKind::Sideways:
+			if (left || right)
+			{
+				m_settings->SetSideways(m_player, !m_settings->Sideways(m_player));
+				m_dirty = true;
+			}
+			break;
 		case RowKind::Pad:
 			if (left || right)
 			{
@@ -258,6 +310,141 @@ namespace ps5::ui
 			break;
 		}
 		return true;
+	}
+
+	// ------------------------------------------------------------------ the players and their pictures
+
+	void ControllersUI::InputPlayers(const NavFrame& in)
+	{
+		if (m_choosing)
+		{
+			const int step = in.Repeat(kLeft) ? -1 : in.Repeat(kRight) ? 1 : 0;
+			if (step)
+			{
+				do
+					m_kind = (m_kind + held::kKinds + step) % held::kKinds;
+				while (!held::Available(*m_settings, m_focus, m_kind)); // a third GamePad is passed over
+			}
+			else if (in.Pressed(kCircle) || in.Pressed(kUp))
+				m_choosing = false;
+			else if (in.Pressed(kCross))
+			{
+				m_choosing = false;
+				if (held::Of(*m_settings, m_focus) == m_kind)
+					return;
+				held::Set(*m_settings, m_focus, m_kind);
+				std::string error;
+				const std::string player = "Player " + std::to_string(m_focus + 1) + ": ";
+				if (m_settings->Save(m_focus, error))
+					Toast(player + held::Name(m_kind));
+				else
+					Toast(error.empty() ? std::string("couldn't save profile") : "couldn't save profile: " + error);
+			}
+			return;
+		}
+		if (in.Repeat(kLeft))
+			m_focus = (m_focus + IControllerSettings::kPlayers - 1) % IControllerSettings::kPlayers;
+		else if (in.Repeat(kRight))
+			m_focus = (m_focus + 1) % IControllerSettings::kPlayers;
+		else if (in.Pressed(kCross) || in.Pressed(kDown))
+		{
+			m_choosing = true;
+			m_kind = held::Of(*m_settings, m_focus);
+		}
+		else if (in.Pressed(kTriangle))
+		{
+			m_player = m_focus;
+			m_focus = m_scroll = 0;
+			m_dirty = false;
+		}
+		else if (in.Pressed(kCircle))
+			m_open = false;
+	}
+
+	void ControllersUI::DrawPlayers(Ctx& ctx, Theme& theme)
+	{
+		const Palette& p = theme.colours;
+		ImDrawList* dl = ctx.dl;
+		ImFont* bold = ctx.F(Weight::SemiBold, theme.m.fontBody);
+		ImFont* small = ctx.F(Weight::Regular, theme.m.fontSmall);
+		const float size = theme.S(theme.m.fontBody), smallSize = theme.S(theme.m.fontSmall);
+		widget::PageTitle(ctx, Icon::Gamepad, "Controllers");
+		if (!m_game.empty())
+		{
+			const std::string only = "Only for " + m_game;
+			const float w = std::min(kit::TextSize(small, smallSize, only.c_str()).x, theme.S(700.f));
+			kit::TextEllipsis(dl, small, smallSize, ImVec2(theme.P(1640.f, 0).x - w, theme.P(0, 110.f).y), theme.S(700.f) + 1.f, p.textSecondary, only.c_str());
+		}
+		// the text in one line, no wider than its card
+		const auto fitted = [&](ImFont* font, float wanted, ImVec2 centre, float width, ImU32 colour, const char* text) {
+			const float w = kit::TextSize(font, wanted, text).x;
+			kit::TextCentred(dl, font, w > width ? wanted * width / w : wanted, centre, colour, text);
+		};
+		bool gamePad = false;
+		constexpr float kCardW = 318.f, kCardH = 340.f, kPitch = 340.f, kX = 291.f, kY = 206.f;
+		for (int i = 0; i < IControllerSettings::kPlayers; ++i)
+		{
+			const float x = kX + kPitch * static_cast<float>(i);
+			const Rect r = ctx.R(x, kY, x + kCardW, kY + kCardH);
+			const int kind = held::Of(*m_settings, i);
+			gamePad = gamePad || kind == held::GamePad;
+			look::Raised(dl, p, r, theme.S(22.f), theme.Scale());
+			if (i == m_focus)
+				look::Focus(dl, p, r, theme.S(22.f), theme.Scale(), m_choosing ? 0.5f : 1.f);
+			const float middle = r.Centre().x;
+			// the Wii U's four player lights
+			for (int light = 0; light < 4; ++light)
+			{
+				const ImVec2 c(middle + theme.S((static_cast<float>(light) - 1.5f) * 30.f), r.y0 + theme.S(32.f));
+				const bool on = light == i && kind != held::None;
+				if (on)
+					kit::Glow(dl, Rect(c.x - theme.S(9.f), c.y - theme.S(5.f), c.x + theme.S(9.f), c.y + theme.S(5.f)), theme.S(3.f), theme.S(10.f), Rgb(0x2E8BFF, 120));
+				kit::RoundedRect(dl, Rect(c.x - theme.S(9.f), c.y - theme.S(5.f), c.x + theme.S(9.f), c.y + theme.S(5.f)), theme.S(3.f),
+								 on ? Rgb(0x2E8BFF) : p.hairline);
+			}
+			char name[16];
+			std::snprintf(name, sizeof(name), "Player %d", i + 1);
+			kit::TextCentred(dl, bold, size, ImVec2(middle, r.y0 + theme.S(66.f)), p.text, name);
+			const int pad = m_settings->Pad(i, 0);
+			const bool connected = kind != held::None && pad >= 0 && m_settings->PadConnected(pad);
+			DrawHeldController(dl, static_cast<HeldArt>(kind), ImVec2(middle, r.y0 + theme.S(165.f)), theme.S(210.f), theme.S(126.f), connected, p.textSecondary);
+			fitted(bold, size, ImVec2(middle, r.y0 + theme.S(256.f)), r.W() - theme.S(36.f), p.text, held::Name(kind));
+			std::string with = kind == held::None ? "Press Cross to join" : pad < 0 ? "no DualSense" : m_settings->PadName(pad);
+			if (const int second = m_settings->Pad(i, 1); second >= 0 && second != pad)
+				with += " and " + std::to_string(second + 1);
+			if (kind != held::None && pad >= 0 && !connected)
+				with += " (not connected)";
+			fitted(small, smallSize, ImVec2(middle, r.y0 + theme.S(294.f)), r.W() - theme.S(36.f), connected ? p.accentText : p.textSecondary, with.c_str());
+		}
+		// the pictures
+		const int now = held::Of(*m_settings, m_focus);
+		const int shown = m_choosing ? m_kind : now;
+		char ask[48];
+		std::snprintf(ask, sizeof(ask), "Player %d holds", m_focus + 1);
+		kit::Text(dl, bold, size, theme.P(kX, 584.f), m_choosing ? p.text : p.textSecondary, ask);
+		constexpr float kPicW = 182.f, kPicH = 184.f, kPicPitch = 192.7f, kPicY = 630.f;
+		for (int k = 0; k < held::kKinds; ++k)
+		{
+			const float x = kX + kPicPitch * static_cast<float>(k);
+			const Rect r = ctx.R(x, kPicY, x + kPicW, kPicY + kPicH);
+			const bool can = held::Available(*m_settings, m_focus, k);
+			look::Raised(dl, p, r, theme.S(16.f), theme.Scale(), can ? 1.f : 0.4f);
+			if (m_choosing && k == m_kind)
+				look::Focus(dl, p, r, theme.S(16.f), theme.Scale());
+			DrawHeldController(dl, static_cast<HeldArt>(k), ImVec2(r.Centre().x, r.y0 + theme.S(80.f)), theme.S(140.f), theme.S(118.f), can, p.textSecondary);
+			static const char* const kShort[held::kKinds] = {"None", "GamePad", "Pro", "Classic", "Wii Remote", "Sideways", "+ Nunchuck"};
+			fitted(bold, theme.S(22.f), ImVec2(r.Centre().x, r.y1 - theme.S(24.f)), r.W() - theme.S(16.f), Fade(p.text, can ? 1.f : 0.4f), kShort[k]);
+			if (k == now) // what the player has
+			{
+				const ImVec2 c(r.x1 - theme.S(20.f), r.y0 + theme.S(20.f));
+				dl->AddCircleFilled(c, theme.S(13.f), p.accent, 24);
+				const ImVec2 tick[] = {ImVec2(c.x - theme.S(6.f), c.y), ImVec2(c.x - theme.S(1.5f), c.y + theme.S(5.f)), ImVec2(c.x + theme.S(6.f), c.y - theme.S(5.f))};
+				dl->AddPolyline(tick, 3, Rgb(0xFFFFFF), ImDrawFlags_None, theme.S(3.f));
+			}
+		}
+		kit::TextWrapped(dl, ctx.F(Weight::Regular, theme.m.fontBody), size, theme.P(kX + 60.f, 846.f), theme.S(1240.f), p.text, held::Help(shown));
+		if (!gamePad)
+			kit::Text(dl, small, smallSize, theme.P(kX + 60.f, 922.f), p.textSecondary, "Nobody has the GamePad now. Many games need one for their menus or their second screen.");
 	}
 
 	// ------------------------------------------------------------------ the named profiles
@@ -432,25 +619,7 @@ namespace ps5::ui
 		if (m_profilesOpen)
 			DrawProfiles(ctx, theme);
 		else if (m_player < 0)
-		{
-			// Cemu's window title and its tabs, one row each
-			widget::PageTitle(ctx, Icon::Gamepad, "Input settings");
-			if (!m_game.empty())
-				kit::TextEllipsis(dl, small, smallSize, theme.P(kListX, kTopY + 62.f), theme.S(kListW), p.textSecondary, ("Only for " + m_game).c_str());
-			for (int i = 0; i < IControllerSettings::kPlayers; ++i)
-			{
-				const Rect r = rowRect(i, i == m_focus);
-				char name[32];
-				std::snprintf(name, sizeof(name), "Controller %d", i + 1);
-				kit::Text(dl, body, size, ImVec2(r.x0 + theme.S(28.f), r.Centre().y - size * 0.6f), p.text, name);
-				const int type = m_settings->Type(i);
-				std::string value = type == 0 ? "Disabled" : m_settings->TypeName(type);
-				for (int index = 0; index < IControllerSettings::kPads && type != 0; ++index)
-					if (const int pad = m_settings->Pad(i, index); pad >= 0)
-						value += (index ? ", " : "  \xC2\xB7  ") + m_settings->PadName(pad);
-				right(r, value.c_str(), false);
-			}
-		}
+			DrawPlayers(ctx, theme);
 		else
 		{
 			char title[64];
@@ -490,7 +659,7 @@ namespace ps5::ui
 			{
 			case RowKind::Profile: help = "Saves this player's controllers and mappings under a name, and loads or deletes saved ones."; break;
 			case RowKind::Type:
-				help = m_settings->Type(m_player) == 4 ? "Selects the controller this player emulates. A finger on the touch pad points the Wiimote."
+				help = m_settings->Type(m_player) == 4 ? "Selects the controller this player emulates. The motion, the right stick and the touch pad point the Wiimote."
 													   : "Selects the controller this player emulates.";
 				break;
 			case RowKind::Pad: help = row.index == 0 ? "Selects the controller that plays it."
@@ -499,6 +668,7 @@ namespace ps5::ui
 				help = row.id == 0 ? "Attaches a Wii MotionPlus to the Wiimote: its gyro comes from the controller's motion (Use motion)."
 								   : "Attaches a Nunchuck to the Wiimote: C, Z and its stick.";
 				break;
+			case RowKind::Sideways: help = "Turns the D-pad and the motion for games that hold the Wiimote sideways."; break;
 			case RowKind::Rumble: help = "Sets the strength of the controller's vibration. 0% disables it."; break;
 			case RowKind::Motion: help = "When enabled, the controller's motion sensors are the Wii U controller's."; break;
 			case RowKind::Mapping:
@@ -555,7 +725,9 @@ namespace ps5::ui
 		hint(Glyph::DPad, "Navigate");
 		if (m_player < 0)
 		{
-			hint(Glyph::Cross, "Open");
+			hint(Glyph::Cross, m_choosing ? "Choose" : "Change");
+			if (!m_choosing)
+				hint(Glyph::Triangle, "Buttons and More");
 			hint(Glyph::Circle, "Back");
 			return;
 		}

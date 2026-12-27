@@ -45,6 +45,7 @@ the main interface.
 | `ui/GraphicPacks.*` | a game's Community Patches page and the community packs' download window (`IGraphicPacks`) |
 | `frontend/GraphicPackServices.*` | `IGraphicPacks` with Cemu's `GraphicPack2`; the download's thread (libcurl) |
 | `ui/ShaderCaches.*`, `frontend/ShaderCacheServices.*`, `shadercache/CacheInstall.*` | a game's Shader Caches page (`IShaderCaches`), its download, and the merge into Cemu's cache files |
+| `ui/UpdatePage.*`, `frontend/UpdateServices.*`, `updates/*` | a game's update (`IGameUpdates`), its download and what it is checked against |
 | `ui/ModsPage.*`, `frontend/ModServices.*`, `mods/*` | a game's Mods page (`IMods`), its work and the files given to Cemu, and the mods' folder: the list, the order, folders and ZIP files copied in |
 | `frontend/HttpFetch.*` | a file over HTTPS into memory (libcurl), for both downloads |
 | `frontend/InGameServices.*` | the In-Game Menu's facts and pages with Cemu's state (packs, the game's own settings, overlay, volume, controllers) |
@@ -81,11 +82,11 @@ allocations.
 |---|---|
 | Home's top: the square logo with a soft glow (General › Animated Logo) and "by Press5elect" under it, the marks of the pages | the pad hub is opened on the console from M3 (built only) |
 | Home grid 5x3, pages, focus animation, the chosen game's name, placeholders for missing or loading art | — |
-| Dock: Library, Account settings, Community Patches, Input settings, Folders, Settings, About | — |
+| Dock: Library, Account settings, Community Patches, Controllers, Folders, Settings, About | — |
 | Library list with every row of the same fields | no sort or search controls yet (F-M2) |
 | Settings > General (Theme, Animated Logo, Clock, Motion, the CPU mode, Active account, Download latest community patches), Graphics (Display Resolution, Refresh Rate, Variable Refresh Rate (VRR), Screen Layout, Second Screen Position, Second Screen Size, Cemu's Upscale filter with FSR1, Async shader compile and Full sync at GX2DrawDone()), Audio (M7: Cemu's Latency, and Device, Channels and Volume for the TV and the Gamepad), Controls (M7: Input settings, Phone GamePad, In-Game Menu Button), Folders and Debug (Boot Log, Platform Self-Test, Denormals Are Zero, Capability Dump, Graphics Driver Test, Shader Multiplication, Shader Dump, CPU Profiler, CPU Test Program, Title Mount Test, Graphics Test Program, Guest Crash Test): saved on leaving the category | — |
 | About: logo, version, build, licences, trademark note | — |
-| Game Information overlay, context menu (Square), main menu (Options) | Game Settings and Manage Updates are hidden until they work |
+| Game Information overlay, the game's menu (Square) and the menu (Options), both as tiles that say what each is for | Game Settings and Manage Updates are hidden until they work |
 | Library › Saves, Settings › General › Active account, Game Information › Contents (M5) | the account is edited, chosen, made and deleted; saves are read only: no import, export or delete yet |
 | Play (M6, built only): Starting (with the download of the game's shader caches when there are new ones), the game on Cemu's renderer, the In-Game Menu (Resume, Return to Library), back to the library on the same tab and game, a message when the game stopped on an error | M7: the game gets the DualSense as Cemu's controllers, the menu pauses it, the PS button's menu opens it, and its second entry shows the GamePad's screen on the TV; no quick save yet |
 | `CemuLibrary` (rows, artwork from the game's `meta/`) | compiled and linked; it needs the core started (M2), so it is not run yet |
@@ -489,12 +490,16 @@ Game Paths. It is turned off if a USB drive makes Cemu or the console unstable.
   setting for it.
 - **Home** (`ui/WiiUHome.cpp`): square glass
   tiles with the games' icons, five by three a page, the next page in sight; the chosen one in a frame of the theme's color with
-  "Start" and its name in a bubble; a dock below (Library, Account settings, Community Patches, Input settings,
-  Folders, Settings, About). Down from the last row goes to the dock, Up or Circle back. The
+  "Start" and its name in a bubble; a dock below (Library, Account settings, Community Patches, Controllers,
+  Folders, Settings, About). Down from the last row goes to the dock, Up or Circle back. Options opens a menu of what is not
+  in the dock or is wanted quickly: Controllers, Phone GamePad, Add Games, Refresh Games, Color, Close Cemu. The
   corner shows the controller for the chosen game
   (`ui/ControllerArt.cpp`): the one of the game's own controllers (Game Settings); else the only one the game
   supports, by `drc_use` and `ext_dev_urcc` in its `meta.xml`; else what player 1 is set to. Shapes, icons and colours are drawn by this port; nothing is taken
   from the console's menu. `ps5/tests/ui-preview/run-preview.sh WORK` draws it.
+
+![The menu](frontend/main-menu.png)
+
 - **Theme:** there is one look, the Wii U Menu's, and General › Theme picks its color: White (the default), Dark, Blue,
   Green, Orange, Red, Pink or Purple. A theme is a `Palette` in `ui/Theme.cpp`: White is written out, Dark changes its greys,
   and each of the others is made from White and its accent colours (`MakeColoured`). The shapes are the same on every screen,
@@ -583,8 +588,23 @@ says where the GamePad's + and - buttons are.
 
 ![Settings, Controls](frontend/settings-controls.png)
 
-**Input settings** lists Controller 1–4 with each one's emulated controller and DualSense. A player's page
-has Cemu's rows and labels (`InputSettings2.cpp` and the controllers' panels):
+**Controllers** (this row, the dock's controller, and the first tile of the menu on Options) shows the four players side by
+side, each with a drawing of what they hold (`ui/ControllerArt.cpp`; the shapes are mine), the player light and the DualSense. Cross on a
+player, Left or Right to a picture, Cross: it is chosen, saved and in use. The pictures are No Controller, Wii U GamePad, Wii U Pro
+Controller, Wii U Classic Controller, and the Wii Remote pointed at the TV, held sideways, or with a Nunchuck; a line under them says which button is
+which. When nobody has the GamePad the page says so. The same choice is the first row of each player in the In-Game Menu's Controls.
+
+![Controllers](frontend/controllers.png)
+
+![A controller being chosen](frontend/controllers-choose.png)
+
+**A Wii Remote on a DualSense.** Its motion is a real Wii Remote's: gravity where KPAD has it, turned a quarter when it is held
+sideways. The pointer stays on the TV: turning the DualSense moves it, a finger on the touch pad puts it where it is, the right stick moves it
+and R3 centers it. R1 shakes it, also with Use motion off. The right stick, R3 and R1 do this only while no button is mapped to them. A
+MotionPlus gets the DualSense's gyro as Cemu gives it, which is not turned for a Wii Remote held sideways. A game that reads a Wii Remote's raw
+acceleration or infrared camera itself (WPADRead) gets neither, as in Cemu.
+
+**Triangle** opens a player's page. It has Cemu's rows and labels (`InputSettings2.cpp` and the controllers' panels):
 
 - Profile (Cemu's profile box): the named profiles of `controllerProfiles/`. Save As... types a name, Cross
   loads one for this player, Triangle saves over it and Square deletes it (each asks for a second press). A
@@ -602,7 +622,9 @@ has Cemu's rows and labels (`InputSettings2.cpp` and the controllers' panels):
   player a default controller;
 - for a Wiimote, the Wiimote panel's Extensions: MotionPlus and Nunchuck (Cemu's checkboxes; its Classic
   box is hidden in Cemu, and here too). They set Cemu's device type, which `controllerN.xml` keeps;
-- Rumble and Use motion, under an Options chip as in Cemu's Options box, once for each controller;
+- Held Sideways, for a Wiimote without a Nunchuck: turns the D-pad and the motion. Mine: Cemu has no such setting; `controllerN.xml` keeps it as `<ps5_sideways>`;
+- Rumble and Use motion, under an Options chip as in Cemu's Options box, once for each controller. A player who had no controller starts with
+  both on, as the Wii U's controllers are; a saved player keeps what it has;
 - every mapping, by Cemu's button names (`blow mic`, `show screen`, `1`, `2`, `home`), in the panels' boxes
   (Left Axis, Right Axis, D-pad, and Nunchuck while one is attached);
 - Default Mapping.
@@ -613,16 +635,13 @@ the touch pad's right and left halves. Cemu has no Wiimote default for a gamepad
 Circle, B on R2, 1 on Square, 2 on Cross, + and − as above, and the Nunchuck's C on L1, Z on L2 and its
 stick on the left stick. Without a Nunchuck the D-pad is turned for a Wiimote held sideways (the pad's up is
 the Wiimote's right); with one it is upright. Attaching or removing the Nunchuck turns the D-pad too, if its
-mapping is still the default. A finger on the touch pad points the Wiimote, as the touch pad of Cemu's DSU
-controller does. Home is not mapped: the PS button never reaches a game.
+mapping is still the default, and so does Held Sideways. Home is not mapped: the PS button never reaches a game.
 
 To capture a mapping, press Cross on its row and press the button or move the stick to use, as in Cemu's
 panel; Options, or 5 s with nothing pressed, cancels. Square clears a mapping. Circle leaves the page and
 saves Cemu's `controllerProfiles/controllerN.xml` if something changed. A Disabled player's profile is
 deleted. A player with no profile gets Cemu's default when a game starts: a Wii U GamePad for player 1, a
 Pro Controller for each other connected DualSense.
-
-![Input settings](frontend/controllers.png)
 
 ![Controller 1](frontend/controllers-player.png)
 
@@ -913,6 +932,23 @@ files that are. A change counts from the game's next start.
   The game's own files are never written.
 - **Not supported:** plugins of a console's homebrew (`.wps`, `.cemod`): they are programs, not files.
 - The boot log's `mods:` lines name each mod in use with its files, and the In-Game Menu shows how many are on.
+
+### Game Update
+
+![A game's update](frontend/update-question.png)
+
+Square on a game, **Game Update**: the newest update Nintendo's servers have for it, offered with its version, its size and what it
+replaces, then downloaded and installed into the MLC folder. It works without a Wii U's account files: the list of an update's contents
+and its ticket are given to anyone. Games and DLC are bought, so they are not here. Cemu's own Download Manager signs in with those files.
+
+- **Checked:** the servers send over plain HTTP, to the console too. The list is signed; I check the signature up to Nintendo's
+  certificate, whose key I know by its hash, and every file against the list, block by block through all four levels of hashes.
+- **Written once:** each block is decrypted, checked and written to its file as it arrives (`updates/Package.*`). Cemu keeps the encrypted
+  files, reads them again to check them, then writes them out. A content that only repeats the game's files is not downloaded.
+- **Broken connections** go on where they were, six tries without a byte before it gives up. The page stays open while it downloads;
+  Circle, a game's start or closing Cemu ends it, and the next time it starts over.
+- **The older update stays** until the new one is whole and Cemu can read it (`usr/update_download` in the MLC folder until then).
+- Not with the MLC folder on a network share. The boot log's lines start with `update:`.
 
 ## Next (F-M2..F-M5)
 

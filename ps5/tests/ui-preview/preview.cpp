@@ -21,6 +21,7 @@
 #include "FakeGraphicPacks.h"
 #include "FakePhonePad.h"
 #include "FakeMods.h"
+#include "FakeUpdates.h"
 #include "FakeShaderCaches.h"
 #include "FakeInGameServices.h"
 #include "XmlSettingsStore.h"
@@ -323,6 +324,7 @@ namespace
 		ps5::preview::FakeFolderServices folders;
 		ps5::preview::FakeGraphicPacks packs;
 		ps5::preview::FakeMods mods;
+		ps5::preview::FakeUpdates updates;
 		ps5::preview::FakeShaderCaches shaderCaches;
 		ps5::preview::FakePhonePad phonePad;
 		ps5::preview::FakeControllerSettings controllers;
@@ -421,8 +423,10 @@ namespace
 			env.gameSettings = &gameSettings;
 			env.graphicPacks = &packs;
 			env.mods = &mods;
+			env.updates = &updates;
 			env.shaderCaches = &shaderCaches;
 			env.phonePad = &phonePad;
+		env.requestQuit = [](void*) {};
 			env.controllers = &controllers;
 			env.resourceFolder = resources;
 			env.fallbackFont = FallbackFont;
@@ -889,8 +893,16 @@ static bool PlayShots(const Harness& base)
 		check(menu.Snapshot().zone == 0 && services.leaves == 1, "Circle closes the page (its changes saved once)");
 		step(kRight);
 		step(0, "ingame-menu-return.png");
-		step(kDown); // More: Edit game profile
-		check(menu.Snapshot().zone == 1 && std::string(menu.Snapshot().entry[0].id) == "profile", "down from the tiles is More");
+		step(kDown); // More: Controls
+		check(menu.Snapshot().zone == 1 && std::string(menu.Snapshot().entry[0].id) == "controls", "down from the tiles is More, with Controls first");
+		step(kCross);
+		step(0, "ingame-menu-controls.png"); // what each player holds
+		check(std::string(menu.Snapshot().row[menu.Snapshot().rowFocus].value) == "Wii U GamePad", "Controls starts with what Player 1 holds");
+		step(kRight);
+		check(services.held[0] == ps5::ui::held::Pro, "right changes it while the game is paused");
+		step(kLeft);
+		step(kCircle);
+		step(kDown); // Edit game profile
 		step(kCross);
 		step(kDown);
 		step(kDown); // Use Update
@@ -961,10 +973,6 @@ static bool PlayShots(const Harness& base)
 		step(0, "ingame-menu-audio.png");
 		check(services.tv == 55, "the TV's Volume changes in steps of 5%");
 		step(kCircle);
-		step(kDown); // Controls
-		step(kCross);
-		step(0, "ingame-menu-controls.png");
-		step(kCircle);
 		step(kDown); // Save Boot Log
 		check(step(kCross) == InGameChoice::SaveBootLog && menu.Open(), "Save Boot Log is chosen and the menu stays open");
 		step(kDown); // Capture Frame
@@ -977,11 +985,12 @@ static bool PlayShots(const Harness& base)
 		step(kTriangle); // choosing what More shows
 		step(0, "ingame-menu-edit.png");
 		check(menu.Snapshot().zone == 3, "Triangle chooses what More shows");
+		step(kDown);
 		step(kCross); // Edit game profile: not shown
 		step(kDown);
 		step(kRight); // Screen Layout one place down
 		step(kTriangle);
-		check(services.layout == "phone,layout,overlay,audio,controls,savelog,capture,restart", "the layout is kept: profile hidden, Screen Layout moved down");
+		check(services.layout == "controls,phone,layout,overlay,audio,savelog,capture,restart", "the layout is kept: profile hidden, Screen Layout moved down");
 		check(menu.Snapshot().more == 8, "More shows the eight entries chosen");
 		step(0, "ingame-menu-more-chosen.png");
 		while (menu.Snapshot().zone != 0)
@@ -1248,7 +1257,7 @@ static int Shots(Harness& h)
 				++gameSettingsFailures;
 		};
 		auto& g = h.gameSettings;
-		h.Press(kDown);
+		h.Press(kRight);
 		h.Press(kCross);
 		check(g.titleId != 0, "the page opens for the game");
 		h.Shot("game-settings.png"); // nothing of its own
@@ -1305,10 +1314,10 @@ static int Shots(Harness& h)
 		h.Press(kCircle);
 		check(g.saves == 1, "saved once, on leaving");
 		h.Press(kSquare);
-		h.Press(kDown);
+		h.Press(kRight);
 	}
 	// the game's Community Patches (the third item): Cemu's graphic packs window for one game
-	h.Press(kDown);
+	h.Press(kRight);
 	h.Press(kCross);
 	h.Shot("graphic-packs.png"); // Graphics: Resolution (on) and its Active preset, Shadows, Mods: FPS++ ...
 	h.Press(kDown);
@@ -1346,7 +1355,7 @@ static int Shots(Harness& h)
 		};
 		auto& m = h.mods;
 		h.Press(kSquare);
-		h.Press(kDown, 3);
+		h.Press(kRight, 3);
 		h.Shot("game-menu.png");
 		h.Press(kCross);
 		h.Press(kDown);
@@ -1415,12 +1424,71 @@ static int Shots(Harness& h)
 		m.rows.clear();
 		h.Press(kCircle);
 		h.Press(kSquare);
-		h.Press(kDown, 3);
+		h.Press(kRight, 3);
 		h.Press(kCross);
 		h.Shot("mods-none.png");
 		h.Press(kCircle);
 	}
-	// the game's Shader Caches (the fifth item)
+	// the game's Update (the fifth item)
+	int updateFailures = 0;
+	{
+		using Stage = ps5::ui::UpdateStatus::Stage;
+		auto check = [&updateFailures](bool ok, const char* what) {
+			std::printf("update: %s: %s\n", what, ok ? "ok" : "FAILED");
+			if (!ok)
+				++updateFailures;
+		};
+		auto& u = h.updates;
+		h.Press(kSquare);
+		h.Press(kRight, 4);
+		h.Shot("game-menu-update.png");
+		h.Press(kCross);
+		check(u.checks == 1, "looked for when it is opened");
+		h.Shot("update-checking.png");
+		h.Press(kCircle);
+		check(u.cancels == 1 && u.answer == -1, "Circle cancels the check");
+		u.status.stage = Stage::Question;
+		u.status.version = 208;
+		u.status.installed = true;
+		u.status.installedVersion = 64;
+		u.status.total = 3253469184ull;
+		h.Step(0);
+		h.Shot("update-question.png");
+		h.Press(kCross);
+		check(u.answer == 1, "Cross says yes");
+		u.status.stage = Stage::Downloading;
+		u.status.done = 800000000;
+		for (int i = 0; i < 200; ++i)
+			h.Step(0);
+		u.status.done = 900000000;
+		for (int i = 0; i < 200; ++i)
+			h.Step(0);
+		h.Shot("update-downloading.png");
+		h.Press(kCircle);
+		check(u.cancels == 2, "Circle cancels the download");
+		u.status.stage = Stage::Finished;
+		u.status.message = "Update v208 is installed.";
+		h.Step(0);
+		h.Shot("update-done.png");
+		h.Press(kCross);
+		h.Press(kSquare);
+		h.Press(kRight, 4);
+		h.Press(kCross);
+		u.status.stage = Stage::Question;
+		h.Step(0);
+		h.Press(kCircle);
+		check(u.checks == 2 && u.answer == 0, "Circle says no and closes it");
+		h.Press(kSquare);
+		h.Press(kRight, 4);
+		h.Press(kCross);
+		check(u.checks == 3, "it opens again");
+		u.status.stage = Stage::Failed;
+		u.status.message = "The update was not installed: there is not enough space: it needs 3.2 GB, and 1.1 GB are free. Nothing was changed.";
+		h.Step(0);
+		h.Shot("update-failed.png");
+		h.Press(kCircle);
+	}
+	// the game's Shader Caches (the sixth item)
 	int shaderCacheFailures = 0;
 	{
 		using ps5::ui::CacheDownloadStage;
@@ -1431,7 +1499,7 @@ static int Shots(Harness& h)
 		};
 		auto& c = h.shaderCaches;
 		h.Press(kSquare);
-		h.Press(kDown, 4);
+		h.Press(kRight, 5);
 		h.Press(kCross);
 		h.Shot("shader-caches.png"); // what is cached, Download and Remove
 		h.Press(kCross);
@@ -1583,8 +1651,40 @@ static int Shots(Harness& h)
 	};
 	h.Press(kCross);
 	controllerCheck(h.launcher.ControllersOpen(), "Input settings opens from Controls");
-	h.Shot("controllers.png"); // Controller 1 to 4: the emulated controller and the DualSense
+	h.Shot("controllers.png"); // the four players: what each holds and with which DualSense
+	// a picture chosen: Player 2 gets a Wii Remote, held sideways, then the Nunchuck; saved at once
+	h.Press(kRight);
 	h.Press(kCross);
+	h.Press(kRight, 2); // from the Pro Controller past the Classic Controller
+	controllerCheck(h.launcher.ControllersOpen() && h.controllers.players[1].type == 2, "looking through the pictures changes nothing");
+	h.Shot("controllers-choose.png");
+	h.Press(kCross);
+	controllerCheck(h.controllers.players[1].type == 4 && !h.controllers.players[1].sideways && h.controllers.players[1].motion[0], "Cross on the Wii Remote: pointed at the TV, with motion");
+	controllerCheck(h.controllers.saves == 1, "and saved at once");
+	h.Press(kCross);
+	h.Press(kRight);
+	h.Press(kCross);
+	controllerCheck(h.controllers.players[1].sideways, "Wii Remote Sideways");
+	h.Press(kCross);
+	h.Press(kRight);
+	h.Press(kCross);
+	controllerCheck(h.controllers.players[1].extensions[1] && !h.controllers.players[1].sideways, "Wii Remote + Nunchuck");
+	h.Shot("controllers-nunchuck.png");
+	h.Press(kCross);
+	h.Press(kCross);
+	controllerCheck(h.controllers.saves == 3, "what the player has already is not written again");
+	h.Press(kCross);
+	h.Press(kRight);
+	h.Press(kCross);
+	controllerCheck(h.controllers.players[1].type == 0, "after the last picture the first: No Controller");
+	h.Press(kCross);
+	h.Press(kRight, 2);
+	h.Press(kCross);
+	controllerCheck(h.controllers.players[1].type == 2 && h.controllers.saves == 5, "and the Pro Controller again");
+	h.Press(kLeft);
+	h.controllers.players[1].motion[0] = false;
+	h.controllers.saves = 0;
+	h.Press(kTriangle);
 	h.Shot("controllers-player.png"); // Controller 1: Profile, Emulated controller, Controller, Second Controller, Rumble, Use motion, A, B, ...
 	h.Press(kDown, 6); // the A mapping
 	h.Step(kCross);
@@ -1600,11 +1700,11 @@ static int Shots(Harness& h)
 	h.Press(kCircle);
 	controllerCheck(h.controllers.saves == 1, "leaving a changed player saves it once (Cemu's \"profile saved\")");
 	h.Shot("controllers-saved.png");
-	h.Press(kCross);
+	h.Press(kTriangle);
 	h.Press(kCircle);
 	controllerCheck(h.controllers.saves == 1, "leaving an unchanged player writes nothing");
 	// a second controller for Controller 1: DualSense 1 is skipped, a button of it, its own Rumble
-	h.Press(kCross);
+	h.Press(kTriangle);
 	h.Press(kDown, 3);
 	h.Press(kRight);
 	controllerCheck(h.controllers.players[0].pads[0] == 0 && h.controllers.players[0].pads[1] == 1, "Second Controller: DualSense 2 (the first one's own is skipped)");
@@ -1651,8 +1751,8 @@ static int Shots(Harness& h)
 	controllerCheck(h.controllers.saves == 2, "and the player is saved when its page is left");
 	const int savesSoFar = h.controllers.saves;
 	// every emulated controller of Cemu's list, in its order: Controller 3 from Disabled
-	h.Press(kDown, 2);
-	h.Press(kCross);
+	h.Press(kRight, 2);
+	h.Press(kTriangle);
 	h.Press(kDown); // Emulated controller
 	h.Press(kRight);
 	controllerCheck(h.controllers.players[2].type == 1, "Disabled, then Wii U GamePad (a second GamePad is allowed)");
@@ -1667,19 +1767,19 @@ static int Shots(Harness& h)
 	h.Press(kDown, 4); // Extensions: Nunchuck
 	h.Press(kCross);
 	controllerCheck(h.controllers.players[2].extensions[1] && !h.controllers.players[2].extensions[0], "Cross attaches the Nunchuck (and only it)");
-	h.Press(kDown, 19); // down to the Nunchuck box
+	h.Press(kDown, 18); // down to the Nunchuck box
 	h.Shot("controllers-wiimote-nunchuck.png"); // the upright D-pad and the Nunchuck's C, Z and stick
 	h.Press(kCircle);
 	controllerCheck(h.controllers.saves == savesSoFar + 1, "the Wiimote is saved when its page is left");
 	// Cemu's limit of two GamePads: Controller 4 takes the second, then Controller 3 cannot have a third
-	h.Press(kDown);
-	h.Press(kCross);
+	h.Press(kRight);
+	h.Press(kTriangle);
 	h.Press(kDown); // Emulated controller
 	h.Press(kRight);
 	controllerCheck(h.controllers.players[3].type == 1, "Controller 4: a second Wii U GamePad");
 	h.Press(kCircle);
-	h.Press(kUp);
-	h.Press(kCross);
+	h.Press(kLeft);
+	h.Press(kTriangle);
 	h.Press(kDown);
 	h.Press(kLeft, 3);
 	controllerCheck(h.controllers.players[2].type == 0, "Controller 3 back from Wiimote: Classic, Pro, then Disabled (no third GamePad, as in Cemu's list)");
@@ -1977,6 +2077,8 @@ static int Shots(Harness& h)
 	h.Press(kL1);
 	h.Press(kOptions);
 	h.Shot("main-menu.png");
+	h.Press(kCross);
+	controllerCheck(h.launcher.ControllersOpen(), "Options, then Cross: the controllers");
 	h.Press(kCircle);
 	h.pad.connected = 0;
 	h.Shot("no-controller.png");
@@ -2072,7 +2174,7 @@ static int Shots(Harness& h)
 	const bool playRight = PlayShots(h);
 	std::printf("controllers: %s\n", controllerFailures == 0 ? "all checks passed" : "FAILED");
 	std::printf("account: %s\n", accountFailures == 0 ? "all checks passed" : "FAILED");
-	return (writesRight && g_badTextures == 0 && settingsFailures == 0 && folderFailures == 0 && controllerFailures == 0 && accountFailures == 0 && gameSettingsFailures == 0 && shaderCacheFailures == 0 && modFailures == 0 && playRight) ? 0 : 2;
+	return (writesRight && g_badTextures == 0 && settingsFailures == 0 && folderFailures == 0 && controllerFailures == 0 && accountFailures == 0 && gameSettingsFailures == 0 && shaderCacheFailures == 0 && modFailures == 0 && updateFailures == 0 && playRight) ? 0 : 2;
 }
 
 static int Bench(Harness& h)

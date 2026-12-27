@@ -18,6 +18,34 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-27 — Controllers as pictures, a Wii Remote that works, and the menus as tiles (PC-tested; not run on the console yet)
+
+- **Controllers.** The page starts with the four players and what each holds, and one is changed with three presses. The rows of before are under Triangle. The In-Game Menu's
+  Controls starts with the same choice and is the first entry of More.
+- **The Wii Remote.** A DualSense as a Wii Remote was upside down to a game: Cemu gives a gamepad's gravity to KPAD with the sign of the GamePad's own frame. The pointer
+  was there only while a finger lay on the touch pad, and nothing could be shaken with motion off, which it was at first. After a restart a Nunchuck had no stick for
+  games that use WPADRead, because the profile's device type was read without its data format; with a MotionPlus the same call gave no buttons. All of it is put right
+  behind the port's guard (`WiimoteController.cpp`, `WPADController.cpp`, `PS5PadController.cpp`).
+- **A controller's type changed** added the player's DualSense to the new controller twice, and twice again at the next change. Each is there once now, without the last type's leftovers.
+- **The menus.** Options on Home listed Home, Library, Settings and About, which the dock has already. It has Controllers, Phone GamePad, Add Games, Refresh Games, Color and Close
+  Cemu now, and Square on a game its six pages, as tiles with a line about what each is for.
+- Tests: `input profile` reads the Wii Remote as a game does; `ui preview` chooses every kind of controller, on the page and in the In-Game Menu.
+
+## 2026-12-27 — Game updates from Nintendo's servers (PC-tested; not run on the console yet)
+
+- Square on a game, Game Update (`ui/UpdatePage.*`, `frontend/UpdateServices.*`, `updates/Package.*`). No account files: the list of contents and
+  the ticket of an update are public, which Cemu's Download Manager uses too once it has signed in.
+- Cemu's way writes an update twice and reads it twice. Mine decrypts, checks and writes each block as it arrives: 3.25 GB are written as 3.25 GB,
+  and no second copy has to fit.
+- Plain HTTP, so nothing is believed before the signature: the list's signer, under the CA certificate whose key is known by its SHA-256.
+  I took that key from a real update's certificates and compared it with a copy published elsewhere, which I fetched over HTTPS: the same.
+  Cemu checks the first two levels of a block's hashes; mine goes through all four, to the signed list.
+- Tests: `updates` (32 checks, sanitizers: a package made there, 219 broken connections, damage at every level, lists that lie), `game update`
+  (a server with a made-up title's update: first install, over an older one, with drops, refused, cancelled, damaged; each file as Cemu's own reader has it).
+- `game update` found that the version shown after an update over an older one stayed the old one: Cemu's title list keeps what it read once in a run. It takes the
+  newer one now, also for an update copied by FTP and Refresh Games (`TitleList.cpp`).
+- A real update's list was read and its signature checked. A real update was not downloaded whole: that is TESTING 5.58, on the console.
+
 ## 2026-12-27 — Mods, and draws that reach the GPU sooner (PC-tested; not run on the console yet)
 
 The console's log of 286965f0, a large game at 3840x2160 for 300 s: 58.80 pictures a second, five minutes of 59.08, 59.77, 58.92, 58.73 and 57.56. In

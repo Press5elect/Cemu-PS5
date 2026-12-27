@@ -10,6 +10,7 @@
 #include "frontend/GraphicPackServices.h"
 #include "frontend/ModServices.h"
 #include "frontend/ShaderCacheServices.h"
+#include "frontend/UpdateServices.h"
 #include "frontend/Init.h"
 #include "frontend/LauncherConfig.h"
 #include "storage/DataFolder.h"
@@ -224,6 +225,7 @@ namespace ps5::frontend
 		StopGraphicPackDownload(false);
 		StopShaderCacheDownload(false);
 		StopModWork();
+		StopGameUpdate(false);
 	}
 
 	void UseDataFolder()
@@ -232,6 +234,7 @@ namespace ps5::frontend
 		StopGraphicPackDownload(false);
 		StopShaderCacheDownload(false);
 		StopModWork();
+		StopGameUpdate(false);
 		s_choice.status.stage = DataFolderStage::Using;
 	}
 

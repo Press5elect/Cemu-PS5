@@ -2,7 +2,10 @@
 // Copyright (C) 2026 Press5elect
 // Additional term (GPL-3.0 section 7(b)): keep the attribution "Cemu-PS5 by Press5elect"; see ps5/notices/NOTICE.
 //
-// Cemu-PS5 - Settings > Controls > Input settings: Cemu's input settings window (src/gui/wxgui/input/
+// Cemu-PS5 - Controllers. First the four players side by side, each with a picture of what they hold; Cross on one, then
+// a picture below, and it is chosen, saved and in use. Triangle opens all there is to set:
+//
+// Settings > Controls > Input settings: Cemu's input settings window (src/gui/wxgui/input/
 // InputSettings2.cpp at the pin) on the pad. Its words are Cemu's: "Input settings", "Controller {}",
 // "Emulated controller", "Controller", "Disabled", the emulated controllers' names in its list's order
 // ("Wii U GamePad", "Wii U Pro Controller", "Wii U Classic Controller", "Wiimote"; the GamePad only while
@@ -72,6 +75,9 @@ namespace ps5::ui
 		static constexpr int kExtensions = 2;
 		virtual bool Extension(int player, int extension) = 0;
 		virtual void SetExtension(int player, int extension, bool on) = 0;
+		// How a Wiimote is held: sideways, or pointed at the TV (always with a Nunchuck).
+		virtual bool Sideways(int player) = 0;
+		virtual void SetSideways(int player, bool on) = 0;
 		// The controllers to choose from (the DualSense controllers by slot: "DualSense 1"), and the one used.
 		virtual int PadCount() = 0;
 		virtual std::string PadName(int pad) = 0;
@@ -106,6 +112,18 @@ namespace ps5::ui
 		virtual bool Save(int player, std::string& error) = 0;
 	};
 
+	// What a player can hold, as pictures to choose from: Cemu's emulated controllers, the Wii Remote in its three ways.
+	namespace held
+	{
+		enum Kind : int { None, GamePad, Pro, Classic, WiiRemote, WiiRemoteSideways, WiiRemoteNunchuck, kKinds };
+		const char* Name(int kind);
+		const char* Help(int kind); // which button is which
+		int Of(IControllerSettings& settings, int player);
+		bool Available(IControllerSettings& settings, int player, int kind);
+		// With its default mapping. A Wii Remote gets motion, which its pointer and its shakes need.
+		void Set(IControllerSettings& settings, int player, int kind);
+	}
+
 	class ControllersUI
 	{
 	public:
@@ -120,13 +138,14 @@ namespace ps5::ui
 		// For the preview: the page and row in focus, and a mapping waiting for its button.
 		int Player() const { return m_player; }
 		int Focus() const { return m_focus; }
+		int Choosing() const { return m_choosing ? m_kind : -1; } // the picture in focus
 		bool Capturing() const { return m_capturing; }
 		bool Profiles() const { return m_profilesOpen; }
 		bool Typing() const { return m_entry.Active(); }
 		const std::string& Message() const { return m_message; }
 
 	private:
-		enum class RowKind : uint8_t { Profile, Type, Pad, Extension, Rumble, Motion, Mapping, Defaults };
+		enum class RowKind : uint8_t { Profile, Type, Pad, Extension, Sideways, Rumble, Motion, Mapping, Defaults };
 		struct Row
 		{
 			RowKind kind;
@@ -139,6 +158,8 @@ namespace ps5::ui
 		void InputProfiles(const NavFrame& in);
 		void DrawProfiles(Ctx& ctx, Theme& theme);
 		void LeavePlayer();
+		void InputPlayers(const NavFrame& in);
+		void DrawPlayers(Ctx& ctx, Theme& theme);
 		void Toast(const std::string& text);
 
 		IControllerSettings* m_settings = nullptr;
@@ -146,6 +167,8 @@ namespace ps5::ui
 		std::string m_game;
 		int m_player = -1; // -1: the list of players
 		int m_focus = 0, m_scroll = 0;
+		bool m_choosing = false; // the pictures under the players
+		int m_kind = 0;
 		bool m_dirty = false;
 		bool m_capturing = false;
 		uint64_t m_captureId = 0;

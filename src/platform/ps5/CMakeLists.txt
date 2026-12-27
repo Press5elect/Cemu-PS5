@@ -43,6 +43,7 @@ add_library(CemuPS5Ui STATIC
 	ui/PhonePad.cpp
 	ui/ShaderCaches.cpp
 	ui/ModsPage.cpp
+	ui/UpdatePage.cpp
 	"${CMAKE_SOURCE_DIR}/ps5/third_party/qrcodegen/qrcodegen.cpp"
 	ui/Icons.cpp
 	ui/Image.cpp
@@ -136,6 +137,10 @@ add_library(CemuPS5 STATIC
 	shadercache/CacheInstall.h
 	frontend/ModServices.cpp
 	frontend/ModServices.h
+	frontend/UpdateServices.cpp
+	frontend/UpdateServices.h
+	updates/Package.cpp
+	updates/Package.h
 	mods/Files.h
 	mods/Mods.cpp
 	mods/Mods.h

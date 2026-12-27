@@ -252,7 +252,7 @@ values and the PS button's menu.
 - `input profile` (`cemu-guest-host --input-test`) also sets player 2 to each emulated controller on a
   stand-in DualSense: the Pro Controller, the Classic Controller (Cemu's SDL layout, a press), and the
   Wiimote (no extension at first, A, B, 1 and 2, the D-pad turned for sideways play, the touch pad as the
-  pointer, the upright D-pad and the Nunchuck's C, Z and stick with a Nunchuck). Each one's
+  pointer; what KPADRead gives: gravity, held sideways, the pointer moved by motion and the right stick, R3, R1's shake; the upright D-pad and the Nunchuck's C, Z and stick with a Nunchuck). Each one's
   `controller1.xml` is written and read back; the Wiimote's keeps `<type>Wiimote</type>` and its
   `<device_type>`.
 - `ui preview` steps Controller 3 through Cemu's list (Disabled, Wii U GamePad, Wii U Pro Controller, Wii U
@@ -411,6 +411,8 @@ These follow the `ps5-console` skill:
 | 5.55 | A game that stopped for good | Boot Log: Always. The game and the community patch of the run of 2026-12-26 that froze: play past the place, ten minutes. If it stops: wait ten seconds, then Return to Library. | It plays on. If a core was stuck: `==== Wii U core … in one time slice for 3 seconds` with where it was, and the game goes on after it; Return to Library comes back to the library within a few seconds, or the app closes with `the title cannot be ended` in the log |
 | 5.56 | Mods | (1) A game with a mod for it: Square, Mods, Add Mod..., its ZIP file from a USB drive; play. (2) Turn it off, play again. (3) Two mods with a file in common: change their order. (4) Delete one. | (1) The mod shows in the game; `mods:` in the log names it with its files. (2) The game's own files again. (3) The upper one's file is seen. (4) It is gone from the list and the data folder. |
 | 5.57 | Draws that reach the GPU sooner | Boot Log: Always. The place of the 4K run of 2026-12-27, 5 minutes at 3840x2160. | More than 58.80 pictures a second, no slow stretch at 55 to 57. In `[gpu] one picture`, "the next submit" is well under 4.4 ms. The pictures are the same. |
+| 5.58 | Game Update | (1) A game without its update: Square, Game Update, Yes. (2) Game Update again. (3) A large one: Circle in the middle. (4) A game that never had one. | (1) It installs, Game Information shows the update's version, the game starts with it. `update:` in the log has the time and the speed. (2) The newest is installed already. (3) "Nothing was changed.", and the game starts as before. (4) There is no update for this game. |
+| 5.59 | Controllers and the Wii Remote | (1) Options on Home, Controllers: give player 1 the Wii Remote; play a game that has a Wii Remote pointer. (2) Wii Remote Sideways, a platform game: the D-pad, 2, 1 and R1. (3) Wii Remote + Nunchuck, a game that wants one. (4) In a game: In-Game Menu, Controls, another controller for player 1. (5) Close Cemu, start it and the third game again. | (1) The pointer follows the DualSense the right way and stays on the TV; R3 centers it. (2) The character walks the right way, R1 is a shake. (3) The stick, C and Z work. (4) The game goes on with the new controller, or asks for the one it needs. (5) The Nunchuck's stick still works. |
 
 ## 6. Performance methodology
 

@@ -43,6 +43,10 @@ public:
 
 	std::string get_button_name(uint64 button) const override;
 
+	// A Wii Remote's pointer, which stays on the TV: the motion moves it (with Use motion), a finger on the touch
+	// pad puts it where it is, and the right stick moves it and R3 centres it where they are free.
+	void UseAsPointer(bool stick, bool centre);
+
 	int slot() const { return m_slot; }
 	static std::string make_uuid(int slot);
 
@@ -63,4 +67,9 @@ private:
 		bool down = false;
 		glm::vec2 now{}, before{};
 	} m_touch;
+	struct
+	{
+		bool on = false, stick = false, centre = false;
+		std::chrono::steady_clock::time_point at{};
+	} m_pointer; // its place is m_touch's
 };

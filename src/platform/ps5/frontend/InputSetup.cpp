@@ -49,6 +49,16 @@ namespace
 		return ControllerFactory::CreateController(InputAPI::PS5Pad, PS5PadController::make_uuid(slot), fmt::format("DualSense {}", slot + 1));
 	}
 
+	// For a player who had none: as the Wii U's controllers are, with motion and rumble (Cemu's settings start with both
+	// off). One that is saved keeps what it has.
+	std::shared_ptr<ControllerBase> MakeNewPad(int slot)
+	{
+		auto pad = MakePad(slot);
+		pad->set_use_motion(true);
+		pad->set_rumble(1.f);
+		return pad;
+	}
+
 	// The DualSense a player's emulated controller uses (its first PS5Pad controller; index 1: the second), or null.
 	std::shared_ptr<ControllerBase> PadOf(const EmulatedControllerPtr& emulated, int index = 0)
 	{
@@ -124,6 +134,7 @@ namespace
 				text += " with Nunchuck";
 			else
 				text += " (no extension)";
+			text += wiimote->ps5_sideways() ? ", held sideways" : ", pointed at the TV";
 		}
 		return text;
 	}
@@ -268,7 +279,7 @@ namespace ps5::frontend
 			auto emulated = manager.set_controller(player, type);
 			if (!emulated)
 				continue;
-			auto pad = MakePad(player);
+			auto pad = MakeNewPad(player);
 			emulated->add_controller(pad);
 			emulated->set_default_mapping(pad);
 			LogPlayer(player, emulated, "the default, not saved");
@@ -329,6 +340,48 @@ namespace ps5::frontend
 		return extension == 0 ? HasMotionPlus(device) : HasNunchuck(device);
 	}
 
+	bool ControllerSettings::Sideways(int player)
+	{
+		auto emulated = InputManager::instance().get_controller(player);
+		return emulated && emulated->type() == EmulatedController::Wiimote && std::static_pointer_cast<WiimoteController>(emulated)->ps5_sideways();
+	}
+
+	// A change of how a Wii Remote is held: the D-pad's default turns with it. When the D-pad still has the default of
+	// the old way of holding, it gets the new one's.
+	template<typename Change>
+	static void ChangeHold(int player, const std::shared_ptr<WiimoteController>& wiimote, Change&& change)
+	{
+		const auto pad = PadOf(wiimote);
+		const uint64 dpad[] = {WiimoteController::kButtonId_Up, WiimoteController::kButtonId_Down, WiimoteController::kButtonId_Left,
+							   WiimoteController::kButtonId_Right};
+		const bool before = wiimote->ps5_sideways();
+		bool wasDefault = pad != nullptr;
+		if (pad)
+		{
+			WiimoteController reference(player);
+			reference.set_device_type(wiimote->get_device_type());
+			reference.ps5_set_sideways(before);
+			reference.set_default_mapping(pad);
+			for (const uint64 id : dpad)
+				wasDefault = wasDefault && wiimote->get_mapping_controller(id) == pad && wiimote->get_mapping_name(id) == reference.get_mapping_name(id);
+		}
+		change();
+		if (!wasDefault || wiimote->ps5_sideways() == before)
+			return;
+		for (const uint64 id : dpad)
+			wiimote->delete_mapping(id);
+		wiimote->set_default_mapping(pad); // fills only what is not mapped
+	}
+
+	void ControllerSettings::SetSideways(int player, bool on)
+	{
+		auto emulated = InputManager::instance().get_controller(player);
+		if (!emulated || emulated->type() != EmulatedController::Wiimote)
+			return;
+		const auto wiimote = std::static_pointer_cast<WiimoteController>(emulated);
+		ChangeHold(player, wiimote, [&] { wiimote->ps5_set_sideways(on); });
+	}
+
 	void ControllerSettings::SetExtension(int player, int extension, bool on)
 	{
 		auto emulated = InputManager::instance().get_controller(player);
@@ -338,28 +391,8 @@ namespace ps5::frontend
 		const WPADDeviceType before = wiimote->get_device_type();
 		const bool motionPlus = extension == 0 ? on : HasMotionPlus(before);
 		const bool nunchuck = extension == 1 ? on : HasNunchuck(before);
-		// PS5: the D-pad's default turns with the Wiimote (sideways alone, upright with the Nunchuck): when
-		// the D-pad still has the default of the old way of holding, it gets the new one
-		auto pad = PadOf(emulated);
-		bool dpadWasDefault = false;
-		const uint64 dpad[] = {WiimoteController::kButtonId_Up, WiimoteController::kButtonId_Down, WiimoteController::kButtonId_Left,
-							   WiimoteController::kButtonId_Right};
-		if (pad && HasNunchuck(before) != nunchuck)
-		{
-			WiimoteController reference(player);
-			reference.set_device_type(before);
-			reference.set_default_mapping(pad);
-			dpadWasDefault = true;
-			for (const uint64 id : dpad)
-				dpadWasDefault = dpadWasDefault && wiimote->get_mapping_controller(id) == pad && wiimote->get_mapping_name(id) == reference.get_mapping_name(id);
-		}
-		wiimote->set_device_type(WiimoteDeviceType(motionPlus, nunchuck));
-		if (dpadWasDefault)
-		{
-			for (const uint64 id : dpad)
-				wiimote->delete_mapping(id);
-			wiimote->set_default_mapping(pad); // fills only what is not mapped
-		}
+		ChangeHold(player, wiimote, [&] { wiimote->set_device_type(WiimoteDeviceType(motionPlus, nunchuck)); });
+		wiimote->m_extension_status = WPADController::ConnectCallbackStatus::ReportConnect; // a game that runs is told
 	}
 
 	const char* ControllerSettings::TypeName(int type)
@@ -381,15 +414,27 @@ namespace ps5::frontend
 			manager.delete_controller(player);
 			return;
 		}
-		// As Cemu's window: the controllers move to the new emulated controller, with the default mapping.
+		// As Cemu's window: the controllers move to the new emulated controller, with the default mapping. Each is a
+		// new one with the old one's settings (what the last kind of controller made of it stays behind), and each
+		// once. The old player goes first: set_controller would give its controllers to the new one as well.
+		manager.delete_controller(player);
 		auto emulated = manager.set_controller(player, ToCemuType(type));
 		if (!emulated)
 			return;
 		std::vector<std::shared_ptr<ControllerBase>> pads;
-		if (old)
-			pads = old->get_controllers();
+		for (int i = 0; old && i < static_cast<int>(old->get_controllers().size()); ++i)
+		{
+			const auto was = PadOf(old, i);
+			if (!was || std::any_of(pads.begin(), pads.end(), [&](const auto& c) { return SlotOf(c) == SlotOf(was); }) || pads.size() >= kPads)
+				continue;
+			pads.push_back(MakePad(SlotOf(was)));
+			pads.back()->set_settings(was->get_settings());
+		}
 		if (pads.empty())
-			pads.push_back(MakePad(player));
+			pads.push_back(MakeNewPad(player));
+		// a game that runs is told that the old one is gone, then that this one is there
+		if (const auto wpad = std::dynamic_pointer_cast<WPADController>(emulated))
+			wpad->m_status = WPADController::ConnectCallbackStatus::ReportDisconnect;
 		for (const auto& c : pads)
 		{
 			emulated->add_controller(c);
@@ -492,7 +537,7 @@ namespace ps5::frontend
 		if (old)
 			emulated->remove_controller(old); // its mappings go with it, as in Cemu's window
 		else if (pad >= 0)
-			emulated->add_controller(MakePad(pad));
+			emulated->add_controller(MakeNewPad(pad));
 		// Cemu's window sets the default mapping when a controller is added: it fills what is not mapped. A
 		// controller left alone gets the buttons of the one taken away the same way.
 		const auto fills = pad >= 0 ? PadOf(emulated, index) : PadOf(emulated);

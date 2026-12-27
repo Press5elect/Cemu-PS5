@@ -146,6 +146,10 @@ void WPADController::WPADRead(WPADStatus_t* status)
 	case kDataFormat_MPLS:
 	{
 		WPADMPStatus_t* ex_status = (WPADMPStatus_t*)status;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		memset(ex_status, 0x00, sizeof(*ex_status));
+		ex_status->button = button; // PS5: with a MotionPlus the Wii Remote still has its buttons
+#endif
 		ex_status->stat = 1; // attached
 		// TODO
 		break;
@@ -200,6 +204,10 @@ void WPADController::KPADRead(KPADStatus_t& status, const BtnRepeat& repeat)
 		trigger = &status.trig;
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (type() == Wiimote)
+		static_cast<WiimoteController*>(this)->ps5_before_read();
+#endif
 	controllers_update_states();
 	for (uint32 i = 1; i < get_highest_mapping_id(); ++i)
 	{
@@ -309,6 +317,10 @@ void WPADController::KPADRead(KPADStatus_t& status, const BtnRepeat& repeat)
 			status.mpls.dir.Z.z = attitude[8];
 		}
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (type() == Wiimote)
+		static_cast<WiimoteController*>(this)->ps5_motion(status);
+#endif
 	auto visibility = GetPositionVisibility();
 	if (has_position() && visibility != PositionVisibility::NONE)
 	{
@@ -350,6 +362,14 @@ void WPADController::KPADRead(KPADStatus_t& status, const BtnRepeat& repeat)
 			status.ex_status.fs.accValue = motion_sample.getVPADAccMagnitude();
 			status.ex_status.fs.accSpeed = motion_sample.getVPADAccAcceleration();
 		}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		else // PS5: one controller is the Wii Remote and the Nunchuck: they move together
+		{
+			status.ex_status.fs.acc = status.acc;
+			status.ex_status.fs.accValue = status.acc_value;
+			status.ex_status.fs.accSpeed = status.acc_speed;
+		}
+#endif
 
 		break;
 	case Pro:

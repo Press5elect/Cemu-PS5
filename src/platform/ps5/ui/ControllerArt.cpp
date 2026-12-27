@@ -183,6 +183,125 @@ namespace ps5::ui
 		s.Round(300.f, 197.f, 322.f, 205.f, 4.f, s.C(0x3A4247));
 	}
 
+	namespace
+	{
+		// The Wii Remote, 104 by 420, its front end up.
+		void WiiRemote(const Sheet& s)
+		{
+			kit::SoftShadow(s.dl, s.Box(-52.f, -202.f, 52.f, 218.f), 22.f * s.k, 26.f * s.k, s.C(0x3C5058, 0.4f), true);
+			s.Round(-52.f, -210.f, 52.f, 210.f, 20.f, s.C(0xB4BCC0));
+			s.Gradient(-49.f, -207.f, 49.f, 207.f, 17.f, s.C(0xFFFFFF), s.C(0xE1E5E7));
+			s.Round(-30.f, -210.f, 30.f, -203.f, 3.f, s.C(0x1B2024)); // the window its pointer looks through
+			const ImU32 well = s.C(0x8D979C);
+			s.Disc(-31.f, -182.f, 7.f, s.C(0xE4405A)); // power
+			s.Cross(0.f, -133.f, 32.f, 12.f, well);
+			s.Cross(0.f, -135.f, 28.f, 9.f, s.C(0xF6F8F8));
+			s.Button(0.f, -66.f, 20.f, well);
+			for (const float x : {-31.f, 0.f, 31.f})
+				s.Button(x, -14.f, 9.f, well);
+			s.Ring(0.f, -14.f, 12.f, 3.f, s.C(0x5FB9E8));
+			for (const float y : {24.f, 38.f, 52.f}) // the speaker
+				for (const float x : {-14.f, 0.f, 14.f})
+					s.Disc(x, y, 3.f, s.C(0x9AA3A8));
+			s.Button(0.f, 98.f, 15.f, well);
+			s.Button(0.f, 140.f, 15.f, well);
+			for (int i = 0; i < 4; ++i)
+				s.Round(-31.f + 17.f * static_cast<float>(i), 180.f, -20.f + 17.f * static_cast<float>(i), 188.f, 2.f, i == 0 ? s.C(0x2E8BFF) : s.C(0xB4BCC0));
+		}
+
+		// The Nunchuck, 130 by 260: an egg with its stick.
+		void Nunchuck(const Sheet& s)
+		{
+			const auto egg = [&](float grow, float down, ImU32 colour) {
+				const ImVec2 p[] = {ImVec2(0.f, -118.f), ImVec2(46.f, -118.f), ImVec2(66.f, -84.f), ImVec2(66.f, -40.f), ImVec2(66.f, 22.f), ImVec2(44.f, 128.f),
+									ImVec2(0.f, 128.f), ImVec2(-44.f, 128.f), ImVec2(-66.f, 22.f), ImVec2(-66.f, -40.f), ImVec2(-66.f, -84.f), ImVec2(-46.f, -118.f), ImVec2(0.f, -118.f)};
+				const auto at = [&](int i) { return s.At(p[i].x * grow, p[i].y * grow + down); };
+				s.dl->PathLineTo(at(0));
+				for (int i = 1; i < 13; i += 3)
+					s.dl->PathBezierCubicCurveTo(at(i), at(i + 1), at(i + 2), 14);
+				s.dl->PathFillConvex(colour);
+			};
+			egg(1.06f, 8.f, s.C(0x3C5058, 0.18f));
+			egg(1.03f, 0.f, s.C(0xB4BCC0));
+			const int first = s.dl->VtxBuffer.Size;
+			egg(0.99f, 0.f, s.C(0xFFFFFF));
+			ImGui::ShadeVertsLinearColorGradientKeepAlpha(s.dl, first, s.dl->VtxBuffer.Size, s.At(0.f, -110.f), s.At(0.f, 130.f), Rgb(0xFFFFFF), Rgb(0xDADFE2));
+			s.Disc(0.f, -56.f, 43.f, s.C(0xBAC2C6));
+			s.Gradient(-33.f, -89.f, 33.f, -23.f, 33.f, s.C(0xFFFFFF), s.C(0xD5DADC));
+			s.Ring(0.f, -56.f, 22.f, 4.f, s.C(0xA5AEB2));
+		}
+
+		// The Classic Controller, 760 by 360.
+		void Classic(const Sheet& s)
+		{
+			kit::SoftShadow(s.dl, s.Box(-380.f, -168.f, 380.f, 192.f), 150.f * s.k, 40.f * s.k, s.C(0x3C5058, 0.4f), true);
+			for (const float side : {-1.f, 1.f}) // L and R
+				s.Round(std::min(150.f * side, 330.f * side), -196.f, std::max(150.f * side, 330.f * side), -120.f, 30.f, s.C(0xAEB6BA));
+			s.Round(-380.f, -180.f, 380.f, 180.f, 150.f, s.C(0xB4BCC0));
+			s.Gradient(-374.f, -175.f, 374.f, 174.f, 145.f, s.C(0xFFFFFF), s.C(0xDADFE2));
+			const ImU32 well = s.C(0x8D979C);
+			s.Cross(-252.f, -34.f, 78.f, 27.f, well);
+			s.Cross(-252.f, -38.f, 70.f, 20.f, s.C(0xF6F8F8));
+			for (const ImVec2 p : {ImVec2(252.f, -98.f), ImVec2(190.f, -38.f), ImVec2(314.f, -38.f), ImVec2(252.f, 22.f)})
+				s.Button(p.x, p.y, 30.f, well);
+			for (const float x : {-104.f, 104.f})
+			{
+				s.Disc(x, 84.f, 66.f, s.C(0xBAC2C6));
+				s.Gradient(x - 50.f, 34.f, x + 50.f, 134.f, 50.f, s.C(0xFFFFFF), s.C(0xD5DADC));
+				s.Ring(x, 84.f, 34.f, 5.f, s.C(0xA5AEB2));
+			}
+			for (const float x : {-52.f, 0.f, 52.f})
+				s.Button(x, -44.f, 15.f, well);
+		}
+	}
+
+	void DrawHeldController(ImDrawList* dl, HeldArt art, ImVec2 centre, float width, float height, bool lit, ImU32 faint)
+	{
+		const auto sheet = [&](float w, float h, float dx) {
+			const float k = std::min(width / w, height / h);
+			return Sheet{dl, ImVec2(centre.x + dx * k, centre.y), k, lit ? 1.f : 0.5f};
+		};
+		switch (art)
+		{
+		case HeldArt::GamePad: DrawGamePad(dl, centre, 950.f * std::min(width / 950.f, height / 520.f), lit); break;
+		case HeldArt::Pro: DrawProController(dl, centre, 800.f * std::min(width / 800.f, height / 590.f), lit); break;
+		case HeldArt::Classic: Classic(sheet(770.f, 390.f, 0.f)); break;
+		case HeldArt::WiiRemote: WiiRemote(sheet(104.f, 424.f, 0.f)); break;
+		case HeldArt::WiiRemoteSideways:
+		{
+			// drawn upright, then turned a quarter to the left: its front end to the left
+			const int first = dl->VtxBuffer.Size;
+			WiiRemote(sheet(424.f, 104.f, 0.f));
+			for (int i = first; i < dl->VtxBuffer.Size; ++i)
+			{
+				ImVec2& p = dl->VtxBuffer[i].pos;
+				p = ImVec2(centre.x + (p.y - centre.y), centre.y - (p.x - centre.x));
+			}
+			break;
+		}
+		case HeldArt::WiiRemoteNunchuck:
+		{
+			const Sheet s = sheet(330.f, 424.f, 0.f);
+			// the cable, from one's foot to the other's
+			dl->PathLineTo(s.At(-92.f, 205.f));
+			dl->PathBezierCubicCurveTo(s.At(-92.f, 262.f), s.At(82.f, 262.f), s.At(82.f, 168.f), 20);
+			dl->PathStroke(s.C(0x9AA3A8), 0, std::max(1.f, 9.f * s.k));
+			WiiRemote(sheet(330.f, 424.f, -92.f));
+			Nunchuck(Sheet{dl, s.At(82.f, 40.f), s.k, s.alpha});
+			break;
+		}
+		case HeldArt::None:
+		{
+			const float h = std::min(height, width * 0.62f), arm = h * 0.17f, w = std::max(2.f, h * 0.035f);
+			const Rect r(centre.x - h * 0.8f, centre.y - h * 0.5f, centre.x + h * 0.8f, centre.y + h * 0.5f);
+			kit::RoundedRectOutline(dl, r, h * 0.3f, Fade(faint, 0.55f), w);
+			dl->AddLine(ImVec2(centre.x - arm, centre.y), ImVec2(centre.x + arm, centre.y), Fade(faint, 0.8f), w * 1.4f);
+			dl->AddLine(ImVec2(centre.x, centre.y - arm), ImVec2(centre.x, centre.y + arm), Fade(faint, 0.8f), w * 1.4f);
+			break;
+		}
+		}
+	}
+
 	void DrawControllerIcon(ImDrawList* dl, ImVec2 centre, float width, ImU32 colour, ImU32 marks)
 	{
 		const Sheet s{dl, centre, width / 800.f, 1.f};

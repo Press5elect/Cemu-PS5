@@ -61,6 +61,16 @@ public:
 	
 	static uint32 s_get_emulated_button_flag(uint32 id);
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: how the Wii Remote is held: sideways (the D-pad under the left thumb) or pointed at the TV. With the
+	// Nunchuck always pointed; without, sideways until it is chosen.
+	bool ps5_sideways() const;
+	void ps5_set_sideways(bool sideways) { m_ps5_sideways = sideways ? 1 : 0; }
+	// Before a KPADRead: the DualSense is a pointer too. After its motion: as a Wii Remote held that way has it.
+	void ps5_before_read();
+	void ps5_motion(KPADStatus_t& status);
+#endif
+
 	static std::string_view get_button_name(ButtonId id);
 
 	bool is_start_down() const override { return is_mapping_down(kButtonId_Plus); }
@@ -73,5 +83,10 @@ public:
 	bool is_home_down() const override { return is_mapping_down(kButtonId_Home); }
 
 private:
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	int m_ps5_sideways = -1; // -1: not chosen
+	bool m_ps5_shakeFree = false;
+	glm::vec3 m_ps5_acc{};
+#endif
 	WPADDeviceType m_device_type = kWAPDevCore;
 };

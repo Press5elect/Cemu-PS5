@@ -421,7 +421,7 @@ namespace ps5::ui
 			 nullptr, 0, 0, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:721", false},
 			{SettingId::Count, "In-Game Menu", "InGameMenu", "audio", "Audio", "Sets the volume of the TV and of the GamePad while the game plays.",
 			 nullptr, 0, 0, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:1084", false, nullptr, nullptr, nullptr, false, true},
-			{SettingId::Count, "In-Game Menu", "InGameMenu", "controls", "Controls", "Sets the rumble of each controller and whether it uses motion.",
+			{SettingId::Count, "In-Game Menu", "InGameMenu", "controls", "Controls", "Changes what each player holds, its rumble and whether it uses motion.",
 			 nullptr, 0, 0, TextOrigin::Written, "", false},
 			{SettingId::Count, "In-Game Menu", "InGameMenu", "savelog", "Save Boot Log",
 			 "Saves the boot log to cemu-boot.log in the title folder, with every line logged so far.", nullptr, 0, 0, TextOrigin::Written, "", false},

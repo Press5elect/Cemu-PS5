@@ -61,6 +61,8 @@ namespace ps5::frontend
 		bool TypeAvailable(int player, int type) override;
 		bool Extension(int player, int extension) override;
 		void SetExtension(int player, int extension, bool on) override;
+		bool Sideways(int player) override;
+		void SetSideways(int player, bool on) override;
 		int PadCount() override { return 4; }
 		std::string PadName(int pad) override;
 		bool PadConnected(int pad) override;

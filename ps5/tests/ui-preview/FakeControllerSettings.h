@@ -26,6 +26,7 @@ namespace ps5::preview
 			bool motion[kPads] = {false, false};
 			std::vector<ps5::ui::MappingRow> rows;
 			bool extensions[kExtensions] = {false, false}; // a Wiimote's MotionPlus and Nunchuck
+			bool sideways = true;
 		};
 		Player players[kPlayers];
 		std::string captureButton = "Circle"; // what the next capture maps
@@ -38,7 +39,7 @@ namespace ps5::preview
 			players[1] = {2, {1, -1}, {50, 0}, {false, false}, DefaultRows(2)};
 		}
 
-		static std::vector<ps5::ui::MappingRow> DefaultRows(int type, bool nunchuck = false)
+		static std::vector<ps5::ui::MappingRow> DefaultRows(int type, bool pointed = false, bool nunchuck = false)
 		{
 			if (type == 4)
 			{
@@ -47,11 +48,12 @@ namespace ps5::preview
 					{"", "A", "Circle", 1}, {"", "B", "Y-Trigger+", 2}, {"", "1", "Square", 3}, {"", "2", "Cross", 4},
 					{"", "+", "Touch Pad Right", 7}, {"", "-", "Touch Pad Left", 8}, {"", "home", "", 17},
 				};
+				if (pointed)
+					w.insert(w.end(), {{"D-pad", "up", "Up", 9}, {"D-pad", "down", "Down", 10}, {"D-pad", "left", "Left", 11}, {"D-pad", "right", "Right", 12}});
 				if (nunchuck)
-					w.insert(w.end(), {{"D-pad", "up", "Up", 9}, {"D-pad", "down", "Down", 10}, {"D-pad", "left", "Left", 11}, {"D-pad", "right", "Right", 12},
-									   {"Nunchuck", "C", "L1", 6}, {"Nunchuck", "Z", "X-Trigger+", 5}, {"Nunchuck", "up", "Y-Axis-", 13},
+					w.insert(w.end(), {{"Nunchuck", "C", "L1", 6}, {"Nunchuck", "Z", "X-Trigger+", 5}, {"Nunchuck", "up", "Y-Axis-", 13},
 									   {"Nunchuck", "down", "Y-Axis+", 14}, {"Nunchuck", "left", "X-Axis-", 15}, {"Nunchuck", "right", "X-Axis+", 16}});
-				else
+				if (!pointed)
 					w.insert(w.end(), {{"D-pad", "up", "Left", 9}, {"D-pad", "down", "Right", 10}, {"D-pad", "left", "Down", 11}, {"D-pad", "right", "Up", 12}});
 				return w;
 			}
@@ -83,6 +85,7 @@ namespace ps5::preview
 		{
 			players[player].type = type;
 			players[player].extensions[0] = players[player].extensions[1] = false;
+			players[player].sideways = true;
 			players[player].rows = DefaultRows(type);
 			if (type != 0 && players[player].pads[0] < 0)
 				players[player].pads[0] = player;
@@ -106,7 +109,13 @@ namespace ps5::preview
 		{
 			players[player].extensions[extension] = on;
 			if (extension == 1)
-				players[player].rows = DefaultRows(4, on);
+				players[player].rows = DefaultRows(4, on || !players[player].sideways, on);
+		}
+		bool Sideways(int player) override { return players[player].type == 4 && players[player].sideways && !players[player].extensions[1]; }
+		void SetSideways(int player, bool on) override
+		{
+			players[player].sideways = on;
+			players[player].rows = DefaultRows(4, !Sideways(player), players[player].extensions[1]);
 		}
 		int PadCount() override { return 4; }
 		std::string PadName(int pad) override { return "DualSense " + std::to_string(pad + 1); }
@@ -152,7 +161,7 @@ namespace ps5::preview
 		}
 		void DefaultMapping(int player) override
 		{
-			players[player].rows = DefaultRows(players[player].type, players[player].extensions[1]);
+			players[player].rows = DefaultRows(players[player].type, !Sideways(player), players[player].extensions[1]);
 			++defaults;
 		}
 		int Rumble(int player, int index) override { return players[player].rumble[index]; }

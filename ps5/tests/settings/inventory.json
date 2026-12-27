@@ -943,7 +943,7 @@
     "section": "InGameMenu",
     "key": "controls",
     "label": "Controls",
-    "description": "Sets the rumble of each controller and whether it uses motion.",
+    "description": "Changes what each player holds, its rumble and whether it uses motion.",
     "origin": "written",
     "source": "",
     "default": 0,

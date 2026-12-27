@@ -12,6 +12,7 @@
 #include "FakeGraphicPacks.h"
 #include "FakePhonePad.h"
 
+#include "ui/Controllers.h"
 #include "ui/InGameMenu.h"
 
 #include <algorithm>
@@ -124,12 +125,18 @@ namespace ps5::preview
 				rows.push_back(Row(K::Choice, "Volume", std::to_string(pad) + "%"));
 				break;
 			case MenuPage::Controls:
-				rows.push_back(Row(K::Heading, "Controller 1 (Wii U GamePad)"));
+				rows.push_back(Row(K::Heading, "Player 1"));
+				rows.push_back(Row(K::Choice, "Controller", ps5::ui::held::Name(held[0])));
 				rows.push_back(Row(K::Choice, "Rumble", std::to_string(rumble) + "%"));
 				rows.push_back(Row(K::Toggle, "Use motion", "Enabled"));
-				rows.push_back(Row(K::Heading, "Controller 2 (Wii U Pro Controller)"));
-				rows.push_back(Row(K::Choice, "Rumble", "0%"));
-				rows.push_back(Row(K::Toggle, "Use motion", "Disabled"));
+				rows.push_back(Row(K::Heading, "Player 2"));
+				rows.push_back(Row(K::Choice, "Controller", ps5::ui::held::Name(held[1])));
+				rows.push_back(Row(K::Choice, "Rumble", "100%"));
+				rows.push_back(Row(K::Toggle, "Use motion", "Enabled"));
+				rows.push_back(Row(K::Heading, "Player 3"));
+				rows.push_back(Row(K::Choice, "Controller", ps5::ui::held::Name(held[2])));
+				rows.push_back(Row(K::Heading, "Player 4"));
+				rows.push_back(Row(K::Choice, "Controller", ps5::ui::held::Name(held[3])));
 				break;
 			case MenuPage::None: break;
 			}
@@ -138,6 +145,8 @@ namespace ps5::preview
 		{
 			if (page == ps5::ui::MenuPage::GraphicPacks && row >= 0 && row < static_cast<int>(m_packRows.size()))
 				return ps5::ui::PackRowHelp(m_packs, m_packRows[static_cast<size_t>(row)], true);
+			if (page == ps5::ui::MenuPage::Controls && row == 1)
+				return ps5::ui::held::Help(held[0]);
 			if (page == ps5::ui::MenuPage::Phone)
 				return !phone.on ? ps5::ui::kPhonePadHelp : row == 1 ? ps5::ui::kPhonePadNewKeyHelp : ps5::ui::kPhonePadScan;
 			if (page == ps5::ui::MenuPage::ScreenLayout)
@@ -209,6 +218,8 @@ namespace ps5::preview
 				return "";
 			case ps5::ui::MenuPage::Controls:
 				if (row == 1)
+					held[0] = (held[0] + step + ps5::ui::held::kKinds) % ps5::ui::held::kKinds;
+				if (row == 2)
 					rumble = std::clamp(rumble + step * 10, 0, 100);
 				return "";
 			case ps5::ui::MenuPage::None: break;
@@ -239,6 +250,7 @@ namespace ps5::preview
 		FakeGameSettings game;
 		bool fps = true, profileChanged = false;
 		int position = 1, scale = 100, tv = 50, pad = 50, rumble = 70;
+		int held[4] = {ps5::ui::held::GamePad, ps5::ui::held::WiiRemoteNunchuck, ps5::ui::held::None, ps5::ui::held::None};
 		int changes = 0, leaves = 0;
 		std::string layout;
 

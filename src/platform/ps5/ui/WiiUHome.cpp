@@ -39,7 +39,7 @@ namespace ps5::ui
 			{WiiUHome::Dock::Library, "Library", Icon::Grid},
 			{WiiUHome::Dock::Account, "Account settings", Icon::Person},
 			{WiiUHome::Dock::Patches, "Community Patches", Icon::Download},
-			{WiiUHome::Dock::Controllers, "Input settings", Icon::Gamepad},
+			{WiiUHome::Dock::Controllers, "Controllers", Icon::Gamepad},
 			{WiiUHome::Dock::Folders, "Folders", Icon::Folder},
 			{WiiUHome::Dock::Settings, "Settings", Icon::Gear},
 			{WiiUHome::Dock::About, "About", Icon::Info},
@@ -546,7 +546,7 @@ namespace ps5::ui
 			Glyph glyph;
 			const char* label;
 		};
-		static constexpr Item onGames[] = {{Glyph::Cross, "Start"}, {Glyph::Square, "Options"}, {Glyph::Triangle, "Info"}};
+		static constexpr Item onGames[] = {{Glyph::Cross, "Start"}, {Glyph::Square, "Game Options"}, {Glyph::Triangle, "Info"}};
 		static constexpr Item onDock[] = {{Glyph::Cross, "Open"}, {Glyph::Circle, "Back"}};
 		const bool games = zone != Zone::Tabs;
 		const Item* items = games ? onGames : onDock;
