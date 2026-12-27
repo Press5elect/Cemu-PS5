@@ -168,12 +168,12 @@ def measure(work, log):
         if not block:
             continue
         values = dict(re.findall(r"(\w+)=(\S+)", block.group(2)))
-        lines = re.findall(r"settings: turn (\d+) rate (\d+) patch (\d+) library (\d+) synced (\d+)", block.group(1))
+        lines = re.findall(r"settings: turn (\d+) rate (\d+) patch (\d+) library (\d+) synced (\d+) heard (-?\d+)", block.group(1))
         if lines:  # the last ones: the first may have begun before the phase
             tail = lines[1:] or lines
             values["turn"] = sorted(int(l[0]) for l in tail)[len(tail) // 2]
             values["speed"] = sorted(int(l[1]) for l in tail)[len(tail) // 2]
-            values["patch"], values["library"], values["synced"] = lines[-1][2:5]
+            values["patch"], values["library"], values["synced"], values["heard"] = lines[-1][2:6]
         shot = work / f"live-{name}.ppm"
         if shot.exists():
             values["image"] = Image.open(shot).convert("RGB")
@@ -250,6 +250,9 @@ SHOWN_BY |= {"Settings > " + ("CPU Mode" if name == "CPU > Mode" else name.split
              if name.split(" > ")[0] in ("CPU", "Graphic", "Audio") and name not in ("CPU > Thread quantum", "Graphic > Shader multiplication accuracy")}
 # the title's start-up sound has an output of its own beside the title's (that it is heard: run-loading-test.py)
 SHOWN_BY["Settings > Enable intro sound"] = (1, "start-up sound", lambda v: {"1": "no", "2": "played"}.get(v["opened"], f'{v["opened"]} outputs: WRONG'))
+
+# the title has the GamePad's microphone open; the stand-in for the DualSense's hears a tone (host/live_settings.cpp)
+SHOWN_BY["Settings > Microphone: Device"] = (-1, "the microphone", lambda v: "silence" if v["heard"] == "0" else "the DualSense's tone" if 9000 < int(v["heard"]) < 11500 else f'{v["heard"]}: WRONG')
 
 
 def same(a, b):

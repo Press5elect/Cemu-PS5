@@ -21,6 +21,7 @@
 #include "../gfx/gfx_main.c"
 #undef main
 
+#include <mic/mic.h>
 #include <coreinit/dynload.h>
 #include <coreinit/thread.h>
 #include <coreinit/time.h>
@@ -199,6 +200,35 @@ static uint32_t drawdone_synced(GX2ContextState* context)
 	return *(const volatile uint8_t*)copy.image == 51 * shade;
 }
 
+// The GamePad's microphone, open all the time: the loudest sample since the last call
+#define MIC_SAMPLES 0x4000
+static int16_t s_micRing[MIC_SAMPLES] __attribute__((aligned(0x40)));
+static MICHandle s_mic = -1;
+
+static void start_microphone(void)
+{
+	static MICWorkMemory memory = {MIC_SAMPLES, s_micRing};
+	MICError error = MIC_ERROR_OK;
+	s_mic = MICInit(MIC_INSTANCE_0, 0, &memory, &error);
+	if (s_mic >= 0 && MICOpen(s_mic) != MIC_ERROR_OK)
+		s_mic = -1;
+}
+
+static int microphone_loudest(void)
+{
+	MICStatus status;
+	if (s_mic < 0 || MICGetStatus(s_mic, &status) != MIC_ERROR_OK)
+		return -1;
+	int loudest = 0;
+	for (int i = 0; i < status.availableData; ++i)
+	{
+		const int v = s_micRing[(status.bufferPos + i) % MIC_SAMPLES];
+		loudest = v > loudest ? v : loudest;
+	}
+	MICSetDataConsumed(s_mic, status.availableData);
+	return loudest;
+}
+
 int main(int argc, char** argv)
 {
 	OSReport("settings: begin\n");
@@ -224,6 +254,7 @@ int main(int argc, char** argv)
 	make_texture();
 	start_sound();
 	start_threads();
+	start_microphone();
 	OSDynLoad_Module library = NULL; // once, at the start, as games load theirs
 	const int found = OSDynLoad_Acquire("settingslib.rpl", &library) == OS_DYNLOAD_OK && library;
 
@@ -258,8 +289,8 @@ int main(int argc, char** argv)
 		if (now - told >= (OSTime)OSMillisecondsToTicks(500))
 		{
 			const uint32_t t = s_turns, c = s_count[0] + s_count[1];
-			OSReport("settings: turn %u rate %u patch %u library %d synced %u\n", (unsigned)(t != turns ? (c - count) / (t - turns) : 0),
-					 (unsigned)((uint64_t)(c - count) * 1000 / OSTicksToMilliseconds(now - told)), (unsigned)settings_patch_target(), found, (unsigned)drawdone_synced(context));
+			OSReport("settings: turn %u rate %u patch %u library %d synced %u heard %d\n", (unsigned)(t != turns ? (c - count) / (t - turns) : 0),
+					 (unsigned)((uint64_t)(c - count) * 1000 / OSTicksToMilliseconds(now - told)), (unsigned)settings_patch_target(), found, (unsigned)drawdone_synced(context), microphone_loudest());
 			turns = t;
 			count = c;
 			told = now;
