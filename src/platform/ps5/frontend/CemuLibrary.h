@@ -16,6 +16,7 @@
 #include "ui/Library.h"
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>
@@ -57,6 +58,7 @@ namespace ps5::frontend
 		static void OnTitleList(::CafeTitleListCallbackEvent* event, void* self);
 		static void OnSaveList(::CafeSaveListCallbackEvent* event, void* self);
 		void Worker();
+		void CoverRead(bool kept, std::chrono::steady_clock::time_point start);
 		void Rebuild(std::vector<ps5::ui::LibraryEntry>& rows, ps5::ui::SystemSnapshot& system);
 
 		mutable std::mutex m_mutex;
@@ -72,6 +74,10 @@ namespace ps5::frontend
 		uint64_t m_callback = 0;
 		uint64_t m_saveCallback = 0;
 		std::thread m_thread;
+		// the artwork thread's: covers read from the games, and from the covers folder
+		unsigned m_covers[2] = {};
+		double m_coverMs[2] = {};
+		bool m_coversTold = false;
 		char m_description[160] = "Cemu's title list (not started)"; // under m_mutex
 	};
 }

@@ -7,8 +7,8 @@
 // The worker asks the library for the picture (ILibrary::LoadArt: mount, read, decode), resizes it to the
 // size it is drawn at in output pixels (no mip-maps on the GPU side), and hands the pixels over. The UI
 // thread uploads at most a few a frame (TextureQueue, research/07 1.4) and keeps an LRU of textures; a
-// texture evicted or released goes into the batched delete list. Nothing is written to storage: icons
-// live in RAM only (research/07 9).
+// texture evicted or released goes into the batched delete list. Nothing is written to storage here:
+// the console's library keeps the games' covers in a folder (frontend/CoverCache.h).
 #pragma once
 
 #include "ui/Image.h"

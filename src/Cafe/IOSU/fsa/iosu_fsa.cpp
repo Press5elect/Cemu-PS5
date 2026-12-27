@@ -7,6 +7,10 @@
 
 #include "Cafe/OS/libs/coreinit/coreinit_FS.h"	 // get rid of this dependency, requires reworking some of the IPC stuff. See locations where we use coreinit::FSCmdBlockBody_t
 #include "Cafe/HW/Latte/Core/LatteBufferCache.h" // also remove this dependency
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "platform/ps5/saves/SaveWatch.h"
+#include <semaphore>
+#endif
 
 using namespace iosu::kernel;
 
@@ -213,6 +217,25 @@ namespace iosu
 				return FSA_RESULT::OK;
 			}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			// PS5: every file still open is closed; how many there were
+			uint32 PS5CloseAll()
+			{
+				uint32 count = 0;
+				for (auto& it : m_handleTable)
+				{
+					if (!it.isAllocated)
+						continue;
+					fsc_close(it.fscFile);
+					ps5::savewatch::Closed(it.fscFile);
+					it.fscFile = nullptr;
+					it.isAllocated = false;
+					++count;
+				}
+				return count;
+			}
+#endif
+
 			FSCVirtualFile* GetByHandle(FSResHandle handle)
 			{
 				uint16 index = (uint16)((uint32)handle >> 16);
@@ -280,6 +303,12 @@ namespace iosu
 
 			accessModifier |= FSC_ACCESS_FLAG::OPEN_DIR | FSC_ACCESS_FLAG::OPEN_FILE;
 			sint32 fscStatus;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			// PS5: a save file opened to be written, for the frontend (SaveWatch.h)
+			const bool ps5Writes = HAS_FLAG(accessModifier, FSC_ACCESS_FLAG::WRITE_PERMISSION);
+			const std::string ps5Path = ps5Writes ? __FSATranslatePath(client, path) : std::string();
+			const ps5::savewatch::Request ps5Request(ps5Writes && ps5::savewatch::IsSave(ps5Path));
+#endif
 			FSCVirtualFile* fscFile = __FSAOpenNode(client, path, accessModifier, fscStatus);
 			if (!fscFile)
 				return FSA_RESULT::NOT_FOUND;
@@ -299,6 +328,10 @@ namespace iosu
 				return FSA_RESULT::MAX_FILES;
 			}
 			*fileHandle = fsFileHandle;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			if (ps5Writes)
+				ps5::savewatch::Opened(fscFile, ps5Path, HAS_FLAG(accessModifier, FSC_ACCESS_FLAG::FILE_ALWAYS_CREATE));
+#endif
 			cemuLog_log(LogType::CoreinitFile, "Open file {} (access: {} result: ok handle: 0x{})", path, accessModifierStr, (uint32)*fileHandle);
 			return FSA_RESULT::OK;
 		}
@@ -338,7 +371,13 @@ namespace iosu
 			}
 			// unregister file
 			sFileHandleTable.ReleaseHandle(fileHandle); // todo - use the error code of this
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			const ps5::savewatch::Request ps5Request(ps5::savewatch::Watched(fscFile)); // PS5: the game saves
+#endif
 			fsc_close(fscFile);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			ps5::savewatch::Closed(fscFile);
+#endif
 			return FSA_RESULT::OK;
 		}
 
@@ -346,7 +385,13 @@ namespace iosu
 		{
 			std::string path = __FSATranslatePath(client, (char*)shimBuffer->request.cmdRemove.path);
 			sint32 fscStatus = FSC_STATUS_FILE_NOT_FOUND;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			const ps5::savewatch::Request ps5Request(ps5::savewatch::IsSave(path)); // PS5: the game saves
+#endif
 			fsc_remove(path.c_str(), &fscStatus);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			ps5::savewatch::Changed(path);
+#endif
 			return FSA_convertFSCtoFSAStatus(fscStatus);
 		}
 
@@ -354,7 +399,14 @@ namespace iosu
 		{
 			std::string path = __FSATranslatePath(client, (char*)shimBuffer->request.cmdMakeDir.path);
 			sint32 fscStatus = FSC_STATUS_FILE_NOT_FOUND;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			const ps5::savewatch::Request ps5Request(ps5::savewatch::IsSave(path)); // PS5: the game saves
+#endif
 			fsc_createDir(path.c_str(), &fscStatus);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			if (fscStatus == FSC_STATUS_OK)
+				ps5::savewatch::Changed(path);
+#endif
 			return FSA_convertFSCtoFSAStatus(fscStatus);
 		}
 
@@ -363,7 +415,14 @@ namespace iosu
 			std::string srcPath = __FSATranslatePath(client, (char*)shimBuffer->request.cmdRename.srcPath);
 			std::string dstPath = __FSATranslatePath(client, (char*)shimBuffer->request.cmdRename.dstPath);
 			sint32 fscStatus = FSC_STATUS_FILE_NOT_FOUND;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			const ps5::savewatch::Request ps5Request(ps5::savewatch::IsSave(srcPath) || ps5::savewatch::IsSave(dstPath)); // PS5: the game saves
+#endif
 			fsc_rename(srcPath.c_str(), dstPath.c_str(), &fscStatus);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			ps5::savewatch::Changed(srcPath);
+			ps5::savewatch::Changed(dstPath);
+#endif
 			return FSA_convertFSCtoFSAStatus(fscStatus);
 		}
 
@@ -499,7 +558,18 @@ namespace iosu
 			// update file position if flag is set
 			if ((flags & FSA_CMD_FLAG_SET_POS) != 0)
 				fsc_setFileSeek(fscFile, filePos);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			const bool ps5Save = ps5::savewatch::Watched(fscFile);
+			const ps5::savewatch::Request ps5Request(ps5Save); // PS5: the game saves
+#endif
 			uint32 bytesSuccessfullyWritten = fsc_writeFile(fscFile, destPtr, bytesToWrite);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			if (ps5Save)
+			{
+				fscFile->fscFlush(); // the console closing the app loses none of it
+				ps5::savewatch::Wrote(fscFile);
+			}
+#endif
 			debug_printf("FSAProcessCmd_write(): Writing 0x%08x bytes (bytes actually written: 0x%08x)\n", bytesToWrite, bytesSuccessfullyWritten);
 			return (FSA_RESULT)(bytesSuccessfullyWritten / transferElementSize); // return number of elements read
 		}
@@ -628,6 +698,9 @@ namespace iosu
 			if (!fscFile)
 				return FSA_RESULT::INVALID_FILE_HANDLE;
 			fsc_setFileLength(fscFile, fsc_getFileSeek(fscFile));
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			ps5::savewatch::Wrote(fscFile);
+#endif
 			return FSA_RESULT::OK;
 		}
 
@@ -830,6 +903,11 @@ namespace iosu
 			IOS_ResourceReply(cmd, (IOS_ERROR)fsaResult);
 		}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		constexpr IOSMessage kPS5TitleEnds = 1; // no command's address
+		std::binary_semaphore s_ps5TitleEnded{0};
+#endif
+
 		void FSAIoThread()
 		{
 			SetThreadName("IOSU-FSA");
@@ -840,6 +918,16 @@ namespace iosu
 				cemu_assert(!IOS_ResultIsError(r));
 				if (msg == 0)
 					return; // shutdown signaled
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				if (msg == kPS5TitleEnds)
+				{
+					const uint32 files = sFileHandleTable.PS5CloseAll(), folders = sDirHandleTable.PS5CloseAll();
+					if (files || folders)
+						cemuLog_log(LogType::Force, "FSA: the title left {} files and {} folders open; closed", files, folders);
+					s_ps5TitleEnded.release();
+					continue;
+				}
+#endif
 				IPCCommandBody* cmd = MEMPTR<IPCCommandBody>(msg).GetPtr();
 				uint32 clientHandle = (uint32)cmd->devHandle;
 				if (cmd->cmdId == IPCCommandId::IOS_OPEN)
@@ -897,6 +985,16 @@ namespace iosu
 			cemu_assert(!IOS_ResultIsError(r));
 			sFSAIoThread = std::thread(FSAIoThread);
 		}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: after the title's last request (its threads are gone, its memory still there): what it left open is closed, so
+		// nothing written stays in a buffer and the next title has every handle.
+		void PS5TitleEnds()
+		{
+			if (IOS_SendMessage(sFSAIoMsgQueue, kPS5TitleEnds, 0) == IOS_ERROR_OK)
+				s_ps5TitleEnded.acquire();
+		}
+#endif
 
 		void Shutdown()
 		{

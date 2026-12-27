@@ -90,6 +90,14 @@ uint32 FSCVirtualFile_Host::fscReadData(void* buffer, uint32 size)
 	return bytesRead;
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void FSCVirtualFile_Host::fscFlush()
+{
+	if (m_type == FSC_TYPE_FILE && m_isWritable)
+		m_fs->Flush();
+}
+#endif
+
 void FSCVirtualFile_Host::fscSetSeek(uint64 seek)
 {
 	if (m_type != FSC_TYPE_FILE)

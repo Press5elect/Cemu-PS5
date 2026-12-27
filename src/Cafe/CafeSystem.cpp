@@ -1384,6 +1384,7 @@ namespace CafeSystem
 		PPCRecompiler_Shutdown();
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 		ps5::stuck::TitleEndStep("files and folders");
+		iosu::fsa::PS5TitleEnds();
 #endif
 		GraphicPack2::Reset();
 		UnmountCurrentTitle();

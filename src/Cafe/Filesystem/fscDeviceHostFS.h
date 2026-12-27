@@ -13,6 +13,9 @@ public:
 	uint64 fscQueryValueU64(uint32 id) override;
 	uint32 fscWriteData(void* buffer, uint32 size) override;
 	uint32 fscReadData(void* buffer, uint32 size) override;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void fscFlush() override;
+#endif
 	void fscSetSeek(uint64 seek) override;
 	uint64 fscGetSeek() override;
 	void fscSetFileLength(uint64 endOffset) override;

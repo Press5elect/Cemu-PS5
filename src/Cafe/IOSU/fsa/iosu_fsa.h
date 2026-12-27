@@ -213,5 +213,8 @@ namespace iosu
 
 		void Initialize();
 		void Shutdown();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		void PS5TitleEnds(); // the title is ending: its last requests done, its open files closed
+#endif
 	} // namespace fsa
 } // namespace iosu

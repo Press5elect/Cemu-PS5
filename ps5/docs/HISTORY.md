@@ -18,6 +18,17 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-27 — A game is not stopped while it saves, and covers from a folder (PC-tested; not run on the console yet)
+
+- **The fault.** Return to Library, Restart Game and the PS button's menu stopped the game wherever it was, also half way through a save. A paused game can then be closed with the console's
+  own menu, and its save stayed cut.
+- **Now** (`saves/SaveWatch`) the Wii U's file system says when a game changes a save. Neither the pause nor the end comes before the save is complete: no change for 1 s of the game's time, 3 s while a
+  changed file is still open. The In-Game Menu says so meanwhile. After 30 s of writing without a pause a game can be stopped between two writes.
+- **On the disk.** What a game writes to a save leaves the process at once, and is synced when the save is complete. A file a game leaves open when it ends is closed (Cemu never closed it).
+- **Not covered:** Close Game in the console's own menu within the second or so the game still needs, a crash, and the power.
+- **Covers.** Each start opened every game for its icon. The icon is now kept in `<data>/covers` the first time and read from there (`frontend/CoverCache`), 64 KB a game, written once.
+- **On the PC.** `save watch` (20 checks), `save and close` (a program that saves slowly, ended half way: whole with the watch, cut without it), `covers`. TESTING 5.73, 5.74.
+
 ## 2026-12-27 — Saves copied, exported, imported and deleted (PC-tested; not run on the console yet)
 
 - **What.** Library › Saves only listed the saves. Now each account's save can be copied to another account, exported to a ZIP file, imported and deleted, from there or from a game's menu.

@@ -130,6 +130,10 @@ struct FSCVirtualFile
 		return 0;
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	virtual void fscFlush() {} // PS5: what was written is the system's, not a buffer's of this process
+#endif
+
 	virtual void fscSetSeek(uint64 seek)
 	{
 		cemu_assert_unimplemented();

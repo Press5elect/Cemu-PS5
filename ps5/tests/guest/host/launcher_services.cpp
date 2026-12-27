@@ -34,13 +34,3 @@ namespace ps5::ui
 {
 	uint32_t PadHubPS5::RawButtons(int) const { return 0; }
 }
-
-namespace ps5::frontend
-{
-	std::mutex& AccountsLock()
-	{
-		static std::mutex lock;
-		return lock;
-	}
-	void AccountsChanged() {}
-}

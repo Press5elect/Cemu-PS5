@@ -115,6 +115,8 @@ add_library(CemuPS5 STATIC
 	frontend/AccountServices.h
 	frontend/CemuLibrary.cpp
 	frontend/CemuLibrary.h
+	frontend/CoverCache.cpp
+	frontend/CoverCache.h
 	frontend/CpuTest.cpp
 	frontend/CpuTest.h
 	frontend/DataFolderServices.cpp
@@ -152,6 +154,8 @@ add_library(CemuPS5 STATIC
 	updates/Package.h
 	updates/TitleUpdate.cpp
 	updates/TitleUpdate.h
+	saves/SaveWatch.cpp
+	saves/SaveWatch.h
 	saves/Saves.cpp
 	saves/Saves.h
 	saves/ZipWriter.cpp

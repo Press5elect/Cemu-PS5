@@ -81,6 +81,20 @@ namespace ps5::ui
 		m_view.messageTime = text && text[0] ? 4.f : 0.f;
 	}
 
+	void InGameMenu::SetSaving(bool saving, bool leaves)
+	{
+		const bool ended = m_saving && !saving;
+		m_saving = saving;
+		if (saving)
+			ShowMessage(leaves ? "The game is saving. It closes as soon as the save is complete." : "The game is saving. It pauses as soon as the save is complete.");
+		if (!m_view.open || (!saving && !ended))
+			return;
+		if (ended)
+			ShowMessage("");
+		if (m_view.zone != 2)
+			Refresh();
+	}
+
 	void InGameMenu::Opened()
 	{
 		View& v = m_view;
@@ -107,7 +121,7 @@ namespace ps5::ui
 		View& v = m_view;
 		// the header: paused for how long this time
 		{
-			std::string paused = "PAUSED";
+			std::string paused = m_saving ? "SAVING" : "PAUSED";
 			if (m_services)
 			{
 				const long minutes = static_cast<long>(m_services->PlayedSeconds() / 60.0);
@@ -280,7 +294,7 @@ namespace ps5::ui
 		if (which == "restart")
 			return InGameChoice::RestartGame;
 		const MenuPage page = PageOf(which);
-		if (page != MenuPage::None)
+		if (page != MenuPage::None && !m_saving)
 		{
 			m_pageFrom = v.zone;
 			OpenPage(page, LabelOf(id));

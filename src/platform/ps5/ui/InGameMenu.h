@@ -188,6 +188,9 @@ namespace ps5::ui
 		void SetGamePadScreen(bool on) { m_view.gamepadScreen = on; }
 		// A sentence at the foot for a few seconds (the boot log written, ...).
 		void ShowMessage(const char* text);
+		// The game is saving, so it still runs behind the menu; `leaves`: it ends once the save is complete. Nothing
+		// that needs the game paused opens meanwhile.
+		void SetSaving(bool saving, bool leaves);
 		bool Open() const { return m_view.open; }
 		const View& Snapshot() const { return m_view; }
 
@@ -202,6 +205,7 @@ namespace ps5::ui
 		void EditInput(const NavFrame& in);
 
 		MenuButton m_button = MenuButton::Options;
+		bool m_saving = false;
 		IInGameServices* m_services = nullptr;
 		View m_view;
 		float m_held = 0.f;

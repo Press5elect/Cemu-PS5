@@ -37,6 +37,7 @@
 #   mods      mods/Mods.cpp and ZipFile.cpp: a game's mods, their order, what they replace, and adding one
 #             from a folder or a ZIP file (mods-zips.py makes those)
 #   saves     saves/Saves.cpp: a game's saves copied, exported, imported and deleted, and what stays when that fails
+#             saves/SaveWatch.cpp: when a running game counts as saving
 #   gfxpack   gfxpack/MiniJson.cpp and MiniZip.cpp, the graphic packs' download readers: a release
 #             answer as GitHub gives it, broken JSON refused; a ZIP made here (stored and deflated
 #             entries, CRC-32 checked, Cemu's skipped names and sizes, nothing written outside the folder);
@@ -276,6 +277,9 @@ echo "== saves"
 "$CXX" -std=c++20 -O1 "${common[@]}" -fsanitize=address,undefined -fno-sanitize-recover=all \
     "$here/saves_test.cpp" "$port/saves/Saves.cpp" "$port/saves/ZipWriter.cpp" "$port/mods/Files.cpp" "$port/mods/ZipFile.cpp" -lz -lpugixml -o "$work/saves_test"
 run saves "$work/saves_test" "$work"
+"$CXX" -std=c++20 -O1 "${common[@]}" -fsanitize=address,undefined -fno-sanitize-recover=all \
+    "$here/savewatch_test.cpp" "$port/saves/SaveWatch.cpp" -o "$work/savewatch_test"
+run "save watch" "$work/savewatch_test"
 # another reader's opinion of the exported ZIP file: names, sizes, checksums and contents
 python3 - "$work/saves/usb" <<'PY'
 import sys, zipfile
@@ -434,6 +438,10 @@ if [ -x "${DEVKITPRO:-/opt/devkitpro}/devkitPPC/bin/powerpc-eabi-gcc" ]; then
     run titles python3 "$here/titles/run-title-test.py" "$work/titles" --host "$root/build/pc-core/guest-test-host/cemu-guest-host" \
         --rpx "$work/titles-guest/cemu-guest-test.rpx" --zarchive "$root/build/pc-core/dependencies/ZArchive/zarchive"
     rm -rf "$work/saves-service"
+    rm -rf "$work/covers"
+    run covers "$root/build/pc-core/guest-test-host/cemu-guest-host" --covers-test --games "$work/titles/titles/games" --work "$work/covers"
+    rm -rf "$work/save-close"
+    run "save and close" "$root/build/pc-core/guest-test-host/cemu-guest-host" --save-close-test --rpx "$work/titles-guest/cemu-save-test.rpx" --work "$work/save-close"
     run "saves service" "$root/build/pc-core/guest-test-host/cemu-guest-host" --saves-test --games "$work/titles/titles/games" --work "$work/saves-service"
     run "game update" python3 "$here/titles/run-update-test.py" "$work/updates-titles" --host "$root/build/pc-core/guest-test-host/cemu-guest-host" \
         --rpx "$work/titles-guest/cemu-guest-test.rpx"

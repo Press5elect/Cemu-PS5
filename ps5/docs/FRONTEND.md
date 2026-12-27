@@ -312,6 +312,9 @@ Import Save.
 
 ![What can be done with one](frontend/saves-actions.png)
 
+**While a game saves** (`saves/SaveWatch`) it is neither paused nor ended: the In-Game Menu opens and says that the game is saving, and the pause, Return to Library or Restart Game follows
+as soon as the save is complete. The pages that need the paused game do not open until then; Resume goes back to the game.
+
 **Game Information › Contents** (M5). The overlay shows Save data (its size, or none), and a Contents list:
 each part the game has (base, update, DLC) with its version, format, path, and where Cemu mounts it
 (`/vol/content` and the code folder, `/internal/current_title/code/`, or `/vol/aoc…`). The update and DLC lines replace the old Update and DLC

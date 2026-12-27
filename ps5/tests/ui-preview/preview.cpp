@@ -1080,6 +1080,34 @@ static bool PlayShots(const Harness& base)
 			h.Step(0, true, "ingame-start-in.png");
 		}
 		{
+			// the game saves as the menu opens: it still runs, and leaving waits
+			InGameMenu saving;
+			saving.SetServices(&services);
+			saving.SetTitle("Sample Game");
+			saving.SetSaving(true, false);
+			saving.OpenNow();
+			auto press = [&](uint32_t button) {
+				NavFrame n;
+				n.pressed = n.repeated = button;
+				return saving.Update(n, 0.2f);
+			};
+			for (int i = 0; i < 3; ++i)
+				press(kRight);
+			press(kCross);
+			check(saving.Open() && saving.Snapshot().zone == 0 && std::string(saving.Snapshot().paused).starts_with("SAVING"), "while the game saves no page opens");
+			press(kRight);
+			check(press(kCross) == InGameChoice::ReturnToLibrary && saving.Open(), "and Return to Library can be chosen");
+			saving.SetSaving(true, true);
+			h.custom = [&](ImDrawList* dl) {
+				if (game.Valid())
+					dl->AddImage(game.id, ImVec2(0, 0), ImVec2(static_cast<float>(h.width), static_cast<float>(h.height)));
+				DrawInGameMenu(dl, h.gameFont, static_cast<float>(h.width), static_cast<float>(h.height), saving.Snapshot(), h.gameLarge);
+			};
+			h.Step(0, true, "ingame-saving.png");
+			saving.SetSaving(false, false);
+			check(std::string(saving.Snapshot().paused).starts_with("PAUSED") && !saving.Snapshot().message[0], "the save complete, the menu says paused");
+		}
+		{
 			InGameMenu opened;
 			opened.OpenNow();
 			check(opened.Open() && opened.Snapshot().focus == 0, "the console's menu over the game opens the menu (OpenNow)");

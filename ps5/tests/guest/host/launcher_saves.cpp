@@ -6,7 +6,10 @@
 #undef Always
 #include "frontend/SaveServices.cpp"
 
+#include "Cafe/CafeSystem.h"
 #include "Common/FileStream.h"
+#include "frontend/GuestRun.h"
+#include "saves/SaveWatch.h"
 
 #include <unistd.h>
 
@@ -96,6 +99,70 @@ int SavesTest()
 	std::lock_guard lock(mutex);
 	check(!std::ranges::count(found, game), "and it is not in Cemu's save list any more");
 	std::printf("saves service: %d failed\n", failed);
+	std::fflush(stdout);
+	_exit(failed ? 1 : 0);
+}
+
+// --save-close-test: cemu-save-test.rpx (ps5/tests/guest/save) ended while it saves, as the In-Game Menu does it: paused
+// and ended only when the Gate lets it. Then the same ended at once, for what its open file still gets.
+int SaveCloseTest(const std::string& program)
+{
+	int failed = 0;
+	const auto check = [&](bool ok, const char* what) {
+		std::printf("save and close: %s   %s\n", ok ? "ok" : "FAILED", what);
+		failed += !ok;
+	};
+	const auto text = [](const fs::path& path) {
+		const auto data = FileStream::LoadIntoMemory(path);
+		return data ? std::string(data->begin(), data->end()) : std::string();
+	};
+	const auto filled = [](const std::string& s, size_t size) { return s.size() == size && std::ranges::count(s, 's') == static_cast<ptrdiff_t>(size); };
+	for (const bool guarded : {true, false})
+	{
+		fs::path folder;
+		std::optional<ps5::savewatch::Gate> gate;
+		auto last = std::chrono::steady_clock::now();
+		double waited = 0.0;
+		bool asked = false;
+		ps5::frontend::GuestRunOptions run;
+		run.program = program;
+		run.timeoutSeconds = 60;
+		run.testProgram = true;
+		run.afterPrepare = [&] {
+			const uint64 id = CafeSystem::GetForegroundTitleId();
+			const std::string mlc = _pathToUtf8(ActiveSettings::GetMlcPath());
+			folder = _utf8ToPath(ps5::savewatch::HostPath("/vol/save/common/x", mlc, id)).parent_path();
+			fs::remove_all(folder);
+			gate.emplace(mlc, id, [](const std::string& line) { std::printf("save and close:      %s\n", line.c_str()); });
+			return true;
+		};
+		run.poll = [&] {
+			const auto now = std::chrono::steady_clock::now();
+			const double seconds = std::chrono::duration<double>(now - last).count();
+			last = now;
+			gate->Look(seconds, true);
+			// asked for in the middle of the first file
+			std::error_code ec;
+			asked = asked || (fs::exists(folder / "one.sav", ec) && fs::file_size(folder / "one.sav", ec) >= 4096);
+			if (!asked)
+				return false;
+			waited += seconds;
+			return !guarded || !gate->Saving();
+		};
+		const auto result = ps5::frontend::RunGuestProgram(run);
+		std::printf("save and close:      %s: ended %.1f s after it was asked for\n", guarded ? "waiting for the save" : "at once", waited);
+		check(asked && result.stopped, "ended by the frontend");
+		const std::string one = text(folder / "one.sav"), two = text(folder / "two.sav");
+		if (guarded)
+		{
+			check(filled(one, 16384) && filled(two, 16384), "both files of the save are whole");
+			check(!fs::exists(folder / "two.tmp"), "the second under its own name");
+			check(filled(text(folder / "open.sav"), 100), "and the file the game never closes has what was written");
+		}
+		else
+			check(!one.empty() && one.size() < 16384 && two.empty(), "without it the save is cut (the test catches the fault)");
+	}
+	std::printf("save and close: %d failed\n", failed);
 	std::fflush(stdout);
 	_exit(failed ? 1 : 0);
 }

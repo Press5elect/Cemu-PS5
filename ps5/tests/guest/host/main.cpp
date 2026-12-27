@@ -233,6 +233,8 @@ namespace
 		std::string settings;		// --settings: the settings.xml to start with
 		std::string live;			// --live: a setting changed while the title of --games runs (live_settings.cpp)
 		std::string update;			// --update: Game Update for a title of --games (launcher_updates.cpp)
+		bool saveCloseTest = false; // --save-close-test, with --rpx
+		bool coversTest = false; // --covers-test, with --games
 		bool savesTest = false; // --saves-test, with --games
 		unsigned play = 0;			// --play: the title of --games for this many seconds (play.cpp)
 		std::string net;			// --net: a network share mounted for --games
@@ -512,6 +514,16 @@ namespace
 				o.settings = value;
 				continue;
 			}
+			if (a == "--save-close-test") // with --rpx cemu-save-test.rpx (launcher_saves.cpp)
+			{
+				o.saveCloseTest = true;
+				continue;
+			}
+			if (a == "--covers-test")
+			{
+				o.coversTest = true;
+				continue;
+			}
 			if (a == "--saves-test")
 			{
 				o.savesTest = true;
@@ -589,7 +601,7 @@ namespace
 			return false;
 		if (o.inputTest)
 			return true;
-		return o.titleTest || o.savesTest ? !o.games.empty() : !o.rpx.empty();
+		return o.titleTest || o.savesTest || o.coversTest ? !o.games.empty() : !o.rpx.empty();
 	}
 
 	const char* ProfileMode(const std::string& mode)
@@ -2041,6 +2053,8 @@ namespace
 
 int UpdateTest(const std::string& what); // launcher_updates.cpp
 int SavesTest(); // launcher_saves.cpp
+int CoversTest(); // launcher_covers.cpp
+int SaveCloseTest(const std::string& program);
 
 int main(int argc, char** argv)
 {
@@ -2095,8 +2109,12 @@ int main(int argc, char** argv)
 	}
 	if (!o.update.empty())
 		return UpdateTest(o.update);
+	if (o.coversTest)
+		return CoversTest();
 	if (o.savesTest)
 		return SavesTest();
+	if (o.saveCloseTest)
+		return SaveCloseTest(o.rpx);
 	if (!o.live.empty())
 	{
 		CafeTitleList::JoinRefresh();

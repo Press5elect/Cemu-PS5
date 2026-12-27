@@ -26,6 +26,7 @@
 #include "frontend/LoadingScreen.h"
 #include "frontend/RendererLifetime.h"
 #include "phone/PhoneGamePad.h"
+#include "saves/SaveWatch.h"
 #include "ui/Fonts.h"
 #include "ui/Icons.h"
 #include "ui/Image.h"
@@ -601,16 +602,34 @@ namespace ps5::frontend
 		ps5::perf::IdleWatch idleWatch;
 		ps5::perf::PictureWatch pictureWatch;
 		ps5::stuck::Watch stuckWatch;
+		// The game is neither paused nor ended while it saves (saves/SaveWatch.h)
+		ps5::savewatch::Gate saveGate(_pathToUtf8(ActiveSettings::GetMlcPath()), request.titleId, [](const std::string& line) { ps5::bootlog::Line("%s", line.c_str()); });
+		ps5::ui::InGameChoice leaving = ps5::ui::InGameChoice::None; // Return to Library or Restart Game, waiting for the save
+		bool pauseWaits = false;									   // the menu is open, and the game not paused yet
 		// The menu is open: the title pauses (no core runs, the clock and the sound stop) and the game
 		// sees no input; closed: it goes on, and each pad is the game's again once every button on it has
 		// been let go (the press that closed the menu never reaches the game).
 		auto setPaused = [&](bool on, const char* why) {
-			if (on == paused)
+			if (on && paused && saveGate.Saving())
+			{
+				// a save that began as the title was being paused: on again until it is complete
+				CafeSystem::ResumeTitle();
+				paused = false;
+			}
+			if (on == paused && !pauseWaits)
 				return;
 			if (on)
 			{
 				hub.SetMenuOpen(true);
 				ps5::phone::BlockTouch(true);
+				if (saveGate.Saving())
+				{
+					if (!pauseWaits)
+						ps5::bootlog::Line("game: it is saving; it is paused when the save is complete (%s)", why);
+					pauseWaits = true;
+					return;
+				}
+				pauseWaits = false;
 				const bool stopped = CafeSystem::PauseTitle();
 				pausedAt = Clock::now();
 				perf.Report(); // the time in the menu is not the game's
@@ -618,7 +637,13 @@ namespace ps5::frontend
 				paused = true;
 				return;
 			}
-			CafeSystem::ResumeTitle();
+			if (pauseWaits) // the menu closed before the save was complete: the game never stopped
+			{
+				pauseWaits = false;
+				pausedAt = Clock::now();
+			}
+			else
+				CafeSystem::ResumeTitle();
 			ps5::phone::BlockTouch(keyboardUp);
 			hub.SetMenuOpen(false); // each pad is the game's again once every button on it is let go
 			ps5::bootlog::Line("game: resumed after %.1f s (%s)", std::chrono::duration<double>(Clock::now() - pausedAt).count(), why);
@@ -754,10 +779,11 @@ namespace ps5::frontend
 				lastReport = now;
 				picturesAtReport = pictures;
 			}
+			saveGate.Look(dt, !paused);
 			if (s_game.stopped.load())
 			{
 				result.faulted = true;
-				return true;
+				return !saveGate.Saving(); // the game's own threads may still be saving
 			}
 			RemotesTick(); // real Wii Remotes that came or went
 			if (!request.menu)
@@ -801,7 +827,18 @@ namespace ps5::frontend
 				facts.pacing = pacing;
 				services.SetFacts(facts);
 			}
-			const ps5::ui::InGameChoice choice = menu.Update(in, std::clamp(dt, 0.f, 0.1f));
+			menu.SetSaving(saveGate.Saving(), leaving != ps5::ui::InGameChoice::None);
+			ps5::ui::InGameChoice choice = menu.Update(in, std::clamp(dt, 0.f, 0.1f));
+			if (choice == ps5::ui::InGameChoice::ReturnToLibrary || choice == ps5::ui::InGameChoice::RestartGame)
+			{
+				if (saveGate.Saving() && leaving == ps5::ui::InGameChoice::None)
+					ps5::bootlog::Line("game: it is saving; it ends when the save is complete");
+				leaving = choice;
+			}
+			else if (choice != ps5::ui::InGameChoice::None || !menu.Open())
+				leaving = ps5::ui::InGameChoice::None; // the player went back to the game
+			if (leaving != ps5::ui::InGameChoice::None)
+				choice = paused && !saveGate.Saving() ? leaving : ps5::ui::InGameChoice::None;
 			{
 				std::lock_guard lock(s_game.mutex);
 				s_game.view = menu.Snapshot();

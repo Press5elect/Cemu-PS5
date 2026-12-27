@@ -7,6 +7,9 @@
 // Cemu-PS5 - the launcher's library on the console (frontend/CemuLibrary.h).
 
 #include "frontend/CemuLibrary.h"
+#include "frontend/CoverCache.h"
+#include "diag/bootlog.h"
+#include "vfs/CemuVfs.h"
 
 #include "Cafe/Filesystem/fsc.h"
 #include "Cafe/IOSU/PDM/iosu_pdm.h"
@@ -371,8 +374,8 @@ namespace ps5::frontend
 		CafeTitleList::Refresh();
 	}
 
-	// On the artwork thread. The picture is read through a temporary mount of the title, as the game
-	// list reads its icons (meta/iconTex.tga, or .tga.gz).
+	// On the artwork thread. A cover comes from the covers folder (CoverCache.h); the first time, and any other
+	// picture, through a temporary mount of the title, as the game list reads its icons (meta/iconTex.tga, or .tga.gz).
 	bool CemuLibrary::LoadArt(uint64_t titleId, ArtKind kind, Image& out)
 	{
 		TitleInfo title;
@@ -390,6 +393,15 @@ namespace ps5::frontend
 			file->extract(data);
 			return data.size() > 18 && data.size() < 1024 * 1024 && DecodeTga(data.data(), data.size(), out);
 		}
+		const bool cover = kind == ArtKind::Icon;
+		const auto start = std::chrono::steady_clock::now();
+		const CoverCache covers(ActiveSettings::GetUserDataPath("covers"));
+		const uint64_t of = cover ? CoverCache::Of(title.GetPath(), title.GetAppTitleVersion(), !ps5::vfs::IsVirtual(title.GetPath())) : 0;
+		if (std::vector<uint8> kept; cover && covers.Load(titleId, of, kept) && DecodeTga(kept.data(), kept.size(), out))
+		{
+			CoverRead(true, start);
+			return true;
+		}
 		const std::string mount = TitleInfo::GetUniqueTempMountingPath();
 		if (!title.Mount(mount, "", FSC_PRIORITY_BASE))
 			return false;
@@ -402,6 +414,29 @@ namespace ps5::frontend
 				data = zlibDecompress(*data, kind == ArtKind::Icon ? 70 * 1024 : 4 * 1024 * 1024);
 		}
 		title.Unmount(mount);
-		return data && data->size() > 18 && DecodeTga(data->data(), data->size(), out);
+		if (!data || data->size() <= 18 || !DecodeTga(data->data(), data->size(), out))
+			return false;
+		if (cover)
+		{
+			covers.Keep(titleId, of, *data);
+			CoverRead(false, start);
+		}
+		return true;
+	}
+
+	// How long the covers took, in the boot log once a screen of them is there (the artwork thread).
+	void CemuLibrary::CoverRead(bool kept, std::chrono::steady_clock::time_point start)
+	{
+		++m_covers[kept];
+		m_coverMs[kept] += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+		size_t games = 0;
+		{
+			std::lock_guard lock(m_mutex);
+			games = m_rows.size();
+		}
+		if (m_coversTold || m_covers[0] + m_covers[1] < std::min<size_t>(games, 12))
+			return;
+		m_coversTold = true;
+		ps5::bootlog::Line("library: covers: %u from the covers folder in %.0f ms, %u from the games in %.0f ms", m_covers[1], m_coverMs[1], m_covers[0], m_coverMs[0]);
 	}
 }
