@@ -18,6 +18,20 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-27 — A driver that stopped waiting for the GPU; a shake is a shake (PC-tested; not run on the console yet)
+
+- **The report.** A game whose geometry shatters and flickers in every frame, in the build of commit `f496cef1`.
+- **What its capture says.** The capture waits for the GPU after each copy and then reads it. In 167 of the 168 uniform blocks that were not what the CPU had uploaded, the
+  bytes are what the buffer held before the copy: the wait came back before the GPU was there. Two earlier captures have none.
+- **The cause (`PS5_Mesa/0039`).** The driver asked for the last submission first and for the GPU's marker after it. With a submission of another thread in between, and
+  the GPU done with that too, the 32-bit difference went round and "finished" was 2^32 ahead of everything, for as long as the process ran. No fence waited any more, and
+  uniform, upload and vertex memory was written again while the GPU read it. Since `0038` the submits come from a thread of their own, which made it likely. The marker is
+  read first now.
+- **Proved on the PC.** `ps5/tests/driver/run-queue-poll-test.sh` runs the driver's own function beside a submitting thread: the old one runs ahead at once, the new one not in
+  20 million polls. That it was the whole of the flicker is for the console to say (TESTING 5.63).
+- **The Wii Remote's shake.** R1 as a shake is gone: the DualSense's motion is the Wii Remote's, so shaking it is enough. The host test shakes it along each axis, upright and
+  sideways, and reads KPADRead.
+
 ## 2026-12-27 — Real Wii Remotes by Bluetooth (PC-tested; not run on the console yet)
 
 - **What it is.** A small Bluetooth host of my own for one kind of device: a USB adapter is driven over HCI, a Wii Remote is found, paired (SYNC or 1+2) and connected, and
@@ -47,7 +61,7 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 - **Controllers.** The page starts with the four players and what each holds, and one is changed with three presses. The rows of before are under Triangle. The In-Game Menu's
   Controls starts with the same choice and is the first entry of More.
 - **The Wii Remote.** A DualSense as a Wii Remote was upside down to a game: Cemu gives a gamepad's gravity to KPAD with the sign of the GamePad's own frame. The pointer
-  was there only while a finger lay on the touch pad, and nothing could be shaken with motion off, which it was at first. After a restart a Nunchuck had no stick for
+  was there only while a finger lay on the touch pad, and motion was off at first, so nothing could be shaken. After a restart a Nunchuck had no stick for
   games that use WPADRead, because the profile's device type was read without its data format; with a MotionPlus the same call gave no buttons. All of it is put right
   behind the port's guard (`WiimoteController.cpp`, `WPADController.cpp`, `PS5PadController.cpp`).
 - **A controller's type changed** added the player's DualSense to the new controller twice, and twice again at the next change. Each is there once now, without the last type's leftovers.

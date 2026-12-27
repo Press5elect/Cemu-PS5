@@ -1447,6 +1447,26 @@ namespace
 		s = read(4, flat, still);
 		check(acc(s, 0.f, -1.f, 0.f), "Wii Remote Sideways: lying flat is the same");
 
+		// the DualSense shaken along each of its axes, six times a second, to 3 G
+		for (const bool sideways : {false, true})
+		{
+			wiimote->ps5_set_sideways(sideways);
+			for (int axis = 0; axis < 3; ++axis)
+			{
+				float most = 0.f, speed = 0.f;
+				for (int i = 0; i < 42; ++i)
+				{
+					glm::vec3 a = flat;
+					a[axis] += 3.f * std::sin(static_cast<float>(i) * 0.004f * 6.f * 6.2832f);
+					const KPADStatus_t shaken = read(1, a, still);
+					most = std::max(most, static_cast<float>(shaken.acc_value));
+					speed = std::max(speed, static_cast<float>(shaken.acc_speed));
+				}
+				check(most > 2.5f && speed > 0.2f, fmt::format("shaking the DualSense shakes the Wii Remote{} (axis {}: {:.2f} G, speed {:.2f})", sideways ? " Sideways" : "", axis, most, speed).c_str());
+			}
+		}
+		read(25, flat, still);
+
 		wiimote->ps5_set_sideways(false);
 		s = read(1, flat, still);
 		const glm::vec2 start = wiimote->get_position();
@@ -1472,16 +1492,6 @@ namespace
 		wiimote->get_controllers()[0]->set_use_motion(false);
 		s = read(2, flat, still);
 		check(acc(s, 0.f, -1.f, 0.f), "with Use motion off it lies still");
-		pad.frame.buttons = 1u << ps5::input::kR1;
-		float most = 0.f;
-		for (int i = 0; i < 40; ++i)
-		{
-			std::this_thread::sleep_for(std::chrono::milliseconds(5));
-			most = std::max(most, static_cast<float>(read(1, flat, still).acc_value));
-		}
-		check(most > 2.5f, "R1 shakes it, with Use motion off as well");
-		pad.frame.buttons = 0;
-		read(1, flat, still);
 	}
 
 	// Real Wii Remotes: the port's Bluetooth host with a made-up adapter and Remote (ps5/tests/FakeBluetooth.h), Cemu's

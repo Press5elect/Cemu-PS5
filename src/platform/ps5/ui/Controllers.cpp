@@ -45,10 +45,10 @@ namespace ps5::ui
 				{"Wii U Classic Controller", 3, false, false,
 				 "A is Circle, B Cross, X Triangle, Y Square. + and - are the touch pad's right and left half, pressed."},
 				{"Wii Remote", 4, false, false,
-				 "Tilt the controller to point, or use the right stick; R3 centers. A is Circle, B R2, 1 Square, 2 Cross. R1 shakes it."},
-				{"Wii Remote Sideways", 4, true, false, "For games that hold it like a gamepad: the D-pad moves, 2 is Cross, 1 Square, A Circle, B R2. R1 shakes it."},
+				 "Tilt the controller to point, or use the right stick; R3 centers. A is Circle, B R2, 1 Square, 2 Cross."},
+				{"Wii Remote Sideways", 4, true, false, "For games that hold it like a gamepad: the D-pad moves, 2 is Cross, 1 Square, A Circle, B R2."},
 				{"Wii Remote + Nunchuck", 4, false, true,
-				 "The left stick moves; C is L1, Z L2. Tilt to point, or use the right stick; R3 centers. A is Circle, B R2. R1 shakes it."},
+				 "The left stick moves; C is L1, Z L2. Tilt to point, or use the right stick; R3 centers. A is Circle, B R2."},
 			};
 			const Info& At(int kind) { return kInfo[std::clamp(kind, 0, kKinds - 1)]; }
 		}

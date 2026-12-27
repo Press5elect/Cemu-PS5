@@ -74,6 +74,8 @@ memory committed 2 MiB or more at a time in blocks of 2 MiB, which can have larg
   compute passes wrote. `ps5/tests/driver/run-index-wait-test.sh` reads it from the command stream.
 - `0038`, my own: the threaded recording's worker also ends the command buffers and makes the submits, so a submit costs the
   thread that draws a quarter of what it did. `ps5/tests/guest/driver-recording.py check` finds the same command streams.
+- `0039`, my own: with two threads at the queue, the number of the last finished submission could jump far ahead, and no wait for the GPU
+  waited any more. `ps5/tests/driver/run-queue-poll-test.sh` runs the driver's function beside a submitting thread.
 
 Each folder's `EXPECTED_TREE` is the tree the series gives. Everything compares trees, never
 commit ids: the series give the same trees on every machine. `ps5/tools/build-radv.sh`

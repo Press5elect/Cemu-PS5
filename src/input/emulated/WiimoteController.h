@@ -85,8 +85,6 @@ public:
 private:
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	int m_ps5_sideways = -1; // -1: not chosen
-	bool m_ps5_shakeFree = false;
-	glm::vec3 m_ps5_acc{};
 #endif
 	WPADDeviceType m_device_type = kWAPDevCore;
 };

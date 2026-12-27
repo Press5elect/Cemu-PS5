@@ -600,7 +600,7 @@ which. When nobody has the GamePad the page says so. The same choice is the firs
 
 **A Wii Remote on a DualSense.** Its motion is a real Wii Remote's: gravity where KPAD has it, turned a quarter when it is held
 sideways. The pointer stays on the TV: turning the DualSense moves it, a finger on the touch pad puts it where it is, the right stick moves it
-and R3 centers it. R1 shakes it, also with Use motion off. The right stick, R3 and R1 do this only while no button is mapped to them. A
+and R3 centers it. Shaking the DualSense shakes it. The right stick and R3 do this only while no button is mapped to them. A
 MotionPlus gets the DualSense's gyro as Cemu gives it, which is not turned for a Wii Remote held sideways. A game that reads a Wii Remote's raw
 acceleration or infrared camera itself (WPADRead) gets neither, as in Cemu.
 

@@ -41,8 +41,8 @@ bool WiimoteController::set_default_mapping(const std::shared_ptr<ControllerBase
 		// Square and 2 Cross (the buttons a sideways Wiimote plays with); + and - the touch pad's right and
 		// left halves pressed, as for the GamePad; the Nunchuck's C is L1, its Z L2 and its stick the left
 		// stick (up is SDL's negative Y). The D-pad as the Wiimote is held: upright when it points at the TV,
-		// turned when it is held sideways (its up is the player's left). R1 shakes it and the right stick points
-		// (ps5_before_read, ps5_motion), as long as no button here is mapped to them. Home stays unmapped: the PS button never reaches a title.
+		// turned when it is held sideways (its up is the player's left). Its motion is the DualSense's, a shake
+		// too (ps5_motion), and the right stick points (ps5_before_read) as long as nothing here is mapped to it. Home stays unmapped: the PS button never reaches a title.
 		mapping =
 		{
 			{kButtonId_A, kButton1},
@@ -183,14 +183,12 @@ bool WiimoteController::ps5_sideways() const
 void WiimoteController::ps5_before_read()
 {
 	std::shared_lock lock(m_mutex);
-	bool stick = true, centre = true, shake = true;
+	bool stick = true, centre = true;
 	for (const auto& [id, mapping] : m_mappings)
 	{
 		stick = stick && mapping.button != kRotationXP && mapping.button != kRotationXN && mapping.button != kRotationYP && mapping.button != kRotationYN;
 		centre = centre && mapping.button != kButton9; // R3
-		shake = shake && mapping.button != kButton5;   // R1
 	}
-	m_ps5_shakeFree = shake;
 	for (const auto& controller : m_controllers)
 		if (controller->api() == InputAPI::PS5Pad)
 			std::static_pointer_cast<PS5PadController>(controller)->UseAsPointer(stick, centre);
@@ -209,7 +207,6 @@ void WiimoteController::ps5_motion(KPADStatus_t& status)
 	}
 	glm::vec3 acc(0.f, -1.f, 0.f); // lying still, with Use motion off
 	float speed = 0.f;
-	bool shaken = false;
 	if (has_motion())
 	{
 		auto sample = get_motion_data();
@@ -218,21 +215,6 @@ void WiimoteController::ps5_motion(KPADStatus_t& status)
 		if (ps5_sideways())
 			acc = {-acc.z, acc.y, acc.x};
 	}
-	if (m_ps5_shakeFree)
-	{
-		std::shared_lock lock(m_mutex);
-		for (const auto& controller : m_controllers)
-			shaken = shaken || (controller->api() == InputAPI::PS5Pad && controller->get_state().buttons.GetButtonState(kButton5));
-	}
-	if (shaken)
-	{
-		// six times a second, to 3 G: past what games ask of a shake, below the 3.4 G a Wii Remote can tell
-		const double t = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-		const float g = 2.f * static_cast<float>(std::sin(std::fmod(t, 1.0) * 6.0 * 2.0 * std::numbers::pi));
-		acc += glm::vec3(g, g, g);
-		speed = glm::length(acc - m_ps5_acc);
-	}
-	m_ps5_acc = acc;
 	status.acc.x = acc.x;
 	status.acc.y = acc.y;
 	status.acc.z = acc.z;

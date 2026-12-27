@@ -225,6 +225,7 @@ echo "== sound effects"
 run "sound effects" "$work/axfx_test"
 
 run "driver memory" "$here/driver/run-memory-test.sh" "$work/driver-memory"
+run "driver queue poll" "$here/driver/run-queue-poll-test.sh" "$work/driver-queue-poll"
 run "index wait" "$here/driver/run-index-wait-test.sh" "$work/index-wait"
 
 echo "== input"

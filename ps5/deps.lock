@@ -45,20 +45,20 @@ PS5_VULKAN=f5f17b5ed13b0d5334f58fcfb7b0d0af1237337b
 # PS5_Mesa: the PSSwanStation/OGBox driver series (c9a92597421d), PS5_Mesa main's two newest commits
 # ported onto it (0a89f373, 25771336, the GS fixes of 2026-12-18), then upstream Mesa main merged in:
 # 116fd763a9c3 (freedesktop.org, 2026-12-20), then a9441627c9a2 (2026-12-21), then 00db82fb0ac5
-# (2026-12-21, M6), then 9232a22c366f (2026-12-21, M7), then 874418e5f766 and 6ba18dfde6c2 (2026-12-23) and 80b500ce9667 (2026-12-25), 0027 (the shader cache read without waiting) and 0029 (its writes gathered), 0031 (submissions on a thread of their own) 0005 (waits for the GPU that end sooner) 0033 (addresses no buffer has can be read), 0034 (also while buffers come and go), 0035 (shaders and large buffers in the boot log), 0036 (render passes that draw on don't wait) and 0037 (a draw waits for the indices its geometry shader wrote). ps5/patches/PS5_Mesa gives that tree on PS5_Mesa 75238ae4db32 (EXPECTED_TREE);
+# (2026-12-21, M6), then 9232a22c366f (2026-12-21, M7), then 874418e5f766 and 6ba18dfde6c2 (2026-12-23) and 80b500ce9667 (2026-12-25), 0027 (the shader cache read without waiting) and 0029 (its writes gathered), 0031 (submissions on a thread of their own) 0005 (waits for the GPU that end sooner) 0033 (addresses no buffer has can be read), 0034 (also while buffers come and go), 0035 (shaders and large buffers in the boot log), 0036 (render passes that draw on don't wait), 0037 (a draw waits for the indices its geometry shader wrote) and 0039 (the last finished submission is never ahead of the GPU). ps5/patches/PS5_Mesa gives that tree on PS5_Mesa 75238ae4db32 (EXPECTED_TREE);
 # PS5_MESA is the commit it gives with ps5/tools/build-radv.sh's fixed committer. The owner's local branch cemu-ps5-nightly holds the same
 # tree as merges (ed182887a7e4). PS5_Mesa main on GitHub is 25771336. Build-verified only: the first
 # console run is a cold shader cache start.
 PS5_MESA_URL=https://github.com/mihawk-99/PS5_Mesa.git
 PS5_MESA_MAIN=25771336e69cad54f8d8a6dacdfa198fd00cf9a9
 PS5_MESA_UPSTREAM_MAIN=80b500ce96678ba025c26a8e80e5eef0956897f2
-PS5_MESA=f659ee66df7b388bf1a6899124339359af3f6ea8
+PS5_MESA=e87603bb09b41532b05ae76180bd6d810fd5ba65
 PS5_MESA_SERIES_BASE=c9a92597421d43b83483a1b840a276f152b19f7e
 # The public bases the series apply to (ps5/patches/*/BASE): the corresponding source of the
 # driver and of PS5_Vulkan's build is each base on GitHub plus this tree's ps5/patches.
 PS5_MESA_BASE=75238ae4db3249803df3deeba47340f6de27962e
 PS5_VULKAN_BASE=7f492b4c6f67a4e8c8c67a4272cfeef22abea9cc
-PS5_MESA_TREE=86424b300d28db379eaf46431b4668d9a0e03dca
+PS5_MESA_TREE=041b036882b5779d14c7a4efc045f00679cc58a6
 PS5_VULKAN_TREE=799ebcc4ddee7cc655ead915d4362b9fdb4f6f0b
 
 # PS5_VulkanTemplate: main (2026-10-10), the newest; the reference for the PS5 layer (Q13 open).
