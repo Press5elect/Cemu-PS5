@@ -69,6 +69,13 @@ Other authors whose work the port builds on
       Ghostcontrol-PS5-USB-Controller-Patcher
       (https://github.com/StonedModder/Ghostcontrol-PS5-USB-Controller-Patcher).
 
+    Realtek's Bluetooth chips (src/platform/ps5/input/bluetooth/Realtek.*): how such a chip gets its
+    firmware was learned from Linux's drivers/bluetooth/btrtl.c (GPL-2.0-or-later, Copyright (C) 2015
+    Endless Mobile, Inc.) and Dolphin's RealtekFirmwareLoader.cpp (GPL-2.0-or-later, Copyright 2025
+    Dolphin Emulator Project). No code of theirs is used. The firmware itself (Copyright (c) 2010, Realtek
+    Semiconductor Corporation) is not part of this software: it is downloaded to the console from
+    linux-firmware, under Realtek's own licence (LICENCE.rtlwifi-firmware.txt there).
+
     SSimco: the Cemu fork whose names for pausing and resuming a running title and whose idea of
     hooks around the Wii U software keyboard the port follows (MPL-2.0; no code taken).
 

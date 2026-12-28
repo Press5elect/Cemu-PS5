@@ -18,6 +18,14 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-28 — USB Bluetooth adapters with a Realtek chip (PC-tested; not run on the console yet)
+
+- **A console run** with two adapters, `2357:0604` and `37ad:0600`: both were found, opened, and answered; Cemu then refused them, because their chip needs a firmware at each power-up. Both are RTL8761B adapters:
+  the first is in Linux's btusb table, the second in Dolphin's.
+- **Now Cemu loads it.** `input/bluetooth/Realtek` picks the program for the chip's cut out of the firmware file and cuts it into pieces; `RemoteHost` sends them and sets the adapter up anew. The RTL8761C's file has the same
+  form, so it is taken too. The files are not in this repository or in the title folder: `frontend/BluetoothFirmware` fetches them from linux-firmware once (pinned revision, SHA-256).
+- **Checked on the PC:** what is sent is byte for byte what Linux's btrtl sends, for both chips and each of their cuts; a made-up chip that works only after a right load; the download, a damaged file, no network.
+
 ## 2026-12-28 — Cemu main f1e764eabd1c merged (PC-tested; not run on the console yet)
 
 - **16 commits** since c9f3f1b43562. Used on the console: range checks in the memory, graphics, sound, file and GamePad functions; a disc image's link entries are left out when a folder is read;

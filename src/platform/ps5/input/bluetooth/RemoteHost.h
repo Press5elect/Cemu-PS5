@@ -13,6 +13,8 @@
 // The PIN of one with 1 and 2 pressed is its own address, and it stays for this time only. Which one it is cannot be
 // seen from here, so the first PIN is tried first; an old Remote that takes neither is connected without.
 //
+// An adapter with a Realtek chip gets its firmware first (Realtek.h): the host says WantsFirmware, and goes on after Load.
+//
 // Two kinds of controller:
 //   - Own: an adapter that is nobody else's. It is reset, and listens for calls.
 //   - Shared: the console's chip, which the system uses for the DualSense at the same time. It is never reset or set
@@ -20,6 +22,8 @@
 //     So nothing here waits for a packet without an end, and what is not known to be about a Remote of ours is counted
 //     and left alone. A link that was silent for a moment is not touched any more: its number may be another's by now.
 #pragma once
+
+#include "Realtek.h"
 
 #include <array>
 #include <cstdint>
@@ -48,7 +52,16 @@ namespace ps5::bluetooth
 	public:
 		static constexpr int kPlaces = 4;
 		enum class Kind : uint8_t { Own, Shared };
-		enum class State : uint8_t { Starting, Ready, NeedsFirmware, Silent, Closed };
+		enum class State : uint8_t
+		{
+			Starting,
+			Ready,
+			WantsFirmware, // Chip() says which: Load it
+			Loading,
+			NeedsFirmware, // of a kind that is not known here
+			Silent,		   // no answer, or the firmware was not taken
+			Closed,
+		};
 		// What the search came to; it stays until the next search.
 		enum class Progress : uint8_t { None, Searching, Connecting, Connected, NotFound, Refused, Full };
 
@@ -77,12 +90,14 @@ namespace ps5::bluetooth
 		void Tick(int64_t now);
 		bool Next(Packet& packet); // in order; Tick before it
 
+		void Load(const std::vector<uint8_t>& firmware, const std::vector<uint8_t>& configuration, int64_t now);
 		void Search(bool on, int64_t now); // a minute
 		bool Send(int place, const uint8_t* report, size_t length);
 		void Forget(int place);
 		void Close(int64_t now); // ends the search and the links; Now() is Closed when that is done, in half a second at most
 
 		State Now() const { return m_state; }
+		const realtek::Chip* Chip() const { return m_chip; }
 		Progress SearchState() const { return m_progress; }
 		int SearchPlace() const { return m_progressPlace; }
 		int SearchLeft(int64_t now) const { return m_searching && m_searchEnd > now ? static_cast<int>((m_searchEnd - now + 999) / 1000) : 0; }
@@ -147,6 +162,10 @@ namespace ps5::bluetooth
 		void Do(uint16_t code, std::vector<uint8_t> parameters = {});
 		void Done(uint16_t code, uint8_t status, const uint8_t* data, size_t length, int64_t now);
 		void Start(int64_t now);
+		void Ask();
+		bool Firmware(); // whether the start waits for one
+		void NotTaken(const std::string& why);
+		void LoadPiece();
 		void Found(const uint8_t* address, uint32_t cls, uint8_t scan, uint16_t clock, int64_t now);
 		void Names(const uint8_t* address, uint8_t status, const char* name, size_t length, int64_t now);
 		void SearchStep(int64_t now);
@@ -189,6 +208,15 @@ namespace ps5::bluetooth
 		bool m_started = false;
 		int m_silent = 0; // commands without an answer in a row
 		int m_startStep = 0;
+
+		// what the adapter's version says, and the firmware on its way into it
+		uint8_t m_hci = 0, m_cut = 0;
+		uint16_t m_revision = 0, m_subversion = 0;
+		const realtek::Chip* m_chip = nullptr;
+		std::vector<uint8_t> m_program;
+		size_t m_piece = 0;
+		bool m_lastPiece = false, m_loaded = false;
+		int64_t m_loadedAt = 0;
 
 		std::deque<Link> m_links; // references stay good while others are added
 		std::vector<Seen> m_seen;

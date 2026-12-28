@@ -186,6 +186,8 @@ add_library(CemuPS5 STATIC
 	frontend/Init.h
 	frontend/InputSetup.cpp
 	frontend/InputSetup.h
+	frontend/BluetoothFirmware.cpp
+	frontend/BluetoothFirmware.h
 	frontend/RealRemotes.cpp
 	frontend/RealRemotes.h
 	frontend/LauncherConfig.cpp

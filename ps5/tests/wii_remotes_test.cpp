@@ -267,11 +267,141 @@ namespace
 		r.Clean("four");
 	}
 
+	// A firmware file with programs for the cuts 0 and 1, the second of `length` bytes.
+	Bytes Firmware(size_t length, uint8_t project, Bytes& program)
+	{
+		Bytes f{'R', 'e', 'a', 'l', 't', 'e', 'c', 'h', 0x22, 0xD9, 0xC6, 0xDF, 2, 0, 1, 0, 2, 0, 64, 0, static_cast<uint8_t>(length), static_cast<uint8_t>(length >> 8), 48, 0, 0, 0, 112, 0, 0, 0};
+		f.resize(48, 0);
+		f.insert(f.end(), 64, 0xEE);
+		program.clear();
+		for (size_t i = 0; i < length; ++i)
+			program.push_back(static_cast<uint8_t>(i * 7 + i / 256));
+		f.insert(f.end(), program.begin(), program.end());
+		std::copy_n(f.begin() + 8, 4, program.end() - 4);
+		// from the end: one entry of another kind, then the project
+		f.insert(f.end(), {0xFF, project, 1, 0, 9, 9, 2, 5, 0x51, 0x04, 0xFD, 0x77});
+		return f;
+	}
+
+	void Realtek(FakeController& c)
+	{
+		c.maker = 0x005D;
+		c.hci = 0x0A;
+		c.revision = 0x000B;
+		c.subversion = 0x8761;
+		c.cut = 1;
+	}
+
+	void RealtekChips()
+	{
+		using State = RemoteHost::State;
+		namespace realtek = ps5::bluetooth::realtek;
+		const Bytes configuration{0x55, 0xAB, 0x23, 0x87, 0, 0};
+		// lengths around a full last piece, and more than 0x80 pieces
+		for (const size_t length : {size_t{100}, size_t{252 * 3 - 6}, size_t{252 * 3 - 5}, size_t{252 * 127}, size_t{252 * 128}, size_t{252 * 256 + 9}})
+		{
+			Rig r;
+			Realtek(r.controller);
+			r.Begin();
+			Check(r.Until([&] { return r.host->Now() == State::WantsFirmware; }, 500) && std::string(r.host->Chip()->name) == "RTL8761B", "a Realtek chip asks for its firmware");
+			r.Run(3000);
+			Check(r.host->Now() == State::WantsFirmware && r.controller.scan == 0 && r.controller.pieces == 0, "and waits for it");
+			r.controller.commands.clear();
+			Bytes program;
+			const Bytes file = Firmware(length, 14, program);
+			r.host->Load(file, configuration, r.now);
+			Check(r.host->Now() == State::Loading, "it is on its way");
+			Check(r.Until([&] { return r.host->Now() == State::Ready; }, 5000), "loaded: ready");
+			program.insert(program.end(), configuration.begin(), configuration.end());
+			Check(r.controller.firmware == program, "the cut's program, the version at its end, and the configuration, " + std::to_string(length));
+			Check(r.controller.commands[0x0C03] == 1 && r.controller.commands[0x1001] == 1, "then it is set up anew");
+			r.controller.Add(0x10).mode = Mode::Sync;
+			r.host->Search(true, r.now);
+			Check(r.Until([&] { return r.came == 1; }, 8000), "and a Remote is paired with it");
+			r.Clean("Realtek");
+		}
+		{
+			Rig r; // Cemu starts again, and the adapter had power all the time
+			Realtek(r.controller);
+			r.controller.revision = 0xDFC6, r.controller.subversion = 0xD922;
+			r.Begin();
+			Check(r.Until([&] { return r.host->Now() == State::Ready; }, 500) && r.controller.commands[0xFC6D] == 0 && r.controller.pieces == 0, "a firmware that is there is kept");
+			r.Clean("Realtek, loaded");
+		}
+		{
+			Rig r;
+			Realtek(r.controller);
+			r.controller.revision = 0x000E, r.controller.hci = 0x0C;
+			r.Begin();
+			Check(r.Until([&] { return r.host->Now() == State::WantsFirmware; }, 500) && std::string(r.host->Chip()->name) == "RTL8761C", "the RTL8761C is another one");
+		}
+		{
+			Rig r;
+			Realtek(r.controller);
+			r.controller.subversion = 0x8852;
+			r.Begin();
+			r.Run(500);
+			Check(r.host->Now() == State::NeedsFirmware && r.controller.commands[0xFC6D] == 0, "a Realtek chip that is not known says so");
+		}
+		const auto refused = [&](const char* what, int time, const std::function<void(FakeController&, Bytes&)>& change) {
+			Rig r;
+			Realtek(r.controller);
+			Bytes program, file = Firmware(2000, 14, program);
+			change(r.controller, file);
+			r.Begin();
+			r.Run(100);
+			r.host->Load(file, configuration, r.now);
+			r.Run(time);
+			Check(r.host->Now() == State::Silent && r.Said("could not be loaded"), what);
+			const auto before = r.controller.commands;
+			r.Run(3000);
+			Check(before == r.controller.commands, std::string(what) + ": nothing more is sent");
+			r.Clean(what);
+		};
+		refused("a refused piece", 500, [](FakeController& c, Bytes&) { c.refusePiece = 3; });
+		refused("no answer to a piece", 11000, [](FakeController& c, Bytes&) { c.deafToPieces = true; });
+		refused("a cut without a program", 100, [](FakeController& c, Bytes&) { c.cut = 7; });
+		refused("still the ROM after it", 500, [](FakeController& c, Bytes&) { c.loaded = {0x000B, 0x8761}; });
+		refused("a file of another project", 100, [](FakeController&, Bytes& f) { f[f.size() - 11] = 51; });
+		refused("no firmware file", 100, [](FakeController&, Bytes& f) { f[0] = 'r'; });
+		refused("an empty file", 100, [](FakeController&, Bytes& f) { f.clear(); });
+		{
+			Rig r;
+			Realtek(r.controller);
+			r.Begin();
+			r.Run(100);
+			Bytes program;
+			r.host->Load(Firmware(252 * 200, 14, program), configuration, r.now);
+			r.Run(20);
+			r.host->Close(r.now);
+			Check(r.Until([&] { return r.host->Now() == State::Closed; }, 600), "Cemu ends while it loads");
+		}
+		// files of no sense: no read beyond them (the sanitizer), and nothing but a program or a reason
+		std::mt19937 random{7};
+		const realtek::Chip* chip = realtek::Find(0x8761, 0x000B, 0x0A);
+		for (int i = 0; i < 20000; ++i)
+		{
+			Bytes program, f = Firmware(300, 14, program);
+			const size_t head = 48, tail = 12;
+			for (int n = random() % 4; n >= 0; --n)
+				f[random() % 2 ? 8 + random() % (head - 8) : f.size() - 4 - random() % tail] = static_cast<uint8_t>(random());
+			if (random() % 4 == 0)
+				f.erase(f.begin() + static_cast<std::ptrdiff_t>(14 + random() % (f.size() - 18)), f.end() - 4);
+			std::string why;
+			const Bytes got = realtek::Program(*chip, static_cast<uint8_t>(random() % 3), f, configuration, why);
+			if (got.empty() == why.empty())
+			{
+				Check(false, "a bad file: a program or a reason");
+				break;
+			}
+		}
+	}
+
 	void Trouble()
 	{
 		{
 			Rig r;
-			r.controller.maker = 0x005D;
+			r.controller.maker = 0x0046;
 			r.Begin();
 			r.Run(500);
 			Check(r.host->Now() == RemoteHost::State::NeedsFirmware, "an adapter that wants firmware says so");
@@ -625,10 +755,49 @@ namespace
 		{
 			FakeBus bus;
 			FakeController controller;
-			controller.maker = 0x005D;
+			controller.maker = 0x0046;
 			bus.Plug("/dev/ugen0.2", 0x0E8D, 0x3603, nullptr);
 			bus.Plug("/dev/ugen1.2", 0x0BDA, 0x8771, &controller);
 			state(bus, false, RadioState::NeedsFirmware, "an adapter that needs firmware");
+		}
+		{
+			// a Realtek one: its firmware is on its way, cannot be had, comes; then a Remote
+			using Answer = WiiRemotes::FirmwareAnswer;
+			FakeBus bus;
+			FakeController controller;
+			Realtek(controller);
+			controller.Add(0x65).mode = Mode::Sync;
+			bus.Plug("/dev/ugen0.2", 0x0E8D, 0x3603, nullptr);
+			auto adapter = bus.Plug("/dev/ugen1.2", 0x2357, 0x0604, &controller);
+			std::atomic<Answer> answer{Answer::Coming};
+			std::atomic<unsigned> asked{0};
+			WiiRemotes remotes;
+			WiiRemotes::Options options;
+			options.look = 30;
+			options.firmware = [&](const ps5::bluetooth::realtek::Chip&, Bytes& firmware, Bytes& configuration) {
+				++asked;
+				Bytes program;
+				if (answer == Answer::Here)
+					firmware = Firmware(14048, 14, program), configuration = {0x55, 0xAB, 0x23, 0x87, 0, 0};
+				return answer.load();
+			};
+			remotes.Start(&bus, options);
+			Check(Wait([&] { return remotes.Info().state == RadioState::FirmwareComing && remotes.Info().adapter == "2357:0604"; }, 1500), "its firmware is being fetched");
+			answer = Answer::Missing;
+			Check(Wait([&] { return remotes.Info().state == RadioState::FirmwareMissing; }, 1500), "it cannot be had");
+			std::this_thread::sleep_for(std::chrono::milliseconds(600));
+			Check(asked < 15, "asked for now and then");
+			bus.Unplug(adapter);
+			Check(Wait([&] { return remotes.Info().state == RadioState::NoRadio; }, 1500), "pulled out meanwhile");
+			adapter = bus.Plug("/dev/ugen1.2", 0x2357, 0x0604, &controller);
+			Check(Wait([&] { return remotes.Info().state == RadioState::FirmwareMissing; }, 1500), "and put in again");
+			answer = Answer::Here;
+			Check(Wait([&] { return remotes.Info().state == RadioState::Ready; }, 3000), "there it is: ready");
+			remotes.Search(true);
+			Check(Wait([&] { return remotes.Info().connected[0]; }, 5000), "a Remote is paired with it");
+			Check(remotes.Stop(1500), "its end");
+			std::scoped_lock lock(bus.mutex);
+			Check(controller.violations.empty() && adapter->open == 0, "in order");
 		}
 		{
 			FakeBus bus;
@@ -731,6 +900,7 @@ int main(int argc, char**)
 	Pairing();
 	Pins();
 	Four();
+	RealtekChips();
 	Trouble();
 	Pieces();
 	Shared();

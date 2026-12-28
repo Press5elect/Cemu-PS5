@@ -71,6 +71,14 @@ namespace ps5::test
 	public:
 		Address address{0x66, 0x55, 0x44, 0x33, 0x22, 0x11};
 		uint16_t maker = 0x000A;
+		// what its version says; a Realtek chip's ROM (0x8761) becomes `loaded` when it has got a firmware
+		uint8_t hci = 6;
+		uint16_t revision = 0, subversion = 0x1234;
+		uint8_t cut = 0;
+		std::pair<uint16_t, uint16_t> loaded{0xDFC6, 0xD922}; // revision, subversion
+		Bytes firmware;	   // what was loaded
+		int refusePiece = -1, pieces = 0;
+		bool deafToPieces = false;
 		std::vector<std::unique_ptr<FakeRemote>> remotes;
 		bool mute = false;
 		// the console's chip
@@ -125,7 +133,39 @@ namespace ps5::test
 					r->handle = 0;
 				complete({0});
 				break;
-			case 0x1001: complete({0, 6, 0, 0, 6, static_cast<uint8_t>(maker), static_cast<uint8_t>(maker >> 8), 0x34, 0x12}); break;
+			case 0x1001:
+				complete({0, hci, static_cast<uint8_t>(revision), static_cast<uint8_t>(revision >> 8), 6, static_cast<uint8_t>(maker), static_cast<uint8_t>(maker >> 8),
+						  static_cast<uint8_t>(subversion), static_cast<uint8_t>(subversion >> 8)});
+				break;
+			case 0xFC6D:
+				if (maker != 0x005D)
+					violations.push_back("a Realtek command to another chip");
+				complete({0, cut});
+				break;
+			case 0xFC20:
+			{
+				if (maker != 0x005D || subversion != 0x8761 || p.empty())
+				{
+					violations.push_back("a firmware for a chip that wants none");
+					break;
+				}
+				if (deafToPieces)
+					break;
+				const int wanted = pieces < 0x80 ? pieces : (pieces - 1) % 0x7F + 1;
+				const bool last = p[0] & 0x80;
+				if ((p[0] & 0x7F) != wanted || (!last && p.size() != 253))
+					violations.push_back("a piece of the firmware out of order");
+				if (pieces++ == refusePiece)
+				{
+					complete({0x12, p[0]});
+					break;
+				}
+				firmware.insert(firmware.end(), p.begin() + 1, p.end());
+				complete({0, p[0]});
+				if (last)
+					revision = loaded.first, subversion = loaded.second;
+				break;
+			}
 			case 0x1009:
 			{
 				Bytes r{0};

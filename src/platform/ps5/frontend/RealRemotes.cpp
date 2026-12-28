@@ -6,6 +6,7 @@
 #include "frontend/RealRemotes.h"
 
 #include "diag/bootlog.h"
+#include "frontend/BluetoothFirmware.h"
 #include "input/WiiRemotes.h"
 
 #include "config/ActiveSettings.h"
@@ -149,6 +150,7 @@ namespace ps5::frontend
 			Store();
 		};
 		options.other = OtherProgram;
+		options.firmware = BluetoothFirmware;
 		if (!s_leftSandbox)
 			ps5::bootlog::Line("wii remotes: not looked for: the title is in its sandbox, where no USB device can be opened (Settings > Folders > Search USB Drives)");
 		else
@@ -157,8 +159,10 @@ namespace ps5::frontend
 
 	void StopRealRemotes()
 	{
-		if (s_started)
-			(void)WiiRemotes::Instance().Stop(1500);
+		if (!s_started)
+			return;
+		(void)WiiRemotes::Instance().Stop(1500);
+		StopBluetoothFirmware();
 	}
 
 	void AllowConsoleRadio(bool allow)
@@ -189,6 +193,8 @@ namespace ps5::frontend
 		case RadioState::NoAccess: remotes.radio = Radio::NoAccess; break;
 		case RadioState::Unsure: remotes.radio = Radio::Unsure; break;
 		case RadioState::NeedsFirmware: remotes.radio = Radio::NeedsFirmware; break;
+		case RadioState::FirmwareComing: remotes.radio = Radio::FirmwareComing; break;
+		case RadioState::FirmwareMissing: remotes.radio = Radio::FirmwareMissing; break;
 		case RadioState::Busy: remotes.radio = Radio::Busy; break;
 		case RadioState::Failed: remotes.radio = Radio::Failed; break;
 		case RadioState::Starting: remotes.radio = Radio::Starting; break;

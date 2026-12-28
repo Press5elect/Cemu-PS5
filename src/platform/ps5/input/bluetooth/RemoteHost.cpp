@@ -39,11 +39,14 @@ namespace ps5::bluetooth
 			kReadVersion = 0x1001,
 			kReadBuffers = 0x1005,
 			kReadAddress = 0x1009,
+			// Realtek's own
+			kRealtekLoad = 0xFC20,
+			kRealtekCut = 0xFC6D,
 		};
 		constexpr uint16_t kControlPsm = 0x11, kInterruptPsm = 0x13; // the HID profile's two
 		constexpr uint32_t kRemoteClass = 0x002504, kRemotePlusClass = 0x000508;
-		// The company numbers of chips that hold no complete program of their own: Realtek, MediaTek, Intel
-		bool WantsProgram(uint16_t maker) { return maker == 0x005D || maker == 0x0046 || maker == 0x0002; }
+		// The company numbers of other chips that hold no complete program of their own: MediaTek, Intel
+		bool WantsProgram(uint16_t maker) { return maker == 0x0046 || maker == 0x0002; }
 		constexpr int64_t kSearch = 60000;
 
 		uint16_t Get16(const uint8_t* d) { return static_cast<uint16_t>(d[0] | d[1] << 8); }
@@ -70,6 +73,11 @@ namespace ps5::bluetooth
 
 	RemoteHost::RemoteHost(Kind kind, std::vector<Bond> bonds, Hooks hooks, int64_t now)
 		: m_kind(kind), m_hooks(std::move(hooks)), m_bonds(std::move(bonds)), m_now(now)
+	{
+		Ask();
+	}
+
+	void RemoteHost::Ask()
 	{
 		if (m_kind == Kind::Own)
 		{
@@ -136,7 +144,7 @@ namespace ps5::bluetooth
 
 	bool RemoteHost::Handshaking() const
 	{
-		return m_searching || m_state == State::Starting || m_closing || std::any_of(m_links.begin(), m_links.end(), [](const Link& link) { return link.step != Step::Up; });
+		return m_searching || m_state == State::Starting || m_state == State::Loading || m_closing || std::any_of(m_links.begin(), m_links.end(), [](const Link& link) { return link.step != Step::Up; });
 	}
 
 	// Its own place, else one nobody has, else any that is empty. -1: four are connected.
@@ -207,7 +215,10 @@ namespace ps5::bluetooth
 			if (status == 0 && length >= 8)
 			{
 				m_manufacturer = Get16(data + 4);
-				Say("bluetooth: the adapter's maker is %u, HCI version %u, revision %04x, LMP subversion %04x", m_manufacturer, data[0], Get16(data + 1), Get16(data + 6));
+				m_hci = data[0];
+				m_revision = Get16(data + 1);
+				m_subversion = Get16(data + 6);
+				Say("bluetooth: the adapter's maker is %u, HCI version %u, revision %04x, LMP subversion %04x", m_manufacturer, m_hci, m_revision, m_subversion);
 			}
 			break;
 		case kReadAddress:
@@ -224,6 +235,38 @@ namespace ps5::bluetooth
 				m_buffers = std::clamp<int>(Get16(data + 3), 1, m_kind == Kind::Own ? 6 : 2);
 			if (m_state == State::Starting)
 				Start(now);
+			break;
+		case kRealtekCut:
+			if (m_state != State::Starting)
+				break;
+			if (status != 0 || length < 1)
+			{
+				NotTaken("the chip does not say which cut it is");
+				break;
+			}
+			m_cut = data[0];
+			m_state = State::WantsFirmware;
+			Say("bluetooth: a Realtek %s, cut %u: it needs its firmware (%s)", m_chip->name, m_cut, m_chip->firmware.name);
+			break;
+		case kRealtekLoad:
+			if (m_state != State::Loading)
+				break;
+			if (status != 0)
+				NotTaken(status == 0xFF ? "no answer to piece " + std::to_string(m_piece) : "piece " + std::to_string(m_piece) + " was refused, status " + std::to_string(status));
+			else if (!m_lastPiece)
+			{
+				++m_piece;
+				LoadPiece();
+			}
+			else
+			{
+				m_loaded = true;
+				Say("bluetooth: the firmware is loaded: %zu bytes in %d ms", m_program.size(), static_cast<int>(now - m_loadedAt));
+				m_program = {};
+				m_state = State::Starting;
+				m_startStep = 0;
+				Ask(); // it is another controller now
+			}
 			break;
 		case kInquiry:
 			if (status != 0)
@@ -265,8 +308,64 @@ namespace ps5::bluetooth
 		}
 	}
 
+	bool RemoteHost::Firmware()
+	{
+		if (m_kind != Kind::Own || m_manufacturer != realtek::kMaker)
+			return false;
+		m_chip = realtek::Find(m_subversion, m_revision, m_hci);
+		if (m_chip && !m_loaded)
+		{
+			Do(kRealtekCut);
+			return true;
+		}
+		if (m_chip)
+		{
+			NotTaken("the chip still runs its ROM");
+			return true;
+		}
+		if (realtek::IsRom(m_subversion))
+		{
+			m_state = State::NeedsFirmware;
+			Say("bluetooth: this adapter has a Realtek chip Cemu has no firmware for (%04x, revision %04x)", m_subversion, m_revision);
+			return true;
+		}
+		if (!m_loaded)
+			Say("bluetooth: a Realtek chip that has its firmware from an earlier start (%04x%04x)", m_revision, m_subversion);
+		return false;
+	}
+
+	void RemoteHost::NotTaken(const std::string& why)
+	{
+		m_commands.clear();
+		m_program = {};
+		m_state = State::Silent;
+		Say("bluetooth: the adapter's firmware could not be loaded: %s", why.c_str());
+	}
+
+	void RemoteHost::Load(const std::vector<uint8_t>& firmware, const std::vector<uint8_t>& configuration, int64_t now)
+	{
+		m_now = now;
+		if (m_state != State::WantsFirmware || m_closing)
+			return;
+		std::string why;
+		m_program = realtek::Program(*m_chip, m_cut, firmware, configuration, why);
+		if (m_program.empty())
+		{
+			NotTaken(why);
+			return;
+		}
+		m_state = State::Loading;
+		m_loadedAt = now;
+		m_piece = 0;
+		LoadPiece();
+	}
+
+	void RemoteHost::LoadPiece() { Do(kRealtekLoad, realtek::Piece(m_program, m_piece, m_lastPiece)); }
+
 	void RemoteHost::Start(int64_t now)
 	{
+		if (Firmware())
+			return;
 		if (m_host == Address{})
 		{
 			m_state = State::Silent;
@@ -1271,7 +1370,7 @@ namespace ps5::bluetooth
 	void RemoteHost::Tick(int64_t now)
 	{
 		m_now = now;
-		if (m_running && now - m_ranAt > (m_running == kReset ? 3000 : 1000))
+		if (m_running && now - m_ranAt > (m_running == kRealtekLoad ? 10000 : m_running == kReset ? 3000 : 1000))
 		{
 			const uint16_t code = m_running;
 			m_running = 0;

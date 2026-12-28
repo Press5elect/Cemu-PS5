@@ -605,10 +605,13 @@ namespace ps5::ui
 			{
 			case Radio::NoAccess: return "The console does not let Cemu see its USB devices.";
 			case Radio::NoAdapter:
-				return "No USB Bluetooth adapter is plugged in. Use one with a CSR8510 chip: most newer ones (Realtek) need firmware that Cemu does not have.";
+				return "No USB Bluetooth adapter is plugged in. Adapters with a CSR8510 or a Realtek RTL8761B chip work.";
 			case Radio::Unsure:
 				return "Cemu cannot tell this Bluetooth controller (" + r.adapter + ") from the console's own, so it does not use it.";
-			case Radio::NeedsFirmware: return "This Bluetooth adapter (" + r.adapter + ") needs firmware that Cemu does not have. Use one with a CSR8510 chip.";
+			case Radio::NeedsFirmware: return "This Bluetooth adapter (" + r.adapter + ") needs firmware that Cemu does not have. Use one with a CSR8510 or a Realtek RTL8761B chip.";
+			case Radio::FirmwareComing: return "Cemu is downloading the firmware for this Bluetooth adapter (" + r.adapter + "). This happens only once.";
+			case Radio::FirmwareMissing:
+				return "This Bluetooth adapter (" + r.adapter + ") needs firmware, and it could not be downloaded. Connect the console to the internet: Cemu tries again by itself.";
 			case Radio::Busy: return "Another program uses this Bluetooth controller. Close it and try again.";
 			case Radio::Failed: return "The Bluetooth controller (" + r.adapter + ") does not answer. Unplug the adapter and plug it in again.";
 			default: break;

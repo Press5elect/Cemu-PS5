@@ -29,6 +29,8 @@ namespace ps5::input
 		NoRadio,	   // no adapter is plugged in
 		Unsure,		   // there is a Bluetooth controller, and it could be the console's own under another number: neither is used
 		NeedsFirmware, // an adapter Cemu cannot use
+		FirmwareComing,	 // an adapter whose firmware is being fetched
+		FirmwareMissing, // it could not be fetched: tried again by itself
 		Busy,		   // another program has it
 		Failed,		   // it could not be opened or does not answer (errno, or 0)
 		Starting,
@@ -55,8 +57,11 @@ namespace ps5::input
 		static constexpr size_t kReport = 22; // the longest report of a Wii Remote, its id first
 		using Report = std::array<uint8_t, kReport>;
 
+		enum class FirmwareAnswer : uint8_t { Here, Coming, Missing };
 		struct Options
 		{
+			// An adapter's firmware. Asked for every quarter of a second, from the thread, until it is Here; must not wait.
+			std::function<FirmwareAnswer(const ps5::bluetooth::realtek::Chip& chip, std::vector<uint8_t>& firmware, std::vector<uint8_t>& configuration)> firmware;
 			std::vector<ps5::bluetooth::Bond> bonds;
 			std::function<void(const std::vector<ps5::bluetooth::Bond>&)> save; // called from the thread, on a change only
 			std::function<const char*()> other;	// another program that uses the console's chip, or null

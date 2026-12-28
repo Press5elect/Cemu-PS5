@@ -151,7 +151,7 @@ namespace ps5::input
 		RadioEnd end = RadioEnd::Stopped;
 		bool gone = false, closing = false, outFailed = false;
 		int refused = 0;
-		int64_t counted = 0, checked = 0;
+		int64_t counted = 0, checked = 0, askAgain = 0;
 		RemoteHost::Counts said;
 		const auto count = [&](const char* when) {
 			const auto& c = host.Counted();
@@ -219,6 +219,18 @@ namespace ps5::input
 			}
 			if (host.Now() == RemoteHost::State::Closed)
 				break;
+			if (host.Now() == RemoteHost::State::WantsFirmware && !closing && now >= askAgain)
+			{
+				askAgain = now + 250;
+				std::vector<uint8_t> firmware, configuration;
+				const auto answer = shared.options.firmware ? shared.options.firmware(*host.Chip(), firmware, configuration) : WiiRemotes::FirmwareAnswer::Missing;
+				if (answer == WiiRemotes::FirmwareAnswer::Here)
+					host.Load(firmware, configuration, now);
+				std::scoped_lock lock(shared.mutex);
+				shared.Say(answer == WiiRemotes::FirmwareAnswer::Here	  ? RadioState::Starting
+						   : answer == WiiRemotes::FirmwareAnswer::Coming ? RadioState::FirmwareComing
+																		  : RadioState::FirmwareMissing);
+			}
 
 			// The reads: enough to win the race for the console's packets while a Remote is being connected; then few.
 			const bool busy = host.Handshaking();

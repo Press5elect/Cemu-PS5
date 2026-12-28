@@ -2067,6 +2067,11 @@ static int Shots(Harness& h)
 		real.radio = Real::Radio::NeedsFirmware;
 		real.adapter = "0bda:8771";
 		h.Shot("controllers-real-firmware.png");
+		real.adapter = "2357:0604";
+		real.radio = Real::Radio::FirmwareMissing;
+		h.Shot("controllers-real-firmware-missing.png");
+		real.radio = Real::Radio::FirmwareComing;
+		h.Shot("controllers-real-firmware-coming.png");
 		real.sandboxed = true;
 		h.Shot("controllers-real-sandbox.png");
 		real.sandboxed = false;

@@ -242,7 +242,7 @@ echo "== wii remotes"
 # threads and real time in the second half: with the thread sanitizer as well
 for sanitizer in address,undefined thread; do
     "$CXX" -std=c++20 -O1 "${common[@]}" "-fsanitize=$sanitizer" -fno-sanitize-recover=all "$here/wii_remotes_test.cpp" \
-        "$port/input/bluetooth/RemoteHost.cpp" "$port/input/WiiRemotes.cpp" "$port/input/WiiRemoteRadio.cpp" "$port/usb/UsbBus.cpp" \
+        "$port/input/bluetooth/RemoteHost.cpp" "$port/input/bluetooth/Realtek.cpp" "$port/input/WiiRemotes.cpp" "$port/input/WiiRemoteRadio.cpp" "$port/usb/UsbBus.cpp" \
         -lpthread -o "$work/wii_remotes_test_${sanitizer%%,*}"
     run "wii remotes" "$work/wii_remotes_test_${sanitizer%%,*}"
 done

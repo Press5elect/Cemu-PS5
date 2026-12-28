@@ -60,7 +60,7 @@ namespace ps5::ui
 	// Real Wii Remotes, for the page about them (ControllersUI): what the radio does, and the four places.
 	struct RealRemotes
 	{
-		enum class Radio : uint8_t { NoAccess, NoAdapter, Unsure, NeedsFirmware, Busy, Failed, Starting, Ready, Resting };
+		enum class Radio : uint8_t { NoAccess, NoAdapter, Unsure, NeedsFirmware, FirmwareComing, FirmwareMissing, Busy, Failed, Starting, Ready, Resting };
 		enum class Result : uint8_t { None, Searching, Connecting, Connected, NotFound, Refused, Full };
 		struct Place
 		{

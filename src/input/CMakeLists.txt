@@ -116,6 +116,8 @@ if(CEMU_PS5 OR CEMU_GUEST_TEST_HOST)
 		../platform/ps5/input/WiiRemotes.cpp
 		../platform/ps5/input/WiiRemotes.h
 		../platform/ps5/input/WiiRemotesInternal.h
+		../platform/ps5/input/bluetooth/Realtek.cpp
+		../platform/ps5/input/bluetooth/Realtek.h
 		../platform/ps5/input/bluetooth/RemoteHost.cpp
 		../platform/ps5/input/bluetooth/RemoteHost.h
 		../platform/ps5/usb/UsbBus.cpp

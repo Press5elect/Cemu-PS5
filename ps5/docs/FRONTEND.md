@@ -623,14 +623,16 @@ and R3 centers it. Shaking the DualSense shakes it. The right stick and R3 do th
 MotionPlus gets the DualSense's gyro as Cemu gives it, which is not turned for a Wii Remote held sideways. A game that reads a Wii Remote's raw
 acceleration or infrared camera itself (WPADRead) gets neither, as in Cemu.
 
-**Real Wii Remotes** (tested on the PC with a made-up adapter and Remote; no console has run it yet). Square on the Controllers page pairs one. The
+**Real Wii Remotes** (tested on the PC with a made-up adapter and Remote; on a console adapters have been found and opened, and no Remote paired yet). Square on the Controllers page pairs one. The
 Remote then goes through Cemu's own Wiimote code, so its motion, its pointer, its rumble, a Nunchuck, a Classic Controller and a Wii
 MotionPlus are the real ones (its speaker stays silent, as in Cemu), and nothing of a DualSense's motion is mixed in.
 
-- **What is needed.** A USB Bluetooth adapter that works without firmware: one with a CSR8510 chip (USB id `0a12:0001`) is what I wrote it for. Most
-  adapters sold today have a Realtek chip, which does nothing until the computer sends it a firmware file. I do not ship such files, so the page says
-  "needs firmware" and names the adapter's id. Search USB Drives (Settings › Folders) has to be on, because a title in its sandbox cannot open USB devices.
+- **What is needed.** A USB Bluetooth adapter with a CSR8510 chip (USB id `0a12:0001`), or with a Realtek RTL8761B (TP-Link UB500 `2357:0604` and `37ad:0600`,
+  and most adapters sold today) or RTL8761C. Search USB Drives (Settings › Folders) has to be on, because a title in its sandbox cannot open USB devices.
   For the pointer, a sensor bar near the TV with power of its own.
+- **Firmware.** A Realtek chip needs a firmware each time it gets power. I do not ship it: the first time such an adapter is plugged in, Cemu downloads its two small
+  files (45 KB for the RTL8761B) from linux-firmware, where Realtek publishes them, checks their SHA-256 and keeps them in the folder `bluetooth` of the data folder. After that no
+  network is needed. Without a network the page says so, and Cemu tries again every half minute. Other chips that need firmware (MediaTek, Intel, other Realtek ones) are named by their id and not used.
 - **Pairing.** Pair a Wii Remote searches for a minute. The red SYNC button under the battery cover pairs it for good: from then on any button of it
   connects it. Holding 1 and 2 connects it for this time only. Up to four.
 - **Who gets it.** The player who had it; else the first player with a Wii Remote, one without a DualSense of their own first; else the next free player. It can
@@ -648,7 +650,9 @@ MotionPlus are the real ones (its speaker stays silent, as in Cemu), and nothing
 
 ![Real Wii Remotes: one connected, one paired](frontend/controllers-real-connected.png)
 
-![Real Wii Remotes: an adapter that needs firmware](frontend/controllers-real-firmware.png)
+![Real Wii Remotes: an adapter Cemu has no firmware for](frontend/controllers-real-firmware.png)
+
+![Real Wii Remotes: an adapter whose firmware could not be downloaded](frontend/controllers-real-firmware-missing.png)
 
 ![Real Wii Remotes: the console's own Bluetooth](frontend/controllers-real-console.png)
 
