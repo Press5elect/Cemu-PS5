@@ -106,7 +106,7 @@ namespace ps5::ui
 			 kMotionChoices, Count(kMotionChoices), 0, TextOrigin::Written, "", false},
 			{SettingId::CheckUpdates, "General", "", "check_update", "Automatically check for updates",
 			 "Automatically checks for new cemu versions on startup",
-			 kSwitchChoices, Count(kSwitchChoices), 1, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:259", false},
+			 kSwitchChoices, Count(kSwitchChoices), 1, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:260", false},
 			{SettingId::DisplayResolution, "Graphics", "Display", "Resolution", "Display Resolution",
 			 "Sets the resolution of the picture sent to the TV. The interface and the game image are scaled to fill it; a lower "
 			 "resolution uses less memory.",
@@ -138,7 +138,7 @@ namespace ps5::ui
 			// and choices, and FSR1, which Cemu does not have (OGBox's name for it). Used from the next frame.
 			{SettingId::UpscaleFilter, "Graphics", "Graphic", "UpscaleFilter", "Upscale filter",
 			 "Upscaling filters are used when the game resolution is smaller than the window size", kUpscaleFilterChoices,
-			 Count(kUpscaleFilterChoices), 2, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:482", false, nullptr, nullptr,
+			 Count(kUpscaleFilterChoices), 2, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:481", false, nullptr, nullptr,
 			 "src/Cafe/HW/Latte/Renderer/RendererOuputShader.cpp", true},
 			// Cemu's own Async shader compile (CemuConfig async_compile, kept by Cemu's writer in <Graphic>), in
 			// the words of its Graphics tab: the checkbox's label and its tooltip, word for word. Used by the
@@ -146,14 +146,14 @@ namespace ps5::ui
 			{SettingId::AsyncShaderCompile, "Graphics", "Graphic", "AsyncCompile", "Async shader compile",
 			 "Enables async shader and pipeline compilation. Reduces stutter at the cost of objects not rendering for a short "
 			 "time.\nVulkan only",
-			 kSwitchChoices, Count(kSwitchChoices), 1, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:404", false, nullptr,
+			 kSwitchChoices, Count(kSwitchChoices), 1, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:403", false, nullptr,
 			 nullptr, nullptr, true},
 			// Cemu's own Full sync at GX2DrawDone() (CemuConfig gx2drawdone_sync), the checkbox's label and tooltip
 			// word for word. Cemu forces it with Vulkan; here it is the player's choice (GX2_Event.cpp).
 			{SettingId::DrawDoneSync, "Graphics", "Graphic", "GX2DrawdoneSync", "Full sync at GX2DrawDone()",
 			 "If synchronization is requested by the game, the emulated CPU will wait for the GPU to finish all operations.\nThis is "
 			 "more accurate behavior, but may cause lower performance",
-			 kSwitchChoices, Count(kSwitchChoices), 1, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:408", false, nullptr,
+			 kSwitchChoices, Count(kSwitchChoices), 1, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:407", false, nullptr,
 			 nullptr, nullptr, true},
 			// Cemu's CPU mode (CemuConfig's cpu_mode, the key directly under <content>), in the words of
 			// Cemu's game profile window: its "CPU" box, the "Mode" label and its tooltip. A game profile's
@@ -166,29 +166,29 @@ namespace ps5::ui
 			{SettingId::AudioLatency, "Audio", "Audio", "delay", "Latency",
 			 "Controls the amount of buffered audio data\nHigher values will create a delay in audio playback, but may avoid audio "
 			 "problems when emulation is too slow",
-			 kLatencyChoices, 24, 2, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:544", false, nullptr, nullptr, nullptr,
+			 kLatencyChoices, 24, 2, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:543", false, nullptr, nullptr, nullptr,
 			 true},
 			{SettingId::TvDevice, "Audio", "Audio", "TVDevice", "Device", "Select the active audio output device for Wii U TV", kDeviceChoices,
-			 Count(kDeviceChoices), 1, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:566", false, nullptr, "TV",
+			 Count(kDeviceChoices), 1, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:565", false, nullptr, "TV",
 			 "src/audio/PS5AudioAPI.cpp", true},
 			{SettingId::TvChannels, "Audio", "Audio", "TVChannels", "Channels",
 			 "Sets the number of channels the game sends to the TV. Surround is mixed down to two channels for the console's audio output.",
-			 kChannelChoices, Count(kChannelChoices), 1, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:575", false, nullptr,
+			 kChannelChoices, Count(kChannelChoices), 1, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:574", false, nullptr,
 			 "TV", nullptr, true, true},
 			{SettingId::TvVolume, "Audio", "Audio", "TVVolume", "Volume", "Sets the volume of the TV sound.", kVolumeChoices, 101, 50,
-			 TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:584", false, nullptr, "TV", nullptr, true, true},
+			 TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:583", false, nullptr, "TV", nullptr, true, true},
 			{SettingId::PadDevice, "Audio", "Audio", "PadDevice", "Device", "Select the active audio output device for Wii U GamePad",
-			 kDeviceChoices, Count(kDeviceChoices), 0, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:605", false, nullptr,
+			 kDeviceChoices, Count(kDeviceChoices), 0, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:604", false, nullptr,
 			 "Gamepad", "src/audio/PS5AudioAPI.cpp", true},
 			{SettingId::PadVolume, "Audio", "Audio", "PadVolume", "Volume", "Sets the volume of the GamePad sound.", kVolumeChoices, 101, 0,
-			 TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:625", false, nullptr, "Gamepad", nullptr, true, true},
+			 TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:624", false, nullptr, "Gamepad", nullptr, true, true},
 			// Cemu's Microphone box, its Device. None in Cemu; the DualSense's here, as the GamePad has one.
 			{SettingId::Microphone, "Audio", "Launcher", "microphone", "Device", "Select the active audio input device for Wii U GamePad",
-			 kMicrophoneChoices, Count(kMicrophoneChoices), 1, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:646", false, nullptr,
+			 kMicrophoneChoices, Count(kMicrophoneChoices), 1, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:645", false, nullptr,
 			 "Microphone", "src/audio/PS5MicrophoneAPI.h"},
 			// Cemu's "Enable intro sound", in its words. Off in Cemu; on here, as the Wii U plays it.
 			{SettingId::IntroSound, "Audio", "Launcher", "intro_sound", "Enable intro sound", "Play bootSound file while compiling shaders/pipelines.",
-			 kSwitchChoices, Count(kSwitchChoices), 1, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:254", false},
+			 kSwitchChoices, Count(kSwitchChoices), 1, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:255", false},
 			{SettingId::BootLog, "Debug", "Diagnostics", "BootLog", "Boot Log",
 			 "Determines when the boot log is written to the title folder. When Needed writes it only after a crash or an error; "
 			 "Always writes it every time Cemu runs, as each line is logged, which adds writes to the system storage.",
@@ -429,9 +429,9 @@ namespace ps5::ui
 			 "Shows the TV's screen and the GamePad's screen at the same time, and changes where and how large the second one is.", nullptr, 0, 0,
 			 TextOrigin::Written, "", false},
 			{SettingId::Count, "In-Game Menu", "InGameMenu", "overlay", "Overlay", "Controls the overlay which displays technical information while playing",
-			 nullptr, 0, 0, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:721", false},
+			 nullptr, 0, 0, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:720", false},
 			{SettingId::Count, "In-Game Menu", "InGameMenu", "audio", "Audio", "Sets the volume of the TV and of the GamePad while the game plays.",
-			 nullptr, 0, 0, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:1084", false, nullptr, nullptr, nullptr, false, true},
+			 nullptr, 0, 0, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:1083", false, nullptr, nullptr, nullptr, false, true},
 			{SettingId::Count, "In-Game Menu", "InGameMenu", "controls", "Controls", "Changes what each player holds, its rumble and whether it uses motion.",
 			 nullptr, 0, 0, TextOrigin::Written, "", false},
 			{SettingId::Count, "In-Game Menu", "InGameMenu", "savelog", "Save Boot Log",

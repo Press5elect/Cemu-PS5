@@ -98,7 +98,7 @@
     "label": "Automatically check for updates",
     "description": "Automatically checks for new cemu versions on startup",
     "origin": "exact",
-    "source": "src/gui/wxgui/GeneralSettings2.cpp:259",
+    "source": "src/gui/wxgui/GeneralSettings2.cpp:260",
     "default": 1,
     "next_start": false,
     "choices": [
@@ -218,7 +218,7 @@
     "label": "Upscale filter",
     "description": "Upscaling filters are used when the game resolution is smaller than the window size",
     "origin": "exact",
-    "source": "src/gui/wxgui/GeneralSettings2.cpp:482",
+    "source": "src/gui/wxgui/GeneralSettings2.cpp:481",
     "default": 2,
     "next_start": false,
     "choices": [
@@ -238,7 +238,7 @@
     "label": "Async shader compile",
     "description": "Enables async shader and pipeline compilation. Reduces stutter at the cost of objects not rendering for a short time.\nVulkan only",
     "origin": "exact",
-    "source": "src/gui/wxgui/GeneralSettings2.cpp:404",
+    "source": "src/gui/wxgui/GeneralSettings2.cpp:403",
     "default": 1,
     "next_start": false,
     "choices": [
@@ -254,7 +254,7 @@
     "label": "Full sync at GX2DrawDone()",
     "description": "If synchronization is requested by the game, the emulated CPU will wait for the GPU to finish all operations.\nThis is more accurate behavior, but may cause lower performance",
     "origin": "exact",
-    "source": "src/gui/wxgui/GeneralSettings2.cpp:408",
+    "source": "src/gui/wxgui/GeneralSettings2.cpp:407",
     "default": 1,
     "next_start": false,
     "choices": [
@@ -293,7 +293,7 @@
     "label": "Latency",
     "description": "Controls the amount of buffered audio data\nHigher values will create a delay in audio playback, but may avoid audio problems when emulation is too slow",
     "origin": "exact",
-    "source": "src/gui/wxgui/GeneralSettings2.cpp:544",
+    "source": "src/gui/wxgui/GeneralSettings2.cpp:543",
     "default": 2,
     "next_start": false,
     "choices": [
@@ -331,7 +331,7 @@
     "label": "Device",
     "description": "Select the active audio output device for Wii U TV",
     "origin": "exact",
-    "source": "src/gui/wxgui/GeneralSettings2.cpp:566",
+    "source": "src/gui/wxgui/GeneralSettings2.cpp:565",
     "default": 1,
     "next_start": false,
     "choices": [
@@ -350,7 +350,7 @@
     "label": "Channels",
     "description": "Sets the number of channels the game sends to the TV. Surround is mixed down to two channels for the console's audio output.",
     "origin": "exact",
-    "source": "src/gui/wxgui/GeneralSettings2.cpp:575",
+    "source": "src/gui/wxgui/GeneralSettings2.cpp:574",
     "default": 1,
     "next_start": false,
     "choices": [
@@ -369,7 +369,7 @@
     "label": "Volume",
     "description": "Sets the volume of the TV sound.",
     "origin": "exact",
-    "source": "src/gui/wxgui/GeneralSettings2.cpp:584",
+    "source": "src/gui/wxgui/GeneralSettings2.cpp:583",
     "default": 50,
     "next_start": false,
     "choices": [
@@ -486,7 +486,7 @@
     "label": "Device",
     "description": "Select the active audio output device for Wii U GamePad",
     "origin": "exact",
-    "source": "src/gui/wxgui/GeneralSettings2.cpp:605",
+    "source": "src/gui/wxgui/GeneralSettings2.cpp:604",
     "default": 0,
     "next_start": false,
     "choices": [
@@ -505,7 +505,7 @@
     "label": "Volume",
     "description": "Sets the volume of the GamePad sound.",
     "origin": "exact",
-    "source": "src/gui/wxgui/GeneralSettings2.cpp:625",
+    "source": "src/gui/wxgui/GeneralSettings2.cpp:624",
     "default": 0,
     "next_start": false,
     "choices": [
@@ -622,7 +622,7 @@
     "label": "Device",
     "description": "Select the active audio input device for Wii U GamePad",
     "origin": "exact",
-    "source": "src/gui/wxgui/GeneralSettings2.cpp:646",
+    "source": "src/gui/wxgui/GeneralSettings2.cpp:645",
     "default": 1,
     "next_start": false,
     "choices": [
@@ -639,7 +639,7 @@
     "label": "Enable intro sound",
     "description": "Play bootSound file while compiling shaders/pipelines.",
     "origin": "exact",
-    "source": "src/gui/wxgui/GeneralSettings2.cpp:254",
+    "source": "src/gui/wxgui/GeneralSettings2.cpp:255",
     "default": 1,
     "next_start": false,
     "choices": [
@@ -940,7 +940,7 @@
     "label": "Overlay",
     "description": "Controls the overlay which displays technical information while playing",
     "origin": "exact",
-    "source": "src/gui/wxgui/GeneralSettings2.cpp:721",
+    "source": "src/gui/wxgui/GeneralSettings2.cpp:720",
     "default": 0,
     "next_start": false,
     "choices": []
@@ -952,7 +952,7 @@
     "label": "Audio",
     "description": "Sets the volume of the TV and of the GamePad while the game plays.",
     "origin": "exact",
-    "source": "src/gui/wxgui/GeneralSettings2.cpp:1084",
+    "source": "src/gui/wxgui/GeneralSettings2.cpp:1083",
     "default": 0,
     "next_start": false,
     "choices": [],
