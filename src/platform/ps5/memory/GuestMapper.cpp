@@ -84,7 +84,8 @@ namespace ps5::memory
 
 		const char* UsedFor(size_t size)
 		{
-			return size == 4 * GiB ? "guest memory" : size >= GiB / 4 ? "recompiler jump table" : "a range";
+			// Cemu's memory_init reserves a guard space behind the 4 GiB
+			return size >= 4 * GiB && size < 4 * GiB + kBlock ? "guest memory" : size >= GiB / 4 ? "recompiler jump table" : "a range";
 		}
 
 		// Where the zone ends that must stay free and that the range would touch; 0: it touches none.

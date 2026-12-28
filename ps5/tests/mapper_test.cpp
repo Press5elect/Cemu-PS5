@@ -42,6 +42,9 @@ using namespace ps5::memory;
 
 namespace
 {
+	constexpr size_t kGuestMemory = 0x100000000ull + 0x10000 + kPage; // MMU.cpp memory_init: 4 GiB and Cemu's guard space
+	constexpr uintptr_t kAfterGuest = 0x1000000000ull + (kGuestMemory + kUnit - 1) / kUnit * kUnit;
+
 	bool s_verbose = true;
 	void Log(const char* format, ...)
 	{
@@ -89,7 +92,7 @@ namespace
 	void CaseGuestMemory()
 	{
 		// MMU.cpp memory_init: 4 GiB, no base asked for.
-		s_guest = (uint8_t*)Reserve(nullptr, 0x100000000ull);
+		s_guest = (uint8_t*)Reserve(nullptr, kGuestMemory);
 		CHECK(s_guest != nullptr, "the 4 GiB reservation");
 		if (!s_guest)
 			return;
@@ -220,7 +223,7 @@ namespace
 		if (!s_guest)
 			return;
 		LogMap();
-		CHECK(Release(s_guest, 0x100000000ull), "guest memory released");
+		CHECK(Release(s_guest, kGuestMemory), "guest memory released");
 		const Stats stats = GetStats();
 		CHECK(stats.reservations == 0 && stats.reservedBytes == 0 && stats.committedBytes == 0,
 			  "nothing left: %llu ranges, %llu bytes, %llu committed", (unsigned long long)stats.reservations,
@@ -287,7 +290,7 @@ namespace
 		mock_heap_range(PS5_HEAP_HINT, PS5_HEAP_RANGE);
 		s_verbose = false;
 		const uint64_t refusedBefore = GetStats().placementsRefused;
-		void* guest = Reserve(nullptr, 0x100000000ull);
+		void* guest = Reserve(nullptr, kGuestMemory);
 		void* table = Reserve(nullptr, 0x20000000);
 		CHECK(guest && table, "guest memory and the jump table");
 		// Space up to 100 stacks short of the heap, then 300 stacks: they go on past the heap.
@@ -319,7 +322,7 @@ namespace
 			Release(p, kFiberStack);
 		Release(filler, fill);
 		Release(table, 0x20000000);
-		Release(guest, 0x100000000ull);
+		Release(guest, kGuestMemory);
 		munmap(heap, PS5_HEAP_RANGE);
 		CHECK(GetStats().reservations == 0, "nothing left");
 		s_verbose = true;
@@ -332,16 +335,16 @@ namespace
 		// what is held, not 1 GiB a try up from 16 GiB. (CaseRefusedPlace's places were marked
 		// held: the mock put them in a window whatever the hint.)
 		ForgetHeldSpaces();
-		void* guest = Reserve(nullptr, 0x100000000ull);
+		void* guest = Reserve(nullptr, kGuestMemory);
 		CHECK(guest == (void*)0x1000000000ull, "guest memory at 64 GiB: %p", guest);
-		void* other = mmap((void*)0x1100000000ull, 0x10000, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE,
+		void* other = mmap((void*)kAfterGuest, 0x10000, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE,
 						   -1, 0);
-		CHECK(other == (void*)0x1100000000ull, "the other mapping at %p", other);
+		CHECK(other == (void*)kAfterGuest, "the other mapping at %p", other);
 		const uint64_t refusedBefore = GetStats().placementsRefused;
 		void* p = Reserve(nullptr, kFiberStack, false);
 		CHECK(p && IsCpuPlace((uintptr_t)p, kFiberStack), "placed at %p", p);
 		// The space asked for is marked held whole (the layer does not say how much is held).
-		CHECK((uintptr_t)p >= 0x1100010000ull && (uintptr_t)p <= 0x1100000000ull + kFiberStack, "just after what is held: %p", p);
+		CHECK((uintptr_t)p >= kAfterGuest + 0x10000 && (uintptr_t)p <= kAfterGuest + kFiberStack, "just after what is held: %p", p);
 		CHECK(GetStats().placementsRefused == refusedBefore + 1, "one placement given back");
 		void* q = Reserve(nullptr, kFiberStack, false);
 		CHECK(q && IsCpuPlace((uintptr_t)q, kFiberStack), "the next at %p", q);
@@ -354,10 +357,10 @@ namespace
 		Release(p, kFiberStack);
 		munmap(other, 0x10000);
 		// The space is free again: a range the layer places there is taken, and the mark forgotten.
-		void* again = Reserve((void*)0x1100000000ull, kFiberStack, false);
+		void* again = Reserve((void*)kAfterGuest, kFiberStack, false);
 		CHECK(again && IsCpuPlace((uintptr_t)again, kFiberStack), "after the other mapping went: %p", again);
 		Release(again, kFiberStack);
-		Release(guest, 0x100000000ull);
+		Release(guest, kGuestMemory);
 		CHECK(GetStats().reservations == 0, "nothing left");
 	}
 
@@ -368,18 +371,18 @@ namespace
 	{
 		ForgetHeldSpaces();
 		mock_hints(model);
-		void* guest = Reserve(nullptr, 0x100000000ull);
+		void* guest = Reserve(nullptr, kGuestMemory);
 		CHECK(guest == (void*)0x1000000000ull, "%s: guest memory at 64 GiB: %p", name, guest);
 		const size_t held = 64ull << 20;
-		void* other = mmap((void*)0x1100000000ull, held, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE,
+		void* other = mmap((void*)kAfterGuest, held, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE,
 						   -1, 0);
-		CHECK(other == (void*)0x1100000000ull, "%s: 64 MiB held by another at %p", name, other);
+		CHECK(other == (void*)kAfterGuest, "%s: 64 MiB held by another at %p", name, other);
 		const uint64_t refusedBefore = GetStats().placementsRefused, movedBefore = GetStats().placementsMoved;
 		void* stacks[4] = {};
 		for (int i = 0; i < 4; i++)
 		{
 			stacks[i] = Reserve(nullptr, kFiberStack, false);
-			CHECK(stacks[i] && IsCpuPlace((uintptr_t)stacks[i], kFiberStack) && (uintptr_t)stacks[i] >= 0x1100000000ull + held,
+			CHECK(stacks[i] && IsCpuPlace((uintptr_t)stacks[i], kFiberStack) && (uintptr_t)stacks[i] >= kAfterGuest + held,
 				  "%s: stack %d after what is held: %p", name, i, stacks[i]);
 		}
 		const uint64_t refused = GetStats().placementsRefused - refusedBefore, moved = GetStats().placementsMoved - movedBefore;
@@ -389,14 +392,14 @@ namespace
 		else
 			// Moved up by more than a stack: the kernel's place is taken, and the skip doubles (the space
 			// below where it went is not marked held whole: bug hunt round 3).
-			CHECK(refused == 0 && moved >= 1 && moved <= 4 && stacks[0] == (void*)(0x1100000000ull + held),
+			CHECK(refused == 0 && moved >= 1 && moved <= 4 && stacks[0] == (void*)(kAfterGuest + held),
 				  "%s: the first moved up to %p, %llu moved, %llu given back", name, stacks[0], (unsigned long long)moved,
 				  (unsigned long long)refused);
 		for (void* stack : stacks)
 			if (stack)
 				Release(stack, kFiberStack);
 		munmap(other, held);
-		Release(guest, 0x100000000ull);
+		Release(guest, kGuestMemory);
 		mock_hints(MockHints::PlacedElsewhere);
 		CHECK(GetStats().reservations == 0, "%s: nothing left", name);
 	}
@@ -406,21 +409,21 @@ namespace
 	void CasePlacedFarAbove()
 	{
 		ForgetHeldSpaces();
-		void* guest = Reserve(nullptr, 0x100000000ull);
+		void* guest = Reserve(nullptr, kGuestMemory);
 		CHECK(guest == (void*)0x1000000000ull, "far above: guest memory at 64 GiB: %p", guest);
-		void* other = mmap((void*)0x1100000000ull, 0x10000, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE,
+		void* other = mmap((void*)kAfterGuest, 0x10000, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE,
 						   -1, 0);
-		CHECK(other == (void*)0x1100000000ull, "far above: the other mapping at %p", other);
+		CHECK(other == (void*)kAfterGuest, "far above: the other mapping at %p", other);
 		mock_place_next(0x1200000000ull);
 		void* far = Reserve(nullptr, kFiberStack, false);
 		CHECK(far == (void*)0x1200000000ull, "far above: the layer's place taken: %p", far);
 		void* next = Reserve(nullptr, kFiberStack, false);
-		CHECK(next && IsCpuPlace((uintptr_t)next, kFiberStack) && (uintptr_t)next >= 0x1100010000ull && (uintptr_t)next < 0x1200000000ull,
+		CHECK(next && IsCpuPlace((uintptr_t)next, kFiberStack) && (uintptr_t)next >= kAfterGuest + 0x10000 && (uintptr_t)next < 0x1200000000ull,
 			  "far above: the next range between the held space and that place: %p", next);
 		Release(next, kFiberStack);
 		Release(far, kFiberStack);
 		munmap(other, 0x10000);
-		Release(guest, 0x100000000ull);
+		Release(guest, kGuestMemory);
 		CHECK(GetStats().reservations == 0, "far above: nothing left");
 	}
 
@@ -514,7 +517,7 @@ namespace
 					wrong += (uintptr_t)at < (uintptr_t)other + bytes && (uintptr_t)other < (uintptr_t)at + size;
 				made.push_back({at, size});
 			};
-			reserve(0x100000000ull);
+			reserve(kGuestMemory);
 			reserve(0x20000000);
 			for (int stack = 0; stack < 20; ++stack)
 				reserve(kFiberStack);

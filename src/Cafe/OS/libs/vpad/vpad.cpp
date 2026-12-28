@@ -208,12 +208,20 @@ namespace vpad
 		}controller_data[VPAD_MAX_CONTROLLERS];
 	} g_vpad;
 
-	
+	bool ValidateVPADChannel(sint32 channel)
+	{
+	    if (channel == 0 || channel == 1)
+	        return true;
+	    cemuLog_logOnce(LogType::APIErrors, "Channel provided to VPAD functions must be 0 or 1");
+        return false;
+	}
 
 	void VPADSetAccParam(sint32 channel, float radius, float sensitivity)
 	{
 		cemuLog_log(LogType::InputAPI, "VPADSetAccParam({}, {}, {})", channel, radius, sensitivity);
 		vpadbreak();
+		if (!ValidateVPADChannel(channel))
+		    return;
 		g_vpad.controller_data[channel].acc_param.radius = radius;
 		g_vpad.controller_data[channel].acc_param.sensitivity = sensitivity;
 	}
@@ -222,6 +230,8 @@ namespace vpad
 	{
 		cemuLog_log(LogType::InputAPI, "VPADGetAccParam({}, {}, {})", channel, (void*)radius, (void*)sensitivity);
 		vpadbreak();
+		if (!ValidateVPADChannel(channel))
+            return;
 		*radius = g_vpad.controller_data[channel].acc_param.radius;
 		*sensitivity = g_vpad.controller_data[channel].acc_param.sensitivity;
 	}
@@ -234,6 +244,12 @@ namespace vpad
 		ppcDefineParamU32(length, 2);
 		ppcDefineParamPtr(error, uint32be, 3);
 		cemuLog_log(LogType::InputAPI, "VPADRead({}, _, {})", channel, length);*/
+		if ((uint32)channel >= VPAD_MAX_CONTROLLERS)
+		{
+			if (error)
+				*error = VPAD_READ_ERR_NO_CONTROLLER;
+			return 0;
+		}
 	
 		// default init which should be always set
 		memset(status, 0x00, sizeof(VPADStatus_t));
@@ -333,6 +349,8 @@ namespace vpad
 	void VPADSetBtnRepeat(sint32 channel, float delay, float pulse)
 	{
 		cemuLog_log(LogType::InputAPI, "VPADSetBtnRepeat({}, {}, {})", channel, delay, pulse);
+		if (!ValidateVPADChannel(channel))
+		    return;		    
 		if(pulse == 0)
 		{
 			g_vpad.controller_data[channel].btn_repeat.delay = 40000;
@@ -350,6 +368,8 @@ namespace vpad
 	{
 		cemuLog_log(LogType::InputAPI, "VPADSetAccPlayMode({}, {})", channel, (int)play_mode);
 		vpadbreak();
+		if (!ValidateVPADChannel(channel))
+		    return;
 		g_vpad.controller_data[channel].acc_play_mode = play_mode;
 	}
 
@@ -357,6 +377,8 @@ namespace vpad
 	{
 		cemuLog_log(LogType::InputAPI, "VPADGetAccPlayMode({})", channel);
 		vpadbreak();
+		if ((uint32)channel >= VPAD_MAX_CONTROLLERS)
+			return PlayMode::Tight;
 		return g_vpad.controller_data[channel].acc_play_mode;
 	}
 
@@ -364,7 +386,8 @@ namespace vpad
 	{
 		cemuLog_log(LogType::InputAPI, "VPADSetSamplingCallback({}, 0x{:x})", channel, MEMPTR(callback).GetMPTR());
 		vpadbreak();
-
+		if ((uint32)channel >= VPAD_MAX_CONTROLLERS)
+			return nullptr;
 		void* result = g_vpad.controller_data[channel].sampling_callback;
 		g_vpad.controller_data[channel].sampling_callback = callback;
 		return result;
@@ -380,7 +403,8 @@ namespace vpad
 	{
 		cemuLog_log(LogType::InputAPI, "VPADGetTPCalibrationParam({}, 0x{:x})", channel, MEMPTR(param).GetMPTR());
 		vpadbreak();
-
+		if (!ValidateVPADChannel(channel))
+		    return;
 		*param = g_vpad.controller_data[channel].tp_calibration_param;
 	}
 
@@ -388,7 +412,8 @@ namespace vpad
 	{
 		cemuLog_log(LogType::InputAPI, "VPADSetTPCalibrationParam({}, 0x{:x})", channel, MEMPTR(param).GetMPTR());
 		vpadbreak();
-
+		if (!ValidateVPADChannel(channel))
+		    return;
 		g_vpad.controller_data[channel].tp_calibration_param = *param;
 	}
 
@@ -396,7 +421,8 @@ namespace vpad
 	{
 		cemuLog_log(LogType::InputAPI, "VPADGetTPCalibratedPoint({}, 0x{:x}, 0x{:x})", channel, MEMPTR(data).GetMPTR(), MEMPTR(raw).GetMPTR());
 		vpadbreak();
-
+		if (!ValidateVPADChannel(channel))
+		    return;
 		const auto& controller_data = g_vpad.controller_data[channel];
 		uint16 x = (uint16)((float)raw->x - ((float)controller_data.tp_calibration_param.x * controller_data.tp_calibration_param.scale_x));
 		uint16 y = (uint16)((float)raw->x - ((float)controller_data.tp_calibration_param.y * controller_data.tp_calibration_param.scale_y));
@@ -434,6 +460,8 @@ namespace vpad
 	{
 		cemuLog_log(LogType::InputAPI, "VPADSetCrossStickEmulationParamsL({}, {}, {}, {})", channel, rotation, range, radius);
 		vpadbreak();
+		if (!ValidateVPADChannel(channel))
+		    return;
 
 		if (range < 0 || 90.0f < range) 
 			return;
@@ -450,6 +478,8 @@ namespace vpad
 	{
 		cemuLog_log(LogType::InputAPI, "VPADSetCrossStickEmulationParamsR({}, {}, {}, {})", channel, rotation, range, radius);
 		vpadbreak();
+		if (!ValidateVPADChannel(channel))
+		    return;
 
 		if (range < 0 || 90.0f < range) 
 			return;
@@ -466,6 +496,8 @@ namespace vpad
 	{
 		cemuLog_log(LogType::InputAPI, "VPADGetCrossStickEmulationParamsL({}, 0x{:x}, 0x{:x}, 0x{:x})", channel, MEMPTR(rotation).GetMPTR(),  MEMPTR(range).GetMPTR(),  MEMPTR(radius).GetMPTR());
 		vpadbreak();
+		if (!ValidateVPADChannel(channel))
+		    return;
 
 		*rotation = g_vpad.controller_data[channel].cross_stick_emulation_l.rotation;
 		*range = g_vpad.controller_data[channel].cross_stick_emulation_l.range;
@@ -476,6 +508,8 @@ namespace vpad
 	{
 		cemuLog_log(LogType::InputAPI, "VPADGetCrossStickEmulationParamsR({}, 0x{:x}, 0x{:x}, 0x{:x})", channel, MEMPTR(rotation).GetMPTR(),  MEMPTR(range).GetMPTR(),  MEMPTR(radius).GetMPTR());
 		vpadbreak();
+		if (!ValidateVPADChannel(channel))
+		    return;
 
 		*rotation = g_vpad.controller_data[channel].cross_stick_emulation_r.rotation;
 		*range = g_vpad.controller_data[channel].cross_stick_emulation_r.range;
@@ -486,6 +520,8 @@ namespace vpad
 	{
 		cemuLog_log(LogType::InputAPI, "VPADGetButtonProcMode({})", channel);
 		vpadbreak();
+		if ((uint32)channel >= VPAD_MAX_CONTROLLERS)
+			return ButtonProcMode::Tight;
 
 		return g_vpad.controller_data[channel].button_proc_mode;
 	}
@@ -494,6 +530,8 @@ namespace vpad
 	{
 		cemuLog_log(LogType::InputAPI, "VPADSetButtonProcMode({}, {})", channel, (int)mode);
 		vpadbreak();
+		if (!ValidateVPADChannel(channel))
+		    return;
 
 		g_vpad.controller_data[channel].button_proc_mode = mode;
 	}
@@ -502,6 +540,8 @@ namespace vpad
 	{
 		cemuLog_log(LogType::InputAPI, "VPADEnableStickCrossClamp({})", channel);
 		vpadbreak();
+		if (!ValidateVPADChannel(channel))
+		    return;
 		g_vpad.controller_data[channel].stick_cross_clamp.enabled = true;
 	}
 
@@ -509,6 +549,8 @@ namespace vpad
 	{
 		cemuLog_log(LogType::InputAPI, "VPADDisableStickCrossClamp({})", channel);
 		vpadbreak();
+		if (!ValidateVPADChannel(channel))
+		    return;
 		g_vpad.controller_data[channel].stick_cross_clamp.enabled = false;
 	}
 
@@ -516,6 +558,8 @@ namespace vpad
 	{
 		cemuLog_log(LogType::InputAPI, "VPADSetLStickClampThreshold({}, {}, {})", channel, max, min);
 		vpadbreak();
+		if (!ValidateVPADChannel(channel))
+		    return;
 		g_vpad.controller_data[channel].stick_cross_clamp.left.max = std::min(0x397, max);
 		g_vpad.controller_data[channel].stick_cross_clamp.left.min = std::max(0x102, min);
 	}
@@ -524,6 +568,8 @@ namespace vpad
 	{
 		cemuLog_log(LogType::InputAPI, "VPADSetRStickClampThreshold({}, {}, {})", channel, max, min);
 		vpadbreak();
+		if (!ValidateVPADChannel(channel))
+		    return;
 		g_vpad.controller_data[channel].stick_cross_clamp.right.max = std::min(0x397, max);
 		g_vpad.controller_data[channel].stick_cross_clamp.right.min = std::max(0x102, min);
 	}
@@ -532,6 +578,8 @@ namespace vpad
 	{
 		cemuLog_log(LogType::InputAPI, "VPADGetLStickClampThreshold({}, 0x{:x}, 0x{:x})", channel, MEMPTR(max).GetMPTR(), MEMPTR(min).GetMPTR());
 		vpadbreak();
+		if (!ValidateVPADChannel(channel))
+		    return;
 		*max = g_vpad.controller_data[channel].stick_cross_clamp.left.max;
 		*min = g_vpad.controller_data[channel].stick_cross_clamp.left.min;
 	}
@@ -540,6 +588,8 @@ namespace vpad
 	{
 		cemuLog_log(LogType::InputAPI, "VPADGetRStickClampThreshold({}, 0x{:x}, 0x{:x})", channel, MEMPTR(max).GetMPTR(), MEMPTR(min).GetMPTR());
 		vpadbreak();
+		if (!ValidateVPADChannel(channel))
+		    return;
 		*max = g_vpad.controller_data[channel].stick_cross_clamp.right.max;
 		*min = g_vpad.controller_data[channel].stick_cross_clamp.right.min;
 	}
@@ -961,6 +1011,11 @@ void vpadExport_VPADGetTPCalibrationParam(PPCInterpreter_t* hCPU)
 	ppcDefineParamStructPtr(calibrationParam, VPADTPCalibrationParam, 1);
 	cemuLog_log(LogType::InputAPI, "VPADSetTPCalibrationParam({})", channel);
 
+	if (channel >= VPAD_MAX_CONTROLLERS)
+	{
+		osLib_returnFromFunction(hCPU, 0);
+		return;
+	}
 	calibrationParam->offsetX = vpadTPCalibrationParam[channel].offsetX;
 	calibrationParam->offsetY = vpadTPCalibrationParam[channel].offsetY;
 	calibrationParam->scaleX = vpadTPCalibrationParam[channel].scaleX;

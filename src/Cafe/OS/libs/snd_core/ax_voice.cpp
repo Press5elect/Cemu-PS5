@@ -198,13 +198,13 @@ namespace snd_core
 
 	bool AXVoiceProtection_IsProtectedByAnyThread(AXVPB* vpb)
 	{
-		sint32 index = vpb->index;
+		uint32 index = GetVoiceIndex(vpb);
 		return __AXVoiceProtection[index].threadMPTR != MPTR_NULL;
 	}
 
 	bool AXVoiceProtection_IsProtectedByCurrentThread(AXVPB* vpb)
 	{
-		sint32 index = vpb->index;
+		uint32 index = GetVoiceIndex(vpb);
 		bool isProtected = false;
 		if (AXIst_IsFrameBeingProcessed())
 			isProtected = __AXVoiceProtection[index].threadMPTR != MPTR_NULL;
@@ -215,7 +215,7 @@ namespace snd_core
 
 	void AXVoiceProtection_Acquire(AXVPB* vpb)
 	{
-		sint32 index = vpb->index;
+		uint32 index = GetVoiceIndex(vpb);
 		if (AXUserIsProtected() == false)
 			return;
 		if (AXIst_IsFrameBeingProcessed())
@@ -229,7 +229,7 @@ namespace snd_core
 
 	void AXVoiceProtection_Release(AXVPB* vpb)
 	{
-		sint32 index = vpb->index;
+		uint32 index = GetVoiceIndex(vpb);
 		__AXVoiceProtection[index].threadMPTR = MPTR_NULL;
 		__AXVoiceProtection[index].count = 0;
 	}
@@ -560,7 +560,7 @@ namespace snd_core
 		sint32 r = AXIsValidDevice(device, deviceIndex);
 		if (r)
 			return r;
-		AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + (sint32)vpb->index;
+		AXVPBInternal_t* internal = GetInternalVoice(vpb);
 		sint32 channelCount;
 
 		uint16be* deviceMixMask;
@@ -652,7 +652,7 @@ namespace snd_core
 		if (vpb->playbackState != (uint32be)voiceState)
 		{
 			vpb->playbackState = voiceState;
-			AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + (sint32)vpb->index;
+			AXVPBInternal_t* internal = GetInternalVoice(vpb);
 			internal->playbackState = _swapEndianU16(voiceState);
 			AXSetSyncFlag(vpb, AX_SYNCFLAG_PLAYBACKSTATE);
 			AXVoiceProtection_Acquire(vpb);
@@ -665,13 +665,13 @@ namespace snd_core
 
 	sint32 AXIsVoiceRunning(AXVPB* vpb)
 	{
-		AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + (sint32)vpb->index;
+		AXVPBInternal_t* internal = GetInternalVoice(vpb);
 		return (_swapEndianU16(internal->playbackState) == 1) ? 1 : 0;
 	}
 
 	void AXSetVoiceType(AXVPB* vpb, uint16 voiceType)
 	{
-		AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + (sint32)vpb->index;
+		AXVPBInternal_t* internal = GetInternalVoice(vpb);
 		internal->voiceType = _swapEndianU16(voiceType);
 		AXSetSyncFlag(vpb, AX_SYNCFLAG_VOICETYPE);
 		AXVoiceProtection_Acquire(vpb);
@@ -679,7 +679,7 @@ namespace snd_core
 
 	void AXSetVoiceAdpcm(AXVPB* vpb, AXPBADPCM_t* adpcm)
 	{
-		AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + (sint32)(vpb->index);
+		AXVPBInternal_t* internal = GetInternalVoice(vpb);
 		for (sint32 i = 0; i < 16; i++)
 			internal->adpcmData.coef[i] = adpcm->coef[i];
 		internal->adpcmData.gain = adpcm->gain;
@@ -690,7 +690,7 @@ namespace snd_core
 
 	void AXSetVoiceAdpcmLoop(AXVPB* vpb, AXPBADPCMLOOP_t* adpcmLoop)
 	{
-		AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + (sint32)vpb->index;
+		AXVPBInternal_t* internal = GetInternalVoice(vpb);
 		internal->adpcmLoop.loopScale = adpcmLoop->loopScale;
 		if (internal->voiceType == 0)
 		{
@@ -703,7 +703,7 @@ namespace snd_core
 
 	void AXSetVoiceSrc(AXVPB* vpb, AXPBSRC_t* src)
 	{
-		AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + (sint32)vpb->index;
+		AXVPBInternal_t* internal = GetInternalVoice(vpb);
 		internal->src.ratioHigh = src->ratioHigh;
 		internal->src.ratioLow = src->ratioLow;
 		internal->src.currentFrac = src->currentFrac;
@@ -718,7 +718,7 @@ namespace snd_core
 
 	void AXSetVoiceSrcType(AXVPB* vpb, uint32 srcType)
 	{
-		AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + (sint32)vpb->index;
+		AXVPBInternal_t* internal = GetInternalVoice(vpb);
 		if (srcType == AX_SRC_TYPE_NONE)
 		{
 			internal->srcFilterMode = _swapEndianU16(AX_FILTER_MODE_NONE);
@@ -752,7 +752,7 @@ namespace snd_core
 
 	sint32 AXSetVoiceSrcRatio(AXVPB* vpb, float ratio)
 	{
-		AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + (sint32)vpb->index;
+		AXVPBInternal_t* internal = GetInternalVoice(vpb);
 		ratio *= 65536.0f;
 #ifdef CEMU_DEBUG_ASSERT
 		if (ratio >= 4294967296.0f)
@@ -782,7 +782,7 @@ namespace snd_core
 
 	void AXSetVoiceVe(AXVPB* vpb, AXPBVE* ve)
 	{
-		AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + (sint32)vpb->index;
+		AXVPBInternal_t* internal = GetInternalVoice(vpb);
 		internal->veVolume = ve->currentVolume;
 		internal->veDelta = ve->currentDelta;
 		AXSetSyncFlag(vpb, AX_SYNCFLAG_VE);
@@ -793,7 +793,7 @@ namespace snd_core
 	// expects them. No delay is heard: how the DSP moves to the target is not known well enough to imitate it.
 	void AXSetVoiceItdOn(AXVPB* vpb)
 	{
-		AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + (sint32)vpb->index;
+		AXVPBInternal_t* internal = GetInternalVoice(vpb);
 		if (vpb->itd)
 			memset(vpb->itd.GetPtr(), 0, sizeof(AXVPBItd));
 		internal->reserved176_itdRelated = 0;
@@ -804,7 +804,7 @@ namespace snd_core
 
 	void AXSetVoiceItdTarget(AXVPB* vpb, uint32 left, uint32 right)
 	{
-		AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + (sint32)vpb->index;
+		AXVPBInternal_t* internal = GetInternalVoice(vpb);
 		internal->reserved176_itdRelated = _swapEndianU16((uint16)left);
 		internal->reserved178_itdRelated = _swapEndianU16((uint16)right);
 		AXSetSyncFlag(vpb, AX_SYNCFLAG_ITD40);
@@ -813,7 +813,7 @@ namespace snd_core
 
 	void AXSetVoiceRmtOn(AXVPB* vpb, uint32 on)
 	{
-		AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + (sint32)vpb->index;
+		AXVPBInternal_t* internal = GetInternalVoice(vpb);
 		internal->reserved148_voiceRmtOn = _swapEndianU16((uint16)on);
 		AXSetSyncFlag(vpb, AX_SYNCFLAG_VOICEREMOTEON);
 		AXVoiceProtection_Acquire(vpb);
@@ -856,7 +856,7 @@ namespace snd_core
 
 	void AXSetVoiceLpf(AXVPB* vpb, AXPBLPF_t* lpf)
 	{
-		AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + (sint32)vpb->index;
+		AXVPBInternal_t* internal = GetInternalVoice(vpb);
 		internal->lpf.on = lpf->on;
 		internal->lpf.yn1 = lpf->yn1;
 		internal->lpf.a0 = lpf->a0;
@@ -867,7 +867,7 @@ namespace snd_core
 
 	void AXSetVoiceLpfCoefs(AXVPB* vpb, uint16 a0, uint16 b0)
 	{
-		AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + (sint32)vpb->index;
+		AXVPBInternal_t* internal = GetInternalVoice(vpb);
 		internal->lpf.a0 = _swapEndianU16(a0);
 		internal->lpf.b0 = _swapEndianU16(b0);
 		AXSetSyncFlag(vpb, AX_SYNCFLAG_LPFCOEF);
@@ -876,7 +876,7 @@ namespace snd_core
 
 	void AXSetVoiceBiquad(AXVPB* vpb, AXPBBIQUAD_t* biquad)
 	{
-		AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + (sint32)vpb->index;
+		AXVPBInternal_t* internal = GetInternalVoice(vpb);
 		internal->biquad.on = biquad->on;
 		internal->biquad.xn1 = biquad->xn1;
 		internal->biquad.xn2 = biquad->xn2;
@@ -893,7 +893,7 @@ namespace snd_core
 
 	void AXSetVoiceBiquadCoefs(AXVPB* vpb, uint16 b0, uint16 b1, uint16 b2, uint16 a1, uint16 a2)
 	{
-		AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + (sint32)vpb->index;
+		AXVPBInternal_t* internal = GetInternalVoice(vpb);
 		internal->biquad.b0 = _swapEndianU16(b0);
 		internal->biquad.b1 = _swapEndianU16(b1);
 		internal->biquad.b2 = _swapEndianU16(b2);
@@ -905,8 +905,7 @@ namespace snd_core
 
 	void __AXSetVoiceAddr(AXVPB* vpb, axOffsetsInternal_t* voiceAddr)
 	{
-		sint32 voiceIndex = (sint32)(vpb->index);
-		AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + voiceIndex;
+		AXVPBInternal_t* internal = GetInternalVoice(vpb);
 		memcpy(&internal->internalOffsets, voiceAddr, sizeof(axOffsetsInternal_t));
 		uint16 format = _swapEndianU16(voiceAddr->format);
 		if (format == AX_FORMAT_PCM8)
@@ -1059,7 +1058,7 @@ namespace snd_core
 
 	void AXGetVoiceOffsets(AXVPB* vpb, AXPBOFFSET_t* pbOffset)
 	{
-		AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + (sint32)vpb->index;
+		AXVPBInternal_t* internal = GetInternalVoice(vpb);
 
 		memcpy(pbOffset, &vpb->offsets, sizeof(AXPBOFFSET_t));
 		MPTR sampleBase = _swapEndianU32(vpb->offsets.samples);
@@ -1122,7 +1121,7 @@ namespace snd_core
 	void AXSetVoiceCurrentOffset(AXVPB* vpb, uint32 currentOffset)
 	{
 		// untested
-		AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + (sint32)(vpb->index);
+		AXVPBInternal_t* internal = GetInternalVoice(vpb);
 		MPTR sampleBase = memory_virtualToPhysical(_swapEndianU32(vpb->offsets.samples));
 		vpb->offsets.currentOffset = _swapEndianU32(currentOffset);
 		uint16 voiceFormat = _swapEndianU16(internal->internalOffsets.format);
@@ -1155,7 +1154,7 @@ namespace snd_core
 
 	void AXSetVoiceLoopOffset(AXVPB* vpb, uint32 loopOffset)
 	{
-		AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + (sint32)(vpb->index);
+		AXVPBInternal_t* internal = GetInternalVoice(vpb);
 		MPTR sampleBase = memory_virtualToPhysical(_swapEndianU32(vpb->offsets.samples));
 		vpb->offsets.loopOffset = _swapEndianU32(loopOffset);
 		uint16 voiceFormat = _swapEndianU16(internal->internalOffsets.format);
@@ -1188,8 +1187,7 @@ namespace snd_core
 
 	void AXSetVoiceEndOffset(AXVPB* vpb, uint32 endOffset)
 	{
-		// untested
-		AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + (sint32)(vpb->index);
+		AXVPBInternal_t* internal = GetInternalVoice(vpb);
 		MPTR sampleBase = memory_virtualToPhysical(_swapEndianU32(vpb->offsets.samples));
 		vpb->offsets.endOffset = _swapEndianU32(endOffset);
 		uint16 voiceFormat = _swapEndianU16(internal->internalOffsets.format);
@@ -1257,7 +1255,7 @@ namespace snd_core
 
 	void AXSetVoiceLoop(AXVPB* vpb, uint16 loopState)
 	{
-		AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + (sint32)(vpb->index);
+		AXVPBInternal_t* internal = GetInternalVoice(vpb);
 		vpb->offsets.loopFlag = _swapEndianU16(loopState);
 		internal->internalOffsets.loopFlag = _swapEndianU16(loopState);
 		AXSetSyncFlag(vpb, AX_SYNCFLAG_LOOPFLAG);
@@ -1271,7 +1269,7 @@ namespace snd_core
 	{
 		if (!vpb)
 			return;
-		uint32 voiceIndex = vpb->index;
+		uint32 voiceIndex = GetVoiceIndex(vpb);
 		vpbLoopTracker_loopCount[voiceIndex] = 0;
 		vpbLoopTracker_prevCurrentOffset[voiceIndex] = 0;
 	}
@@ -1280,7 +1278,7 @@ namespace snd_core
 	{
 		if (!vpb)
 			return 0;
-		uint32 voiceIndex = vpb->index;
+		uint32 voiceIndex = GetVoiceIndex(vpb);
 		AXVPBInternal_t* internal = __AXVPBInternalVoiceArray + voiceIndex;
 
 		uint32 loopOffset = internal->internalOffsets.GetLoopOffset32();

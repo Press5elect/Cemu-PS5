@@ -18,6 +18,16 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-28 — Cemu main f1e764eabd1c merged (PC-tested; not run on the console yet)
+
+- **16 commits** since c9f3f1b43562. Used on the console: range checks in the memory, graphics, sound, file and GamePad functions; a disc image's link entries are left out when a folder is read;
+  the Wii U's error window also closes with A in the game's own input; motion and rumble settings are kept for a controller that has neither; four corrected Skylanders numbers. The rest is Cemu's desktop
+  window, its other platforms and OpenGL.
+- **Not taken as it is.** The new check that a texture's smaller levels have an address stops the emulator also where their data is never read, and a game that ran before would stop there. Here only an address
+  outside the Wii U's memory stops it. Dear ImGui's old list of buttons is not cleared at each frame: the port sends its buttons as events.
+- **Guest memory** has a guard space behind its 4 GiB now. `mapper` reserves it in that size, and the boot log still calls it guest memory.
+- Sound stays on the console's own output: Cemu's new default (Cubeb) is for the platforms that have it.
+
 ## 2026-12-28 — Firmware 14.00 to 14.42 (PC-tested; not run on such a console)
 
 - **What stood in the way.** Two helpers do what the title may not: one opens the USB drives and all of `/data`, the other writes the shader caches. Their start-up code ends them before

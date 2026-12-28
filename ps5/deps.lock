@@ -17,7 +17,7 @@
 # ---------------------------------------------------------------- Cemu (this fork's base)
 # Upstream main (nightly line); merged in, never rebased onto.
 CEMU_UPSTREAM_URL=https://github.com/cemu-project/Cemu.git
-CEMU_UPSTREAM=c9f3f1b43562e819a393f1cc92ce877484aeb368   # main 2026-12-22 "input: Add support for emulated USB mouse & keyboard device (#2108)"
+CEMU_UPSTREAM=f1e764eabd1c14e367659ba1fae3b03383105ed2   # main 2026-12-27 "erreula: Handle controller button input in ErrEulaCalc"
 # Cemu's own submodules the PS5 build uses (git submodule status); vcpkg, cubeb, metal-cpp and
 # xbyak_aarch64 are not used by the PS5 build.
 CEMU_SUB_IMGUI=1ddd7ee13d12cf2663ca175141e38398fab39711          # dependencies/imgui (v1.93.1)
