@@ -58,6 +58,7 @@
 #include "storage/WritePolicy.h"
 #include "sys/crt.h"
 #include "sys/Sandbox.h"
+#include "sys/SystemModules.h"
 #include "sys/threads.h"
 #include "ui/PadHubPS5.h"
 #include "vfs/ps5_vfs.h"
@@ -141,6 +142,9 @@ namespace
 							   version.version);
 		else
 			ps5::bootlog::Line("system software: not read");
+		// The same at every start up to firmware 13; at random from 14.00 on, unless the homebrew enabler prevents it.
+		ps5::bootlog::Line("loaded at: the program 0x%llx, libc.prx 0x%llx",
+						   static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(&__executable_start[0])), ps5::sys::ModuleAddress("libc"));
 
 		ps5::threads::LogMxcsr("start");
 		ps5::bootlog::Line("bss: %llu KiB; %llu bytes were not zero at _start and were cleared",

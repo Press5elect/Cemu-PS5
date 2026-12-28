@@ -170,7 +170,7 @@ namespace
 						 reply.value == broker::kVersion))
 		{
 			started = false;
-			why = "the helper did not answer";
+			why = "the helper did not answer (it knows firmware 1.00 to 14.42)";
 		}
 		if (started)
 		{

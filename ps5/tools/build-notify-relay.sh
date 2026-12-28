@@ -23,7 +23,7 @@ src=$ps5/elevation/notify-relay/notify_relay.c
 export PS5_CLANG=${PS5_CLANG:-$(command -v clang || true)}
 
 mkdir -p "$(dirname "$out")"
-if [[ ! -f $out || $src -nt $out ]]; then
+if [[ ! -f $out || $src -nt $out || $sdk/target/lib/crt1.o -nt $out ]]; then
     PS5_PAYLOAD_SDK="$sdk" "$sdk/bin/prospero-clang" -Wall -Wextra -Werror -O2 -Wl,--build-id=none -o "$out" "$src" -lSceNotification
     PS5_PAYLOAD_SDK="$sdk" "$sdk/bin/prospero-strip" "$out"
 fi

@@ -36,6 +36,7 @@ namespace
 	constexpr size_t kModuleInfoSize = 0x160;
 	constexpr size_t kModuleNameOffset = 8;
 	constexpr size_t kModuleNameMax = 256;
+	constexpr size_t kModuleSegmentOffset = kModuleNameOffset + kModuleNameMax; // the first segment's address
 
 	bool NameMatches(const char* name, const char* wanted)
 	{
@@ -110,6 +111,19 @@ namespace
 
 namespace ps5::sys
 {
+	unsigned long long ModuleAddress(const char* moduleName)
+	{
+		alignas(8) uint8_t info[kModuleInfoSize] = {};
+		const uint64_t size = sizeof(info);
+		std::memcpy(info, &size, sizeof(size));
+		const int32_t module = FindModule(moduleName);
+		if (module < 0 || sceKernelGetModuleInfo(module, info) != 0)
+			return 0;
+		uint64_t address = 0;
+		std::memcpy(&address, info + kModuleSegmentOffset, sizeof(address));
+		return address;
+	}
+
 	void* FindFunction(const char* moduleName, const char* function, const char* nid)
 	{
 		// The module by its name(s) first; then every module of the process, since a function can be

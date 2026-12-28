@@ -57,7 +57,7 @@ namespace ps5::sys
 					   "on the root it never took, and enough of them bring the console down (OGBox's note)";
 			case elevation::Status::unavailable: return "the helper could not be opened (not packaged, or no payload loader)";
 			case elevation::Status::target_mismatch: return "the helper refused: it serves another title";
-			case elevation::Status::transport_error: return "no payload loader answered (elfldr is not running)";
+			case elevation::Status::transport_error: return "no answer: no payload loader (elfldr) runs, or the helper does not know this firmware (it knows 1.00 to 14.42)";
 			case elevation::Status::prepare_failed: return "the credential clone failed";
 			case elevation::Status::apply_failed: return "the change was refused and rolled back";
 			case elevation::Status::rollback_failed: return "the change failed and could not be undone";

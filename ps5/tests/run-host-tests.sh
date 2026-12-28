@@ -46,7 +46,8 @@
 #             theirs lost; a refused, broken or cancelled one changing nothing
 #   perf      diag/PerfStats.h: the boot log's perf: and slow: lines (waits, frame times, the pace)
 #   elevation the elevation client (ps5/elevation/elevation.cpp): the payload loader asked again for a
-#             few seconds, the helper's answer final, the boot-log steps (Crux2's test)
+#             few seconds, the helper's answer final, the boot-log steps (Crux2's test); the firmware versions
+#             the helpers' start-up code knows
 #   audio     audio/AudioStream.cpp on a simulated clock: 30 minutes with no underrun and the latency
 #             held at Cemu's setting (the audio clock 100 ppm off either way), the pause (silence, the
 #             queue kept, the resume on the same sample), an underrun and the start again, the mix
@@ -364,6 +365,10 @@ echo "== elevation"
 "$CXX" -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I "$root/ps5/elevation" \
     "$here/elevation/elevation_retry_test.cpp" "$root/ps5/elevation/elevation.cpp" -o "$work/elevation_retry_test"
 run elevation "$work/elevation_retry_test"
+# The start-up code both helpers are linked with, run here for each firmware version.
+objcopy --weaken-symbol=__crt_syscall --redefine-sym _start=payload_start "$sdk/target/lib/crt1.o" "$work/helper_crt1.o"
+"$CC" -std=gnu11 -O1 -g -Wall -Wextra -no-pie "$here/elevation/helper_firmware_test.c" "$work/helper_crt1.o" -o "$work/helper_firmware_test"
+run "helpers' firmware" "$work/helper_firmware_test"
 
 echo "== vfs"
 # The virtual file layer (network shares) and Cemu's use of it. ZArchive is the one patched for the

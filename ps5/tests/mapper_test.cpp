@@ -470,6 +470,66 @@ namespace
 		CHECK(Release(range, 0x100000), "released");
 		CHECK(GetStats().reservations == 0 && GetStats().committedBytes == 0, "nothing left");
 	}
+
+	// Firmware 14: the program and the system's modules lie somewhere else at each start. Guest memory, the jump
+	// table and the fibers' stacks find their places around them, wherever that is.
+	void CaseRandomPrograms(MockHints model, const char* name)
+	{
+		mock_heap_range(0, 0);
+		mock_hints(model);
+		s_verbose = false;
+		uint64_t seed = 14;
+		const auto random = [&seed](uint64_t below) {
+			seed = seed * 6364136223846793005ull + 1442695040888963407ull;
+			return (seed >> 24) % below;
+		};
+		long failed = 0, wrong = 0, held = 0;
+		constexpr int kStarts = 300;
+		for (int start = 0; start < kStarts; ++start)
+		{
+			ForgetHeldSpaces();
+			std::vector<std::pair<void*, size_t>> others;
+			const auto hold = [&](uintptr_t from, uint64_t span, size_t size) {
+				void* const at = mmap((void*)(from + random(span / kPage) * kPage), size, PROT_NONE,
+									  MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
+				if (at != MAP_FAILED)
+					others.push_back({at, size});
+			};
+			if (start == 0) // where a console on 14.09 had the program
+				hold(0x3056964000ull, kPage, 160ull << 20);
+			else
+				hold(0x1000000000ull, 0x3000000000ull, 160ull << 20); // anywhere from 64 to 256 GiB
+			for (int module = 0; module < 6; ++module)
+				hold(0x1000000000ull, start % 2 ? 0x200000000ull : 0x3000000000ull, 64 * kPage); // each second time close together
+			held += (long)others.size();
+
+			std::vector<std::pair<void*, size_t>> made;
+			const auto reserve = [&](size_t size) {
+				void* const at = Reserve(nullptr, size, false);
+				failed += at == nullptr;
+				if (!at)
+					return;
+				wrong += !IsCpuPlace((uintptr_t)at, size);
+				for (const auto& [other, bytes] : others)
+					wrong += (uintptr_t)at < (uintptr_t)other + bytes && (uintptr_t)other < (uintptr_t)at + size;
+				made.push_back({at, size});
+			};
+			reserve(0x100000000ull);
+			reserve(0x20000000);
+			for (int stack = 0; stack < 20; ++stack)
+				reserve(kFiberStack);
+			for (const auto& [at, size] : made)
+				Release(at, size);
+			for (const auto& [at, size] : others)
+				munmap(at, size);
+		}
+		ForgetHeldSpaces();
+		mock_hints(MockHints::PlacedElsewhere);
+		s_verbose = true;
+		CHECK(failed == 0 && wrong == 0, "%s: %d starts with the program and modules at random (%ld in the way): %ld not placed, %ld wrong", name,
+			  kStarts, held, failed, wrong);
+		CHECK(GetStats().reservations == 0, "%s: nothing left", name);
+	}
 }
 
 int main()
@@ -489,5 +549,7 @@ int main()
 	CasePlacedFarAbove();
 	CaseHeap();
 	CaseFailures();
+	CaseRandomPrograms(MockHints::PlacedElsewhere, "random addresses, placed elsewhere");
+	CaseRandomPrograms(MockHints::MovedUp, "random addresses, moved up");
 	return CheckSummary("mapper");
 }

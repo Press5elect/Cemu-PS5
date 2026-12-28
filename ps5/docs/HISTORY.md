@@ -18,6 +18,19 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-28 — Firmware 14.00 to 14.42 (PC-tested; not run on such a console)
+
+- **What stood in the way.** Two helpers do what the title may not: one opens the USB drives and all of `/data`, the other writes the shader caches. Their start-up code ends them before
+  `main()` on a firmware it does not know. The SDK's installer keeps the ready-made start-up code of its release v0.45, which stops at 14.10; the source next to it already had 14.20 and 14.22.
+- **Now** `setup-sdk.sh` makes that start-up code from the source, with what upstream (ps5-payload-dev/sdk, ca939c8) has added since: 14.23, 14.40 and 14.42, and three faults
+  in it put right (`patches/PS5_PayloadSDK/0004`). OGBox found the same fault in its helpers and does it the same way.
+- **Random addresses.** From 14.00 on the console loads a title and its modules somewhere else at each start (kstuff-ng up to 1.06 leaves it so; its newest source turns it off). OGBox needs fixed
+  addresses for its games. Cemu does not: guest memory, the recompiled code and the driver's memory go wherever there is room, and nothing in the title names an address of its own.
+- **In the boot log:** `loaded at:` with the program's and libc.prx's addresses. A helper that does not answer is no longer reported only as a missing payload loader.
+- **On the PC.** `helpers' firmware` runs the helpers' real start-up code with 30 firmware versions; with the old one it fails for 14.20, 14.22, 14.23, 14.40 and 14.42.
+  `mapper` has 600 starts with the program and modules at random addresses. TESTING 5.75.
+- **The motion fix of 2026-12-27 works on the console.**
+
 ## 2026-12-27 — A game is not stopped while it saves, and covers from a folder (PC-tested; not run on the console yet)
 
 - **The fault.** Return to Library, Restart Game and the PS button's menu stopped the game wherever it was, also half way through a save. A paused game can then be closed with the console's

@@ -40,6 +40,11 @@ if [[ ! -f $sdk/.ps5-sdk-revision || $(<"$sdk/.ps5-sdk-revision") != "$sdk_stamp
     done
     rm -f -- "$sdk/.ps5-sdk-revision" # the SDK's installer keeps an install at the same revision
     bash "$sdk_tree/platform/tools/setup-sdk.sh" "$sdk" "$sdk_revision" "$cache" >&2
+    # The start-up code of the two helpers (ps5/elevation, ps5/broker). The installer keeps the release's,
+    # which ends a payload before main() on a firmware newer than 14.10; this one is the tree's source,
+    # with patch 0004. (The title has its own start-up code.)
+    make -s -C "$sdk_tree/crt" crt1.o >&2
+    cmp -s "$sdk_tree/crt/crt1.o" "$sdk/target/lib/crt1.o" || install -m 0644 "$sdk_tree/crt/crt1.o" "$sdk/target/lib/crt1.o"
     printf '%s\n' "$sdk_stamp" > "$sdk/.ps5-sdk-revision"
     rm -rf -- "$sdk_tree"
 fi

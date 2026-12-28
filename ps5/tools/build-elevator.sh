@@ -23,7 +23,8 @@ src=$ps5/elevation/payload/main.cpp
 export PS5_CLANG=${PS5_CLANG:-$(command -v clang || true)}
 
 mkdir -p "$(dirname "$out")"
-if [[ ! -f $out || $src -nt $out || $ps5/elevation/protocol.hpp -nt $out ]]; then
+if [[ ! -f $out || $src -nt $out || $ps5/elevation/protocol.hpp -nt $out ||
+      $sdk/target/lib/crt1.o -nt $out ]]; then
     PS5_PAYLOAD_SDK="$sdk" "$sdk/bin/prospero-clang++" -std=c++20 -O2 -g -Wall -Wextra -Werror \
         -Wl,--build-id=none -o "$out" "$src"
 fi

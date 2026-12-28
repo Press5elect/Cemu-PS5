@@ -22,4 +22,7 @@ namespace ps5::sys
 	// handle the loader gives. Null when it is nowhere; that is logged once with the modules the process
 	// has.
 	void* FindFunction(const char* moduleName, const char* function, const char* nid);
+
+	// Where a module's first segment lies ("libc": libc.prx); 0 when it isn't in the list.
+	unsigned long long ModuleAddress(const char* moduleName);
 }
