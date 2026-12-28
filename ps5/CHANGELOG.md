@@ -6,7 +6,7 @@ Updates > What's New reads it: keep the `## vX.Y.Z (date)` headings and the `- A
 
 ## v0.0.1 (2026-12-28)
 
-- Added: Wii U games on the PlayStation 5, up to 4K, from the console, a USB drive or a network share.
+- Added: Wii U games on the PlayStation 5, from the console, a USB drive or a network share.
 - Added: the DualSense as the Wii U GamePad with touch, motion and microphone, and a phone as its screen.
 - Added: real Wii Remotes through a USB Bluetooth adapter (CSR8510 or Realtek RTL8761B).
 - Added: Community Patches, shader caches and game updates, downloaded from the menus.
