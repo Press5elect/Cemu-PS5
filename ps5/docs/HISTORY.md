@@ -20,8 +20,9 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 
 ## 2026-12-29 — A Wii Remote's camera and MotionPlus, and no more buzzing (PC-tested; not run on the console)
 
-- **Console logs of builds 90eea20f and 3eaac26f:** the Remote buzzed all the time and the cursor went everywhere; no sensor bar was seen although one is there, and the MotionPlus did not answer. A Remote paired by these two builds never
-  called again (0 of 3 times; the adapter reported no call at all), one paired by 1769307c always did (3 of 3). The step by step log shows it needs 30 to 100 ms for an answer.
+- **Console logs of builds 90eea20f and 3eaac26f:** the Remote buzzed all the time and the cursor went everywhere; no sensor bar was seen although one is there, and the MotionPlus did not answer. After a pairing by one of these
+  two builds the Remote never called again (three chances in the logs: twice after it was switched off, once at the next start), after a pairing by 1769307c or an earlier build it did each time (3 of 3). The logs do not say whether a button
+  was pressed in those three. The step by step log shows it needs 30 to 100 ms for an answer.
 - **Removed:** the cursor that follows how the Remote is held. Each new tile gave a short buzz, the buzz shook the accelerometer, and that moved the cursor to the next tile. The queue of motor reports also held up everything else sent to the
   Remote. Whether the buzzing is why it did not call again is not proven: it is the only thing those builds did to a paired Remote that 1769307c did not. A buzz now comes at most every 150 ms.
 - **Fixed:** Cemu sent the Remote a command every 25 ms without waiting for its answer. WiiBrew documents that the camera's state is then random, one of them taking no picture. Commands are now sent one at a time, each after the
