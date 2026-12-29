@@ -169,7 +169,11 @@ void WiimoteControllerProvider::set_rumble(size_t index, bool state)
 	if (m_wiimotes[index].rumble.exchange(state) != state)
 	{
 		lock.unlock();
-		send_packet(index, {kRumble, 0x00});
+		// The motor is for this moment: ahead of what waits, and one report of it at most.
+		std::unique_lock writer_lock(m_writer_mutex);
+		std::erase_if(m_write_queue, [index](const auto& packet) { return packet.first == index && packet.second[0] == kRumble; });
+		m_write_queue.emplace_front(index, std::vector<uint8>{kRumble, 0x00});
+		m_writer_cond.notify_one();
 	}
 	return;
 #endif
@@ -369,6 +373,9 @@ void WiimoteControllerProvider::reader_thread()
 					data += 2;
 					const uint8 error_flag = *data & 0xF, size = (*data >> 4) + 1;
 					++data;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+					ps5_answer(index, kReadMemory, false); // PS5 (that nothing is there is an answer, too)
+#endif
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 					if (ps5_motion_plus_read(index, new_state, error_flag != 0, data, update_report))
@@ -543,6 +550,9 @@ void WiimoteControllerProvider::reader_thread()
                     data += 2;
                     const auto report_id = *data++;
                     const auto error = *data++;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+					ps5_answer(index, report_id, error != 0); // PS5
+#endif
                     if (error)
                         cemuLog_logDebug(LogType::Force, "Error {:#x} from output report {:#x}", error, report_id);
                     break;
@@ -574,6 +584,10 @@ void WiimoteControllerProvider::reader_thread()
 					new_state.buttons = *(uint16*)data & (~0x60E0);
 					parse_acceleration(new_state, data);
 					data += parse_ir(new_state, data);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+					if (!wiimote.ps5_seen && std::any_of(new_state.ir_camera.dots.cbegin(), new_state.ir_camera.dots.cend(), [](const IRDot& dot) { return dot.visible; }))
+						wiimote.ps5_seen = true; // PS5
+#endif
 					break;
 				}
 			case kDataCoreExt19:
@@ -1128,6 +1142,17 @@ void WiimoteControllerProvider::writer_thread()
 			if (it->first >= m_wiimotes.size())
 				continue;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			// PS5: one command at a time, as the Wii and Linux do it. A Remote needs 30 to 100 ms for one; what comes meanwhile can
+			// be lost, and its camera then takes no picture. The motor's report has no answer and is not kept waiting.
+			if (auto& wiimote = m_wiimotes[it->first]; wiimote.ps5_waits && it->second[0] != kRumble)
+			{
+				if (std::chrono::steady_clock::now() - wiimote.ps5_sent < std::chrono::milliseconds(500))
+					continue;
+				wiimote.ps5_waits = 0;
+				++wiimote.ps5_unanswered;
+			}
+#endif
 			const auto delay = m_wiimotes[it->first].data_delay.load(std::memory_order_relaxed);
 			if (now >= m_wiimotes[it->first].data_ts + std::chrono::milliseconds(delay))
 			{
@@ -1146,8 +1171,18 @@ void WiimoteControllerProvider::writer_thread()
 				continue;
 			if (wiimote.rumble)
 				data[1] |= 1;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			if (const uint8 id = data[0]; id == kWriteMemory || id == kReadMemory || ((id == kIR || id == kIR2) && (data[1] & 2)))
+			{
+				wiimote.ps5_sent = std::chrono::steady_clock::now(); // before it goes: its answer can be quick
+				wiimote.ps5_waits = id;
+			}
+#endif
 			if (!wiimote.device->write_data(data))
 			{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				wiimote.ps5_waits = 0;
+#endif
 #if !defined(__PROSPERO__) && !defined(CEMU_GUEST_TEST_HOST)
 				wiimote.device.reset();
 #endif // PS5: the reader finds it gone too; two threads must not both let go of it
@@ -1227,12 +1262,19 @@ IRMode WiimoteControllerProvider::set_ir_camera(size_t index, bool state)
 
 	wiimote_state.ir_camera.mode = mode;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the Wii's own order: both with an answer asked for (2), and 1 before the settings
+	const uint8_t data = state ? 0x06 : 0x02;
+	constexpr uint8 first = 0x01;
+#else
 	const uint8_t data = state ? 0x04 : 0x00;
+	constexpr uint8 first = 0x08;
+#endif
 	send_packet(index, {kIR, data});
 	send_packet(index, {kIR2, data});
 	if (state)
 	{
-		send_write_packet(index, kRegisterMemory, kRegisterIR, {0x08});
+		send_write_packet(index, kRegisterMemory, kRegisterIR, {first});
 		send_write_packet(index, kRegisterMemory, kRegisterIRSensitivity1,
 		                  {0x02, 0x00, 0x00, 0x71, 0x01, 0x00, 0xaa, 0x00, 0x64});
 		send_write_packet(index, kRegisterMemory, kRegisterIRSensitivity2, {0x63, 0x03});
@@ -1312,6 +1354,10 @@ void WiimoteControllerProvider::ps5_place_devices(const std::vector<WiimoteDevic
 			wiimote.state = {}; // everything about it is asked for anew
 			wiimote.rumble = false;
 			wiimote.ps5_asked = std::chrono::steady_clock::now();
+			wiimote.ps5_waits = 0;
+			wiimote.ps5_answered = wiimote.ps5_refused = wiimote.ps5_unanswered = wiimote.ps5_slowest = 0;
+			wiimote.ps5_seen = false;
+			wiimote.ps5_reports = 0;
 			came.push_back(place);
 		}
 	}
@@ -1321,6 +1367,17 @@ void WiimoteControllerProvider::ps5_place_devices(const std::vector<WiimoteDevic
 		send_packet(index, {kLED, led ? led : static_cast<uint8>(0x10 << index)}); // without a player: its place
 		request_status(index); // Cemu's code sets the Remote up on the answer
 	}
+}
+
+void WiimoteControllerProvider::ps5_answer(size_t index, uint8 command, bool refused)
+{
+	auto& wiimote = m_wiimotes[index]; // the reader has the devices' lock
+	if (wiimote.ps5_waits != command)
+		return;
+	const auto took = static_cast<uint32>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - wiimote.ps5_sent).count());
+	wiimote.ps5_slowest = std::max(wiimote.ps5_slowest.load(), took);
+	++(refused ? wiimote.ps5_refused : wiimote.ps5_answered);
+	wiimote.ps5_waits = 0;
 }
 
 // Once a second. An answer can be lost on the way (on the console's own chip the system's driver takes some): the status is
@@ -1343,6 +1400,10 @@ void WiimoteControllerProvider::ps5_ask_again()
 			{
 				wiimote.ps5_asked = now;
 				status.push_back(index);
+				if (known && ++wiimote.ps5_reports <= 3) // the first half minute tells how it was set up
+					ps5::bootlog::Line("input: real Wii Remote %zu: %u commands answered (the slowest after %u ms), %u refused, %u without an answer; its camera %s", index + 1,
+									   wiimote.ps5_answered.load(), wiimote.ps5_slowest.load(), wiimote.ps5_refused.load(), wiimote.ps5_unanswered.load(),
+									   wiimote.ps5_seen ? "has seen a sensor bar" : "has seen no light");
 			}
 			if (const auto* nunchuck = std::get_if<NunchuckData>(&state.m_extension); nunchuck && !state.ps5_mp.runs() && state.ps5_calibration_tries < 5 &&
 				nunchuck->calibration.max == NunchuchCalibration{}.max && nunchuck->calibration.min == NunchuchCalibration{}.min)
@@ -1469,16 +1530,16 @@ void WiimoteControllerProvider::ps5_motion_plus_step(size_t index, WiimoteState&
 		mp.since = now;
 		return;
 	}
-	case Phase::Asked:
-		if (passed > 1s)
+	case Phase::Asked: // (a question can wait behind a dozen commands, up to 100 ms each)
+		if (passed > 3s)
 			failed();
 		return;
 	case Phase::Calibration:
-		if (passed > 1s)
+		if (passed > 3s)
 			ps5_motion_plus_begin(index, state, update_report); // with the usual figures
 		return;
 	case Phase::Starting:
-		if (passed > 3s)
+		if (passed > 5s)
 			failed();
 		else if (!mp.asked && passed > 300ms)
 		{

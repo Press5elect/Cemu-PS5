@@ -63,6 +63,12 @@ namespace ps5::test
 		bool continuous = false, rumble = false, motionPlusOn = false, through = false;
 		unsigned reports = 0, motors = 0, setUps = 0;
 		std::map<uint32_t, uint8_t> written;
+		// What it does with a command: this long until it confirms it. One that comes meanwhile is lost, and its camera, in the
+		// middle of being set up, then takes no picture.
+		int takes = 0;
+		int64_t busy = 0;
+		unsigned hurried = 0;
+		int camera = 0; // how many of its seven steps are done, in the Wii's order; with `takes` it sees nothing before the last
 
 		// its link
 		uint16_t handle = 0;
@@ -186,6 +192,8 @@ namespace ps5::test
 			}
 			case 0x1005: complete({0, 0x36, 0x01, 0x40, 8, 0, 8, 0}); break;
 			case 0x0C1A: scan = p[0]; complete({0}); break;
+			case 0x0C19: complete({0, scan}); break;
+			case 0x0C1B: complete({0, 0, 8, 0x12, 0}); break;
 			case 0x0C1C: scanEvery = Le(p, 0) * 5 / 8; complete({0}); break; // in ms
 			case 0x0C47: complete({0}); break;
 			case 0x0C37: complete({0, p[0], p[1]}); break;
@@ -377,7 +385,7 @@ namespace ps5::test
 				}
 				if (!r->handle || !r->configured[0] || !r->configured[1])
 					continue;
-				while (!r->replies.empty())
+				while (!r->replies.empty() && now >= r->busy)
 				{
 					Send(*r, r->theirs[1], r->replies.front());
 					r->replies.pop_front();
@@ -648,8 +656,43 @@ namespace ps5::test
 			const bool motor = o[2] & 1;
 			r.motors += motor && !r.rumble;
 			r.rumble = motor;
+			if (r.takes && (o[1] == 0x13 || o[1] == 0x1A || o[1] == 0x16 || o[1] == 0x17))
+			{
+				if (now < r.busy)
+				{
+					++r.hurried;
+					r.camera = 0;
+					return;
+				}
+				r.busy = now + r.takes;
+				const uint32_t at = o[1] == 0x16 ? static_cast<uint32_t>(o[3] << 16 | o[4] << 8 | o[5]) : 0;
+				const auto step = [&](int which) { r.camera = r.camera == which - 1 ? which : r.camera; };
+				if (o[1] == 0x13)
+					r.camera = o[2] & 4 ? 1 : 0;
+				else if (o[1] == 0x1A)
+					step(2);
+				else if (at == 0xB00030 && o[7] == 1)
+					step(3);
+				else if (at == 0xB00000)
+					step(4);
+				else if (at == 0xB0001A)
+					step(5);
+				else if (at == 0xB00033)
+					step(6);
+				else if (at == 0xB00030 && o[7] == 8)
+					step(7);
+			}
 			switch (o[1])
 			{
+			case 0x13:
+			case 0x1A:
+				if (o[2] & 2)
+				{
+					Bytes b = Head(r, 0x22);
+					b.insert(b.end(), {o[1], 0});
+					r.replies.push_back(b);
+				}
+				break;
 			case 0x11: r.leds = o[2] >> 4; break;
 			case 0x12:
 				r.continuous = o[2] & 4;
@@ -738,12 +781,12 @@ namespace ps5::test
 			if (r.reportMode == 0x30)
 				return b;
 			b.insert(b.end(), r.accel, r.accel + 3);
-			const auto dot = [&](size_t i) { return i < r.dots.size() ? r.dots[i] : std::pair<int, int>(1023, 1023); };
+			const auto dot = [&](size_t i) { return i < r.dots.size() && (!r.takes || r.camera == 7) ? r.dots[i] : std::pair<int, int>(1023, 1023); };
 			if (r.reportMode == 0x33)
 				for (size_t i = 0; i < 4; ++i)
 				{
 					const auto [x, y] = dot(i);
-					b.insert(b.end(), {static_cast<uint8_t>(x), static_cast<uint8_t>(y), static_cast<uint8_t>(y >> 8 << 6 | x >> 8 << 4 | (i < r.dots.size() ? 3 : 15))});
+					b.insert(b.end(), {static_cast<uint8_t>(x), static_cast<uint8_t>(y), static_cast<uint8_t>(y >> 8 << 6 | x >> 8 << 4 | (i < r.dots.size() && (!r.takes || r.camera == 7) ? 3 : 15))});
 				}
 			else if (r.reportMode == 0x37)
 			{

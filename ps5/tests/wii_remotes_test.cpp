@@ -211,11 +211,11 @@ namespace
 							const std::string which = " (its channels after " + std::to_string(opens) + " ms, its key after " + std::to_string(key) + ", the news " + std::to_string(late) + " late, call " + std::to_string(again) + ")";
 							c.controller.PressAny(b, c.now);
 							const bool came = c.Until([&] { return c.came == again; }, 3000);
-							const auto before = c.reports;
+							const int before = static_cast<int>(c.reports);
 							if (came)
 								(void)c.Continuous(0);
 							c.Run(500);
-							if (!came || static_cast<int>(c.reports - before) < 30 || b.crossings)
+							if (!came || static_cast<int>(c.reports) - before < 30 || b.crossings)
 								Check(false, "a Remote that calls is back and heard" + which);
 							c.controller.SwitchOff(b);
 							c.Run(500);

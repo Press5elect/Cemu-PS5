@@ -47,8 +47,6 @@ public:
 		bool gyro = false;
 		std::array<float, 3> speed{}; // as motionplus::Reading's
 		float roll = 0.f;
-		bool tilt = false; // the accelerometer's calibration is known
-		float pitch = 0.f;
 	};
 	bool ps5_sample(PS5Sample& sample);
 	void ps5_rumble(bool on) { m_provider->set_rumble(m_index, on); }

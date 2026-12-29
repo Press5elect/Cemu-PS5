@@ -122,6 +122,12 @@ private:
 
 		std::atomic_bool ps5_want_mp = false;
 		std::chrono::steady_clock::time_point ps5_asked{}; // PS5: the reader's last question for its status
+		// PS5: the command whose answer is waited for before the next is sent (0: none), and what came of them, for the log
+		std::atomic<uint8> ps5_waits = 0;
+		std::chrono::steady_clock::time_point ps5_sent{};
+		std::atomic<uint32> ps5_answered = 0, ps5_refused = 0, ps5_unanswered = 0, ps5_slowest = 0;
+		std::atomic_bool ps5_seen = false; // a light of a sensor bar
+		int ps5_reports = 0;
 #endif
 	};
 	boost::ptr_vector<Wiimote> m_wiimotes;
@@ -161,6 +167,7 @@ private:
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	// PS5: Cemu's index is the Remote's place (platform/ps5/input/WiiRemotes.h), so paired Remotes keep their players when they come back
 	void ps5_place_devices(const std::vector<WiimoteDevicePtr>& devices);
+	void ps5_answer(size_t index, uint8 command, bool refused);
 	void ps5_ask_again();
 	bool ps5_motion_plus_read(size_t index, WiimoteState& state, bool failed, const uint8* address, bool& update_report);
 	void ps5_motion_plus_step(size_t index, WiimoteState& state, bool& update_report);

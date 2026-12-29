@@ -18,6 +18,16 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-29 — A Wii Remote's camera and MotionPlus, and no more buzzing (PC-tested; not run on the console)
+
+- **Console logs of builds 90eea20f and 3eaac26f:** the Remote buzzed all the time and the cursor went everywhere; no sensor bar was seen although one is there, and the MotionPlus did not answer. A Remote paired by these two builds never
+  called again (0 of 3 times; the adapter reported no call at all), one paired by 1769307c always did (3 of 3). The step by step log shows it needs 30 to 100 ms for an answer.
+- **Removed:** the cursor that follows how the Remote is held. Each new tile gave a short buzz, the buzz shook the accelerometer, and that moved the cursor to the next tile. The queue of motor reports also held up everything else sent to the
+  Remote. Whether the buzzing is why it did not call again is not proven: it is the only thing those builds did to a paired Remote that 1769307c did not. A buzz now comes at most every 150 ms.
+- **Fixed:** Cemu sent the Remote a command every 25 ms without waiting for its answer. WiiBrew documents that the camera's state is then random, one of them taking no picture. Commands are now sent one at a time, each after the
+  answer to the last (0.5 s at most), and the camera is set up in the Wii's own order, as Linux does it. With a made-up Remote that needs time for a command, the old code saw neither sensor bar nor MotionPlus.
+- **Log:** how many commands were answered, refused or not answered, whether the camera has seen a light, and whether the adapter says it can be called.
+
 ## 2026-12-29 — A Wii Remote that calls, once more (PC-tested; not run on the console)
 
 - **Console log of build 90eea20f:** the entry below did not fix it. After the restart the Remote called, was connected, never became ready, and the host hung up 8.2 s later. Switched off later, no call of it was logged.

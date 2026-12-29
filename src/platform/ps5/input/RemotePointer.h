@@ -3,8 +3,7 @@
 // Additional term (GPL-3.0 section 7(b)): keep the attribution "Cemu-PS5 by Press5elect"; see ps5/notices/NOTICE.
 //
 // Cemu-PS5 - where a real Wii Remote points on the TV. While its camera sees the sensor bar, that says it; without one,
-// the MotionPlus moves the cursor on from where it was. A Remote with neither is held as it points: raised and lowered for
-// up and down, turned in the hand for left and right. Going from one to the other does not make the cursor jump.
+// the MotionPlus moves the cursor on from where it was. Going from one to the other does not make it jump.
 #pragma once
 
 #include <algorithm>
@@ -22,24 +21,16 @@ namespace ps5::input
 			bool gyro = false;		// the MotionPlus runs
 			float up = 0.f, left = 0.f; // its speed, degrees a second, in the Remote's own axes
 			float roll = 0.f;		// radians, turned to the right
-			bool tilt = false;		// the accelerometer is known
-			float pitch = 0.f;		// radians, its front raised
 		};
 
 		bool Shown() const { return m_shown; }
-		enum class By : uint8_t { Nothing, Bar, Gyro, Tilt };
-		By MovedBy() const { return m_shown ? m_by : By::Nothing; }
-		bool ByGyro() const { return MovedBy() == By::Gyro; }
+		bool ByGyro() const { return m_shown && !m_seen; }
 		float X() const { return m_x; }
 		float Y() const { return m_y; }
 		float Roll() const { return m_roll; }
 		// The sensor bar has not been seen for a while: the MotionPlus would help.
 		bool WantsGyro() const { return m_wants; }
-		void Centre()
-		{
-			m_x = m_y = 0.5f;
-			m_level = false;
-		}
+		void Centre() { m_x = m_y = 0.5f; }
 
 		void Step(const Sample& s, float dt)
 		{
@@ -89,8 +80,6 @@ namespace ps5::input
 				m_x = std::clamp(m_filterX + m_fromX, 0.f, 1.f);
 				m_y = std::clamp(m_filterY + m_fromY, 0.f, 1.f);
 				m_seen = m_shown = true;
-				m_by = By::Bar;
-				m_level = false;
 				return;
 			}
 			if (s.gyro)
@@ -105,52 +94,14 @@ namespace ps5::input
 				}
 				m_seen = false;
 				m_shown = m_still < 6.f; // put down: it goes, and is back with the first movement
-				m_by = By::Gyro;
-				m_level = false;
 				return;
 			}
-			if (m_unseen <= 0.6f)
-				return;
-			m_seen = false;
-			if (!s.tilt)
-			{
-				m_shown = m_level = false;
-				return;
-			}
-			// 40 degrees up and down are the screen's height, 80 of a turn its width; how it is held now is where the cursor is.
-			constexpr float kUp = 0.698f, kTurn = 1.396f;
-			if (!m_level)
-			{
-				m_level = true;
-				m_tiltX = m_x - s.roll / kTurn;
-				m_tiltY = m_y + s.pitch / kUp;
-				m_filterX = m_x;
-				m_filterY = m_y;
-				m_lain = 0.f;
-			}
-			float x = m_tiltX + s.roll / kTurn, y = m_tiltY - s.pitch / kUp;
-			// past an edge the way of holding it moves along: turning back brings the cursor back at once
-			m_tiltX += std::clamp(x, 0.f, 1.f) - x;
-			m_tiltY += std::clamp(y, 0.f, 1.f) - y;
-			x = std::clamp(x, 0.f, 1.f);
-			y = std::clamp(y, 0.f, 1.f);
-			const float far = std::hypot(x - m_filterX, y - m_filterY);
-			// A hand's shaking is in the accelerometer as well: slow while the change is small.
-			const float part = 1.f - std::exp(-dt * (4.f + 80.f * std::min(far, 0.25f)));
-			m_filterX += (x - m_filterX) * part;
-			m_filterY += (y - m_filterY) * part;
-			m_x = m_filterX;
-			m_y = m_filterY;
-			m_lain = far > 0.03f ? 0.f : m_lain + dt;
-			m_shown = m_lain < 8.f;
-			m_by = By::Tilt;
+			if (m_unseen > 0.6f)
+				m_seen = m_shown = false;
 		}
 
 	private:
-		By m_by = By::Nothing;
 		bool m_shown = false, m_seen = false, m_wants = false;
-		bool m_level = false; // the tilt's own: m_tiltX and Y are where the cursor is for a Remote that is level
-		float m_tiltX = 0.5f, m_tiltY = 0.5f, m_lain = 0.f;
 		float m_x = 0.5f, m_y = 0.5f, m_roll = 0.f;
 		float m_filterX = 0.5f, m_filterY = 0.5f, m_fromX = 0.f, m_fromY = 0.f, m_height = 0.f;
 		float m_restUp = 0.f, m_restLeft = 0.f, m_still = 0.f, m_unseen = 0.f, m_inSight = 0.f;

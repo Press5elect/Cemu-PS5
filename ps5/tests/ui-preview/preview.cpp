@@ -1665,31 +1665,7 @@ static int Shots(Harness& h)
 		{
 			RemotePointer p;
 			run(p, {}, 0.5f);
-			check(!p.Shown(), "nothing seen, nothing known: no cursor");
-			{
-				RemotePointer t; // neither a sensor bar nor a MotionPlus
-				const auto held = [](float roll, float pitch) { return RemotePointer::Sample{false, 0.f, 0.f, false, 0.f, 0.f, roll, true, pitch}; };
-				run(t, held(0.1f, 0.3f), 1.f);
-				check(t.MovedBy() == RemotePointer::By::Tilt && std::abs(t.X() - 0.5f) < 0.01f && std::abs(t.Y() - 0.5f) < 0.01f, "by how it is held: the middle, however that is");
-				run(t, held(0.1f, 0.3f + 0.1745f), 1.5f);
-				check(std::abs(t.Y() - 0.25f) < 0.02f && std::abs(t.X() - 0.5f) < 0.01f, "raised by 10 degrees: a quarter up");
-				run(t, held(0.1f + 0.349f, 0.3f), 1.5f);
-				check(std::abs(t.X() - 0.75f) < 0.02f && std::abs(t.Y() - 0.5f) < 0.02f, "turned by 20 degrees to the right: a quarter to the right");
-				run(t, held(1.5f, 0.3f), 1.f);
-				check(t.X() > 0.98f, "the edge");
-				run(t, held(1.5f - 0.349f, 0.3f), 1.5f);
-				check(std::abs(t.X() - 0.75f) < 0.02f, "turned back it leaves the edge at once");
-				run(t, held(1.2f, 0.3f), 9.f);
-				check(!t.Shown(), "put down: it goes");
-				run(t, held(1.f, 0.3f), 0.1f);
-				check(t.Shown(), "and is back when it is taken up");
-				t.Centre();
-				run(t, held(1.f, 0.3f), 0.5f);
-				check(std::abs(t.X() - 0.5f) < 0.01f && std::abs(t.Y() - 0.5f) < 0.01f, "2: the middle");
-				const float x = t.X();
-				t.Step({false, 0.f, 0.f, true, 0.f, 0.f}, dt);
-				check(t.ByGyro() && std::abs(t.X() - x) < 0.01f, "a MotionPlus that starts goes on from there");
-			}
+			check(!p.Shown(), "nothing seen, no MotionPlus: no cursor");
 			run(p, {true, 0.5f, 0.5f}, 0.5f);
 			check(p.Shown() && !p.ByGyro() && std::abs(p.X() - 0.5f) < 0.01f && std::abs(p.Y() - 0.5f) < 0.01f, "the sensor bar in the middle: the screen's middle");
 			run(p, {true, 0.7f, 0.4f}, 1.f);

@@ -35,7 +35,9 @@ namespace ps5::bluetooth
 			kAuthenticate = 0x0411,
 			kRemoteName = 0x0419,
 			kReset = 0x0C03,
+			kReadScanEnable = 0x0C19,
 			kScanEnable = 0x0C1A,
+			kReadPageScan = 0x0C1B,
 			kSupervision = 0x0C37,
 			kReadVersion = 0x1001,
 			kReadBuffers = 0x1005,
@@ -321,6 +323,17 @@ namespace ps5::bluetooth
 					Proved(*link, 0, now); // nothing is asked any more: the news of the end went to the system
 			}
 			break;
+		case kScanEnable:
+			if (status != 0)
+				Say("bluetooth: the adapter did not take that it can be called (0x%02x)", status);
+			break;
+		case kReadScanEnable:
+			Say("bluetooth: the adapter can be called: %s", status != 0 || length < 1 ? "it does not say" : data[0] & 2 ? "yes" : "no");
+			break;
+		case kReadPageScan:
+			if (status == 0 && length >= 4)
+				Say("bluetooth: it listens for a call every %u ms, for %u ms", Get16(data) * 5u / 8, Get16(data + 2) * 5u / 8);
+			break;
 		case kReset:
 			if (status == 0xFF && !m_resetAgain) // its answer was lost, or it slept: once more
 			{
@@ -408,6 +421,8 @@ namespace ps5::bluetooth
 		if (m_kind == Kind::Own)
 		{
 			Do(kScanEnable, {2}); // it can be called; it is not to be found
+			Do(kReadPageScan);
+			Do(kReadScanEnable);
 		}
 		m_state = State::Ready;
 		const auto known = std::count_if(m_bonds.begin(), m_bonds.end(), [&](const Bond& bond) { return bond.host == m_host; });
@@ -561,7 +576,10 @@ namespace ps5::bluetooth
 			if (link->step != Step::Up)
 				SaySteps(*link);
 			if (m_kind == Kind::Own && !m_closing && m_state == State::Ready)
+			{
 				Do(kScanEnable, {2}); // so that it can call again, whatever the chip made of the link's end
+				Do(kReadScanEnable);
+			}
 			link->handle = 0xFFFF;
 			if (link->step == Step::Proving && link->pinSent)
 				Proved(*link, 0x05, now); // it hung up on the PIN

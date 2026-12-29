@@ -35,7 +35,7 @@ namespace ps5::frontend
 		int s_owner = -1; // who has the cursor
 		bool s_cursor = false;
 		int s_rumbles = -1;
-		Clock::time_point s_until{};
+		Clock::time_point s_until{}, s_ticked{};
 
 		uint32_t Buttons(uint16_t held)
 		{
@@ -78,22 +78,19 @@ namespace ps5::frontend
 			remote.buttons = now.buttons;
 			if (pressed || s_owner < 0)
 				s_owner = place;
-			remote.pointer.Step({now.seen, now.position.x, now.position.y, now.gyro, now.speed[0], now.speed[1], now.roll, now.tilt, now.pitch}, dt);
+			remote.pointer.Step({now.seen, now.position.x, now.position.y, now.gyro, now.speed[0], now.speed[1], now.roll}, dt);
 			uint32_t buttons = Buttons(now.buttons);
-			using By = ps5::input::RemotePointer::By;
-			const By moved = remote.pointer.MovedBy();
-			if (cursor && (moved == By::Gyro || moved == By::Tilt) && (buttons & ps5::ui::kTriangle))
+			if (cursor && remote.pointer.ByGyro() && (buttons & ps5::ui::kTriangle))
 			{
 				buttons &= ~static_cast<uint32_t>(ps5::ui::kTriangle);
 				if (pressed >> kWiimoteButton_Two & 1)
 					remote.pointer.Centre();
 			}
 			pad.buttons |= buttons;
-			if (const int by = static_cast<int>(remote.pointer.MovedBy()); cursor && by != remote.said && (by || remote.said > 0))
+			if (const int by = remote.pointer.Shown() ? remote.pointer.ByGyro() ? 2 : 1 : 0; cursor && by != remote.said)
 			{
-				static constexpr const char* what[] = {"nothing (it lies still)", "the sensor bar", "the MotionPlus", "how it is held (no sensor bar in sight)"};
 				remote.said = by;
-				ps5::bootlog::Line("input: real Wii Remote %d: the cursor is moved by %s", place + 1, what[by]);
+				ps5::bootlog::Line("input: real Wii Remote %d: the cursor is moved by %s", place + 1, by == 1 ? "the sensor bar" : by == 2 ? "the MotionPlus" : "nothing (no sensor bar seen)");
 			}
 			if (cursor && s_owner == place)
 			{
@@ -119,11 +116,14 @@ namespace ps5::frontend
 		if (s_owner < 0 || s_rumbles >= 0)
 			return;
 		Remote& remote = s_remote[static_cast<size_t>(s_owner)];
-		if (!remote.rumble || !remote.pad)
+		// Not one after the other while the cursor crosses a page: they would run into one another.
+		const auto now = Clock::now();
+		if (!remote.rumble || !remote.pad || now - s_ticked < std::chrono::milliseconds(150))
 			return;
+		s_ticked = now;
 		remote.pad->ps5_rumble(true);
 		s_rumbles = s_owner;
-		s_until = Clock::now() + std::chrono::milliseconds(45);
+		s_until = now + std::chrono::milliseconds(45);
 	}
 
 	void RemotePadsTick()
