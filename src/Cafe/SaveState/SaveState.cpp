@@ -7,6 +7,7 @@
 #include "Cafe/SaveState/StateStream.h"
 
 #include "Cafe/CafeSystem.h"
+#include "Cafe/GraphicPack/GraphicPack2.h"
 #include "Cafe/HW/Espresso/PPCState.h"
 #include "Cafe/HW/Espresso/Recompiler/PPCRecompiler.h"
 #include "Cafe/HW/Latte/Core/Latte.h"
@@ -154,9 +155,10 @@ namespace SaveState
 			Memory = 3,	  // the guest's memory
 			Libraries = 4, // the libraries' variables
 			Threads = 5,  // clock, alarms, threads
+			Pictures = 7, // what the GPU has drawn
 			Loaded = 6,	  // where the memory of the loaded libraries is
 		};
-		constexpr Part kParts[] = {Part::Fit, Part::Loaded, Part::Hle, Part::Memory, Part::Libraries, Part::Threads};
+		constexpr Part kParts[] = {Part::Fit, Part::Loaded, Part::Hle, Part::Memory, Part::Libraries, Part::Pictures, Part::Threads};
 
 		struct FileHeader
 		{
@@ -217,22 +219,6 @@ namespace SaveState
 			return std::min(kPiece, range.second - offset);
 		}
 
-		// the emulated cores stand still meanwhile, so theirs are free
-		void OnAllCores(size_t count, const std::function<void(size_t)>& work)
-		{
-			std::atomic_size_t next{0};
-			const auto run = [&] {
-				for (size_t i; (i = next.fetch_add(1)) < count;)
-					work(i);
-			};
-			std::vector<std::thread> threads;
-			for (int i = 0; i < 3; i++)
-				threads.emplace_back(run);
-			run();
-			for (std::thread& thread : threads)
-				thread.join();
-		}
-
 		std::vector<uint8> CollectMemory()
 		{
 			struct Piece
@@ -245,7 +231,7 @@ namespace SaveState
 			for (const auto& range : MemoryRanges())
 				for (uint32 offset = 0; offset < range.second; offset += kPiece)
 					pieces.push_back({{range.first + offset, 0, 0}, PieceBytes(range, offset), {}});
-			OnAllCores(pieces.size(), [&](size_t i) {
+			PS5StateOnAllCores(pieces.size(), [&](size_t i) {
 				Piece& piece = pieces[i];
 				const uint8* const memory = memory_base + piece.header.address;
 				static thread_local std::vector<uint8> full;
@@ -334,7 +320,7 @@ namespace SaveState
 				pieces.emplace_back(address, &piece);
 			std::mutex codeLock;
 			std::vector<uint32> changedCode;
-			OnAllCores(pieces.size(), [&](size_t i) {
+			PS5StateOnAllCores(pieces.size(), [&](size_t i) {
 				const auto& [address, piece] = pieces[i];
 				static thread_local std::vector<uint8> full(kPiece);
 				if (!piece->data.empty())
@@ -404,6 +390,17 @@ namespace SaveState
 			s.Vector(ranges);
 			if (ranges != rangesHere)
 				return s.Fail("the game has another amount of memory in it");
+
+			auto packs = GraphicPack2::ps5DescribeActive(); // they change the game's code and the size of what it draws
+			const auto packsHere = packs;
+			uint32 packCount = packs.size();
+			s.Pod(packCount);
+			if (packCount != packsHere.size())
+				return s.Fail("other Community Patches were on");
+			for (std::string& pack : packs)
+				s.String(pack);
+			if (packs != packsHere)
+				return s.Fail("other Community Patches were on");
 
 			RPLLoader_ps5Fit(s);
 			if (!s.Why().empty())
@@ -475,6 +472,13 @@ namespace SaveState
 			TCL::PS5State(s);
 			GX2::GX2PS5State(s);
 			LatteSaveState::State(s); // last: the GPU goes on with it
+		}
+
+		// On the GPU thread, which has done everything it was given
+		void PicturesPart(PS5StateStream& s)
+		{
+			if (LatteGPUState.gx2InitCalled != 0)
+				cemu_assert(LatteThread_ps5Run([&s] { LatteSaveState::Pictures(s); }, std::chrono::seconds(60), false)); // (it rests: at once)
 		}
 
 		bool ShowsPicture()
@@ -638,7 +642,7 @@ namespace SaveState
 		std::map<Part, std::vector<uint8>> parts;
 		uint64 stoppedAfter, heldFor;
 		uint32 tries;
-		std::string waits;
+		std::string waits, why;
 		{
 			Stopped stopped(patienceMs);
 			if (!stopped.Why().empty())
@@ -653,15 +657,23 @@ namespace SaveState
 				PS5StateStream s;
 				write(s);
 				parts[part] = std::move(s.Data());
+				if (why.empty())
+					why = s.Why();
 			};
 			collect(Part::Fit, FitPart);
 			collect(Part::Loaded, LoadedPart);
 			collect(Part::Hle, HlePart);
 			parts[Part::Memory] = CollectMemory();
 			collect(Part::Libraries, LibrariesPart);
+			collect(Part::Pictures, PicturesPart);
 			collect(Part::Threads, ThreadsPart);
 			heldFor = MsSince(start) - stoppedAfter;
 		} // the title goes on
+		if (!why.empty())
+		{
+			cemuLog_log(LogType::Force, "Save state: none made: {}", why);
+			return why;
+		}
 
 		std::error_code ec;
 		fs::create_directories(path.parent_path(), ec);
@@ -694,8 +706,8 @@ namespace SaveState
 			cemuLog_log(LogType::Force, "Save state: {} could not be written", _pathToUtf8(path));
 			return "the file could not be written";
 		}
-		cemuLog_log(LogType::Force, "Save state: made, {:.1f} MiB, the game stood still for {} ms (stopped after {} ms, try {}), {} ms in all",
-					total / 1048576.0, heldFor, stoppedAfter, tries, MsSince(start));
+		cemuLog_log(LogType::Force, "Save state: made, {:.1f} MiB ({:.1f} of them pictures), the game stood still for {} ms (stopped after {} ms, try {}), {} ms in all",
+					total / 1048576.0, parts[Part::Pictures].size() / 1048576.0, heldFor, stoppedAfter, tries, MsSince(start));
 		cemuLog_log(LogType::Force, "Save state: threads: {}", waits);
 		return {};
 	}
@@ -784,6 +796,7 @@ namespace SaveState
 		apply(Part::Hle, HlePart);
 		WriteMemory(memory);
 		apply(Part::Libraries, LibrariesPart);
+		apply(Part::Pictures, PicturesPart);
 		apply(Part::Threads, ThreadsPart);
 		s_titleWaits = false;
 		cemuLog_log(LogType::Force, "Save state: loaded in {} ms ({} ms to read it)", MsSince(start), readAfter);

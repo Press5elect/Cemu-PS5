@@ -18,6 +18,12 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-29 — Save states, stage 3 (PC-tested; not run on the console, and nothing in the menus yet)
+
+- **What works:** what only the GPU has drawn is in a state too, bit for bit and at the resolution it was drawn in, also with a community patch that changes it. A state made in the middle of a picture no longer loses that picture.
+- **New refusal:** a state made with other community patches (those that change the game's code or the size of its pictures).
+- **Not known yet:** how long it takes and how much memory it needs at 4K on the console. `research/08-save-states.md`, "Stage 3 as built".
+
 ## 2026-12-29 — Save states, stage 2 (PC-tested; not run on the console, and nothing in the menus yet)
 
 - **What works:** a state also holds open files, sound, the system's libraries and services, and the GPU's registers and queue. The graphics program goes on in a new process and shows the same picture, to the byte. What is refused:

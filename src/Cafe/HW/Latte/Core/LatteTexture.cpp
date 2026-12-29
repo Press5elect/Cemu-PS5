@@ -1332,6 +1332,10 @@ LatteTexture::LatteTexture(Latte::E_DIM dim, MPTR physAddress, MPTR physMipAddre
 	this->physMipAddress = physMipAddress;
 	this->lastUpdateEventCounter = LatteTexture_getNextUpdateEventCounter();
 	this->lastWriteEventCounter = LatteTexture_getNextUpdateEventCounter();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	static uint64 s_made = 0; // the GPU thread's
+	this->ps5Made = ++s_made;
+#endif
 
 	// handle graphic pack overwrite rules
 	for (const auto& gp : GraphicPack2::GetActiveGraphicPacks())

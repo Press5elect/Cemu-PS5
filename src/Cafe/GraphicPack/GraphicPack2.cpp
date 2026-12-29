@@ -651,6 +651,41 @@ GraphicPack2::GraphicPack2(fs::path rulesPath, IniParser& rules)
 }
 
 // returns true if enabling, disabling (changeEnableState) or changing presets (changePreset) for the graphic pack requires restarting if the game is already running
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+std::string GraphicPack2::ps5Describe() const
+{
+	if (m_texture_rules.empty() && list_patchGroups.empty())
+		return {};
+	std::string text = GetNormalizedPathString();
+	std::vector<std::string> presets;
+	for (const auto& preset : GetActivePresets())
+		if (preset->visible)
+			presets.emplace_back(fmt::format("|{}={}", preset->category, preset->name));
+	std::ranges::sort(presets);
+	for (const std::string& preset : presets)
+		text += preset;
+	for (const TextureRule& rule : m_texture_rules)
+	{
+		const auto& f = rule.filter_settings;
+		const auto& o = rule.overwrite_settings;
+		text += fmt::format("|{},{},{},{},{},{},{},{}>{},{},{},{},{},{},{}", f.width, f.height, f.depth, static_cast<int>(f.inMEM1),
+							fmt::join(f.format_whitelist, " "), fmt::join(f.format_blacklist, " "), fmt::join(f.tilemode_whitelist, " "), fmt::join(f.tilemode_blacklist, " "),
+							o.width, o.height, o.depth, o.format, o.lod_bias, o.relative_lod_bias, o.anistropic_value);
+	}
+	return text;
+}
+
+std::vector<std::string> GraphicPack2::ps5DescribeActive()
+{
+	std::vector<std::string> packs;
+	for (const auto& pack : s_active_graphic_packs)
+		if (!pack->m_ps5Applied.empty())
+			packs.emplace_back(pack->m_ps5Applied);
+	std::ranges::sort(packs);
+	return packs;
+}
+#endif
+
 bool GraphicPack2::RequiresRestart(bool changeEnableState, bool changePreset)
 {
 	if (!GetTextureRules().empty())
@@ -1256,6 +1291,9 @@ bool GraphicPack2::Activate()
 		}
 	}
 	m_activated = true;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	m_ps5Applied = ps5Describe();
+#endif
 	return true;
 }
 

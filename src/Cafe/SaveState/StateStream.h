@@ -83,6 +83,18 @@ class PS5StateStream
 			text.assign(data.begin(), data.end());
 	}
 
+	// the next bytes of a state that is read, where they are
+	std::span<const uint8> Take(size_t size)
+	{
+		if (m_in.size() - m_pos < size)
+		{
+			Fail("a part of it is too short");
+			return {};
+		}
+		m_pos += size;
+		return m_in.subspan(m_pos - size, size);
+	}
+
 	// Refuses the state. Only a check (it changes nothing) may find a state that does not fit.
 	void Fail(std::string why)
 	{
@@ -105,3 +117,19 @@ class PS5StateStream
 	bool m_loading = false;
 	std::string m_why;
 };
+
+// work(0) to work(count - 1), on four threads. The emulated cores stand still while a state is made or loaded, so theirs are free.
+inline void PS5StateOnAllCores(size_t count, const std::function<void(size_t)>& work)
+{
+	std::atomic_size_t next{0};
+	const auto run = [&] {
+		for (size_t i; (i = next.fetch_add(1)) < count;)
+			work(i);
+	};
+	std::vector<std::thread> threads;
+	for (int i = 0; i < 3; i++)
+		threads.emplace_back(run);
+	run();
+	for (std::thread& thread : threads)
+		thread.join();
+}

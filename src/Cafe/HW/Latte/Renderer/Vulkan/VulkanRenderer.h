@@ -294,6 +294,18 @@ public:
 	// device to go idle (at once when it is lost) and destroy, as Vulkan allows on a lost device.
 	void PS5_SetFaulted() { m_ps5Faulted = true; }
 	bool PS5_Faulted() const { return m_ps5Faulted; }
+	// Save states (TextureStateVk.cpp): rows of one image of a texture, and where they are in the buffer. All are copied, and
+	// the GPU is done with it, when it returns.
+	struct PS5ImageRows
+	{
+		class LatteTextureVk* texture;
+		VkImageAspectFlagBits aspect;
+		uint32 mip, slice; // slice: the layer, or the depth in a 3D texture
+		uint32 y, width, rows; // in texels
+		VkDeviceSize offset;
+	};
+	void PS5_CopyImageRows(std::span<const PS5ImageRows> parts, const VKRMemoryManager::PS5MappedBuffer& buffer, bool toImages);
+	void PS5_FinishAll(); // everything the GPU was given is done, and what waited for that to be freed is freed
 	const uint8* PS5_FinishAndReadBufferCache(); // everything done; the vertex and uniform buffer, null when the CPU cannot see it
 	bool PS5_HasStoreOpNone() const { return m_featureControl.deviceExtensions.ps5_load_store_op_none; }
 	void PS5_ToLoopLayout(class LatteTextureVk* texture, const char* why);

@@ -5,11 +5,12 @@
 """Cemu-PS5 - save states (src/Cafe/SaveState) of a program that draws: guest/gfx, whose picture 60 is the same in every run.
 
 Each scene runs once without a state, once while states are made, once more and back to its first state, and from each of the
-states in a process of its own. Every one of them must show the same picture 60, to the byte. The scenes draw everything anew
-in each picture, so this says nothing about a texture that was drawn once and is kept (08-save-states.md, stage 3).
+states in a process of its own. Every one of them must show the same picture 60, to the byte. "kept" shows, in every picture,
+what the GPU has drawn in the first one alone, and "query" waits for the GPU in the middle of a picture, where a state can then be made.
 
-A program that waits for the GPU in the middle of a picture (query) can have its state made there. What was drawn of that one
-picture is not in the state: the picture is not shown and not counted here, so its 60th is then picture 61 of the plain run.
+"larger" does so with a community patch that doubles the size of the pictures, and such a state is refused without it.
+
+A state made again as soon as one is loaded, before the program has run, must have the same textures in it, bit for bit.
 
 Usage: run-state-picture-test.py WORK --rpx cemu-gfx-test.rpx --host CEMU_GUEST_HOST [--jobs N]
 """
@@ -18,12 +19,27 @@ import concurrent.futures
 import pathlib
 import re
 import shutil
+import struct
 import subprocess
 import sys
 
 PICTURE = 60
-SCENES = {"3d": "scene=3d", "query": "scene=3d query=1", "gamepad": "scene=2d drc=2", "depth": "scene=depth", "readback": "scene=2d readback=1", "copy": "scene=2d copy=1"}
-WAITS_IN_PICTURE = {"query"}
+SCENES = {"3d": "scene=3d", "query": "scene=3d query=1", "gamepad": "scene=2d drc=2", "depth": "scene=depth", "readback": "scene=2d readback=1", "copy": "scene=2d copy=1",
+          "kept": "scene=2d kept=1 volume=1", "target": "scene=3d target=3", "larger": "scene=2d kept=1"}
+PACK = pathlib.Path(__file__).resolve().parent / "gfx-pack" # a community patch that doubles the size of what the GPU draws
+PICTURES_PART = 7
+
+
+def pictures_of(state):
+    """the part of a state that has what the GPU has drawn"""
+    data = state.read_bytes() if state.exists() else b""
+    at = 16
+    while at < len(data):
+        part, _, size = struct.unpack_from("<IIQ", data, at)
+        if part == PICTURES_PART:
+            return data[at + 16:at + 16 + size]
+        at += 16 + size
+    return b""
 
 
 def main():
@@ -37,11 +53,13 @@ def main():
     options.work.mkdir(parents=True)
     failures, checks, loads = [], 0, 0
 
-    def run(scene, name, *arguments, picture=PICTURE):
+    def run(scene, name, *arguments, picture=PICTURE, larger=None):
         """the program's exit code, the picture and what the host said"""
         base = (options.work / f"{scene}-{name}").resolve()
         command = [options.host.resolve(), "--rpx", options.rpx.resolve(), "--mode", "multicore", "--args", f"{SCENES[scene]} frames=90", "--capture", str(picture),
                    "--capture-out", f"{base}.ppm", "--work", base, "--timeout", "50", *map(str, arguments)]
+        if scene == "larger" if larger is None else larger:
+            command += ["--graphic-pack-folder", PACK]
         done = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=100)
         shutil.rmtree(base, ignore_errors=True)
         shown = pathlib.Path(f"{base}.ppm")
@@ -62,10 +80,9 @@ def main():
             state = (options.work / f"{scene}.state").resolve()
             first[scene] = (pool.submit(run, scene, "plain"),
                             pool.submit(run, scene, "saving", "--state-save", state, "--state-every", 300, "--state-count", 3),
-                            pool.submit(run, scene, "back", "--state-save", f"{state}-back", "--state-every", 300, "--state-count", 2, "--state-back"),
-                            pool.submit(run, scene, "next", picture=PICTURE + 1) if scene in WAITS_IN_PICTURE else None)
+                            pool.submit(run, scene, "back", "--state-save", f"{state}-back", "--state-every", 300, "--state-count", 2, "--state-back"))
         later = {}
-        for scene, (plain, saving, back, next_picture) in first.items():
+        for scene, (plain, saving, back) in first.items():
             status, reference, output = plain.result()
             checks += 1
             if status or not reference:
@@ -73,15 +90,27 @@ def main():
                 print(f"FAILED {scene}: exit code {status}, {len(reference)} bytes of picture: {output[-600:]}")
                 continue
             check(f"{scene}, while states are made", saving.result(), {reference})
-            allowed = {reference} | ({next_picture.result()[1]} if scene in WAITS_IN_PICTURE else set())
-            check(f"{scene}, back to the first state", back.result(), allowed, "back to the first\n")
+            check(f"{scene}, back to the first state", back.result(), {reference}, "back to the first\n")
             for number, pictures in re.findall(r"state (\d+): made after (\d+) pictures", saving.result()[2]):
                 if int(pictures) < PICTURE - 1: # the state's program counts on; the host counts from the loading
                     state = (options.work / f"{scene}.state.{number}").resolve()
-                    later[scene, number, pictures] = pool.submit(run, scene, f"from-{number}", "--state-load", state, picture=PICTURE - int(pictures)), allowed
-        for (scene, number, pictures), (future, allowed) in later.items():
+                    later[scene, number, pictures] = pool.submit(run, scene, f"from-{number}", "--state-load", state, "--state-save", f"{state}-again", "--state-every", 0,
+                                                                          picture=PICTURE - int(pictures)), {reference}, state
+        # with the patch and without it, a state of the other is refused
+        for scene, larger in (("larger", False), ("kept", True)):
+            checks += 1
+            status, _, output = run(scene, "refused", "--state-load", (options.work / f"{scene}.state.1").resolve(), "--state-refused", larger=larger)
+            if status or "not loaded: other Community Patches were on" not in output:
+                failures.append(f"{scene} refused")
+                print(f"FAILED {scene}, {'with' if larger else 'without'} the patch: exit code {status}: {output[-600:]}")
+        for (scene, number, pictures), (future, allowed, state) in later.items():
             loads += 1
             check(f"{scene}, from state {number} after {pictures} pictures", future.result(), allowed, "state: loaded")
+            checks += 1
+            kept, again = pictures_of(state), pictures_of(pathlib.Path(f"{state}-again.1"))
+            if len(kept) < 1000 or kept != again:
+                failures.append(f"{scene} {number} again")
+                print(f"FAILED {scene}, state {number}: {len(kept)} bytes of textures, {len(again)} in the state made again after loading, {'the same' if kept == again else 'not the same'}")
     if loads < len(SCENES):
         failures.append("loads")
         print(f"FAILED: only {loads} states were made before picture {PICTURE}")

@@ -184,6 +184,9 @@ public:
 	static void Reset();
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	static void ps5ReleaseOutputShaders(); // PS5
+	// PS5: save states: the active packs that change the game's code or the size of its pictures, with their presets and
+	// their rules as they were when each was activated
+	static std::vector<std::string> ps5DescribeActive();
 #endif
 
 private:
@@ -258,10 +261,12 @@ private:
 	std::vector<CustomShader> m_custom_shaders;
 	std::vector<TextureRule> m_texture_rules;
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	std::string m_ps5Applied; // ps5DescribeActive
 	bool m_ps5TextureRules = false; // rules.txt has some; m_texture_rules is filled only while the pack is active
 #endif
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	void ps5LeaveOutBrokenRules(); // PS5
+	std::string ps5Describe() const;
 	void ps5ForgetTitle();
 	void ps5ReleaseCodeCaves();
 #endif

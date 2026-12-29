@@ -18,6 +18,9 @@ namespace LatteSaveState
 	std::string Rest();
 	// On the GPU thread: every texture and buffer it made from the game's memory is dropped.
 	void Forget();
+	// On the GPU thread: what it has drawn, in the size it was drawn in. Loading: Forget() was called, and the memory is the
+	// state's.
+	void Pictures(PS5StateStream& s);
 	// The registers. The GPU rests, or waits for GX2Init.
 	void State(PS5StateStream& s);
 } // namespace LatteSaveState

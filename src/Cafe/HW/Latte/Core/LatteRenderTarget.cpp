@@ -984,6 +984,20 @@ void LatteRenderTarget_ps5ForgetView(LatteTextureView* view)
 			v = nullptr;
 }
 
+// PS5: save states: the pictures the screens keep while the game sends none, to write down and to set again
+std::array<LatteTextureView*, 3> LatteRenderTarget_ps5KeptViews()
+{
+	return {s_ps5LastTvView, s_ps5LastScanView[0], s_ps5LastScanView[1]};
+}
+
+void LatteRenderTarget_ps5KeepViews(const std::array<LatteTextureView*, 3>& views)
+{
+	s_ps5LastTvView = views[0];
+	for (int screen = 0; screen < 2; screen++)
+		if (LatteTextureView* const view = s_ps5LastScanView[screen] = views[screen + 1])
+			view->baseTexture->GetEffectiveSize(s_ps5ScanSize[screen].w, s_ps5ScanSize[screen].h, 0);
+}
+
 // PS5: Phone GamePad: the GamePad's picture as the game sends it, whatever the TV shows; `again`: its last one,
 // for a phone that has just come and a game that sends none now (paused, or a screen that stands still)
 static void PS5_PhonePicture(LatteTextureView* view, bool again)

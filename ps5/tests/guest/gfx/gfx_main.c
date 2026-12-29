@@ -66,6 +66,8 @@
 // that gives it more memory; only with such a patch (gfx-pack-memory).
 // "rewrite=1" (with any scene) draws sixteen squares from one uniform block, which the GPU itself changes between the
 // draws: each must have its own place and colour (scene_rewrite below; run-gfx-test.py).
+// "kept=1" (with any scene) draws in the first picture alone into buffers of several kinds, and shows them in every picture
+// at the top left (kept_* below; run-state-picture-test.py): the memory never has what is in them.
 // The shaders are written in the GPU's own code (latte_asm.h): homebrew has no shader compiler.
 // This program is a test tool: it is never part of a release.
 
@@ -1416,6 +1418,122 @@ static const float kVolumeColors[5][4] = {{1.f, 0.f, 0.f, 1.f}, {0.f, 1.f, 0.f, 
 static Program s_volumeProgram;
 static GX2Texture s_volume, s_line;
 
+// ---------------------------------------------------------------- drawn once ("kept=1")
+// What only the GPU has: a colour buffer with three levels, one of floats, one of two slices (drawn into, not shown), a
+// depth buffer, and one with a stencil (cleared, not shown).
+static GX2ColorBuffer s_keptLevels, s_keptFloats, s_keptSlices;
+static GX2DepthBuffer s_keptDepth, s_keptStencil;
+
+static void kept_colour(GX2ColorBuffer* c, uint32_t w, uint32_t h, uint32_t depth, uint32_t mips, GX2SurfaceFormat format)
+{
+	memset(c, 0, sizeof(*c));
+	c->surface.dim = depth > 1 ? GX2_SURFACE_DIM_TEXTURE_2D_ARRAY : GX2_SURFACE_DIM_TEXTURE_2D;
+	c->surface.width = w;
+	c->surface.height = h;
+	c->surface.depth = depth;
+	c->surface.mipLevels = mips;
+	c->surface.format = format;
+	c->surface.aa = GX2_AA_MODE1X;
+	c->surface.use = GX2_SURFACE_USE_TEXTURE_COLOR_BUFFER_TV;
+	c->surface.tileMode = GX2_TILE_MODE_DEFAULT;
+	c->viewNumSlices = 1;
+	GX2CalcSurfaceSizeAndAlignment(&c->surface);
+	c->surface.image = galloc(c->surface.alignment, c->surface.imageSize);
+	if (mips > 1)
+		c->surface.mipmaps = galloc(c->surface.alignment, c->surface.mipmapSize);
+	GX2InitColorBufferRegs(c);
+}
+
+static void kept_depth(GX2DepthBuffer* d, uint32_t w, uint32_t h, GX2SurfaceFormat format)
+{
+	memset(d, 0, sizeof(*d));
+	d->surface.dim = GX2_SURFACE_DIM_TEXTURE_2D;
+	d->surface.width = w;
+	d->surface.height = h;
+	d->surface.depth = d->surface.mipLevels = d->viewNumSlices = 1;
+	d->surface.format = format;
+	d->surface.aa = GX2_AA_MODE1X;
+	d->surface.use = (GX2SurfaceUse)(GX2_SURFACE_USE_DEPTH_BUFFER | GX2_SURFACE_USE_TEXTURE);
+	d->surface.tileMode = GX2_TILE_MODE_DEFAULT;
+	GX2CalcSurfaceSizeAndAlignment(&d->surface);
+	d->surface.image = galloc(d->surface.alignment, d->surface.imageSize);
+	GX2InitDepthBufferRegs(d);
+}
+
+static void kept_draw(const Program* sp, GX2ColorBuffer* to, uint32_t mip, uint32_t slice, const float tint[4], float cells)
+{
+	static const float part[4] = {0.3f, 0.9f, 1.7f, 1.f};
+	const float uv[4] = {cells, cells, 0.f, 0.f};
+	const uint32_t w = to->surface.width >> mip, h = to->surface.height >> mip;
+	to->viewMip = mip;
+	to->viewFirstSlice = slice;
+	GX2InitColorBufferRegs(to);
+	GX2SetColorBuffer(to, GX2_RENDER_TARGET_0);
+	GX2SetViewport(0.f, 0.f, (float)w, (float)h, 0.f, 1.f);
+	GX2SetScissor(0, 0, w, h);
+	use_program(sp);
+	GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quad);
+	sprite(0.f, 0.f, s_viewW, s_viewH, tint, uv);
+	sprite(s_viewW / 4.f, s_viewH / 4.f, s_viewW / 3.f, s_viewH / 2.f, part, kWhiteTexel);
+}
+
+static void kept_make(const Program* sp, GX2ContextState* context)
+{
+	static const float tints[3][4] = {{0.4f, 1.f, 0.7f, 1.f}, {1.f, 0.5f, 0.9f, 1.f}, {0.6f, 0.7f, 1.f, 1.f}};
+	kept_colour(&s_keptLevels, 256, 128, 1, 3, GX2_SURFACE_FORMAT_UNORM_R8_G8_B8_A8);
+	kept_colour(&s_keptFloats, 320, 192, 1, 1, GX2_SURFACE_FORMAT_FLOAT_R16_G16_B16_A16);
+	kept_colour(&s_keptSlices, 128, 128, 2, 1, GX2_SURFACE_FORMAT_FLOAT_R11_G11_B10);
+	kept_depth(&s_keptDepth, 256, 128, GX2_SURFACE_FORMAT_FLOAT_R32);
+	kept_depth(&s_keptStencil, 128, 128, GX2_SURFACE_FORMAT_FLOAT_D24_S8);
+	GX2ClearDepthStencilEx(&s_keptDepth, 0.2f, 0, GX2_CLEAR_FLAGS_DEPTH);
+	GX2ClearDepthStencilEx(&s_keptStencil, 0.7f, 0x5A, (GX2ClearFlags)(GX2_CLEAR_FLAGS_DEPTH | GX2_CLEAR_FLAGS_STENCIL));
+	GX2SetContextState(context);
+	GX2SetShaderModeEx(GX2_SHADER_MODE_UNIFORM_REGISTER, 48, 64, 0, 0, 200, 192);
+	GX2SetPixelTexture(&s_texture, 0);
+	GX2SetPixelSampler(&s_sampler, 0);
+	GX2SetDepthOnlyControl(FALSE, FALSE, GX2_COMPARE_FUNC_ALWAYS);
+	GX2SetCullOnlyControl(GX2_FRONT_FACE_CCW, FALSE, FALSE);
+	blend(FALSE);
+	for (uint32_t mip = 0; mip < 3; ++mip)
+		kept_draw(sp, &s_keptLevels, mip, 0, tints[mip], 2.f);
+	kept_draw(sp, &s_keptFloats, 0, 0, tints[1], 3.f);
+	for (uint32_t slice = 0; slice < 2; ++slice)
+		kept_draw(sp, &s_keptSlices, 0, slice, tints[slice], 1.f + slice);
+	// a square at the depth 0.5
+	GX2SetDepthBuffer(&s_keptDepth);
+	GX2SetViewport(0.f, 0.f, 256.f, 128.f, 0.f, 1.f);
+	GX2SetScissor(0, 0, 256, 128);
+	GX2SetColorBuffer(&s_keptFloats, GX2_RENDER_TARGET_0); // (at least as large)
+	GX2SetDepthOnlyControl(TRUE, TRUE, GX2_COMPARE_FUNC_ALWAYS);
+	sprite(s_viewW / 2.f, s_viewH / 4.f, s_viewW / 3.f, s_viewH / 2.f, tints[2], kWhiteTexel);
+	GX2SetDepthOnlyControl(FALSE, FALSE, GX2_COMPARE_FUNC_ALWAYS);
+	GX2Invalidate((GX2InvalidateMode)(GX2_INVALIDATE_MODE_COLOR_BUFFER | GX2_INVALIDATE_MODE_DEPTH_BUFFER | GX2_INVALIDATE_MODE_TEXTURE), NULL, 0xFFFFFFFF);
+}
+
+static void kept_show(const Program* sp)
+{
+	static const float white[4] = {1.f, 1.f, 1.f, 1.f}, whole[4] = {1.f, 1.f, 0.f, 0.f};
+	static GX2Texture textures[4];
+	for (int i = 0; i < 4; ++i)
+	{
+		GX2Texture* t = &textures[i];
+		if (!t->surface.image)
+		{
+			t->surface = i < 2 ? s_keptLevels.surface : i == 2 ? s_keptFloats.surface : s_keptDepth.surface;
+			t->viewFirstMip = i == 1;
+			t->viewNumMips = t->viewNumSlices = 1;
+			t->compMap = i == 3 ? GX2_COMP_MAP(GX2_SQ_SEL_R, GX2_SQ_SEL_R, GX2_SQ_SEL_R, GX2_SQ_SEL_1) : GX2_COMP_MAP(GX2_SQ_SEL_R, GX2_SQ_SEL_G, GX2_SQ_SEL_B, GX2_SQ_SEL_1);
+			GX2InitTextureRegs(t);
+		}
+		blend(FALSE);
+		use_program(sp);
+		GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quad);
+		GX2SetPixelTexture(t, 0);
+		sprite(16.f + 272.f * i, 16.f, 256.f, 128.f, white, whole);
+	}
+	GX2SetPixelTexture(&s_texture, 0);
+}
+
 static void volume_texture(GX2Texture* t, GX2SurfaceDim dim, uint32_t height, uint32_t depth)
 {
 	memset(t, 0, sizeof(*t));
@@ -1574,7 +1692,7 @@ static void levels_draw(const Program* sp, uint32_t frame)
 
 int main(int argc, char** argv)
 {
-	int threeD = 0, capture = 0, defaults = 0, depthScene = 0, loop = 0, target = 0, copy = 0, drc = 0, readback = 0, query = 0, touch = 0, readRate = 0, relaunch = 0, volume = 0, passes = 0, leaves = 0, strips = 0, levels = 0, rewrite = 0, answers = 0;
+	int threeD = 0, capture = 0, defaults = 0, depthScene = 0, loop = 0, target = 0, copy = 0, drc = 0, readback = 0, query = 0, touch = 0, readRate = 0, relaunch = 0, volume = 0, passes = 0, leaves = 0, strips = 0, levels = 0, rewrite = 0, answers = 0, kept = 0;
 	uint32_t frames = 180, draws = 0;
 	for (int i = 1; i < argc; i++)
 	{
@@ -1604,6 +1722,8 @@ int main(int argc, char** argv)
 			rewrite = 1;
 		else if (strcmp(argv[i], "levels=1") == 0)
 			levels = 1;
+		else if (strcmp(argv[i], "kept=1") == 0)
+			kept = 1;
 		else if (strcmp(argv[i], "volume=1") == 0)
 			volume = 1;
 		else if (strncmp(argv[i], "draws=", 6) == 0)
@@ -1751,6 +1871,8 @@ int main(int argc, char** argv)
 		}
 		if (volume && frame == 2)
 			volume_copies(&sprites, context);
+		if (kept && frame == 0)
+			kept_make(&sprites, context);
 		if (target >= 4 && frame > 0)
 			;
 		else if (threeD)
@@ -1795,6 +1917,8 @@ int main(int argc, char** argv)
 			volume_draw();
 		if (levels)
 			levels_draw(&sprites, frame);
+		if (kept)
+			kept_show(&sprites);
 		if (rewrite)
 			scene_rewrite(&sprites, frame);
 		if (passes)

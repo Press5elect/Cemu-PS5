@@ -59,7 +59,7 @@ Taken into the plan:
 |---|---|---|
 | 1 (done on the PC) | Threads: stop them between two time slices; a thread that waits in a call says how the call is finished without its native stack. Memory, clocks, alarms, modules, function numbers. | A test program with threads, mutexes, events, message queues and alarms is saved on the PC, loaded by a new process, and gives the same results as without the state, in both CPU modes |
 | 2 (done on the PC) | Files, sound, controllers, the GPU's registers and queue; a refusal with its reason for the rest | The graphics and sound test programs go on after loading |
-| 3 | The GPU's own pictures, at the resolution they were drawn in | A picture drawn once before the state is still there after loading, bit for bit |
+| 3 (done on the PC) | The GPU's own pictures, at the resolution they were drawn in | A picture drawn once before the state is still there after loading, bit for bit |
 | 4 | Slots with a picture and a time in the In-Game Menu, in the Wii U Menu look; size and time on the console; checksums; space checked first | On the console, several games are saved and loaded, also after a restart of the app |
 
 ## Stage 1 as built
@@ -81,10 +81,20 @@ Taken into the plan:
 - **Refused at once, with the reason:** a video being played, network connections, the camera, a figure portal, a game that maps memory itself, a `.cemod` mod. The game that is running must pass this too when a state is loaded.
 - **Refused if it lasts longer than 5 s:** a request to the system without an answer, a texture the game holds open, packing (zlib), a figure or tag on the GamePad.
 - **Refused when loading:** the state's game had loaded modules of its own (not the system's) that are not loaded now.
-- **Not there until stage 3:** a texture the GPU drew once and that is not drawn again. A state made while the game waits for the GPU in the middle of a picture also loses that one picture: it is not shown, the next one is right.
 - **Not tested yet:** loading in a second game of one run.
 - **Tests:** `run-state-test.py` as before, now with files, sound, settings, services and libraries loaded and released; `run-state-picture-test.py`: six scenes of the graphics program, each saved, gone back to and
   loaded by a new process, must show the same picture 60 to the byte.
+
+## Stage 3 as built
+
+- **What is saved** (`LatteSaveState.cpp`, the state's seventh part): every texture the GPU has written, with all its levels and slices, depth and stencil too, at the size it was drawn in; and what Cemu knows of it (which of two
+  textures in the same memory is newer, whether the memory was looked at). Every other texture is made again from the game's memory when it is used.
+- **Bit for bit:** the texels are copied in the image's own format, never converted (`TextureStateVk.cpp`), in pieces of 4 MiB through a buffer of 64 MiB, each piece compressed on its own.
+- **Loading** makes the textures again in the order they were first made, after the old ones' memory is free. The last picture of each screen is among them, for the In-Game Menu.
+- **Community patches** that change the game's code or the size of its pictures must be the same, with the same presets, as when the state was made. Else it is refused before the running game is touched. Patches that only change shaders do not count.
+- **Not measured:** the time and the memory it takes on the console. At 4K a game can have more than 1 GiB of such textures, and the compressed copy is in memory until the file is written. Stage 4 has to answer that.
+- **Test:** `run-state-picture-test.py`, now with textures that are drawn in the first picture alone, in several formats, and with a community patch that doubles the resolution. A state made again right after loading must
+  have the same textures in it, bit for bit. With the copy back left out, the test fails.
 
 ## Limits that stay
 

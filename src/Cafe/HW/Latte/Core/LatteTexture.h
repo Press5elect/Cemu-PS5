@@ -171,6 +171,7 @@ public:
 	uint32 ps5WatchReloads{ 0 };
 	uint32 ps5WatchFrame{ 0 }; // not looked at before this frame
 	bool ps5WatchAll{ false };
+	uint64 ps5Made{ 0 }; // the later one was made later: a save state makes them again in this order
 #endif
 	// invalidation
 	bool forceInvalidate{};
