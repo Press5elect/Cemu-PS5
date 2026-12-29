@@ -203,7 +203,7 @@ namespace ps5::storage
 	{
 		// everything Cemu keeps under its user data and cache paths that is not listed in DataFolder.h as staying
 		static const std::vector<const char*> parts = {
-			"mlc01", "cache", "covers", "graphicPacks", "mods", "screenshots", "dump", "sdcard", "cafeLibs", "memorySearcher", "resources",
+			"mlc01", "saveStates", "cache", "covers", "graphicPacks", "mods", "screenshots", "dump", "sdcard", "cafeLibs", "memorySearcher", "resources",
 			"keys.txt", "otp.bin", "seeprom.bin", "shareddata.bin",
 		};
 		return parts;

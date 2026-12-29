@@ -60,7 +60,7 @@ Taken into the plan:
 | 1 (done on the PC) | Threads: stop them between two time slices; a thread that waits in a call says how the call is finished without its native stack. Memory, clocks, alarms, modules, function numbers. | A test program with threads, mutexes, events, message queues and alarms is saved on the PC, loaded by a new process, and gives the same results as without the state, in both CPU modes |
 | 2 (done on the PC) | Files, sound, controllers, the GPU's registers and queue; a refusal with its reason for the rest | The graphics and sound test programs go on after loading |
 | 3 (done on the PC) | The GPU's own pictures, at the resolution they were drawn in | A picture drawn once before the state is still there after loading, bit for bit |
-| 4 | Slots with a picture and a time in the In-Game Menu, in the Wii U Menu look; size and time on the console; checksums; space checked first | On the console, several games are saved and loaded, also after a restart of the app |
+| 4 (done on the PC; the console's part not run) | Slots with a picture and a time in the In-Game Menu, in the Wii U Menu look; size and time on the console; checksums; space checked first | On the console, several games are saved and loaded, also after a restart of the app |
 
 ## Stage 1 as built
 
@@ -95,6 +95,18 @@ Taken into the plan:
 - **Not measured:** the time and the memory it takes on the console. At 4K a game can have more than 1 GiB of such textures, and the compressed copy is in memory until the file is written. Stage 4 has to answer that.
 - **Test:** `run-state-picture-test.py`, now with textures that are drawn in the first picture alone, in several formats, and with a community patch that doubles the resolution. A state made again right after loading must
   have the same textures in it, bit for bit. With the copy back left out, the test fails.
+
+## Stage 4 as built
+
+- **Where:** the In-Game Menu's Save States tile: six slots for each game, each with a picture of the game, the date and time, and the size. `frontend/StateSlots.cpp` makes, loads and deletes them on a thread of its own while the
+  menu stays; `ui/InGameMenu.cpp` asks again before a slot is replaced, loaded or deleted. The files are `saveStates/<title ID>/slot<N>.state` in Cemu's user data.
+- **The file** begins with what the list shows, so listing six states reads a few hundred kilobytes, not the states. A state from another version of Cemu PS5 is shown, and can be deleted but not loaded.
+- **Writing:** the free space is looked at first (the old state stays until the new one is complete, so there must be room for both). The file goes through the write helper, because a state is a large part of what the console lets a title
+  write at full speed; it is written beside the old one, its size is checked, and then it takes the old one's place.
+- **Measured on the PC** with a game I own, on the software renderer at 1280x720: 64 MB in its first dialog, 322 to 360 MB in its menus and scenes. The game stands still for 0.2 to 1.0 s, writing takes up to 0.7 s, loading 0.2 to 1.1 s. Each
+  step into the game began with a load in a new process, and it went on with the right picture and answered the controller each time.
+- **Not measured:** the console. The boot log's `Save state:`, `states:` and `memory` lines give it (TESTING 5.76).
+- **Test:** `run-state-slots-test.py` (host tests, "state slots"), the preview's `ingame-menu-states*` pictures, and `cemu-guest-host --play --script`, which plays a title from a list of presses, pictures, saves and loads.
 
 ## Limits that stay
 

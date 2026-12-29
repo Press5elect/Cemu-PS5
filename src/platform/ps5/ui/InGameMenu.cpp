@@ -7,6 +7,7 @@
 // Cemu-PS5 - the In-Game Menu. See InGameMenu.h.
 
 #include "ui/InGameMenu.h"
+#include "ui/ButtonText.h"
 #include "ui/Widgets.h"
 #include "ui/WiiUInGame.h"
 
@@ -25,7 +26,7 @@ namespace ps5::ui
 	namespace
 	{
 		// The tiles, always there, in this order.
-		const char* const kTileIds[InGameMenu::kTiles] = {"resume", "screen", "phone", "packs", "quit"};
+		const char* const kTileIds[InGameMenu::kTiles] = {"resume", "states", "screen", "phone", "packs", "quit"};
 
 		template <size_t N>
 		void Copy(char (&to)[N], const char* from)
@@ -49,6 +50,8 @@ namespace ps5::ui
 		{
 			if (id == "packs")
 				return MenuPage::GraphicPacks;
+			if (id == "states")
+				return MenuPage::SaveStates;
 			if (id == "profile")
 				return MenuPage::GameSettings;
 			if (id == "layout")
@@ -208,6 +211,8 @@ namespace ps5::ui
 	void InGameMenu::RefreshPage()
 	{
 		View& v = m_view;
+		if (v.page == MenuPage::SaveStates)
+			return RefreshStates();
 		m_scratch.clear();
 		if (m_services)
 			m_services->Rows(v.page, m_scratch);
@@ -242,6 +247,80 @@ namespace ps5::ui
 			v.code = QrCode::Of(code);
 		}
 		Copy(v.putBack, (m_services && v.rows > 0 && v.row[v.rowFocus].own ? m_services->PutBackLabel(v.page, v.rowFocus) : std::string()).c_str());
+	}
+
+	void InGameMenu::RefreshStates()
+	{
+		View& v = m_view;
+		v.rows = 0;
+		v.anyOwn = false;
+		v.putBack[0] = 0;
+		if (!m_services)
+			return;
+		const std::vector<StateSlot>& slots = m_services->States();
+		for (int i = 0; i < kStateSlots; ++i)
+			v.state[i] = i < static_cast<int>(slots.size()) ? slots[static_cast<size_t>(i)] : StateSlot{};
+		const StateSlot& slot = v.state[v.stateFocus];
+		const char* help = "";
+		if (v.stateBusy)
+			help = v.stateAction == StateAction::Load ? "Loading\xE2\x80\xA6" : v.stateAction == StateAction::Save ? "Saving\xE2\x80\xA6 Do not turn off the console." : "Deleting\xE2\x80\xA6";
+		else if (v.stateAsked)
+			help = v.stateAction == StateAction::Load	? "What you have done in the game since then is lost. Press " UI_SQUARE " again to load it."
+				   : v.stateAction == StateAction::Save ? "This slot has a save state. Press " UI_CROSS " again to replace it."
+														: "Press " UI_TRIANGLE " again to delete this save state.";
+		else if (slot.used && !slot.usable)
+			help = "Another version of Cemu PS5 made this save state. It cannot be loaded.";
+		else
+			help = "A save state holds the game as it is right now. It fits this version of Cemu PS5 only, so save in the game too.";
+		Copy(v.help, help);
+	}
+
+	void InGameMenu::StatesInput(const NavFrame& in)
+	{
+		View& v = m_view;
+		if (v.stateBusy)
+			return;
+		if (in.Pressed(kCircle))
+		{
+			v.stateAsked = false;
+			ClosePage();
+			return;
+		}
+		constexpr int kColumns = 3;
+		const int from = v.stateFocus;
+		if (in.Repeat(kLeft) && from % kColumns > 0)
+			v.stateFocus = from - 1;
+		else if (in.Repeat(kRight) && from % kColumns < kColumns - 1)
+			v.stateFocus = from + 1;
+		else if (in.Repeat(kUp) && from >= kColumns)
+			v.stateFocus = from - kColumns;
+		else if (in.Repeat(kDown) && from + kColumns < kStateSlots)
+			v.stateFocus = from + kColumns;
+		const StateSlot& slot = v.state[v.stateFocus];
+		const auto want = [&](StateAction action, bool ask) {
+			if (ask && !(v.stateAsked && v.stateAction == action))
+			{
+				v.stateAsked = true;
+				v.stateAction = action;
+				return;
+			}
+			v.stateAsked = false;
+			v.stateAction = action;
+			v.stateBusy = true;
+			ShowMessage("");
+			m_services->StartState(action, v.stateFocus);
+		};
+		if (v.stateFocus != from)
+			v.stateAsked = false;
+		else if (in.Pressed(kCross))
+			want(StateAction::Save, slot.used);
+		else if (in.Pressed(kSquare) && slot.used && slot.usable)
+			want(StateAction::Load, true);
+		else if (in.Pressed(kTriangle) && slot.used)
+			want(StateAction::Delete, true);
+		else if (in.pressed)
+			v.stateAsked = false;
+		RefreshStates();
 	}
 
 	void InGameMenu::OpenPage(MenuPage page, const char* title)
@@ -450,6 +529,28 @@ namespace ps5::ui
 		if (!(in.held & kOptions))
 			m_holdUsed = false;
 
+		if (v.zone == 2 && v.page == MenuPage::SaveStates && m_services)
+		{
+			std::string says;
+			bool loaded = false;
+			if (v.stateBusy && m_services->StateDone(says, loaded))
+			{
+				v.stateBusy = false;
+				ShowMessage(says.c_str());
+				if (loaded) // the game goes on from there
+				{
+					ClosePage();
+					v.open = false;
+					m_held = 0.f;
+					m_holdUsed = (in.held & kOptions) != 0;
+					return InGameChoice::StateLoaded;
+				}
+				RefreshStates();
+				return InGameChoice::None; // (a button pressed meanwhile does nothing)
+			}
+			StatesInput(in);
+			return InGameChoice::None;
+		}
 		if (v.zone == 2)
 		{
 			m_looked += dt;

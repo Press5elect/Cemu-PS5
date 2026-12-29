@@ -18,6 +18,13 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-29 — Save states, stage 4: in the In-Game Menu (PC-tested; not run on the console)
+
+- **What works:** six slots for each game, with a picture, the time and the size. A game I own was played on the PC from its first dialog into its story by loading a state in a new process at each step. Sizes and times:
+  `research/08-save-states.md`, "Stage 4 as built".
+- **A real Wii Remote is confirmed on a console** (build 2fbe7f26): a USB adapter with an RTL8761B (`37ad:0600`) took its firmware, 30210 bytes in 620 ms, and a Remote was paired with SYNC and played with for five minutes.
+- **Fixed in the tests:** the pause test could count the held picture as one of the program's when the pause ended while it was being drawn.
+
 ## 2026-12-29 — Save states, stage 3 (PC-tested; not run on the console, and nothing in the menus yet)
 
 - **What works:** what only the GPU has drawn is in a state too, bit for bit and at the resolution it was drawn in, also with a community patch that changes it. A state made in the middle of a picture no longer loses that picture.

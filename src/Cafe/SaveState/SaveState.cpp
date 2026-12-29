@@ -21,6 +21,8 @@
 #include "Common/FileStream.h"
 #include "util/crypto/crc32.h"
 
+#include <fcntl.h>
+#include <unistd.h>
 #include <zstd.h>
 
 // each library's own part (declared here: nobody else calls them)
@@ -157,8 +159,9 @@ namespace SaveState
 			Threads = 5,  // clock, alarms, threads
 			Pictures = 7, // what the GPU has drawn
 			Loaded = 6,	  // where the memory of the loaded libraries is
+			Info = 8,	  // what a list of states shows: the first in the file
 		};
-		constexpr Part kParts[] = {Part::Fit, Part::Loaded, Part::Hle, Part::Memory, Part::Libraries, Part::Pictures, Part::Threads};
+		constexpr Part kParts[] = {Part::Info, Part::Fit, Part::Loaded, Part::Hle, Part::Memory, Part::Libraries, Part::Pictures, Part::Threads};
 
 		struct FileHeader
 		{
@@ -616,13 +619,43 @@ namespace SaveState
 			uint32 m_tries = 1;
 		};
 
-		bool WriteAll(FileStream& file, const void* data, uint64 size)
+		// The version of Cemu PS5 as far as a state sees it: where its library functions are (FitPart compares them one by one).
+		uint32 BuildMark()
+		{
+			static const uint32 mark = [] {
+				const auto layout = osLib_ps5FunctionLayout();
+				uint32 crc = 0;
+				for (const auto& [name, offset] : layout)
+				{
+					crc = crc32_calc(crc, &name, sizeof(name));
+					crc = crc32_calc(crc, &offset, sizeof(offset));
+				}
+				return crc;
+			}();
+			return mark;
+		}
+
+		void InfoPart(PS5StateStream& s, Info& info)
+		{
+			uint32 build = BuildMark();
+			s.Pod(build);
+			info.thisBuild = build == BuildMark();
+			s.Pod(info.time);
+			s.Pod(info.width);
+			s.Pod(info.height);
+			s.Vector(info.picture);
+			if (info.width < 0 || info.height < 0 || info.width > 4096 || info.height > 4096 || info.picture.size() != static_cast<size_t>(info.width) * info.height * 3)
+				s.Fail("its picture is damaged");
+		}
+
+		bool WriteAll(const Storage& storage, const std::string& path, int file, uint64& offset, const void* data, uint64 size)
 		{
 			for (const uint8* bytes = static_cast<const uint8*>(data); size != 0;)
 			{
-				const sint32 step = static_cast<sint32>(std::min<uint64>(size, 16 * 1024 * 1024));
-				if (file.writeData(bytes, step) != step)
+				const size_t step = std::min<uint64>(size, 16 * 1024 * 1024);
+				if (!(storage.write ? storage.write(path.c_str(), file, offset, bytes, step) : pwrite(file, bytes, step, static_cast<off_t>(offset)) == static_cast<ssize_t>(step)))
 					return false;
+				offset += step;
 				bytes += step;
 				size -= step;
 			}
@@ -635,7 +668,7 @@ namespace SaveState
 		}
 	} // namespace
 
-	std::string Save(const fs::path& path, uint32 patienceMs)
+	std::string Save(const fs::path& path, uint32 patienceMs, Info info, const Storage& storage)
 	{
 		std::lock_guard lock(s_lock);
 		const auto start = std::chrono::steady_clock::now();
@@ -675,37 +708,65 @@ namespace SaveState
 			return why;
 		}
 
+		if (!info.time)
+			info.time = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+		{
+			PS5StateStream s;
+			InfoPart(s, info);
+			parts[Part::Info] = std::move(s.Data());
+		}
+		uint64 total = sizeof(FileHeader);
+		for (const Part part : kParts)
+			total += sizeof(PartHeader) + parts[part].size();
+
+		const auto fail = [](std::string words) {
+			cemuLog_log(LogType::Force, "Save state: none made: {}", words);
+			return words;
+		};
 		std::error_code ec;
 		fs::create_directories(path.parent_path(), ec);
+		// the old state stays until the new one is complete, so there must be room for both
+		constexpr uint64 kLeaveFree = 64 * 1024 * 1024;
+		if (uint64 free = 0; storage.free && storage.free(path.parent_path(), free) && free < total + kLeaveFree)
+			return fail(fmt::format("there is not enough free space: it needs {} MB, and {} MB are free", (total + kLeaveFree) / 1000000 + 1, free / 1000000));
 		fs::path temporary = path;
 		temporary += ".new";
-		uint64 total = sizeof(FileHeader);
+		const std::string temporaryPath = _pathToUtf8(temporary);
+		const auto writeStart = std::chrono::steady_clock::now();
+		uint64 offset = 0;
 		bool written = false;
-		if (std::unique_ptr<FileStream> file(FileStream::createFile2(temporary)); file)
+		if (const int file = open(temporaryPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666); file >= 0)
 		{
 			FileHeader header{};
 			memcpy(header.magic, kMagic, sizeof(kMagic));
 			header.version = kVersion;
 			header.parts = std::size(kParts);
-			written = WriteAll(*file, &header, sizeof(header));
+			written = WriteAll(storage, temporaryPath, file, offset, &header, sizeof(header));
 			for (const Part part : kParts)
 			{
 				const std::vector<uint8>& data = parts[part];
 				const PartHeader partHeader{part, crc32_calc(data.data(), data.size()), data.size()};
-				written = written && WriteAll(*file, &partHeader, sizeof(partHeader)) && WriteAll(*file, data.data(), data.size());
-				total += sizeof(partHeader) + data.size();
+				written = written && WriteAll(storage, temporaryPath, file, offset, &partHeader, sizeof(partHeader)) && WriteAll(storage, temporaryPath, file, offset, data.data(), data.size());
+			}
+			written = (close(file) == 0) && written;
+		}
+		written = written && fs::file_size(temporary, ec) == total && !ec;
+		if (written)
+		{
+			if (storage.replace)
+				written = storage.replace(temporary, path);
+			else
+			{
+				fs::rename(temporary, path, ec);
+				written = !ec;
 			}
 		}
-		if (written && fs::file_size(temporary, ec) == total && !ec)
-			fs::rename(temporary, path, ec);
-		else
-			written = false;
-		if (!written || ec)
+		if (!written)
 		{
 			fs::remove(temporary, ec);
-			cemuLog_log(LogType::Force, "Save state: {} could not be written", _pathToUtf8(path));
-			return "the file could not be written";
+			return fail("the file could not be written");
 		}
+		cemuLog_log(LogType::Force, "Save state: {:.1f} MiB written in {} ms", total / 1048576.0, MsSince(writeStart));
 		cemuLog_log(LogType::Force, "Save state: made, {:.1f} MiB ({:.1f} of them pictures), the game stood still for {} ms (stopped after {} ms, try {}), {} ms in all",
 					total / 1048576.0, parts[Part::Pictures].size() / 1048576.0, heldFor, stoppedAfter, tries, MsSince(start));
 		cemuLog_log(LogType::Force, "Save state: threads: {}", waits);
@@ -801,6 +862,27 @@ namespace SaveState
 		s_titleWaits = false;
 		cemuLog_log(LogType::Force, "Save state: loaded in {} ms ({} ms to read it)", MsSince(start), readAfter);
 		return {};
+	}
+
+	std::optional<Info> Describe(const fs::path& path)
+	{
+		std::unique_ptr<FileStream> file(FileStream::openFile2(path));
+		FileHeader header;
+		PartHeader part;
+		if (!file || file->readData(&header, sizeof(header)) != sizeof(header) || memcmp(header.magic, kMagic, sizeof(kMagic)) != 0)
+			return std::nullopt;
+		Info info;
+		info.size = file->GetSize();
+		if (header.version != kVersion || file->readData(&part, sizeof(part)) != sizeof(part) || part.part != Part::Info || part.size > 64 * 1024 * 1024)
+			return info; // from another version: it is there, and cannot be loaded
+		std::vector<uint8> data(part.size);
+		if (file->readData(data.data(), static_cast<sint32>(data.size())) != data.size() || crc32_calc(data.data(), data.size()) != part.crc)
+			return info;
+		PS5StateStream s(data);
+		InfoPart(s, info);
+		if (!s.Why().empty())
+			return Info{.size = info.size};
+		return info;
 	}
 
 	void HoldNextTitle()

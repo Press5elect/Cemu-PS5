@@ -907,9 +907,71 @@ static bool PlayShots(const Harness& base)
 		};
 		step(kOptions);
 		settle();
-		step(0, "ingame-menu.png"); // the header, the five tiles, NOW and More
+		step(0, "ingame-menu.png"); // the header, the six tiles, NOW and More
 		check(menu.Open() && menu.Snapshot().zone == 0 && menu.Snapshot().tile == 0, "Options opens the menu on Resume");
 		check(menu.Snapshot().more == 8, "More shows its eight entries as it comes");
+		{
+			// Save States: three slots with a picture, one of them from another version
+			const auto fill = [&](int slot, const char* when, const char* size, bool usable) {
+				StateSlot& s = services.states[static_cast<size_t>(slot)];
+				s.used = true;
+				s.usable = usable;
+				std::snprintf(s.when, sizeof(s.when), "%s", when);
+				std::snprintf(s.size, sizeof(s.size), "%s", size);
+				s.texture = game;
+			};
+			fill(0, "2026-12-29, 18:05", "212.4 MB", true);
+			fill(1, "2026-12-28, 21:40", "198.0 MB", true);
+			fill(3, "2026-12-20, 09:12", "205.7 MB", false);
+			step(kRight);
+			step(0, "ingame-menu-states-tile.png");
+			step(kCross);
+			check(menu.Snapshot().page == MenuPage::SaveStates, "the Save States tile opens the slots");
+			step(0, "ingame-menu-states.png");
+			step(kCross);
+			check(services.stateStarts == 0 && menu.Snapshot().stateAsked, "a slot in use is replaced only when it is asked twice");
+			step(0, "ingame-menu-states-replace.png");
+			step(kRight);
+			check(!menu.Snapshot().stateAsked, "another slot takes the question back");
+			step(kRight);
+			step(kSquare);
+			step(kTriangle);
+			check(!menu.Snapshot().stateAsked, "an empty slot is not loaded or deleted");
+			step(kCross);
+			check(services.stateStarts == 1 && services.stateSlot == 2 && menu.Snapshot().stateBusy, "an empty slot is saved to at once");
+			step(0, "ingame-menu-states-saving.png");
+			step(kCircle);
+			step(kCross);
+			check(menu.Snapshot().page == MenuPage::SaveStates && services.stateStarts == 1, "no button does anything meanwhile");
+			services.stateOver = true;
+			step(kCircle);
+			check(!menu.Snapshot().stateBusy && menu.Snapshot().state[2].used && std::string(menu.Snapshot().message) == "Slot 3 saved.", "then the slot is shown and the menu says so");
+			step(0, "ingame-menu-states-saved.png");
+			step(kDown);
+			step(kLeft);
+			step(kLeft);
+			check(menu.Snapshot().stateFocus == 3, "the slots are two rows of three");
+			step(kSquare);
+			check(!menu.Snapshot().stateAsked, "a state of another version is not loaded");
+			step(0, "ingame-menu-states-version.png");
+			step(kTriangle);
+			step(kTriangle);
+			services.stateOver = true;
+			step(0);
+			check(services.stateAction == StateAction::Delete && !menu.Snapshot().state[3].used, "it can be deleted");
+			step(kUp);
+			step(kSquare);
+			step(0, "ingame-menu-states-load.png");
+			step(kSquare);
+			services.stateOver = true;
+			check(step(0) == InGameChoice::StateLoaded && !menu.Open(), "a loaded state closes the menu, and the game goes on");
+			step(kOptions);
+			settle();
+			services.leaves = 0;
+			for (int i = 0; i < 300; ++i)
+				step(0); // the message goes
+			step(kRight);
+		}
 		step(kRight);
 		check(step(kCross) == InGameChoice::ToggleScreen && menu.Open() && menu.Snapshot().gamepadScreen,
 			  "the screen tile shows the GamePad's screen and the menu stays open");
@@ -927,7 +989,7 @@ static bool PlayShots(const Harness& base)
 		check(services.phone.keys == 1 && std::string(menu.Snapshot().codeText) == services.phone.Info().link, "Triangle makes a new code");
 		step(0, "ingame-menu-phone-key.png");
 		step(kCross);
-		check(menu.Snapshot().zone == 0 && menu.Snapshot().tile == 2 && services.phone.on, "Cross hides the code, and it stays on");
+		check(menu.Snapshot().zone == 0 && menu.Snapshot().tile == 3 && services.phone.on, "Cross hides the code, and it stays on");
 		step(kCross);
 		check(menu.Snapshot().page == MenuPage::Phone && services.phone.on && menu.Snapshot().code.size > 0, "Cross again shows it");
 		services.phone.network = false;
@@ -1036,7 +1098,7 @@ static bool PlayShots(const Harness& base)
 		step(0, "ingame-menu-more-chosen.png");
 		while (menu.Snapshot().zone != 0)
 			step(kUp);
-		for (int i = 0; i < 4; ++i)
+		for (int i = 0; i < 5; ++i)
 			step(kRight);
 		in = NavFrame{};
 		in.pressed = kCross;
@@ -1091,7 +1153,7 @@ static bool PlayShots(const Harness& base)
 				n.pressed = n.repeated = button;
 				return saving.Update(n, 0.2f);
 			};
-			for (int i = 0; i < 3; ++i)
+			for (int i = 0; i < 4; ++i)
 				press(kRight);
 			press(kCross);
 			check(saving.Open() && saving.Snapshot().zone == 0 && std::string(saving.Snapshot().paused).starts_with("SAVING"), "while the game saves no page opens");

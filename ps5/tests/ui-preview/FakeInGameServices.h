@@ -42,6 +42,8 @@ namespace ps5::preview
 			const std::string which = id;
 			if (which == "packs")
 				return "3 active";
+			if (which == "states")
+				return "3 saved";
 			if (which == "overlay")
 				return kPositions[position];
 			if (which == "layout")
@@ -136,6 +138,7 @@ namespace ps5::preview
 				rows.push_back(Row(K::Heading, "Player 4"));
 				rows.push_back(Row(K::Choice, "Controller", ps5::ui::held::Name(held[3])));
 				break;
+			case MenuPage::SaveStates:
 			case MenuPage::None: break;
 			}
 		}
@@ -220,6 +223,7 @@ namespace ps5::preview
 				if (row == 2)
 					rumble = std::clamp(rumble + step * 10, 0, 100);
 				return "";
+			case ps5::ui::MenuPage::SaveStates:
 			case ps5::ui::MenuPage::None: break;
 			}
 			return "";
@@ -238,6 +242,26 @@ namespace ps5::preview
 		std::string Code(ps5::ui::MenuPage page) override { return page == ps5::ui::MenuPage::Phone ? phone.Info().link : ""; }
 		void ResetPage(ps5::ui::MenuPage) override { game.ResetAll(); }
 		void Leave(ps5::ui::MenuPage) override { ++leaves; }
+		const std::vector<ps5::ui::StateSlot>& States() override { return states; }
+		void StartState(ps5::ui::StateAction action, int slot) override
+		{
+			stateAction = action;
+			stateSlot = slot;
+			++stateStarts;
+		}
+		bool StateDone(std::string& says, bool& loaded) override
+		{
+			if (!stateOver)
+				return false;
+			stateOver = false;
+			loaded = stateAction == ps5::ui::StateAction::Load;
+			if (stateAction == ps5::ui::StateAction::Save)
+				states[static_cast<size_t>(stateSlot)] = states[0];
+			if (stateAction == ps5::ui::StateAction::Delete)
+				states[static_cast<size_t>(stateSlot)] = {};
+			says = "Slot " + std::to_string(stateSlot + 1) + (loaded ? " loaded." : stateAction == ps5::ui::StateAction::Save ? " saved." : " deleted.");
+			return true;
+		}
 		std::string Layout() override { return layout; }
 		void SetLayout(const std::string& line) override { layout = line; }
 
@@ -251,6 +275,10 @@ namespace ps5::preview
 		int held[4] = {ps5::ui::held::GamePad, ps5::ui::held::WiiRemoteNunchuck, ps5::ui::held::None, ps5::ui::held::None};
 		int changes = 0, leaves = 0;
 		std::string layout;
+		std::vector<ps5::ui::StateSlot> states = std::vector<ps5::ui::StateSlot>(ps5::ui::kStateSlots);
+		ps5::ui::StateAction stateAction{};
+		int stateSlot = -1, stateStarts = 0;
+		bool stateOver = false;
 
 	private:
 		using K = ps5::ui::MenuRow::Kind;

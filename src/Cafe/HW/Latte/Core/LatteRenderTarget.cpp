@@ -935,6 +935,7 @@ void LatteRenderTarget_getScreenImageArea(sint32* x, sint32* y, sint32* width, s
 // src/platform/ps5/frontend/GameSession.cpp and ps5/tests/guest/host set them
 void (*g_ps5BackbufferHook)(LatteTextureView* textureView, bool isPadView) = nullptr;
 void (*g_ps5OverlayHook)(bool isPadView) = nullptr;
+void (*g_ps5BeforeOverlayHook)() = nullptr; // before that frame begins, outside a render pass: the frontend makes its textures
 
 // PS5: the last picture that went to the TV, which the paused title shows again under the quick menu
 // (LatteRenderTarget_ps5RedrawPaused). Only the GPU thread sets, reads and forgets it.
@@ -1157,6 +1158,10 @@ void LatteRenderTarget_copyToBackbuffer(LatteTextureView* textureView, bool isPa
 	}
 #endif
 	g_renderer->HandleScreenshotRequest(textureView, isPadView);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (g_ps5BeforeOverlayHook && !isPadView)
+		g_ps5BeforeOverlayHook();
+#endif
 	if (!g_renderer->ImguiBegin(!isPadView))
 		return;
 	swkbd_render(!isPadView);
@@ -1227,6 +1232,8 @@ static void PS5_FinishComposite(bool paused)
 	}
 	s_ps5Holding = false;
 	c = {};
+	if (g_ps5BeforeOverlayHook)
+		g_ps5BeforeOverlayHook();
 	if (!g_renderer->ImguiBegin(true))
 		return;
 	swkbd_render(true);

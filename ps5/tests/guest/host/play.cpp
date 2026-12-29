@@ -9,9 +9,11 @@
 //   play: MEASURE seconds S cpu C      the measured time and the process's CPU time in it, in seconds
 //   play: perf: ...                    the boot log's own frame rate and frame times (diag/PerfStats.h)
 // --loading-out PREFIX: the loading screen and the title's first pictures, as the TV was given them: PREFIX-1.png and on.
+// --script FILE: what the player does (play_script.h); the title then runs until its "end".
 //   phone: ...                         the boot log's own line on the phone (phone/PhoneGamePad.cpp)
 
 #include "play.h"
+#include "play_script.h"
 
 #include "audio/IAudioAPI.h"
 #include "diag/PerfStats.h"
@@ -82,7 +84,7 @@ namespace ps5::play
 		}
 	}
 
-	int Run(uint64_t titleId, unsigned seconds, const std::string& phoneKey, unsigned pauseAt, unsigned pauseFor, const std::string& loadingOut)
+	int Run(uint64_t titleId, unsigned seconds, const std::string& phoneKey, unsigned pauseAt, unsigned pauseFor, const std::string& loadingOut, const std::string& scriptFile)
 	{
 		using Clock = std::chrono::steady_clock;
 		GetConfig().notification.shader_compiling = false;
@@ -113,8 +115,13 @@ namespace ps5::play
 		const auto start = Clock::now();
 		Clock::time_point from{};
 		double cpu = 0;
+		std::unique_ptr<Script> script;
+		if (!scriptFile.empty())
+			script = std::make_unique<Script>(scriptFile, titleId);
 		options.poll = [&] {
 			const auto now = Clock::now();
+			if (script)
+				return script->Poll();
 			if (from == Clock::time_point{})
 			{
 				if (now - start < std::chrono::seconds(4))
@@ -157,9 +164,11 @@ namespace ps5::play
 		frontend::EndLoadingScreen();
 		phone::GameEnds();
 		phone::Use(false, {});
-		std::printf("play: %s\n", result.launched && result.stopped ? "ended" : "FAILED");
+		const bool right = result.launched && result.stopped && (!script || script->Right());
+		script.reset();
+		std::printf("play: %s\n", right ? "ended" : "FAILED");
 		std::fflush(stdout);
 		cemuLog_waitForFlush();
-		_exit(result.launched && result.stopped ? 0 : 1);
+		_exit(right ? 0 : 1);
 	}
 }

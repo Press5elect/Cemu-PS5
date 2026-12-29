@@ -509,6 +509,16 @@ else
     echo "save states: skipped (no devkitPPC)"
 fi
 
+echo "== state slots"
+# The In-Game Menu's save states: made, loaded, replaced, deleted and refused, by a title in the game list.
+slots_icd=${CEMU_PS5_LAVAPIPE_ICD:-/usr/share/vulkan/icd.d/lvp_icd.json}
+if [ -f "$work/titles-guest/cemu-gfx-test.rpx" ] && [ -f "$slots_icd" ] && python3 -c "import PIL" 2>/dev/null; then
+    run "state slots" env VK_ICD_FILENAMES="$slots_icd" python3 "$root/ps5/tests/guest/run-state-slots-test.py" "$work/state-slots" \
+        --titles "$work/titles-guest" --host "$root/build/pc-core/guest-test-host/cemu-guest-host"
+else
+    echo "state slots: skipped (no graphics test program, lavapipe or Pillow)"
+fi
+
 echo "== settings live"
 # Every setting of a game changed in the middle of a running title, and every value of the Settings pages changed
 # between two games: what is seen, heard and counted of it against what the menu says (at once, or restart the game).

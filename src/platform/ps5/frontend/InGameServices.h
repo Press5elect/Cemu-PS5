@@ -13,6 +13,7 @@
 
 #include "frontend/GameSettingsServices.h"
 #include "frontend/InputSetup.h"
+#include "frontend/StateSlots.h"
 #include "ui/GraphicPacks.h"
 #include "ui/InGameMenu.h"
 
@@ -37,7 +38,7 @@ namespace ps5::frontend
 	class InGameServices final : public ps5::ui::IInGameServices
 	{
 	public:
-		explicit InGameServices(uint64_t titleId);
+		InGameServices(uint64_t titleId, StateSlots::TakePicture picture);
 		~InGameServices() override;
 
 		void SetFacts(const InGameFacts& facts) { m_facts = facts; }
@@ -56,11 +57,16 @@ namespace ps5::frontend
 		std::string Code(ps5::ui::MenuPage page) override;
 		void ResetPage(ps5::ui::MenuPage page) override;
 		void Leave(ps5::ui::MenuPage page) override;
+		const std::vector<ps5::ui::StateSlot>& States() override { return m_states.Slots(); }
+		void StartState(ps5::ui::StateAction action, int slot) override { m_states.Start(action, slot); }
+		bool StateDone(std::string& says, bool& loaded) override { return m_states.Done(says, loaded); }
+		void WaitForState() { m_states.Wait(); }
 		std::string Layout() override;
 		void SetLayout(const std::string& line) override;
 
 	private:
 		uint64_t m_titleId = 0;
+		StateSlots m_states;
 		InGameFacts m_facts;
 		void ChangeSetting(ps5::ui::SettingId id, int step);
 		const ps5::ui::GameSettingRow* GameRow(int row) const;

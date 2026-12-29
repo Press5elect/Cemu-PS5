@@ -864,6 +864,18 @@
   {
     "category": "In-Game Menu",
     "section": "InGameMenu",
+    "key": "states",
+    "label": "Save States",
+    "description": "Saves the game as it is right now, or goes on from where it was saved this way. The game's own saves are not changed.",
+    "origin": "written",
+    "source": "",
+    "default": 0,
+    "next_start": false,
+    "choices": []
+  },
+  {
+    "category": "In-Game Menu",
+    "section": "InGameMenu",
     "key": "screen",
     "label": "Screen",
     "description": "Switches the TV between the TV's screen and the GamePad's screen, as Cemu's toggle screen hotkey does. When both are shown, they change places.",

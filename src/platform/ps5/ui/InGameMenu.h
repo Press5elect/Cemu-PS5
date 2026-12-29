@@ -9,13 +9,13 @@
 // Cemu-PS5 - the In-Game Menu: what Interface > In-Game Menu Button opens while a game runs.
 //
 // At the foot of the paused game's picture: the game's name and how long it was played this time; a
-// row of tiles, always there (Resume, the screen on the TV, Phone GamePad, Community Patches, Return to
-// Library); the NOW panel (what the game runs with: the screen shown, the size it is rendered at, its
+// row of tiles, always there (Resume, Save States, the screen on the TV, Phone GamePad, Community Patches,
+// Return to Library); the NOW panel (what the game runs with: the screen shown, the size it is rendered at, its
 // frame rate, its graphic packs, Cemu's CPU mode); and More, the menu's other entries (Game
 // Settings, Overlay, Audio, Controls, Save Boot Log, Capture Frame, Restart Game), which Triangle chooses and orders
 // (ui/QuickLayout.h; kept in the launcher's config). An entry with settings opens its page over the
 // menu: rows changed with left and right (and Cross), each with its description below, as the
-// launcher's Settings are. Only what Cemu has is here: Cemu has no save states.
+// launcher's Settings are. Save States opens its slots (frontend/StateSlots.h), each with a picture of the game.
 //
 // The game is paused while the menu is open (CafeSystem::PauseTitle: no core runs, the guest clock
 // stands still, the audio is silent) and the controllers do not reach it. The menu opens with the
@@ -29,6 +29,7 @@
 // stand-in for the services and draws the same View.
 #pragma once
 
+#include "ui/Image.h"
 #include "ui/Input.h"
 #include "ui/PhonePad.h"
 #include "ui/QuickLayout.h"
@@ -52,6 +53,7 @@ namespace ps5::ui
 		CaptureFrame, // the menu closes, and the game's next whole frame is recorded (vulkan/DrawCapture.h)
 		SaveBootLog,  // the boot log written out (the menu stays open)
 		RestartGame,  // the game ended and started again
+		StateLoaded,  // the menu closes, and the game goes on from the save state
 	};
 
 	// The pages an entry opens.
@@ -65,6 +67,25 @@ namespace ps5::ui
 		Overlay,
 		Audio,
 		Controls,
+		SaveStates, // slots, not rows
+	};
+
+	// A save state's slot (frontend/StateSlots.h).
+	constexpr int kStateSlots = 6;
+	enum class StateAction : uint8_t
+	{
+		Save,
+		Load,
+		Delete,
+	};
+	struct StateSlot
+	{
+		bool used = false;
+		bool usable = false; // else another version of Cemu PS5 made it
+		char when[48] = "";	 // "2026-12-29, 18:05"
+		char size[24] = "";
+		uint32_t picture = 0; // a number of its own for each picture; 0: none
+		Texture texture;	  // of that picture, set where the View is drawn
 	};
 
 	// A row of a page: plain data, so the View is copied without allocating.
@@ -118,6 +139,11 @@ namespace ps5::ui
 		virtual void ResetPage(MenuPage page) = 0;
 		// The page closes: what changed is saved, once.
 		virtual void Leave(MenuPage page) = 0;
+		// Save States: the slots; what is done with one, apart from this thread; and whether that is over (true
+		// once), what the menu says then, and whether the game now is the state's.
+		virtual const std::vector<StateSlot>& States() = 0;
+		virtual void StartState(StateAction action, int slot) = 0;
+		virtual bool StateDone(std::string& says, bool& loaded) = 0;
 		// More's layout (quicklayout::Parse / Serialise), kept in the launcher's config.
 		virtual std::string Layout() = 0;
 		virtual void SetLayout(const std::string& line) = 0;
@@ -126,7 +152,7 @@ namespace ps5::ui
 	class InGameMenu
 	{
 	public:
-		static constexpr int kTiles = 5;
+		static constexpr int kTiles = 6;
 		static constexpr int kMoreMax = 9;
 		static constexpr int kFactsMax = 8;
 		static constexpr int kRowsMax = 40;
@@ -169,6 +195,12 @@ namespace ps5::ui
 			MenuRow row[kRowsMax];
 			QrCode code;				 // Phone GamePad's, in its tile while that is open
 			char codeText[64] = ""; // and the link it holds
+			// Save States
+			StateSlot state[kStateSlots];
+			int stateFocus = 0;
+			bool stateAsked = false; // the button is to be pressed once more
+			StateAction stateAction = StateAction::Save; // what is asked, or being done
+			bool stateBusy = false; // no button does anything until it is over
 			// a sentence shown for a few seconds at the foot ("Screenshot saved", a restart needed)
 			char message[200] = "";
 			float messageTime = 0.f;
@@ -202,6 +234,8 @@ namespace ps5::ui
 		void ClosePage();
 		InGameChoice Choose(const char* id);
 		InGameChoice PageInput(const NavFrame& in);
+		void StatesInput(const NavFrame& in);
+		void RefreshStates();
 		void EditInput(const NavFrame& in);
 
 		MenuButton m_button = MenuButton::Options;

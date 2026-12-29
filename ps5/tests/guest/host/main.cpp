@@ -250,6 +250,7 @@ namespace
 		std::string net;			// --net: a network share mounted for --games
 		std::string phone;			// --phone: Phone GamePad with this key
 		std::string loadingOut;		// --loading-out: --play's loading screen, as PNG files that begin so
+		std::string script; // --script: what the player does in --play (play_script.h)
 		unsigned drawCapture = 0;	// --draw-capture: Capture Frame on this TV picture's frame (from 2; 0: none)
 	};
 
@@ -597,7 +598,7 @@ namespace
 				o.play = static_cast<unsigned>(std::stoul(value));
 				continue;
 			}
-			if ((a == "--net" && next(o.net)) || (a == "--phone" && next(o.phone)) || (a == "--loading-out" && next(o.loadingOut)))
+			if ((a == "--net" && next(o.net)) || (a == "--phone" && next(o.phone)) || (a == "--loading-out" && next(o.loadingOut)) || (a == "--script" && next(o.script)))
 				continue;
 			if (a == "--touch" && next(value))
 			{
@@ -781,7 +782,7 @@ namespace
 		static uint64_t s_sent = 0;
 		const uint64_t sent = g_ps5ScanPictures[LatteGPUState.isDRCPrimary ? 1 : 0];
 		const bool isLast = std::exchange(s_sent, sent) == sent;
-		if (s_usesStates ? isLast : CafeSystem::IsTitlePaused())
+		if (isLast || (!s_usesStates && CafeSystem::IsTitlePaused())) // (isLast: the pause can end while the picture is drawn)
 		{
 			s_pausedRedraws.fetch_add(1);
 			return;
@@ -2271,7 +2272,7 @@ int main(int argc, char** argv)
 		for (const auto type : {TitleIdParser::TITLE_TYPE::BASE_TITLE, TitleIdParser::TITLE_TYPE::SYSTEM_TITLE})
 			for (const TitleId id : CafeTitleList::GetAllTitleIds())
 				if (TitleIdParser(id).GetType() == type)
-					return ps5::play::Run(id, o.play, o.phone, o.pauseAt, o.pauseFor, o.loadingOut);
+					return ps5::play::Run(id, o.play, o.phone, o.pauseAt, o.pauseFor, o.loadingOut, o.script);
 		std::fprintf(stderr, "--play: no title in --games\n");
 		return 2;
 	}

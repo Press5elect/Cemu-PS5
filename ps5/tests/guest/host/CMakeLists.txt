@@ -23,6 +23,8 @@ add_executable(cemu-guest-host
 	live_settings.cpp
 	play.cpp
 	play.h
+	play_script.cpp # frontend/StateSlots.cpp
+	play_script.h
 	"${_ps5}/frontend/GuestRun.cpp"
 	"${_ps5}/frontend/HttpFetch.cpp"
 	"${_ps5}/gfxpack/MiniJson.cpp"

@@ -128,6 +128,8 @@ add_library(CemuPS5 STATIC
 	frontend/GraphicPackServices.cpp
 	frontend/InGameServices.cpp
 	frontend/InGameServices.h
+	frontend/StateSlots.cpp
+	frontend/StateSlots.h
 	frontend/GraphicPackServices.h
 	frontend/HttpFetch.cpp
 	frontend/HttpFetch.h

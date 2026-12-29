@@ -89,7 +89,7 @@ namespace ps5::ui
 			Label(c, x, y, 26.f, 1400.f, Fade(c.C().text, alpha), text);
 		}
 
-		constexpr Icon kTileIcons[InGameMenu::kTiles] = {Icon::Play, Icon::Display, Icon::Gamepad, Icon::Download, Icon::Home};
+		constexpr Icon kTileIcons[InGameMenu::kTiles] = {Icon::Play, Icon::Clock, Icon::Display, Icon::Gamepad, Icon::Download, Icon::Home};
 		constexpr float kX0 = 84.f, kX1 = 1836.f;
 
 		bool PhoneOpen(const InGameMenu::View& view) { return view.zone == 2 && view.page == MenuPage::Phone; }
@@ -116,7 +116,7 @@ namespace ps5::ui
 					look::Raised(c.dl, p, r, c.S(26.f), c.theme->Scale());
 				widget::ColourButton(c, c.R(mid - 42.f, y0 + 22.f, mid + 42.f, y0 + 106.f), kTileIcons[i], 0.f);
 				const bool detail = view.tiles[i].detail[0] != 0;
-				Centred(c, mid, y0 + (detail ? 143.f : 156.f), 28.f, w - 36.f, on ? p.textOnAccent : p.text, view.tiles[i].label);
+				Centred(c, mid, y0 + (detail ? 143.f : 156.f), 26.f, w - 24.f, on ? p.textOnAccent : p.text, view.tiles[i].label);
 				if (detail)
 					Centred(c, mid, y0 + 178.f, 21.f, w - 36.f, on ? p.textOnAccent : p.textSecondary, view.tiles[i].detail);
 			}
@@ -161,7 +161,7 @@ namespace ps5::ui
 			if (edit)
 				kit::TextWrapped(c.dl, c.F(Weight::Regular, 26.f), c.S(26.f), c.P(lx0, top + 8.f), c.S(lx1 - lx0), p.text,
 								 UI_CROSS " shows an entry in More or takes it out; left and right move it up and down; " UI_SQUARE " brings back More as it comes. "
-								 "Resume, the screen, Phone GamePad, Community Patches and Return to Library are always there, as tiles.");
+								 "Resume, Save States, the screen, Phone GamePad, Community Patches and Return to Library are always there, as tiles.");
 			else
 				for (int i = 0; i < std::min(view.facts, shown); ++i)
 				{
@@ -205,6 +205,62 @@ namespace ps5::ui
 			if (view.more == 0 && !edit)
 				kit::TextWrapped(c.dl, c.F(Weight::Regular, 26.f), c.S(26.f), c.P(rx0, top + 8.f), c.S(rx1 - rx0), p.textSecondary,
 								 "Nothing else is chosen to be here: " UI_TRIANGLE " chooses.");
+		}
+
+		// Save States: a game's slots, three beside each other, each with its picture.
+		void DrawStates(const Ctx& c, const InGameMenu::View& view)
+		{
+			constexpr float x0 = 290.f, x1 = 1630.f, top = 142.f, gap = 28.f, w = (x1 - x0 - gap * 2.f) / 3.f, picture = (w - 24.f) * 9.f / 16.f, h = picture + 98.f;
+			const Palette& p = c.C();
+			widget::Panel(c, c.R(230.f, 30.f, 1690.f, 950.f), c.S(24.f));
+			Hairline(c, 238.f, 1682.f, 118.f);
+			widget::PageTitle(c, Icon::Clock, view.pageTitle);
+			Label(c, x1, 77.f, 24.f, 620.f, p.textSecondary, view.title, true);
+			for (int i = 0; i < kStateSlots; ++i)
+			{
+				const StateSlot& slot = view.state[i];
+				const float x = x0 + static_cast<float>(i % 3) * (w + gap), y = top + static_cast<float>(i / 3) * (h + 20.f);
+				const bool on = view.stateFocus == i;
+				const Rect r = c.R(x, y, x + w, y + h), at = c.R(x + 12.f, y + 12.f, x + w - 12.f, y + 12.f + picture);
+				if (on)
+				{
+					kit::Glow(c.dl, r, c.S(24.f), c.S(14.f), Fade(p.selection, 0.6f));
+					look::Filled(c.dl, p, r, c.S(24.f), c.theme->Scale());
+				}
+				else
+					look::Raised(c.dl, p, r, c.S(24.f), c.theme->Scale());
+				if (slot.texture.Valid())
+				{
+					kit::RoundedRect(c.dl, at, c.S(14.f), Rgb(0x000000));
+					kit::RoundedImage(c.dl, slot.texture, at, c.S(14.f), slot.usable ? IM_COL32_WHITE : IM_COL32(255, 255, 255, 110));
+				}
+				else
+				{
+					kit::GradientRect(c.dl, at, c.S(14.f), p.placeholderTop, p.placeholderBottom);
+					Centred(c, x + w * 0.5f, y + 12.f + picture * 0.5f, 28.f, w - 60.f, p.textSecondary, slot.used ? "No picture" : "Empty");
+				}
+				const ImU32 text = on ? p.textOnAccent : p.text, second = on ? p.textOnAccent : p.textSecondary;
+				char name[16];
+				std::snprintf(name, sizeof(name), "Slot %d", i + 1);
+				Label(c, x + 24.f, y + picture + 37.f, 28.f, w - 48.f, text, name);
+				if (!slot.used)
+					continue;
+				Label(c, x + w - 24.f, y + picture + 37.f, 24.f, 180.f, second, slot.size, true);
+				Label(c, x + 24.f, y + picture + 71.f, 24.f, w - 48.f, second, slot.usable ? slot.when : "From another version of Cemu PS5");
+			}
+			kit::TextWrapped(c.dl, c.F(Weight::Regular, 26.f), c.S(26.f), c.P(x0 + 4.f, 858.f), c.S(x1 - x0 - 8.f), view.stateAsked ? p.accentText : p.textSecondary, view.help);
+			if (view.stateBusy)
+				return; // no button does anything
+			const StateSlot& slot = view.state[view.stateFocus];
+			GameHint hints[3];
+			int count = 0;
+			hints[count++] = {Glyph::Cross, slot.used ? "Replace" : "Save"};
+			if (slot.used && slot.usable)
+				hints[count++] = {Glyph::Square, "Load"};
+			if (slot.used)
+				hints[count++] = {Glyph::Triangle, "Delete"};
+			Hints(c, hints, count);
+			widget::BackCorner(c, "Back");
 		}
 
 		Icon PageIcon(MenuPage page)
@@ -299,7 +355,9 @@ namespace ps5::ui
 		Veil(c, (page ? 0.96f : 0.92f) * t);
 		if (t < 0.5f)
 			return; // the light first (0.15 s in all), then what stands on it
-		if (page)
+		if (page && view.page == MenuPage::SaveStates)
+			DrawStates(c, view);
+		else if (page)
 			DrawMenuPage(c, view);
 		else
 		{

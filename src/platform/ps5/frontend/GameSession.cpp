@@ -65,6 +65,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
@@ -83,6 +84,7 @@
 // moment the boot log should be on the disk (a descriptor pool made mid-game).
 extern void (*g_ps5BackbufferHook)(LatteTextureView* textureView, bool isPadView);
 extern void (*g_ps5OverlayHook)(bool isPadView);
+extern void (*g_ps5BeforeOverlayHook)(); // before that frame: textures can be made
 extern void (*g_ps5GpuStopHook)(const char* what);
 extern void (*g_ps5GpuStallHook)(unsigned seconds);
 extern void (*g_ps5WriteOutHook)(const char* why);
@@ -145,6 +147,15 @@ namespace ps5::frontend
 			std::atomic<bool> ok{false};
 		};
 
+		// The TV's picture for a save state's slot: asked for by the thread that makes the state (StateSlots.h).
+		struct StatePicture
+		{
+			std::mutex mutex;
+			std::condition_variable there;
+			bool done = false;
+			ps5::ui::Image image;
+		};
+
 		// What the GPU thread and the main thread share while a game runs.
 		struct Shared
 		{
@@ -161,6 +172,7 @@ namespace ps5::frontend
 			std::string notice; // a sentence over the game (a captured frame's folder), until noticeUntil
 			Clock::time_point noticeUntil{};
 			std::shared_ptr<Capture> capture; // under mutex
+			std::shared_ptr<StatePicture> statePicture; // under mutex: a save state wants the TV's picture
 			Clock::time_point firstPictureAt{}, lastPictureAt{};
 			// the TV picture's size as the game made it, and as it is rendered (a graphic pack's resolution):
 			// width << 16 | height
@@ -176,6 +188,41 @@ namespace ps5::frontend
 		bool BothScreens()
 		{
 			return ps5::screens::Settings::Unpack(g_ps5ScreenLayout.load(std::memory_order_relaxed)).layout != ps5::screens::Layout::OneScreen;
+		}
+
+		// Before the overlay's frame, on the GPU thread. The paused game's picture is shown over and over: the next time is the screenshot's.
+		void BeforeOverlay()
+		{
+			bool shown = false;
+			std::shared_ptr<StatePicture> wanted;
+			{
+				std::lock_guard lock(s_game.mutex);
+				shown = s_game.view.open && s_game.view.page == ps5::ui::MenuPage::SaveStates;
+				wanted = std::exchange(s_game.statePicture, nullptr);
+			}
+			PrepareStatePictures(shown);
+			if (wanted)
+				g_renderer->RequestScreenshot([wanted](const std::vector<uint8>& rgb, int width, int height, bool) -> std::optional<std::string> {
+					ps5::ui::Image small = SmallPicture(rgb, width, height);
+					std::lock_guard lock(wanted->mutex);
+					wanted->image = std::move(small);
+					wanted->done = true;
+					wanted->there.notify_all();
+					return std::nullopt;
+				});
+		}
+
+		ps5::ui::Image TakeStatePicture()
+		{
+			const auto picture = std::make_shared<StatePicture>();
+			{
+				std::lock_guard lock(s_game.mutex);
+				s_game.statePicture = picture;
+			}
+			std::unique_lock lock(picture->mutex);
+			if (!picture->there.wait_for(lock, std::chrono::seconds(2), [&] { return picture->done; }))
+				ps5::bootlog::Line("states: no picture of the game came; the state is made without one");
+			return picture->image;
 		}
 
 		void OnBackbuffer(LatteTextureView* textureView, bool isPadView)
@@ -309,6 +356,7 @@ namespace ps5::frontend
 			if (!starts.empty() && !view.open && !keyboard.open)
 				DrawStart(ImGui::GetForegroundDrawList(), font, size, starts, startSeconds);
 			ps5::ui::DrawGameKeyboard(ImGui::GetForegroundDrawList(), font, size.x, size.y, keyboard, large);
+			UseStatePictures(view);
 			ps5::ui::DrawInGameMenu(ImGui::GetForegroundDrawList(), font, size.x, size.y, view, large);
 			if (!notice.empty() && !view.open)
 				ps5::ui::DrawInGameMessage(ImGui::GetForegroundDrawList(), font, size.x, size.y, notice.c_str(), noticeLeft);
@@ -513,6 +561,7 @@ namespace ps5::frontend
 			s_game.keyboard = {};
 			s_game.drawMenu = request.menu;
 			s_game.capture = capture;
+			s_game.statePicture.reset();
 			s_game.firstPictureAt = s_game.lastPictureAt = {};
 		}
 		{
@@ -532,6 +581,7 @@ namespace ps5::frontend
 		}
 		g_ps5BackbufferHook = OnBackbuffer;
 		g_ps5OverlayHook = OnOverlay;
+		g_ps5BeforeOverlayHook = BeforeOverlay;
 		if (!request.testProgram)
 			UseLoadingScreen(request.name, values.motion == ps5::ui::Motion::Reduced);
 		s_reducedMotion.store(values.motion == ps5::ui::Motion::Reduced);
@@ -559,7 +609,7 @@ namespace ps5::frontend
 
 		ps5::ui::InGameMenu menu;
 		menu.Configure(LauncherSettings().menuButton);
-		InGameServices services(request.titleId);
+		InGameServices services(request.titleId, TakeStatePicture);
 		menu.SetServices(&services);
 		// the frame rate the NOW panel shows: TV pictures a second over the last 2 s the game ran
 		double frameRate = 0.0;
@@ -696,6 +746,7 @@ namespace ps5::frontend
 			return true;
 		};
 		// Every 16 ms on this thread while it runs: the pads and the menu, the first picture, the GPU thread.
+		bool stateBusy = false; // a save state is being made, loaded or deleted
 		run.poll = [&]() -> bool {
 			const auto now = Clock::now();
 			const float dt = std::chrono::duration<float>(now - last).count();
@@ -783,6 +834,7 @@ namespace ps5::frontend
 			if (s_game.stopped.load())
 			{
 				result.faulted = true;
+				services.WaitForState();
 				return !saveGate.Saving(); // the game's own threads may still be saving
 			}
 			RemotesTick(); // real Wii Remotes that came or went
@@ -843,6 +895,8 @@ namespace ps5::frontend
 				std::lock_guard lock(s_game.mutex);
 				s_game.view = menu.Snapshot();
 			}
+			if (const bool busy = menu.Snapshot().stateBusy; std::exchange(stateBusy, busy) != busy)
+				LogMemory(busy ? "before a save state" : "after a save state");
 			if (menu.Open() && !wasOpen)
 				ps5::bootlog::Line("menu: open (%.1f FPS before the pause; the TV shows the %s screen)", frameRate, LatteGPUState.isDRCPrimary ? "GamePad's" : "TV's");
 			if (menu.Open())
@@ -900,6 +954,8 @@ namespace ps5::frontend
 				ps5::bootlog::Line("game: Resume");
 				setPaused(false, "Resume");
 			}
+			if (choice == ps5::ui::InGameChoice::StateLoaded)
+				setPaused(false, "a save state was loaded");
 			auto showNotice = [](const std::string& text) {
 				std::lock_guard lock(s_game.mutex);
 				s_game.notice = text;
@@ -955,6 +1011,8 @@ namespace ps5::frontend
 		// The title is shut down and the GPU thread has ended: the hooks go.
 		g_ps5BackbufferHook = nullptr;
 		g_ps5OverlayHook = nullptr;
+		g_ps5BeforeOverlayHook = nullptr;
+		ForgetStatePictures();
 		EndLoadingScreen();
 		g_ps5GpuStopHook = nullptr;
 		g_ps5GpuStallHook = nullptr;

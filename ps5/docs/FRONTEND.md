@@ -578,6 +578,12 @@ to Library cannot finish either, and the only way out is the console's power but
 
 ![The In-Game Menu](frontend/ingame-menu.png)
 
+**Save States** (the second tile) has six slots for the game. Cross saves to a slot, Square goes on from it, Triangle deletes it; what would lose something is asked once more. After a save the menu stays and says how it went; after a load
+the game goes on at once. A game's own saves are not touched, and a state fits only the version of Cemu PS5 that made it. What cannot be saved right now (a video, the software keyboard) is said in words. How it works:
+[research/08-save-states.md](research/08-save-states.md).
+
+![Save States](frontend/ingame-menu-states.png)
+
 ![Return to Library](frontend/ingame-menu-return.png)
 
 ![Back in the library, the game focused](frontend/home-back.png)
@@ -623,7 +629,7 @@ and R3 centers it. Shaking the DualSense shakes it. The right stick and R3 do th
 MotionPlus gets the DualSense's gyro as Cemu gives it, which is not turned for a Wii Remote held sideways. A game that reads a Wii Remote's raw
 acceleration or infrared camera itself (WPADRead) gets neither, as in Cemu.
 
-**Real Wii Remotes** (tested on the PC with a made-up adapter and Remote; on a console adapters have been found and opened, and no Remote paired yet). Square on the Controllers page pairs one. The
+**Real Wii Remotes** (tested on the PC with a made-up adapter and Remote; confirmed on a console on 2026-12-29 with a USB adapter that has an RTL8761B, `37ad:0600`: its firmware fetched and loaded, a Remote paired with SYNC and played with). Square on the Controllers page pairs one. The
 Remote then goes through Cemu's own Wiimote code, so its motion, its pointer, its rumble, a Nunchuck, a Classic Controller and a Wii
 MotionPlus are the real ones (its speaker stays silent, as in Cemu), and nothing of a DualSense's motion is mixed in.
 
@@ -835,7 +841,7 @@ open, as in M7.
 - Triangle chooses what More shows and in which order (Crux2's `bp_quick_layout.h`, ported as
   `ui/QuickLayout.h`): Cross shows or hides, left and right move, Square brings back More as it comes. The
   choice is kept in the launcher's config (`<Launcher><QuickMenu>`).
-- Left out on purpose: save states (Cemu has none); Graphics API (the console has Vulkan only); Cemu's
+- Left out on purpose: Graphics API (the console has Vulkan only); Cemu's
   overlay rows CPU usage and CPU per core usage, because the PS5's `SystemInfo` answers zero for the
   process and core times, so they would always read 0%.
 

@@ -11,5 +11,5 @@
 namespace ps5::play
 {
 	bool Mount(const std::string& url);
-	int Run(uint64_t titleId, unsigned seconds, const std::string& phoneKey, unsigned pauseAt, unsigned pauseFor, const std::string& loadingOut);
+	int Run(uint64_t titleId, unsigned seconds, const std::string& phoneKey, unsigned pauseAt, unsigned pauseFor, const std::string& loadingOut, const std::string& script);
 }

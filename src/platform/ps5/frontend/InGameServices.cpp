@@ -90,7 +90,7 @@ namespace ps5::frontend
 
 	}
 
-	InGameServices::InGameServices(uint64_t titleId) : m_titleId(titleId)
+	InGameServices::InGameServices(uint64_t titleId, StateSlots::TakePicture picture) : m_titleId(titleId), m_states(titleId, std::move(picture))
 	{
 		m_game.SetRunning(true);
 		m_game.Open(titleId);
@@ -137,6 +137,11 @@ namespace ps5::frontend
 		{
 			const size_t active = GraphicPack2::GetActiveGraphicPacks().size();
 			return active == 0 ? "None active" : std::to_string(active) + " active";
+		}
+		if (which == "states")
+		{
+			const auto used = std::ranges::count_if(m_states.Slots(), [](const ps5::ui::StateSlot& slot) { return slot.used; });
+			return used == 0 ? "None" : std::to_string(used) + " saved";
 		}
 		if (which == "overlay")
 			return kPositions[std::clamp(static_cast<int>(GetConfig().overlay.position), 0, 6)];
@@ -271,6 +276,7 @@ namespace ps5::frontend
 			}
 			break;
 		}
+		case MenuPage::SaveStates: // slots, not rows
 		case MenuPage::None: break;
 		}
 	}
@@ -502,6 +508,7 @@ namespace ps5::frontend
 			}
 			break;
 		case MenuPage::Phone: // saved as it is changed
+		case MenuPage::SaveStates:
 		case MenuPage::None: break;
 		}
 	}
