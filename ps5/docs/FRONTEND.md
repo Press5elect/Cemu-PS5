@@ -661,7 +661,8 @@ MotionPlus are the real ones (its speaker stays silent, as in Cemu), and nothing
 - **When it is not sure** which of two Bluetooth controllers is the console's, Cemu uses neither and says so.
 - **The pointer** (`input/RemotePointer.h`, `ui/Pointer.*`, `frontend/RemotePads.*`). A Remote moves a cursor on the launcher's pages, in the In-Game Menu and on the software keyboard. What it is on gets the focus; A chooses, B goes back, HOME opens the
   In-Game Menu, 1 and 2 are Square and Triangle, Minus and Plus are L2 and R2. A list that goes on moves when the cursor is at its edge. On Home, A held on a game carries it.
-  - The sensor bar says where it points. Out of its sight for 1.5 s, the Remote's MotionPlus is turned on and moves the cursor on from there; 2 then puts it in the middle. With neither, the buttons still work.
+  - The sensor bar says where it points. Out of its sight for 1.5 s, the Remote's MotionPlus is turned on and moves the cursor on from there; 2 then puts it in the middle.
+  - A Remote with neither moves it by how it is held: raised and lowered for up and down, turned in the hand for left and right. Where it is when that begins, or when 2 is pressed, is the middle.
   - While a page is over the game, the game gets no button of the Remote, and after it none that is still held.
 
 ![Real Wii Remotes: pairing](frontend/controllers-real-pairing.png)

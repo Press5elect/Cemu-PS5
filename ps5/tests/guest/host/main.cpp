@@ -2022,7 +2022,18 @@ namespace
 			NativeWiimoteController::ps5_game(false, false);
 
 			// the sensor bar out of sight: the MotionPlus is turned on for the cursor, and off when no page is there
-			with([&] { remote.hasMotionPlus = true, remote.dots.clear(); });
+			with([&] { remote.dots.clear(); });
+			check(wait([&] { const auto p = look().pointer; return p.shown && near(p.x, 0.5f); }) && !remote.motionPlusOn, "no sensor bar, no MotionPlus: there is a cursor");
+			for (int i = 0; i < 100; ++i) // the bar is given a moment to come back into sight
+				look(), std::this_thread::sleep_for(std::chrono::milliseconds(5));
+			const float middleY = pad.pointer.y;
+			with([&] { remote.accel[1] = 0x79; }); // -Y is its front: raised by 16 degrees
+			check(wait([&] { return look().pointer.y < middleY - 0.25f; }), "its front raised: up");
+			with([&] { remote.accel[1] = 0x80, remote.accel[0] = 0x88; }); // +X is its left side: turned to the right
+			check(wait([&] { return look().pointer.x > 0.65f; }), "turned to the right: to the right");
+			with([&] { remote.accel[0] = 0x80, remote.buttons = 0x0100; });
+			check(wait([&] { const auto p = look().pointer; return near(p.x, 0.5f) && near(p.y, 0.5f); }), "2 puts it in the middle");
+			with([&] { remote.buttons = 0, remote.hasMotionPlus = true; });
 			check(wait([&] { look(); return remote.motionPlusOn && pad.pointer.shown; }, 15000), "no sensor bar: the MotionPlus is turned on and has the cursor");
 			with([&] { remote.gyro[0] += 1500, remote.gyro[1] += 1500, remote.gyro[2] += 1500; });
 			check(wait([&] { const auto p = look().pointer; return std::fabs(p.x - 0.5f) + std::fabs(p.y - 0.5f) > 0.2f; }), "and moves it");

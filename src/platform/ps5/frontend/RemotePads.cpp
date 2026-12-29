@@ -78,19 +78,22 @@ namespace ps5::frontend
 			remote.buttons = now.buttons;
 			if (pressed || s_owner < 0)
 				s_owner = place;
-			remote.pointer.Step({now.seen, now.position.x, now.position.y, now.gyro, now.speed[0], now.speed[1], now.roll}, dt);
+			remote.pointer.Step({now.seen, now.position.x, now.position.y, now.gyro, now.speed[0], now.speed[1], now.roll, now.tilt, now.pitch}, dt);
 			uint32_t buttons = Buttons(now.buttons);
-			if (cursor && remote.pointer.ByGyro() && (buttons & ps5::ui::kTriangle))
+			using By = ps5::input::RemotePointer::By;
+			const By moved = remote.pointer.MovedBy();
+			if (cursor && (moved == By::Gyro || moved == By::Tilt) && (buttons & ps5::ui::kTriangle))
 			{
 				buttons &= ~static_cast<uint32_t>(ps5::ui::kTriangle);
 				if (pressed >> kWiimoteButton_Two & 1)
 					remote.pointer.Centre();
 			}
 			pad.buttons |= buttons;
-			if (const int by = remote.pointer.Shown() ? remote.pointer.ByGyro() ? 2 : 1 : 0; cursor && by != remote.said)
+			if (const int by = static_cast<int>(remote.pointer.MovedBy()); cursor && by != remote.said && (by || remote.said > 0))
 			{
+				static constexpr const char* what[] = {"nothing (it lies still)", "the sensor bar", "the MotionPlus", "how it is held (no sensor bar in sight)"};
 				remote.said = by;
-				ps5::bootlog::Line("input: real Wii Remote %d: the cursor is moved by %s", place + 1, by == 1 ? "the sensor bar" : by == 2 ? "the MotionPlus" : "nothing (no sensor bar seen)");
+				ps5::bootlog::Line("input: real Wii Remote %d: the cursor is moved by %s", place + 1, what[by]);
 			}
 			if (cursor && s_owner == place)
 			{

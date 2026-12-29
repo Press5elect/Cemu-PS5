@@ -131,6 +131,8 @@ namespace ps5::bluetooth
 			int nudges = 0;
 			std::optional<std::array<uint8_t, 16>> key;
 			Channel control, interrupt;
+			uint16_t older = 0;	 // the interrupt channel's number here before it was opened anew: reports may still come on it
+			int64_t asked = 0, answered = 0; // the first report to it, and its first one
 			int64_t since = 0;	// the step's begin
 			int64_t acted = 0;	// the last thing done for it
 			int64_t heard = 0;	// the last sign that the handle is still its
@@ -205,7 +207,7 @@ namespace ps5::bluetooth
 		std::deque<Command> m_commands;
 		uint16_t m_running = 0; // the command whose answer is waited for
 		int64_t m_ranAt = 0;
-		bool m_started = false;
+		bool m_resetAgain = false;
 		int m_silent = 0; // commands without an answer in a row
 		int m_startStep = 0;
 

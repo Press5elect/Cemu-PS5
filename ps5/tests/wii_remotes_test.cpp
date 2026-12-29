@@ -109,7 +109,7 @@ namespace
 		r.Begin();
 		Check(r.Until([&] { return r.host->Now() == RemoteHost::State::Ready; }, 500), "an adapter is ready");
 		r.Run(20);
-		Check(r.controller.scan == 2, "it can be called, and not found");
+		Check(r.controller.scan == 2 && r.controller.scanEvery <= 200, "it can be called, soon after a button, and not found");
 		FakeRemote& a = r.controller.Add(0x10);
 		r.Run(3000);
 		Check(r.controller.commands[0x0401] == 0, "nothing is searched before the player asks");
@@ -171,6 +171,39 @@ namespace
 		t.controller.PressAny(*t.controller.remotes[0], t.now);
 		t.Run(1000);
 		Check(t.came == 0, "a key of another adapter is not used");
+		// it opens its channels itself: ours must not come between, and what it says is heard
+		for (const auto crossed : {FakeRemote::Crossed::Two, FakeRemote::Crossed::Refused})
+		{
+			Rig c;
+			FakeRemote& b = c.controller.Add(0x10);
+			b.keys = a.keys;
+			b.crossed = crossed;
+			c.Begin(RemoteHost::Kind::Own, r.saved);
+			c.Run(300);
+			c.controller.PressAny(b, c.now);
+			Check(c.Until([&] { return c.came == 1; }, 3000), "one that opens its channels itself is connected");
+			(void)c.Continuous(0);
+			c.Run(500);
+			Check(b.crossings == 0, "without a request of ours in between");
+			Check(c.reports > 30, "and its buttons are heard (" + std::to_string(c.reports) + ")");
+		}
+		{
+			// connected, and it says nothing to what it is asked
+			Rig c;
+			FakeRemote& b = c.controller.Add(0x10);
+			b.keys = a.keys;
+			c.Begin(RemoteHost::Kind::Own, r.saved);
+			c.Run(300);
+			c.controller.PressAny(b, c.now);
+			Check(c.Until([&] { return c.came == 1; }, 3000), "one that will say nothing is connected");
+			c.Run(6000);
+			Check(c.left == 0, "not asked anything it may be silent");
+			(void)c.host->Send(0, late, 2);
+			c.Run(5000);
+			Check(c.left == 1 && !b.handle && c.saves == 0, "asked and silent: let go, and still paired");
+			c.controller.PressAny(b, c.now);
+			Check(c.Until([&] { return c.came == 2; }, 3000), "the next button brings it back");
+		}
 		// it has forgotten the key
 		Rig u;
 		u.controller.Add(0x10).keys[u.controller.address] = Bytes(16, 9);
@@ -697,8 +730,10 @@ namespace
 			std::scoped_lock lock(bus.mutex);
 			Check(adapter->open == 0 && controller.remotes[0]->handle == 0, "rest mode: the Remote is off and the node closed");
 		}
+		const auto again = std::chrono::steady_clock::now();
 		remotes.Resume();
 		Check(Wait([&] { return remotes.Info().state == RadioState::Ready; }, 2000), "and again after it");
+		Check(std::chrono::steady_clock::now() - again < std::chrono::milliseconds(1000), "at once: an adapter that stayed in loses no packet of ours");
 		const auto from = std::chrono::steady_clock::now();
 		Check(remotes.Stop(1500), "the end");
 		Check(std::chrono::steady_clock::now() - from < std::chrono::milliseconds(700), "without a long wait");

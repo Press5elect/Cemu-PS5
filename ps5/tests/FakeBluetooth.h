@@ -42,6 +42,13 @@ namespace ps5::test
 		bool plus = false;				 // RVL-CNT-01-TR: off at once when its data channel is opened before it knows who asks
 		bool stubborn = false;			 // refuses every PIN
 		bool openPins = false;			 // an old one that wants none
+		// One that called opens its channels itself. When the host asks for the second one meanwhile: the two are taken for one,
+		// it has two and talks on the host's, or the host is refused.
+		enum class Crossed : uint8_t { Merged, Two, Refused } crossed = Crossed::Merged;
+		unsigned crossings = 0;
+		int64_t askAt = 0; // its second request, on its way
+		uint16_t second[2] = {}; // the host's channel and its own: the other one of two
+		bool secondReady = false;
 		std::map<Address, Bytes> keys;	 // the hosts it is bonded with
 		// a Wii Remote's own
 		uint16_t buttons = 0;
@@ -92,6 +99,7 @@ namespace ps5::test
 		std::map<uint16_t, unsigned> commands;
 		bool inquiry = false;
 		uint8_t scan = 0;
+		unsigned scanEvery = 1280;
 		std::deque<Bytes> events, data;
 		std::mt19937 random{1};
 
@@ -175,6 +183,8 @@ namespace ps5::test
 			}
 			case 0x1005: complete({0, 0x36, 0x01, 0x40, 8, 0, 8, 0}); break;
 			case 0x0C1A: scan = p[0]; complete({0}); break;
+			case 0x0C1C: scanEvery = Le(p, 0) * 5 / 8; complete({0}); break; // in ms
+			case 0x0C47: complete({0}); break;
 			case 0x0C37: complete({0, p[0], p[1]}); break;
 			case 0x0401:
 				status(0);
@@ -350,6 +360,18 @@ namespace ps5::test
 					r->openAt = 0;
 					Ask(*r, 0);
 				}
+				if (r->handle && r->askAt && now >= r->askAt)
+				{
+					r->askAt = 0;
+					Ask(*r, 1);
+				}
+				if (r->handle && r->configured[0] && r->secondReady && now >= r->nextReport && r->continuous)
+				{
+					r->nextReport = now + 10;
+					Send(*r, r->second[0], Report(*r));
+					++r->reports;
+					continue;
+				}
 				if (!r->handle || !r->configured[0] || !r->configured[1])
 					continue;
 				while (!r->replies.empty())
@@ -504,9 +526,26 @@ namespace ps5::test
 					Drop(r, 0x13);
 					return;
 				}
+				Bytes b;
+				if (which && (r.askAt || r.ours[1]) && r.crossed != FakeRemote::Crossed::Merged)
+				{
+					++r.crossings;
+					const bool two = r.crossed == FakeRemote::Crossed::Two;
+					Put(b, two ? 0x0061 : 0);
+					Put(b, Le(d, 2));
+					Put(b, two ? 0 : 4);
+					Put(b, 0);
+					Signals(r, 0x03, s[1], b);
+					if (two)
+					{
+						r.second[0] = static_cast<uint16_t>(Le(d, 2));
+						r.second[1] = 0x0061;
+						r.secondReady = true;
+					}
+					break;
+				}
 				r.theirs[which] = static_cast<uint16_t>(Le(d, 2));
 				r.ours[which] = static_cast<uint16_t>(0x0060 + which);
-				Bytes b;
 				Put(b, r.ours[which]);
 				Put(b, r.theirs[which]);
 				Put(b, 0);
@@ -535,7 +574,7 @@ namespace ps5::test
 						r.configured[which] = true;
 						r.nextReport = now;
 						if (!which && !r.ours[1] && r.openAt == 0 && r.theirs[0] && r.ours[0] == 0x0070)
-							Ask(r, 1);
+							r.askAt = now + 20;
 					}
 				break;
 			default: break;
@@ -803,7 +842,7 @@ namespace ps5::test
 		class Handle final : public ps5::usb::Device
 		{
 		public:
-			Handle(FakeBus& bus, std::shared_ptr<Port> port) : m_bus(bus), m_port(std::move(port)) {}
+			Handle(FakeBus& bus, std::shared_ptr<Port> port) : m_bus(bus), m_port(std::move(port)) { m_stale[0] = m_stale[1] = m_stale[2] = m_port->opened > 1 && m_port->controller && m_port->id.vendor != 0x0E8D; }
 			~Handle() override
 			{
 				std::scoped_lock lock(m_bus.mutex);
@@ -834,12 +873,15 @@ namespace ps5::test
 				m_channels[static_cast<size_t>(channel)].bytes.resize(size);
 				return 0;
 			}
-			int Submit(int channel, uint32_t length, bool) override
+			int Submit(int channel, uint32_t length, bool clear) override
 			{
 				std::scoped_lock lock(m_bus.mutex);
 				if (!m_port->plugged)
 					return ENXIO;
 				Channel& c = m_channels[static_cast<size_t>(channel)];
+				bool& stale = m_stale[c.endpoint == 0x81 ? 0 : c.endpoint & 0x80 ? 1 : 2];
+				if (clear)
+					stale = false;
 				if (c.endpoint & 0x80)
 				{
 					(c.endpoint == 0x81 ? m_eventReads : m_dataReads).push_back({channel, length});
@@ -848,7 +890,7 @@ namespace ps5::test
 				}
 				if (c.endpoint != 0x02 && m_port->controller)
 					m_port->controller->violations.push_back("data on the endpoint for commands");
-				if (m_port->controller)
+				if (m_port->controller && !std::exchange(stale, false))
 					m_port->controller->Data(Bytes(c.bytes.begin(), c.bytes.begin() + length), Now());
 				m_ended.push_back({channel, true, false, length, 0});
 				return 0;
@@ -935,7 +977,7 @@ namespace ps5::test
 						break;
 					Bytes& e = c->events.front();
 					const size_t n = std::min<size_t>(e.size(), 16);
-					if (m_eventReads.empty() || SystemTakes())
+					if (m_eventReads.empty() || std::exchange(m_stale[0], false) || SystemTakes())
 						;
 					else
 						Deliver(m_eventReads, e, n);
@@ -945,7 +987,7 @@ namespace ps5::test
 				}
 				while (!c->data.empty() && (!m_dataReads.empty() || c->shared))
 				{
-					if (!m_dataReads.empty() && !SystemTakes())
+					if (!m_dataReads.empty() && !std::exchange(m_stale[1], false) && !SystemTakes())
 						Deliver(m_dataReads, c->data.front(), c->data.front().size());
 					c->data.pop_front();
 				}
@@ -961,6 +1003,8 @@ namespace ps5::test
 			FakeBus& m_bus;
 			std::shared_ptr<Port> m_port;
 			std::vector<Channel> m_channels;
+			// opened before since it was plugged in: the first packet of an endpoint that was not cleared is lost (events, data in, out)
+			bool m_stale[3] = {};
 			std::deque<std::pair<int, uint32_t>> m_eventReads, m_dataReads;
 			std::deque<ps5::usb::Ended> m_ended;
 			int64_t m_piece = 0;

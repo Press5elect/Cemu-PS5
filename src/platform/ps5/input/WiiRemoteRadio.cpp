@@ -146,6 +146,10 @@ namespace ps5::input
 			int64_t after = 0;
 		};
 		std::vector<Transfer> transfers(static_cast<size_t>(out) + 1);
+		// An adapter that stayed plugged in since the last start is in the middle of its packets' count (USB's data toggle): the
+		// first packet each way would be taken for a repeated one and lost. Clearing an endpoint starts both counts anew.
+		if (!radio.console)
+			transfers[0].clear = transfers[static_cast<size_t>(events)].clear = transfers[static_cast<size_t>(out)].clear = true;
 		EventPieces pieces(radio.eventSize);
 		std::vector<uint8_t> data; // of an adapter: a packet's rest comes with the next read
 		RadioEnd end = RadioEnd::Stopped;

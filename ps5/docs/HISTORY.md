@@ -18,6 +18,17 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-29 — A Wii Remote that came back was deaf, and a pointer for every Remote (PC-tested; not run on the console)
+
+- **Console log of build 1769307c:** the TP-Link UB500 (`2357:0604`) works: a Remote paired with SYNC, and connected by itself after a restart and after it was switched off. But it was of no use then until it was paired anew, and the
+  cursor was moved by nothing: no sensor bar was seen, and the MotionPlus did not start.
+- **Fixed:** a Remote that calls opens its two channels itself. The host asked for the second one at the same moment; a Remote that takes both can send its reports on the one nobody listens to. Reproduced with the made-up Remote (0 reports);
+  now the host waits, and hears both. That this is what happened on the console is not proven; the log now says when the first report comes.
+- **Fixed:** after a restart with the adapter left in, its reset went unanswered for 3 s. USB's packet count of the last session is now cleared first (reproduced with the made-up adapter).
+- **Changed:** the adapter listens for a calling Remote every 160 ms instead of every 1.28 s. A Remote that is connected and says nothing for 4 s is let go, so that the next button brings it back.
+- **New:** without a sensor bar and a MotionPlus the cursor follows how the Remote is held.
+- **Log:** the Remote's battery, what is plugged in, whether it has a MotionPlus, and what moves the cursor.
+
 ## 2026-12-29 — Save states: smaller, with their own patches, and started from Home (PC-tested; not run on the console)
 
 - **New:** Save States in a game's menu on Home and in the Library: the game starts from the state that is chosen there.

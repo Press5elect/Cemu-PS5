@@ -855,7 +855,7 @@ namespace ps5::ui
 		}
 		kit::TextWrapped(dl, ctx.F(Weight::Regular, theme.m.fontBody), size, theme.P(kX + 60.f, 846.f), theme.S(1240.f), p.text,
 						 shown >= held::Classic && shown == held::Of(*m_settings, m_focus) && m_settings->Pad(m_focus, 0) >= 4
-							 ? "A real Wii Remote, with its own buttons and motion. It points at the sensor bar by the TV."
+							 ? "A real Wii Remote, with its own buttons and motion. It points at the sensor bar by the TV. On Cemu's own pages it points without one, too."
 							 : held::Help(shown));
 		RealRemotes remotes;
 		if (shown >= held::WiiRemote && m_settings->Remotes(remotes))

@@ -98,6 +98,14 @@ bool NativeWiimoteController::ps5_sample(PS5Sample& sample)
 	sample.gyro = state.ps5_mp.phase == ps5::input::motionplus::Phase::On;
 	sample.speed = state.ps5_mp.speed;
 	sample.roll = state.m_calibrated ? state.m_roll : 0.f;
+	const auto& at = state.m_calib_acceleration;
+	const glm::vec3 one = glm::vec3(at.gravity) - glm::vec3(at.zero);
+	sample.tilt = state.m_calibrated && one.x != 0.f && one.y != 0.f && one.z != 0.f && glm::length(state.m_acceleration) > 0.f;
+	if (sample.tilt)
+	{
+		const glm::vec3 g = state.m_acceleration / one;
+		sample.pitch = std::atan2(-g.y, std::hypot(g.x, g.z)); // -Y is its front
+	}
 	return true;
 }
 

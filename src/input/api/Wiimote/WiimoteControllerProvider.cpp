@@ -11,6 +11,10 @@
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 #include "input/api/Wiimote/ps5/PS5Wiimote.h"
+namespace ps5::bootlog
+{
+	void Line(const char* format, ...); // platform/ps5/diag/bootlog.h
+}
 #endif
 
 #include <numbers>
@@ -409,6 +413,11 @@ void WiimoteControllerProvider::reader_thread()
 						new_state.m_calib_acceleration.gravity.z |= *data & 0x3;
 						++data;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+						if (!new_state.m_calibrated)
+							ps5::bootlog::Line("input: real Wii Remote %zu answers: battery %u %%, %s", index + 1, static_cast<unsigned>(new_state.battery_level) * 100 / 0xC8,
+											   HAS_FLAG(new_state.flags, kExtensionConnected) ? "something is plugged into it" : "nothing is plugged into it");
+#endif
 						new_state.m_calibrated = true;
 					}
 					else if (address == (kRegisterExtensionType & 0xFFFF))
@@ -1364,6 +1373,8 @@ bool WiimoteControllerProvider::ps5_motion_plus_read(size_t index, WiimoteState&
 		mp.since = now;
 		if (failed)
 		{
+			if (!std::exchange(mp.said, true))
+				ps5::bootlog::Line("input: real Wii Remote %zu has no MotionPlus", index + 1);
 			mp.phase = Phase::None;
 			return true;
 		}
@@ -1384,6 +1395,8 @@ bool WiimoteControllerProvider::ps5_motion_plus_read(size_t index, WiimoteState&
 			return false;
 		if (!failed && bytes[2] == 0xA4 && bytes[4] >= 0x04 && bytes[4] <= 0x07 && bytes[5] == 0x05)
 		{
+			if (!std::exchange(mp.said, true))
+				ps5::bootlog::Line("input: real Wii Remote %zu: its MotionPlus runs", index + 1);
 			mp.phase = Phase::On;
 			mp.since = mp.measured = now;
 			mp.tries = mp.differs = 0;
@@ -1432,6 +1445,8 @@ void WiimoteControllerProvider::ps5_motion_plus_step(size_t index, WiimoteState&
 	const auto now = std::chrono::steady_clock::now();
 	const auto passed = now - mp.since;
 	const auto failed = [&] {
+		if (mp.tries == 2 && !std::exchange(mp.said, true))
+			ps5::bootlog::Line("input: real Wii Remote %zu: its MotionPlus does not start or does not answer (step %d)", index + 1, static_cast<int>(mp.phase));
 		mp.phase = ++mp.tries >= 3 ? Phase::None : Phase::Off;
 		mp.since = now;
 		update_report = true;

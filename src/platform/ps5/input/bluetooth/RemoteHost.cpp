@@ -35,6 +35,8 @@ namespace ps5::bluetooth
 			kRemoteName = 0x0419,
 			kReset = 0x0C03,
 			kScanEnable = 0x0C1A,
+			kPageScanActivity = 0x0C1C,
+			kPageScanType = 0x0C47,
 			kSupervision = 0x0C37,
 			kReadVersion = 0x1001,
 			kReadBuffers = 0x1005,
@@ -300,7 +302,12 @@ namespace ps5::bluetooth
 			}
 			break;
 		case kReset:
-			if (status != 0)
+			if (status == 0xFF && !m_resetAgain) // its answer was lost, or it slept: once more
+			{
+				m_resetAgain = true;
+				m_commands.push_front({kReset, {}});
+			}
+			else if (status != 0)
 				Say("bluetooth: the adapter did not take the reset (0x%02x)", status);
 			break;
 		default:
@@ -379,7 +386,13 @@ namespace ps5::bluetooth
 			return;
 		}
 		if (m_kind == Kind::Own)
+		{
+			// A Remote calls for a few seconds after a button. The usual 11 ms of listening every 1.28 s can miss that: every
+			// 160 ms, on both halves of the frequencies (the figures Linux uses to be reached quickly).
+			Do(kPageScanActivity, {0x00, 0x01, 0x12, 0x00});
+			Do(kPageScanType, {1});
 			Do(kScanEnable, {2}); // it can be called; it is not to be found
+		}
 		m_state = State::Ready;
 		const auto known = std::count_if(m_bonds.begin(), m_bonds.end(), [&](const Bond& bond) { return bond.host == m_host; });
 		Say("bluetooth: ready, address %s, %d data packets at a time, %d paired Remotes", Text(m_host).c_str(), m_buffers, static_cast<int>(known));
@@ -908,8 +921,9 @@ namespace ps5::bluetooth
 	// What is missing is asked for, and asked for again: an answer may never come.
 	void RemoteHost::OpenChannels(Link& link, int64_t now)
 	{
-		// one that called opens them itself; it gets a second for that
-		if (link.incoming && !link.control.local && !link.interrupt.local && now - link.since < 1000)
+		// One that called opens them both itself, and gets a second for that. A request of ours for the second one, on its way
+		// while its own is, can leave it with two of them: its reports then come on the one that is not listened to.
+		if (link.incoming && now - link.since < 1000)
 			return;
 		if (link.acted && now - link.acted < (m_kind == Kind::Own ? 1000 : 500))
 			return;
@@ -1022,6 +1036,8 @@ namespace ps5::bluetooth
 					if (!channel->local || channel->remote != theirs)
 					{
 						const uint16_t local = channel->local && !channel->remote ? channel->local : m_nextChannel++;
+						if (channel == &link.interrupt && channel->local != local)
+							link.older = channel->local;
 						*channel = {};
 						channel->local = local;
 						channel->remote = theirs;
@@ -1149,8 +1165,13 @@ namespace ps5::bluetooth
 			Signals(link, data, length, now);
 			return;
 		}
-		if (channel == link.interrupt.local && link.interrupt.remote)
+		if ((channel == link.interrupt.local && link.interrupt.remote) || (link.older && channel == link.older))
 		{
+			if (link.step == Step::Up && !link.answered)
+			{
+				link.answered = now;
+				Say("bluetooth: Remote %d: its first report came %d ms after it was ready", link.place + 1, static_cast<int>(now - link.since));
+			}
 			// a HID "input" and the report's id; the longest report has 21 bytes more
 			if (link.step == Step::Up && length >= 2 && length <= 1 + 22 && data[0] == 0xA1 && m_hooks.report)
 				m_hooks.report(link.place, data + 1, length - 1);
@@ -1220,6 +1241,8 @@ namespace ps5::bluetooth
 				continue;
 			uint8_t bytes[23] = {0xA2}; // a HID "output"
 			std::memcpy(bytes + 1, report, length);
+			if (!link.asked)
+				link.asked = m_now;
 			Queue(link, link.interrupt.remote, bytes, length + 1);
 			return true;
 		}
@@ -1359,6 +1382,12 @@ namespace ps5::bluetooth
 			// a Remote sends a hundred reports a second, once it is told to
 			if (m_kind == Kind::Shared && now - link.heard > 6000)
 				Remove(link, "nothing more was heard of it");
+			// Asked for its status each second and never an answer: better off, and back with the next button, than dead.
+			else if (m_kind == Kind::Own && link.asked && !link.answered && now - link.asked > 4000)
+			{
+				Say("bluetooth: Remote %d is connected and says nothing: it is let go", link.place + 1);
+				Hang(link, now, "it said nothing");
+			}
 			break;
 		case Step::Ending:
 			if (link.handle != 0xFFFF && in > 2000)
@@ -1370,7 +1399,7 @@ namespace ps5::bluetooth
 	void RemoteHost::Tick(int64_t now)
 	{
 		m_now = now;
-		if (m_running && now - m_ranAt > (m_running == kRealtekLoad ? 10000 : m_running == kReset ? 3000 : 1000))
+		if (m_running && now - m_ranAt > (m_running == kRealtekLoad ? 10000 : m_running == kReset ? 1500 : 1000))
 		{
 			const uint16_t code = m_running;
 			m_running = 0;

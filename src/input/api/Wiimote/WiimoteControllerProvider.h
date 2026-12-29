@@ -86,7 +86,7 @@ public:
 			std::chrono::steady_clock::time_point since{}, measured{};
 			std::array<float, 3> speed{};
 			int tries = 0, parts = 0, differs = 0;
-			bool asked = false, fresh = false;
+			bool asked = false, fresh = false, said = false;
 			bool runs() const { return phase == ps5::input::motionplus::Phase::Starting || phase == ps5::input::motionplus::Phase::On; }
 		} ps5_mp;
 		int ps5_calibration_tries = 0; // the Nunchuck's, asked for again when it did not come
