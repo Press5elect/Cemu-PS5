@@ -82,12 +82,12 @@ public:
 		struct
 		{
 			ps5::input::motionplus::Phase phase{};
-			ps5::input::motionplus::Calibration calibration{};
 			std::chrono::steady_clock::time_point since{}, measured{};
 			std::array<float, 3> speed{};
-			int tries = 0, parts = 0, differs = 0;
-			bool asked = false, fresh = false, said = false;
-			bool runs() const { return phase == ps5::input::motionplus::Phase::Starting || phase == ps5::input::motionplus::Phase::On; }
+			int tries = 0, differs = 0;
+			bool asked = false, fresh = false, said = false, touched = false;
+			bool runs() const { return phase == ps5::input::motionplus::Phase::On; }
+			bool switching() const { return phase == ps5::input::motionplus::Phase::Starting || phase == ps5::input::motionplus::Phase::Stopping; }
 		} ps5_mp;
 		int ps5_calibration_tries = 0; // the Nunchuck's, asked for again when it did not come
 #endif
@@ -126,6 +126,8 @@ private:
 		std::atomic<uint8> ps5_waits = 0;
 		std::chrono::steady_clock::time_point ps5_sent{};
 		std::atomic<uint32> ps5_answered = 0, ps5_refused = 0, ps5_unanswered = 0, ps5_slowest = 0;
+		std::atomic<uint32> ps5_silent = 0; // how many in a row were not answered
+		std::atomic<uint8> ps5_type = kDataCore; // the reports it was last set to send
 		std::atomic_bool ps5_seen = false; // a light of a sensor bar
 		int ps5_reports = 0;
 #endif
@@ -171,9 +173,10 @@ private:
 	void ps5_ask_again();
 	bool ps5_motion_plus_read(size_t index, WiimoteState& state, bool failed, const uint8* address, bool& update_report);
 	void ps5_motion_plus_step(size_t index, WiimoteState& state, bool& update_report);
-	void ps5_motion_plus_begin(size_t index, WiimoteState& state, bool& update_report);
-	void ps5_motion_plus_end(size_t index, WiimoteState& state, bool& update_report);
+	void ps5_motion_plus_begin(size_t index, WiimoteState& state);
+	void ps5_motion_plus_end(size_t index, WiimoteState& state);
 	std::array<std::atomic<uint8>, 4> m_ps5_led{};
+	std::array<std::atomic_bool, 4> m_ps5_without_mp{}; // the Remote there did not take its MotionPlus being used
 	uint32 m_ps5_changes = 0; // the reader's: the changes of the places it has seen
 #endif
 };

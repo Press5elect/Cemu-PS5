@@ -1926,6 +1926,7 @@ namespace
 		ps5::test::FakeController adapter;
 		FakeRemote& remote = adapter.Add(0x21);
 		remote.takes = 90; // each command: a real one was seen to need 30 to 100 ms
+		remote.deafAt = 0xA60020; // and took none any more after this one
 		bus.Plug("/dev/ugen0.2", 0x0E8D, 0x3603, nullptr); // the console's own, which is left alone
 		bus.Plug("/dev/ugen1.2", 0x0A12, 0x0001, &adapter);
 		auto& remotes = ps5::input::WiiRemotes::Instance();
@@ -2055,6 +2056,10 @@ namespace
 		check(wait([&] { return remote.motionPlusOn && native()->is_mpls_attached(); }, 15000), "its MotionPlus is turned on");
 		with([&] { remote.gyro[1] += 1000; });
 		std::this_thread::sleep_for(std::chrono::milliseconds(100));
+		manager.get_controller(1)->start_rumble();
+		check(wait([&] { return remote.rumble; }, 1000), "it rumbles with its MotionPlus on");
+		manager.get_controller(1)->stop_rumble();
+		check(wait([&] { return !remote.rumble; }, 1000) && !remote.deaf && !remote.meanwhile, "and stops; nothing was asked of it while that was turned on");
 		check(s.Extension(1, 1) && (kpad(), manager.get_controller(1)->get_axis().x > 0.7f), "with the Nunchuck behind it");
 		check(near(kpad().acc.y, -1.f), "and gravity where it was");
 		s.SetExtension(1, 0, false);
@@ -2082,6 +2087,21 @@ namespace
 		check(s.Pad(1, 0) == 1, "a DualSense chosen by hand stays");
 		s.SetPad(1, 0, 4);
 		check(s.Pad(1, 0) == 4 && s.PadOffered(1, 4) && !s.PadOffered(0, 4), "and the Remote can be chosen by hand, not for a GamePad");
+
+		// One that takes no command any more once its MotionPlus is turned on: with it left alone it vibrates again when it is back.
+		s.SetExtension(1, 0, true);
+		with([&] { remote.hasMotionPlus = true, remote.deafAt = 0xA600FE; });
+		check(wait([&] { return remote.deaf; }, 8000), "a Remote that its MotionPlus stops from listening");
+		wait([] { return false; }, 4000); // four commands without an answer
+		with([&] { remote.mode = FakeRemote::Mode::Off; adapter.SwitchOff(remote); });
+		check(wait([&] { return !look().places[0].connected; }), "switched off");
+		with([&] { adapter.PressAny(remote, 0); });
+		check(wait([&] { return look().places[0].connected; }), "and on");
+		check(!wait([&] { return remote.deaf; }, 5000), "its MotionPlus is left alone");
+		manager.get_controller(1)->start_rumble();
+		check(wait([&] { return remote.rumble; }, 1000), "it vibrates again");
+		manager.get_controller(1)->stop_rumble();
+		check(wait([&] { return !remote.rumble; }, 1000), "and stops");
 		s.ForgetRemote(0);
 		check(wait([&] { return !look().places[0].connected && !view.places[0].paired; }), "forgotten: it is off and has no place");
 		check(remotes.Stop(1500), "the end is in time");

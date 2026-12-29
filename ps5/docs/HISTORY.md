@@ -18,6 +18,18 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-29 — Vibration and MotionPlus of a real Wii Remote (PC-tested; not run on the console)
+
+- **Console run of build f55b3d00 with a DolphinBar in mode 4:** the bar works: the Remote connects, its buttons and the sensor bar's cursor too (its reports are written as control requests, none was refused). It never vibrated, and its
+  MotionPlus "does not answer (step 1)". 11 commands were answered and none after them; with an adapter (build ab11864c) it was 9, then none.
+- **Cause:** two seconds after it connected the cursor asked for the MotionPlus: whether it is there (the 9th answer; the bar's own questions make it 11), then its calibration, 32 bytes at `0xA60020`. From then on this Remote takes no
+  command: no answer, and its motor stays as it was, also when that was on. So neither the bar, the adapter nor the Realtek firmware is at fault. With a stand-in that goes deaf at this register the old code gives the
+  console log's own numbers: 9 answered; 10 or 11, 20, 21 without an answer; "step 1"; no motor.
+- **Changed:** Porpoise and libogc do not read that calibration, and Porpoise leaves the Remote alone while the MotionPlus is turned on. So here now: it is turned on right after it is found, asked for until it runs, and only then are the camera
+  and the reports set for it; the same when it is turned off. The usual figures stand in for its calibration, and its rest is learnt as before.
+- **If a Remote still stops answering:** after four commands without an answer the log says at which step, and its MotionPlus is not used again until Cemu starts anew: switched off and on, it vibrates.
+- Whether the MotionPlus now runs on that Remote is for the console to show.
+
 ## 2026-12-29 — Mayflash's DolphinBar (PC-tested; not run on the console)
 
 - **Console log of build ab11864c with a DolphinBar plugged in:** "no Bluetooth adapter (5 USB nodes)". Cemu knew Bluetooth adapters only, and did not say which devices it saw, so the log does not show the bar's mode.

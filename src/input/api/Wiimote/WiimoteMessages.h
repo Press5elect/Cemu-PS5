@@ -41,7 +41,6 @@ enum RegisterAddress : uint32
 	kRegisterMotionPlusDetect = 0x4a600fa,
 	kRegisterMotionPlusInit = 0x4a600f0,
 	kRegisterMotionPlusEnable = 0x4a600fe,
-	kRegisterMotionPlusCalibration = 0x4a60020, // PS5
 };
 
 enum ExtensionType : uint64

@@ -61,7 +61,8 @@ Other authors whose work the port builds on
     src/platform/ps5/usb): written for this port from the Bluetooth Core Specification, WiiBrew's
     "Wiimote" page and FreeBSD's usb(4) interface. To learn how the console and its Bluetooth chip
     behave, these projects were read; no code of theirs is used:
-      Porpoise (named above): that a title can open the console's USB nodes;
+      Porpoise (named above): that a title can open the console's USB nodes, and that a Remote
+      is left alone while its MotionPlus is turned on;
       WhateverPad (https://github.com/andrescera/WhateverPad);
       AnyACE-PS5 (https://github.com/Laborde674/AnyACE-PS5 and https://github.com/blitzaceking-ux/AnyACE-PS5);
       AnyPad-PS5-English (https://github.com/S-Mohammad-A/AnyPad-PS5-English);

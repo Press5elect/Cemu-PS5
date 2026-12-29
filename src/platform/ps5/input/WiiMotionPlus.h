@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Press5elect
 // Additional term (GPL-3.0 section 7(b)): keep the attribution "Cemu-PS5 by Press5elect"; see ps5/notices/NOTICE.
 //
-// Cemu-PS5 - a real Wii Remote's MotionPlus: its six bytes, its calibration, and a Nunchuck's bytes as they come through
+// Cemu-PS5 - a real Wii Remote's MotionPlus: its six bytes, and a Nunchuck's bytes as they come through
 // it. Cemu detects a MotionPlus and does not read it; WiimoteControllerProvider.cpp uses this for the turning speed.
 //
 // The layouts and registers are WiiBrew's (Wiimote/Extension Controllers/Wii Motion Plus); which way each number turns,
@@ -18,9 +18,9 @@ namespace ps5::input::motionplus
 	{
 		Off,		 // not turned on: it is not wanted, or not asked for yet
 		Asked,		 // whether there is one
-		Calibration, // its calibration was asked for
 		Starting,	 // turned on, and asked what it is now
 		On,
+		Stopping,	 // turned off, and not done with it yet
 		None,		 // there is none; asked again some seconds later
 	};
 
@@ -33,31 +33,11 @@ namespace ps5::input::motionplus
 	};
 	struct Calibration
 	{
-		// Without a calibration of its own: WiiBrew's typical figures (8063 at rest; 8192 / 595 a degree when slow, 440 / 2000 of
+		// The same for every one, as its own is not read (WiimoteControllerProvider.cpp, ps5_motion_plus_begin): WiiBrew's typical figures (8063 at rest; 8192 / 595 a degree when slow, 440 / 2000 of
 		// that when fast), at 270 and 1080 degrees a second.
 		Scale fast{{8063 * 4, 8063 * 4, 8063 * 4}, {8063 * 4 + 13084, 8063 * 4 + 13084, 8063 * 4 + 13084}, 1080};
 		Scale slow{{8063 * 4, 8063 * 4, 8063 * 4}, {8063 * 4 + 14870, 8063 * 4 + 14870, 8063 * 4 + 14870}, 270};
 	};
-
-	// 16 bytes from register 0xA60020 (fast) or 0xA60030 (slow). False: not a calibration, `out` is as it was.
-	inline bool ReadScale(const uint8_t* d, Scale& out)
-	{
-		const auto word = [&](int at) { return static_cast<uint16_t>(d[at] << 8 | d[at + 1]); };
-		Scale s{};
-		for (int i = 0; i < 3; ++i)
-		{
-			s.zero[i] = word(i * 2);
-			s.scale[i] = word(6 + i * 2);
-			const int span = s.scale[i] - s.zero[i];
-			if (s.zero[i] == 0 || s.zero[i] == 0xFFFF || (span > -2000 && span < 2000))
-				return false;
-		}
-		s.degrees = static_cast<uint16_t>(d[12] * 6);
-		if (s.degrees == 0)
-			return false;
-		out = s;
-		return true;
-	}
 
 	struct Reading
 	{
@@ -67,8 +47,9 @@ namespace ps5::input::motionplus
 		std::array<float, 3> speed{}; // SDL's axes, degrees a second: up, to the left, rolled to the left
 	};
 
-	inline Reading Read(const uint8_t* d, const Calibration& calibration)
+	inline Reading Read(const uint8_t* d)
 	{
+		constexpr Calibration calibration{};
 		Reading r;
 		if (d[5] & 0x01) // always 0 once it runs
 			return r;

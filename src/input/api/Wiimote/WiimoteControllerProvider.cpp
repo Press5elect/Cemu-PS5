@@ -335,6 +335,15 @@ void WiimoteControllerProvider::reader_thread()
 					new_state.battery_level = *data;
 					++data;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+					// PS5: its MotionPlus is being turned on or off, and this is the news of it. After a status no reports come until
+					// their type is set again; everything else has to wait until it is done.
+					if (new_state.ps5_mp.switching())
+					{
+						send_packet(index, {kType, 0x04, wiimote.ps5_type.load()});
+						break;
+					}
+#endif
 					new_state.ir_camera.mode = set_ir_camera(index, true);
 					if(!new_state.m_calibrated)
 						calibrate(index);
@@ -347,8 +356,8 @@ void WiimoteControllerProvider::reader_thread()
 					// flag is its own, not that of what is plugged into it.
 					if (new_state.ps5_mp.runs())
 					{
-						if (new_state.ps5_mp.phase == ps5::input::motionplus::Phase::On && !HAS_FLAG(new_state.flags, kExtensionConnected))
-							ps5_motion_plus_end(index, new_state, update_report);
+						if (!HAS_FLAG(new_state.flags, kExtensionConnected))
+							ps5_motion_plus_end(index, new_state);
 					}
 					else
 #endif
@@ -621,17 +630,19 @@ void WiimoteControllerProvider::reader_thread()
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 					// PS5: with a MotionPlus these are its bytes, or the Nunchuck's as they come through it
 					std::array<uint8, 6> through;
+					if (new_state.ps5_mp.switching())
+						break;
 					if (auto& mp = new_state.ps5_mp; mp.runs())
 					{
-						const auto reading = ps5::input::motionplus::Read(data, mp.calibration);
-						if (mp.phase != ps5::input::motionplus::Phase::On || !reading.valid)
+						const auto reading = ps5::input::motionplus::Read(data);
+						if (!reading.valid)
 							break;
 						mp.differs = reading.extension != (new_state.m_extension.index() != 0) ? mp.differs + 1 : 0;
 						if (mp.differs >= 20) // a fifth of a second: something was plugged into it, or out
 						{
 							if (!reading.extension)
 								new_state.m_extension = {};
-							ps5_motion_plus_end(index, new_state, update_report);
+							ps5_motion_plus_end(index, new_state);
 							break;
 						}
 						if (reading.gyro)
@@ -1151,6 +1162,7 @@ void WiimoteControllerProvider::writer_thread()
 					continue;
 				wiimote.ps5_waits = 0;
 				++wiimote.ps5_unanswered;
+				++wiimote.ps5_silent;
 			}
 #endif
 			const auto delay = m_wiimotes[it->first].data_delay.load(std::memory_order_relaxed);
@@ -1234,6 +1246,9 @@ void WiimoteControllerProvider::update_report_type(size_t index)
 	else
 		report_type = kDataCore;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	m_wiimotes[index].ps5_type = report_type;
+#endif
     cemuLog_logDebug(LogType::Force,"Setting report type to {}", report_type);
 	send_packet(index, {kType, 0x04, report_type});
 
@@ -1355,6 +1370,8 @@ void WiimoteControllerProvider::ps5_place_devices(const std::vector<WiimoteDevic
 			wiimote.rumble = false;
 			wiimote.ps5_asked = std::chrono::steady_clock::now();
 			wiimote.ps5_waits = 0;
+			wiimote.ps5_silent = 0;
+			wiimote.ps5_type = kDataCore;
 			wiimote.ps5_answered = wiimote.ps5_refused = wiimote.ps5_unanswered = wiimote.ps5_slowest = 0;
 			wiimote.ps5_seen = false;
 			wiimote.ps5_reports = 0;
@@ -1378,6 +1395,7 @@ void WiimoteControllerProvider::ps5_answer(size_t index, uint8 command, bool ref
 	wiimote.ps5_slowest = std::max(wiimote.ps5_slowest.load(), took);
 	++(refused ? wiimote.ps5_refused : wiimote.ps5_answered);
 	wiimote.ps5_waits = 0;
+	wiimote.ps5_silent = 0;
 }
 
 // Once a second. An answer can be lost on the way (on the console's own chip the system's driver takes some): the status is
@@ -1395,6 +1413,8 @@ void WiimoteControllerProvider::ps5_ask_again()
 				continue;
 			std::scoped_lock state_lock(wiimote.mutex);
 			auto& state = wiimote.state;
+			if (state.ps5_mp.switching())
+				continue;
 			const bool known = state.m_calibrated && (!HAS_FLAG(state.flags, kExtensionConnected) || state.m_extension.index() != 0 || state.ps5_mp.runs());
 			if (now - wiimote.ps5_asked >= (known ? std::chrono::seconds(10) : std::chrono::seconds(1)))
 			{
@@ -1439,17 +1459,7 @@ bool WiimoteControllerProvider::ps5_motion_plus_read(size_t index, WiimoteState&
 			mp.phase = Phase::None;
 			return true;
 		}
-		mp.phase = Phase::Calibration;
-		mp.parts = 0;
-		send_read_packet(index, kRegisterMemory, kRegisterMotionPlusCalibration, 0x20);
-		return true;
-	case Phase::Calibration:
-		if (from != 0x0020 && from != 0x0030)
-			return false;
-		if (!failed)
-			(void)ps5::input::motionplus::ReadScale(bytes, from == 0x0020 ? mp.calibration.fast : mp.calibration.slow);
-		if (failed || ++mp.parts == 2)
-			ps5_motion_plus_begin(index, state, update_report);
+		ps5_motion_plus_begin(index, state);
 		return true;
 	case Phase::Starting: // 0xA400FA, where it is once it runs: 00 00 A4 20 04 05 (or 05, 07: with something behind it)
 		if (from != 0x00FA)
@@ -1461,6 +1471,7 @@ bool WiimoteControllerProvider::ps5_motion_plus_read(size_t index, WiimoteState&
 			mp.phase = Phase::On;
 			mp.since = mp.measured = now;
 			mp.tries = mp.differs = 0;
+			mp.speed = {};
 			mp.fresh = false;
 			state.m_motion_plus = MotionPlusData{};
 			state.motion_handler = {};
@@ -1474,7 +1485,10 @@ bool WiimoteControllerProvider::ps5_motion_plus_read(size_t index, WiimoteState&
 	}
 }
 
-void WiimoteControllerProvider::ps5_motion_plus_begin(size_t index, WiimoteState& state, bool& update_report)
+// Turned on right after it was found, and nothing else is asked of the Remote until it runs: the camera and the reports are
+// set for it then. Its calibration (0xA60020) is not read: a real Remote, asked for it, took no command any more, and its
+// motor stayed as it was. What it lies at rest with is learnt from its reports.
+void WiimoteControllerProvider::ps5_motion_plus_begin(size_t index, WiimoteState& state)
 {
 	auto& mp = state.ps5_mp;
 	send_write_packet(index, kRegisterMemory, kRegisterMotionPlusInit, {0x55});
@@ -1482,19 +1496,16 @@ void WiimoteControllerProvider::ps5_motion_plus_begin(size_t index, WiimoteState
 	mp.phase = Phase::Starting;
 	mp.since = std::chrono::steady_clock::now();
 	mp.asked = false;
-	update_report = true;
 }
 
-void WiimoteControllerProvider::ps5_motion_plus_end(size_t index, WiimoteState& state, bool& update_report)
+void WiimoteControllerProvider::ps5_motion_plus_end(size_t index, WiimoteState& state)
 {
 	auto& mp = state.ps5_mp;
 	send_write_packet(index, kRegisterMemory, kRegisterExtension1, {0x55}); // what is behind it is the extension again
-	mp.phase = Phase::Off;
+	mp.phase = Phase::Stopping;
 	mp.since = std::chrono::steady_clock::now();
 	mp.differs = 0;
 	state.m_motion_plus.reset();
-	request_status(index);
-	update_report = true;
 }
 
 // With every report: turned on when it is wanted and what is plugged in is known, and off when it is not wanted any more.
@@ -1502,8 +1513,18 @@ void WiimoteControllerProvider::ps5_motion_plus_step(size_t index, WiimoteState&
 {
 	using namespace std::chrono_literals;
 	auto& mp = state.ps5_mp;
-	const bool wanted = m_wiimotes[index].ps5_want_mp.load(std::memory_order_relaxed);
+	auto& wiimote = m_wiimotes[index];
 	const auto now = std::chrono::steady_clock::now();
+	if (mp.touched && wiimote.ps5_silent >= 4 && !m_ps5_without_mp[index].exchange(true))
+	{
+		ps5::bootlog::Line("input: real Wii Remote %zu answers nothing since its MotionPlus was asked for (step %d): until it is switched off and on it cannot vibrate; "
+						   "its MotionPlus is left alone from now on", index + 1, static_cast<int>(mp.phase));
+		mp.phase = Phase::None;
+		mp.since = now;
+		mp.said = true;
+		return;
+	}
+	const bool wanted = wiimote.ps5_want_mp.load(std::memory_order_relaxed) && !m_ps5_without_mp[index];
 	const auto passed = now - mp.since;
 	const auto failed = [&] {
 		if (mp.tries == 2 && !std::exchange(mp.said, true))
@@ -1528,28 +1549,34 @@ void WiimoteControllerProvider::ps5_motion_plus_step(size_t index, WiimoteState&
 		send_read_packet(index, kRegisterMemory, kRegisterMotionPlusDetect, 6);
 		mp.phase = Phase::Asked;
 		mp.since = now;
+		mp.touched = true;
 		return;
 	}
 	case Phase::Asked: // (a question can wait behind a dozen commands, up to 100 ms each)
 		if (passed > 3s)
 			failed();
 		return;
-	case Phase::Calibration:
-		if (passed > 3s)
-			ps5_motion_plus_begin(index, state, update_report); // with the usual figures
-		return;
 	case Phase::Starting:
 		if (passed > 5s)
 			failed();
-		else if (!mp.asked && passed > 300ms)
+		else if (passed > 300ms && now - mp.measured > (mp.asked ? 600ms : 100ms)) // (again when nothing came at all)
 		{
 			mp.asked = true;
+			mp.measured = now;
 			send_read_packet(index, kRegisterMemory, kRegisterExtensionType, 6);
 		}
 		return;
 	case Phase::On:
 		if (!wanted)
-			ps5_motion_plus_end(index, state, update_report);
+			ps5_motion_plus_end(index, state);
+		return;
+	case Phase::Stopping: // it goes and what is behind it comes: the Remote is left to it for a moment
+		if (passed < 500ms)
+			return;
+		mp.phase = Phase::Off;
+		mp.since = now;
+		request_status(index);
+		update_report = true;
 		return;
 	}
 }

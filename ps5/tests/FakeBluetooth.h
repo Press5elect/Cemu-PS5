@@ -68,6 +68,12 @@ namespace ps5::test
 		int takes = 0;
 		int64_t busy = 0;
 		unsigned hurried = 0;
+		// A real one, asked for this register of its MotionPlus, took no command any more: no answer, no motor, while its reports
+		// went on, until it was connected again. (0: none)
+		uint32_t deafAt = 0;
+		bool deaf = false;
+		bool asked = false;		// what it is now, since its MotionPlus was turned on
+		unsigned meanwhile = 0; // registers written between the two
 		int camera = 0; // how many of its seven steps are done, in the Wii's order; with `takes` it sees nothing before the last
 
 		// its link
@@ -431,6 +437,7 @@ namespace ps5::test
 		void Plugged(FakeRemote& r)
 		{
 			r.motionPlusOn = false;
+			r.deaf = false;
 			r.continuous = false;
 			Status(r);
 		}
@@ -506,6 +513,7 @@ namespace ps5::test
 			r.known = false;
 			r.continuous = false;
 			r.motionPlusOn = false;
+			r.deaf = false;
 			r.replies.clear();
 			for (int i = 0; i < 2; ++i)
 				r.theirs[i] = r.ours[i] = 0, r.configured[i] = false;
@@ -691,6 +699,10 @@ namespace ps5::test
 				violations.push_back("not an output report");
 				return;
 			}
+			if (r.deafAt && (o[1] == 0x16 || o[1] == 0x17) && o.size() > 5 && (o[2] & 4) && static_cast<uint32_t>(o[3] << 16 | o[4] << 8 | o[5]) == r.deafAt)
+				r.deaf = true;
+			if (r.deaf)
+				return;
 			const bool motor = o[2] & 1;
 			r.motors += motor && !r.rumble;
 			r.rumble = motor;
@@ -750,10 +762,12 @@ namespace ps5::test
 				if (o[2] & 4)
 					for (int i = 0; i < o[6]; ++i)
 						r.written[at + static_cast<uint32_t>(i)] = o[7 + i];
+				r.meanwhile += r.motionPlusOn && !r.asked && at != 0xA400F0;
 				if ((o[2] & 4) && at == 0xA600FE && r.hasMotionPlus)
 				{
 					r.motionPlusOn = true;
 					r.through = o[7] == 5;
+					r.asked = false;
 					Status(r); // it is an extension now: the Remote says so
 				}
 				if ((o[2] & 4) && at == 0xA400F0 && r.motionPlusOn)
@@ -770,6 +784,7 @@ namespace ps5::test
 			{
 				const uint32_t at = o[3] << 16 | o[4] << 8 | o[5];
 				size_t n = o[6] << 8 | o[7];
+				r.asked = r.asked || at == 0xA400FA;
 				for (uint32_t from = at; n; )
 				{
 					const size_t part = std::min<size_t>(n, 16);
