@@ -18,6 +18,13 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-29 — The Remote's + and - on Home, and Circle held closes Cemu PS5 (PC-tested; not run on the console)
+
+- **Seen on the console (the owner's video):** with the Wii Remote's hand on a game, + and - turned Home's page and it came back. While the pages slide, the games of the old page pass under the hand; it chose one, and Home went to that
+  game's page. The next page's edge at the right did the same. Two checks of the preview fail on the old code and pass now.
+- **Changed:** the hand chooses on the page that is shown only, and once it stands still. After a page is turned with a button, lists leave the hand out of it for 0.4 s as well.
+- **Added:** Circle (a Remote's B) held for 0.7 s on Home asks whether to close Cemu PS5: Cross closes it, Circle does not. A short press goes to the dock and back, as before.
+
 ## 2026-12-29 — Vibration and MotionPlus of a real Wii Remote (PC-tested; not run on the console)
 
 - **Console run of build f55b3d00 with a DolphinBar in mode 4:** the bar works: the Remote connects, its buttons and the sensor bar's cursor too (its reports are written as control requests, none was refused). It never vibrated, and its

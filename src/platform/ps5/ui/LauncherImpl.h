@@ -39,6 +39,7 @@ namespace ps5::ui
 		Context,
 		GameInfo,
 		Message, // env.message, once (back from a game), until Cross or Circle
+		Close, // whether to close Cemu PS5: Circle held on Home
 	};
 
 	// A smoothly animated value.
@@ -93,6 +94,8 @@ namespace ps5::ui
 		std::vector<int> places;	 // place -> index into entries
 		std::vector<ImVec2> slide;	 // by entry: how far its tile still is from its place, logical
 		float crossHeld = -1.f;		 // Cross went down on a game this long ago; negative: it did not
+		float circleHeld = -1.f;	 // Circle went down on Home this long ago; negative: it did not
+		bool circleOnDock = false;	 // and where the focus was
 		uint64_t grabbed = 0;		 // the game in the player's hand
 		std::vector<uint64_t> before; // the order it was taken from
 		bool dragged = false;		 // by the Wii Remote's cursor, with its A held
@@ -251,6 +254,7 @@ namespace ps5::ui
 		void DrawStarting();
 		void DrawStartingScreen();
 		void DrawMessage();
+		void DrawClose();
 		void PrepareLogo();
 		void UploadLogo();
 

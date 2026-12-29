@@ -75,9 +75,15 @@ namespace ps5::ui
 			m_aimed = ImVec2(-1e6f, -1e6f);
 		m_wasShown = true;
 		const float moved = std::hypot(m_at.x - m_aimed.x, m_at.y - m_aimed.y);
-		if (in.repeated & (kUp | kDown | kLeft | kRight)) // the D-pad moves the focus: the cursor waits until it is moved
+		m_turning = in.repeated & (kL2 | kR2) ? 0.4f : std::max(0.f, m_turning - in.dt);
+		if (in.repeated & (kUp | kDown | kLeft | kRight | kL2 | kR2)) // buttons move the focus: the cursor waits until it is moved
 		{
 			m_byButtons = true;
+			m_aimed = m_at;
+			return in;
+		}
+		if (m_turning > 0.f && !in.Pressed(kCross)) // a list still slides to its next page: what passes under the cursor is not meant
+		{
 			m_aimed = m_at;
 			return in;
 		}

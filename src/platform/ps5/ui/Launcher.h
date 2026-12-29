@@ -143,6 +143,7 @@ namespace ps5::ui
 		uint8_t StartedFromTab() const;
 		// The Wii Remote's cursor came to something: a short rumble.
 		bool PointerTick();
+		int HomePage() const; // which of Home's pages is shown, from 0
 		const char* FontNote() const;
 		const char* LogoNote() const;
 		void SkipSplash();

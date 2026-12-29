@@ -162,6 +162,11 @@ namespace ps5::ui
 		return m->pointer.TakeTick();
 	}
 
+	int Launcher::HomePage() const
+	{
+		return m->home.selected / WiiUHome::kPerPage;
+	}
+
 	const char* Launcher::FontNote() const
 	{
 		return m->fonts.Describe();
@@ -558,6 +563,27 @@ namespace ps5::ui
 			HomeInput(in, dt);
 			return;
 		}
+		// Circle held on Home asks whether to close Cemu PS5; its press does what it always does.
+		if (tab == Tab::Home && env.requestQuit)
+		{
+			constexpr float kHold = 0.7f;
+			if (in.Pressed(kCircle))
+			{
+				home.circleHeld = 0.f;
+				home.circleOnDock = zone == Zone::Tabs;
+			}
+			else if (!(in.held & kCircle) || in.pressed)
+				home.circleHeld = -1.f;
+			else if (home.circleHeld >= 0.f && (home.circleHeld += dt) >= kHold)
+			{
+				home.circleHeld = -1.f;
+				zone = home.circleOnDock ? Zone::Tabs : Zone::Content;
+				overlay = Overlay::Close;
+				return;
+			}
+		}
+		else
+			home.circleHeld = -1.f;
 		if (in.Pressed(kOptions))
 		{
 			overlay = Overlay::MainMenu;
@@ -609,6 +635,17 @@ namespace ps5::ui
 		if (overlay == Overlay::Message)
 		{
 			if (in.Pressed(kCross) || in.Pressed(kCircle))
+				overlay = Overlay::None;
+			return;
+		}
+		if (overlay == Overlay::Close)
+		{
+			if (in.Pressed(kCross))
+			{
+				overlay = Overlay::None;
+				env.requestQuit(env.quitUser);
+			}
+			else if (in.Pressed(kCircle))
 				overlay = Overlay::None;
 			return;
 		}
@@ -1005,6 +1042,11 @@ namespace ps5::ui
 			DrawMessage();
 			return;
 		}
+		if (overlay == Overlay::Close)
+		{
+			DrawClose();
+			return;
+		}
 		// A tile each: its button in colour, its name, and what it is for.
 		struct Tile
 		{
@@ -1168,6 +1210,17 @@ namespace ps5::ui
 	}
 
 	// Back from a game, once: why it could not start, or what stopped it.
+	void Launcher::Impl::DrawClose()
+	{
+		const Palette& p = theme.colours;
+		constexpr float w = 900.f, h = 230.f, x0 = 960.f - w * 0.5f, y0 = 540.f - h * 0.5f;
+		widget::Panel(ctx, ctx.R(x0, y0, x0 + w, y0 + h), theme.S(28.f), false, 1.4f);
+		kit::TextCentred(ctx.dl, ctx.F(Weight::Bold, theme.m.fontLarge), theme.S(theme.m.fontLarge), theme.P(960.f, y0 + 84.f), p.text, "Close Cemu PS5?");
+		kit::TextCentred(ctx.dl, ctx.F(Weight::Regular, theme.m.fontBody), theme.S(theme.m.fontBody), theme.P(960.f, y0 + 144.f), p.textSecondary, "You go back to the PS5's home screen.");
+		widget::CloseBar(ctx, 750.f, y0 + h, Glyph::Cross, "Close");
+		widget::CloseBar(ctx, 1170.f, y0 + h, Glyph::Circle, "Cancel");
+	}
+
 	void Launcher::Impl::DrawMessage()
 	{
 		const Palette& p = theme.colours;

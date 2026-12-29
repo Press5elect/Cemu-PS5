@@ -64,6 +64,7 @@ namespace ps5::ui
 		ImVec2 m_at{}, m_aimed{-1e6f, -1e6f};
 		Rect m_last, m_pressed;
 		float m_scrollWait = kScrollFirst;
+		float m_turning = 0.f; // seconds left of a page turned by a button
 		static constexpr float kScrollFirst = 0.2f, kScrollNext = 0.12f; // seconds
 		bool m_carry = false, m_tick = false, m_swallow = false, m_byButtons = false, m_wasShown = false, m_down = false;
 	};

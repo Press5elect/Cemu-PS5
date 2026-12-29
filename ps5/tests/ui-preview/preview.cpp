@@ -312,6 +312,7 @@ namespace
 	{
 		int width, height;
 		std::string resources, titles, out;
+		int quits = 0;
 		std::unique_ptr<DirectoryLibrary> library;
 		struct FakeHomeOrder final : IHomeOrder
 		{
@@ -454,7 +455,8 @@ namespace
 			env.systemUpdates = &system;
 			env.shaderCaches = &shaderCaches;
 			env.phonePad = &phonePad;
-		env.requestQuit = [](void*) {};
+			env.requestQuit = [](void* user) { ++*static_cast<int*>(user); };
+			env.quitUser = &quits;
 			env.controllers = &controllers;
 			env.resourceFolder = resources;
 			env.fallbackFont = FallbackFont;
@@ -1750,6 +1752,46 @@ static int Shots(Harness& h)
 		click(960.f, 40.f); // beside it
 		h.Settle();
 		check(h.launch.count == starts, "A beside everything does nothing");
+		// + and - of the Remote turn the page, also while the hand moves over the games that slide past, or over the next page's edge
+		{
+			const auto turn = [&](uint32_t button, float x) {
+				h.pad.pointer = {true, x / 1920.f, 520.f / 1080.f, 0.f, false};
+				h.Step(button);
+				for (int i = 0; i < 90; ++i)
+					point(x + (i % 2 ? 60.f : 0.f), 520.f + (i % 3) * 15.f);
+				return h.launcher.HomePage();
+			};
+			h.pad.pointer = {};
+			h.Press(kCircle);
+			const int before = turn(0, 960.f), next = turn(kR2, 960.f), back = turn(kL2, 960.f);
+			check(before == 0 && next == 1 && back == 0, "+ and - turn the page while the hand moves");
+			for (int i = 0; i < 90; ++i)
+				point(1860.f + (i % 2 ? 20.f : 0.f), 260.f);
+			check(h.launcher.HomePage() == 0, "the next page's edge under the hand does not turn it");
+			h.pad.pointer = {};
+			// Circle held on Home asks whether to close Cemu PS5
+			const auto hold = [&](uint32_t button, int frames) {
+				for (int i = 0; i < frames; ++i)
+					h.Step(button);
+				h.Step(0);
+			};
+			h.Press(kCircle);
+			h.Settle();
+			h.Press(kCircle); // to the dock and back, as before
+			h.Settle();
+			h.Shot("home-hints.png");
+			hold(kCircle, 60);
+			h.Settle();
+			h.Shot("home-close.png");
+			check(h.quits == 0, "a long Circle only asks");
+			h.Press(kCircle);
+			h.Settle();
+			check(h.quits == 0, "Circle is no");
+			hold(kCircle, 60);
+			h.Press(kCross);
+			check(h.quits == 1, "Cross is yes");
+			h.Settle();
+		}
 		h.pad.pointer = {};
 		h.Press(kCircle);
 		// the settings: the dock's button, a category, a row

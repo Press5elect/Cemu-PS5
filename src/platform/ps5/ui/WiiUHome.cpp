@@ -392,6 +392,8 @@ namespace ps5::ui
 		const int perPage = WiiUHome::kPerPage, pages = HomePageCount(), page = h.selected / perPage;
 		h.pageScroll.Step(static_cast<float>(page), dt, ctx.reducedMotion ? 0.f : theme.t.page * 0.35f);
 		const float scroll = h.pageScroll.value;
+		// The hand chooses on this page only, and not while it slides: a game that passes under it would bring its own page back.
+		const bool still = std::abs(scroll - static_cast<float>(page)) < 0.05f;
 		DrawWiiUTop();
 
 		h.lift.Step(h.grabbed ? 1.f : 0.f, dt, ctx.reducedMotion ? 0.f : theme.t.focus * 0.45f);
@@ -428,7 +430,7 @@ namespace ps5::ui
 					continue;
 				const Rect r(o.x - theme.S(kTile * 0.5f), o.y - theme.S(kTile * 0.5f), o.x + theme.S(kTile * 0.5f), o.y + theme.S(kTile * 0.5f));
 				const ImVec2 place = theme.P(kFirstX + offset + (slot % WiiUHome::kColumns) * kPitchX, y - (game >= 0 ? h.slide[static_cast<size_t>(game)].y : 0.f));
-				if (overlay == Overlay::None && (game >= 0 || h.dragged))
+				if (overlay == Overlay::None && still && pg == page && (game >= 0 || h.dragged))
 					ctx.Point(Rect(place.x - theme.S(kTile * 0.5f), place.y - theme.S(kTile * 0.5f), place.x + theme.S(kTile * 0.5f), place.y + theme.S(kTile * 0.5f)), [this, index, n] {
 						if (home.grabbed)
 						{
@@ -626,13 +628,13 @@ namespace ps5::ui
 			Glyph glyph;
 			const char* label;
 		};
-		static constexpr Item onGames[] = {{Glyph::Cross, "Start"}, {Glyph::Square, "Game Options"}, {Glyph::Triangle, "Info"}};
-		static constexpr Item onGamesHold[] = {{Glyph::Cross, "Start (hold: Move)"}, {Glyph::Square, "Game Options"}, {Glyph::Triangle, "Info"}};
+		static constexpr Item onGames[] = {{Glyph::Cross, "Start"}, {Glyph::Square, "Game Options"}, {Glyph::Triangle, "Info"}, {Glyph::Circle, "Hold: Close"}};
+		static constexpr Item onGamesHold[] = {{Glyph::Cross, "Start (hold: Move)"}, {Glyph::Square, "Game Options"}, {Glyph::Triangle, "Info"}, {Glyph::Circle, "Hold: Close"}};
 		static constexpr Item inHand[] = {{Glyph::DPad, "Move"}, {Glyph::Cross, "Put Down"}, {Glyph::Circle, "Cancel"}};
 		static constexpr Item onDock[] = {{Glyph::Cross, "Open"}, {Glyph::Circle, "Back"}};
 		const bool games = zone != Zone::Tabs;
 		const Item* items = home.grabbed ? inHand : !games ? onDock : env.homeOrder && entries.size() > 1 ? onGamesHold : onGames;
-		const int count = games ? 3 : 2;
+		const int count = !games ? 2 : home.grabbed || !env.requestQuit ? 3 : 4;
 		for (int i = 0; i < count; ++i)
 			widget::Hint(ctx, theme.P(56.f, 0).x, theme.P(0, 1036.f - 46.f * static_cast<float>(count - 1 - i)).y, items[i].glyph, items[i].label, false);
 	}
