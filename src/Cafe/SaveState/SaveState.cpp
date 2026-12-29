@@ -57,6 +57,7 @@ namespace coreinit
 	bool OSPS5ScreenInUse();
 	void OSPS5ScreenState(PS5StateStream& s);
 	void OSPS5SysHeapState(PS5StateStream& s);
+	void OSPS5OverlayArenaState(PS5StateStream& s);
 	bool OSPS5VirtMemoryInUse();
 } // namespace coreinit
 namespace GX2
@@ -183,6 +184,7 @@ namespace SaveState
 		std::mutex s_lock; // one at a time
 		std::atomic_bool s_holdNext{false};
 		std::atomic_bool s_titleWaits{false};
+		bool s_overlayMapped = false; // by FitPart, for the state it looks at
 
 		// ---- the other parts ----
 
@@ -210,9 +212,15 @@ namespace SaveState
 			if (cores != coresHere)
 				return s.Fail("it was made with another CPU mode");
 
+			// The overlay arena is memory a game asks for while it runs (OSEnableOverlayArena). One that starts from a state has
+			// not done so yet: it gets it below, when everything else fits. One that has it already keeps it, empty.
 			auto ranges = MemoryRanges();
-			const auto rangesHere = ranges;
+			auto rangesHere = ranges;
 			s.Vector(ranges);
+			const std::pair<uint32, uint32> overlay{mmuRange_OVERLAY_AREA.getBase(), mmuRange_OVERLAY_AREA.getSize()};
+			const bool overlayInState = std::ranges::find(ranges, overlay) != ranges.end();
+			std::erase(ranges, overlay);
+			std::erase(rangesHere, overlay);
 			if (ranges != rangesHere)
 				return s.Fail("the game has another amount of memory in it");
 
@@ -233,11 +241,20 @@ namespace SaveState
 			iosu::kernel::PS5HandlesState(s);
 			coreinit::OSPS5FSMountsState(s);
 			iosu::fsa::PS5State(s);
+			if (s.Loading() && s.Why().empty() && overlayInState && !mmuRange_OVERLAY_AREA.isMapped())
+			{
+				memory_enableOverlayArena();
+				s_overlayMapped = mmuRange_OVERLAY_AREA.isMapped();
+				if (!s_overlayMapped)
+					s.Fail("there is not enough memory for what the game had in it");
+			}
 		}
 
 		// What FitPart has opened and mounted for a state: it is the title's from now on, or it is given back.
 		void FitUse(bool use)
 		{
+			if (std::exchange(s_overlayMapped, false) && !use)
+				mmuRange_OVERLAY_AREA.unmapMem();
 			iosu::fsa::PS5StateUse(use);
 			coreinit::OSPS5FSMountsUse(use);
 			iosu::kernel::PS5HandlesUse(use);
@@ -282,6 +299,7 @@ namespace SaveState
 			coreinit::OSPS5ForegroundState(s);
 			coreinit::OSPS5DimState(s);
 			coreinit::OSPS5MiscState(s);
+			coreinit::OSPS5OverlayArenaState(s);
 			coreinit::OSPS5FSState(s);
 			coreinit::OSPS5IPCState(s);
 			snd_core::PS5State(s);

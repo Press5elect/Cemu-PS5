@@ -1,6 +1,9 @@
 #include "Cafe/OS/common/OSCommon.h"
 #include "Cafe/OS/common/OSCommon.h"
 #include "coreinit_OverlayArena.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/SaveState/StateStream.h"
+#endif
 
 namespace coreinit
 {
@@ -24,6 +27,13 @@ namespace coreinit
 		*areaOffset = MEMORY_OVERLAY_AREA_OFFSET;
 		*areaSize = MEMORY_OVERLAY_AREA_SIZE;
 	}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void OSPS5OverlayArenaState(PS5StateStream& s) // PS5: save states; the memory itself is SaveState.cpp's
+	{
+		s.Pod(g_coreinitOverlayArena.isEnabled);
+	}
+#endif
 
 	void InitializeOverlayArena()
 	{

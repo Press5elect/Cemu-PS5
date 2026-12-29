@@ -502,7 +502,7 @@ namespace iosu
 			s_ps5NewHandles.clear();
 			std::multiset<std::pair<std::string, IOSDevHandle>> here, inState;
 			const auto note = [](auto& list, const IPCActiveDeviceHandle& handle) {
-				static constexpr std::array<std::string_view, 7> kFree{"/dev/fsa", "/dev/act", "/dev/acp_main", "/dev/boss", "/dev/odm", "/dev/fpd", "/dev/mcp"};
+				static constexpr std::array<std::string_view, 8> kFree{"/dev/fsa", "/dev/act", "/dev/acp_main", "/dev/boss", "/dev/odm", "/dev/fpd", "/dev/mcp", "/dev/ccr_nfc"};
 				if (std::ranges::find(kFree, handle.path) == kFree.end())
 					list.emplace(handle.path, handle.dispatchTargetHandle);
 			};

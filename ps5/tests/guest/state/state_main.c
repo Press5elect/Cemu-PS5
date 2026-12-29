@@ -16,6 +16,7 @@
 #include <coreinit/fastcondition.h>
 #include <coreinit/fastmutex.h>
 #include <coreinit/filesystem.h>
+#include <coreinit/ios.h>
 #include <coreinit/messagequeue.h>
 #include <coreinit/mutex.h>
 #include <coreinit/rendezvous.h>
@@ -888,6 +889,49 @@ static int settings_worker(int argc, void* argv)
 	return 0;
 }
 
+// The overlay arena is memory a game asks for while it runs, and a service may be opened then too: early states are without
+// them, late ones with them, and a program that starts from one of those has neither yet.
+static int overlay_worker(int argc, void* argv)
+{
+	OSDynLoad_Module module;
+	uint32_t (*enabled)(void) = NULL;
+	void (*enable)(uint32_t, uint32_t*, uint32_t*) = NULL;
+	expect(OSDynLoad_Acquire("coreinit", &module) == OS_DYNLOAD_OK);
+	expect(OSDynLoad_FindExport(module, OS_DYNLOAD_EXPORT_FUNC, "OSIsEnabledOverlayArena", (void**)&enabled) == OS_DYNLOAD_OK);
+	expect(OSDynLoad_FindExport(module, OS_DYNLOAD_EXPORT_FUNC, "OSEnableOverlayArena", (void**)&enable) == OS_DYNLOAD_OK);
+	for (int i = 0; i < 100; i++)
+	{
+		expect(!enabled());
+		pause_us(15000);
+	}
+	uint32_t address = 0, size = 0;
+	enable(0, &address, &size);
+	expect(enabled() && address && size >= 0x1000000);
+	const IOSHandle tags = IOS_Open("/dev/ccr_nfc", 0);
+	expect(tags >= 0);
+	enum { WORDS = 512 };
+	volatile uint32_t* const memory = (volatile uint32_t*)address;
+	const uint32_t step = size / 4 / WORDS;
+	for (uint32_t i = 0; i < WORDS; i++)
+	{
+		expect(memory[i * step] == 0);
+		memory[i * step] = i * 2654435761u + 1;
+	}
+	for (int round = 1; round < 120; round++)
+	{
+		for (uint32_t i = 0; i < WORDS; i++)
+		{
+			expect(memory[i * step] == i * 2654435761u + round);
+			memory[i * step]++;
+		}
+		pause_us(12000);
+	}
+	expect(IOS_Close(tags) >= 0);
+	for (uint32_t i = 0; i < WORDS; i++)
+		add(&self()->result, memory[i * step]);
+	return 0;
+}
+
 // A game may also load libraries for a while only. So a state has others in it than the program at its start, and than a
 // program that goes back to it.
 static int libraries_worker(int argc, void* argv)
@@ -1023,6 +1067,7 @@ static Worker s_workers[] = {
 	{"lookup 1", lookup_worker, 1, CPU(1), 11},
 	{"lookup 2", lookup_worker, 2, CPU(2), 11},
 	{"libraries", libraries_worker, 0, CPU(1), 15},
+	{"overlay", overlay_worker, 0, CPU(0), 16},
 	{"clock", clock_worker, 0, ANY, 12},
 };
 #define COUNT (sizeof(s_workers) / sizeof(s_workers[0]))
