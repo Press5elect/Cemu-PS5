@@ -25,6 +25,7 @@ namespace ps5::bluetooth
 			kInquiryCancel = 0x0402,
 			kCreateConnection = 0x0405,
 			kDisconnect = 0x0406,
+			kQuality = 0x0807,
 			kCreateCancel = 0x0408,
 			kAccept = 0x0409,
 			kReject = 0x040A,
@@ -45,6 +46,7 @@ namespace ps5::bluetooth
 			// Realtek's own
 			kRealtekLoad = 0xFC20,
 			kRealtekCut = 0xFC6D,
+			kRealtekDrop = 0xFC66, // back to what is in its ROM; it has no answer
 		};
 		constexpr uint16_t kControlPsm = 0x11, kInterruptPsm = 0x13; // the HID profile's two
 		constexpr uint32_t kRemoteClass = 0x002504, kRemotePlusClass = 0x000508;
@@ -122,6 +124,12 @@ namespace ps5::bluetooth
 		for (size_t at = 0; at < link.steps.size(); at += 240)
 			Say("bluetooth: %s, step by step (ms): %s", Text(link.address).c_str(), link.steps.substr(at, 240).c_str());
 		link.steps.clear();
+	}
+
+	void RemoteHost::SayCounts(Link& link)
+	{
+		Say("bluetooth: Remote %d: %u packets sent to it, %u confirmed, %d on their way, %zu waiting, held up %u times; %u reports came", link.place + 1, link.sent,
+			link.arrived, link.flying, link.out.size(), link.stuck, link.reports);
 	}
 
 	void RemoteHost::Do(uint16_t code, std::vector<uint8_t> parameters)
@@ -224,6 +232,7 @@ namespace ps5::bluetooth
 			packet.bytes = std::move(link.out.front());
 			link.out.pop_front();
 			++link.flying;
+			++link.sent;
 			link.flew = m_now;
 			return true;
 		}
@@ -271,6 +280,9 @@ namespace ps5::bluetooth
 			m_cut = data[0];
 			m_state = State::WantsFirmware;
 			Say("bluetooth: a Realtek %s, cut %u: it needs its firmware (%s)", m_chip->name, m_cut, m_chip->firmware.name);
+			break;
+		case kRealtekDrop:
+			m_askAt = m_ranAt + 200; // Linux waits this long too
 			break;
 		case kRealtekLoad:
 			if (m_state != State::Loading)
@@ -369,8 +381,16 @@ namespace ps5::bluetooth
 			Say("bluetooth: this adapter has a Realtek chip Cemu has no firmware for (%04x, revision %04x)", m_subversion, m_revision);
 			return true;
 		}
+		if (!m_loaded && !m_dropped)
+		{
+			// Realtek's firmware is not good for more than one run: Linux throws it out and loads it anew each time.
+			m_dropped = true;
+			Say("bluetooth: a Realtek chip that has its firmware from an earlier start (%04x%04x): it is loaded anew", m_revision, m_subversion);
+			Do(kRealtekDrop);
+			return true;
+		}
 		if (!m_loaded)
-			Say("bluetooth: a Realtek chip that has its firmware from an earlier start (%04x%04x)", m_revision, m_subversion);
+			Say("bluetooth: the chip kept its firmware (%04x%04x)", m_revision, m_subversion);
 		return false;
 	}
 
@@ -503,6 +523,8 @@ namespace ps5::bluetooth
 			Note(*link, "connected");
 			Say("bluetooth: %s connected (%s)", Text(link->address).c_str(), link->incoming ? "it called" : "called");
 			Do(kSupervision, {d[1], d[2], 0x40, 0x1F}); // 5 s without a sign end the link
+			if (m_kind == Kind::Own) // a turn for it every 10 ms at least, whatever else the adapter does; Dolphin asks for that too
+				Do(kQuality, {d[1], d[2], 0, 2, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x10, 0x27, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF});
 			if (link->pin == Pin::None)
 			{
 				link->step = Step::Opening;
@@ -573,8 +595,9 @@ namespace ps5::bluetooth
 			if (d[0] != 0)
 				return;
 			Say("bluetooth: %s disconnected (0x%02x)", Text(link->address).c_str(), d[3]);
-			if (link->step != Step::Up)
-				SaySteps(*link);
+			if (link->step == Step::Up)
+				SayCounts(*link);
+			SaySteps(*link);
 			if (m_kind == Kind::Own && !m_closing && m_state == State::Ready)
 			{
 				Do(kScanEnable, {2}); // so that it can call again, whatever the chip made of the link's end
@@ -635,6 +658,7 @@ namespace ps5::bluetooth
 				if (Link* link = ByHandle(Get16(d + 1 + i * 4) & 0x0FFF))
 				{
 					link->flying = std::max(0, link->flying - Get16(d + 3 + i * 4));
+					link->arrived += Get16(d + 3 + i * 4);
 					link->heard = now;
 				}
 				else
@@ -677,8 +701,18 @@ namespace ps5::bluetooth
 				Keep(*link);
 			return;
 		}
+		case 0x0D: // QoS Setup Complete: status, handle, flags, service, ...
+			if (m_kind == Kind::Own && n >= 5)
+				Say("bluetooth: a turn every 10 ms: %s (0x%02x, service %u)", d[0] == 0 ? "yes" : "no", d[0], d[4]);
+			return;
 		default:
 			++m_counts.foreignEvents;
+			// 0x10, the chip's own failure, above all; the others tell what the link was made into
+			if (m_kind == Kind::Own && code != 0x1B && code != 0x20 && m_told < 12)
+			{
+				++m_told;
+				Say("bluetooth: %s %02x (%02x %02x %02x %02x)", code == 0x10 ? "the adapter reports a failure:" : "event", code, n > 0 ? d[0] : 0, n > 1 ? d[1] : 0, n > 2 ? d[2] : 0, n > 3 ? d[3] : 0);
+			}
 			return;
 		}
 	}
@@ -1235,6 +1269,7 @@ namespace ps5::bluetooth
 				link.answered = now;
 				Say("bluetooth: Remote %d: its first report came %d ms after it was ready", link.place + 1, static_cast<int>(now - link.since));
 			}
+			++link.reports;
 			// a HID "input" and the report's id; the longest report has 21 bytes more
 			if (link.step == Step::Up && length >= 2 && length <= 1 + 22 && data[0] == 0xA1 && m_hooks.report)
 				m_hooks.report(link.place, data + 1, length - 1);
@@ -1396,6 +1431,7 @@ namespace ps5::bluetooth
 		if (link.flying && now - link.flew > (m_kind == Kind::Own ? 1000 : 250)) // the news of their arrival was lost, or they were
 		{
 			link.flying = 0;
+			++link.stuck;
 			++m_counts.lost;
 		}
 		switch (link.step)
@@ -1450,6 +1486,12 @@ namespace ps5::bluetooth
 				OpenChannels(link, now);
 			break;
 		case Step::Up:
+			if (m_kind == Kind::Own && link.counts < 4 && now - std::max(link.since, link.counted) > (link.counts ? 10000 : 2000))
+			{
+				link.counted = now;
+				++link.counts;
+				SayCounts(link);
+			}
 			// a Remote sends a hundred reports a second, once it is told to
 			if (m_kind == Kind::Shared && now - link.heard > 6000)
 				Remove(link, "nothing more was heard of it");
@@ -1470,12 +1512,12 @@ namespace ps5::bluetooth
 	void RemoteHost::Tick(int64_t now)
 	{
 		m_now = now;
-		if (m_running && now - m_ranAt > (m_running == kRealtekLoad ? 10000 : m_running == kReset ? 1500 : 1000))
+		if (m_running && now - m_ranAt > (m_running == kRealtekLoad ? 10000 : m_running == kReset ? 1500 : m_running == kRealtekDrop ? 200 : 1000))
 		{
 			const uint16_t code = m_running;
 			m_running = 0;
-			++m_counts.lost;
-			if (++m_silent >= 6 && m_state == State::Starting)
+			m_counts.lost += code != kRealtekDrop;
+			if (code != kRealtekDrop && ++m_silent >= 6 && m_state == State::Starting)
 			{
 				m_commands.clear();
 				m_state = State::Silent;
@@ -1490,6 +1532,19 @@ namespace ps5::bluetooth
 		if (!m_early.empty() && std::none_of(m_links.begin(), m_links.end(), [](const Link& link) { return link.step == Step::Answering || link.step == Step::Calling; }))
 			m_early.clear();
 		SearchStep(now);
+		if (m_askAt && now >= m_askAt && !m_closing)
+		{
+			m_askAt = 0;
+			m_startStep = 0;
+			Ask();
+		}
+		// As Linux does it, "to avoid firmware crash" in its words: a Realtek chip is left reset, not in the middle of things.
+		if (m_closing && m_kind == Kind::Own && m_state == State::Ready && !m_closeReset && ((m_links.empty() && m_commands.empty() && !m_running) || now - m_closing > 350))
+		{
+			m_closeReset = true;
+			m_commands.clear();
+			Do(kReset);
+		}
 		if (m_closing && ((m_links.empty() && m_commands.empty() && !m_running) || now - m_closing > 500))
 			m_state = State::Closed;
 	}

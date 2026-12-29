@@ -93,6 +93,8 @@ namespace ps5::test
 		Bytes firmware;	   // what was loaded
 		int refusePiece = -1, pieces = 0;
 		bool deafToPieces = false;
+		bool worn = false;	  // its firmware is from an earlier run: once a Remote sends its reports nothing goes out to it any more
+		bool keepsIt = false; // it does not go back to its ROM
 		std::vector<std::unique_ptr<FakeRemote>> remotes;
 		bool mute = false;
 		// the console's chip
@@ -158,6 +160,18 @@ namespace ps5::test
 				if (maker != 0x005D)
 					violations.push_back("a Realtek command to another chip");
 				complete({0, cut});
+				break;
+			case 0xFC66: // no answer
+				if (maker != 0x005D)
+					violations.push_back("a Realtek command to another chip");
+				if (!keepsIt)
+					revision = 0x000B, subversion = 0x8761, worn = false, pieces = 0, firmware.clear();
+				break;
+			case 0x0807:
+				status(0);
+				if (p.size() != 20 || p[3] != 2)
+					violations.push_back("a broken wish for quality");
+				Event(0x0D, Bytes{0, p[0], p[1], 0, p[3], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
 				break;
 			case 0xFC20:
 			{
@@ -336,7 +350,7 @@ namespace ps5::test
 			const Bytes body(packet.begin() + 8, packet.end());
 			if (channel == 1)
 				Signal(*r, body, now);
-			else if (channel == r->ours[1] && r->configured[1])
+			else if (channel == r->ours[1] && r->configured[1] && !(worn && r->continuous))
 				Output(*r, body, now);
 		}
 

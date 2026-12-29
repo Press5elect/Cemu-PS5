@@ -154,7 +154,7 @@ namespace ps5::input
 		std::vector<uint8_t> data; // of an adapter: a packet's rest comes with the next read
 		RadioEnd end = RadioEnd::Stopped;
 		bool gone = false, closing = false, outFailed = false;
-		int refused = 0;
+		int refused = 0, notSent = 0;
 		int64_t counted = 0, checked = 0, askAgain = 0;
 		RemoteHost::Counts said;
 		const auto count = [&](const char* when) {
@@ -277,6 +277,13 @@ namespace ps5::input
 					t.clear = false;
 					t.running = !failed;
 					gone = MeansGone(failed);
+					if (failed)
+					{
+						if (notSent++ % 100 == 0)
+							Log("wii remotes: a data packet was not taken (errno %d), %d so far", failed, notSent);
+						t.clear = true;
+						break;
+					}
 				}
 			}
 			if (gone)

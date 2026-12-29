@@ -18,6 +18,14 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-29 — A Realtek adapter's firmware is loaded at every start (PC-tested; not run on the console)
+
+- **Console log of build ab11864c:** the Remote answered the first 9 commands (52 ms at most) and none of the next 21, while its buttons kept coming. So nothing that is sent to it arrives after its first half second: no motor, no camera, no
+  MotionPlus. In the builds before, the motor stayed on for the same reason. When it was switched off it did not call again. The adapter had run its firmware since an earlier start in every log with this fault.
+- **Changed:** Linux's btrtl never goes on with a firmware from an earlier run: it sends the chip back to its ROM, waits 200 ms and loads it anew, and it resets the chip at the end "to avoid firmware crash". Both are done here now
+  (about a second at each start). Each Remote is also given a turn every 10 ms at least, as Dolphin asks for with other makers' adapters.
+- **Not proven:** that the old firmware is the cause. The log now counts what was sent to a Remote, what it confirmed and how often it was held up, and names the chip's own failures and refused USB transfers.
+
 ## 2026-12-29 — A Wii Remote's camera and MotionPlus, and no more buzzing (PC-tested; not run on the console)
 
 - **Console logs of builds 90eea20f and 3eaac26f:** the Remote buzzed all the time and the cursor went everywhere; no sensor bar was seen although one is there, and the MotionPlus did not answer. After a pairing by one of these

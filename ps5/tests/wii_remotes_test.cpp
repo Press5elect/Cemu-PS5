@@ -388,13 +388,37 @@ namespace
 			Check(r.Until([&] { return r.came == 1; }, 8000), "and a Remote is paired with it");
 			r.Clean("Realtek");
 		}
+		// Cemu starts again, and the adapter had power all the time: the firmware is thrown out and loaded anew. One that was left
+		// from an earlier run can stop sending to a Remote; the last one stays as it is and has to do.
+		for (const bool keeps : {false, true})
 		{
-			Rig r; // Cemu starts again, and the adapter had power all the time
+			Rig r;
 			Realtek(r.controller);
-			r.controller.revision = 0xDFC6, r.controller.subversion = 0xD922;
+			r.controller.revision = 0xDFC6, r.controller.subversion = 0xD922, r.controller.worn = !keeps, r.controller.keepsIt = keeps;
 			r.Begin();
-			Check(r.Until([&] { return r.host->Now() == State::Ready; }, 500) && r.controller.commands[0xFC6D] == 0 && r.controller.pieces == 0, "a firmware that is there is kept");
-			r.Clean("Realtek, loaded");
+			if (!keeps)
+			{
+				Check(r.Until([&] { return r.host->Now() == State::WantsFirmware; }, 800), "a firmware from an earlier start: back to the ROM");
+				Bytes program;
+				r.host->Load(Firmware(2000, 14, program), configuration, r.now);
+			}
+			Check(r.Until([&] { return r.host->Now() == State::Ready; }, 1500) && r.controller.commands[0xFC66] == 1, "ready, asked once");
+			Check((r.controller.pieces == 0) == keeps, "loaded anew, unless the chip keeps what it has");
+			FakeRemote& a = r.controller.Add(0x10);
+			a.mode = Mode::Sync;
+			r.host->Search(true, r.now);
+			Check(r.Until([&] { return r.came == 1; }, 8000) && r.Continuous(0), "a Remote is paired and sends its reports");
+			r.Run(300);
+			const uint8_t light[] = {0x11, 0x40};
+			(void)r.host->Send(0, light, 2);
+			r.Run(30);
+			Check(a.leds == 4, "and still takes what is sent to it");
+			r.Run(2500);
+			Check(r.Said("packets sent to it") && r.controller.commands[0x0807] == 1, "the log counts them; it is given its turns");
+			const unsigned resets = r.controller.commands[0x0C03];
+			r.host->Close(r.now);
+			Check(r.Until([&] { return r.host->Now() == State::Closed; }, 600) && r.controller.commands[0x0C03] == resets + 1, "at the end the chip is reset");
+			r.Clean("Realtek, loaded before");
 		}
 		{
 			Rig r;

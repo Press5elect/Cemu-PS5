@@ -3,7 +3,7 @@
 // Additional term (GPL-3.0 section 7(b)): keep the attribution "Cemu-PS5 by Press5elect"; see ps5/notices/NOTICE.
 //
 // Cemu-PS5 - Realtek's Bluetooth chips. What such a chip has in its ROM is not enough to work with: at each power-up it
-// needs a firmware, which is kept in memory until the adapter loses its power. How that goes is not documented by Realtek;
+// needs a firmware, which is kept in memory until the adapter loses its power, but is loaded anew at each start. How that goes is not documented by Realtek;
 // it was learned from Linux's btrtl driver and from Dolphin (ps5/notices/NOTICE).
 //
 // A firmware file ("Realtech", the first kind) has a head: the signature, the version (4 bytes), the number of programs

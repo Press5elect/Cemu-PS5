@@ -140,6 +140,9 @@ namespace ps5::bluetooth
 			std::deque<std::vector<uint8_t>> out;
 			int flying = 0;
 			int64_t flew = 0;
+			unsigned sent = 0, arrived = 0, stuck = 0, reports = 0; // data packets, those it confirmed, how often none was; its reports
+			int64_t counted = 0;
+			int counts = 0;
 			uint8_t signal = 1;
 			int64_t began = 0;	// when it was connected
 			std::string steps;	// what happened since, for the log
@@ -165,6 +168,7 @@ namespace ps5::bluetooth
 		void Say(const char* format, ...) __attribute__((format(printf, 2, 3)));
 		void Note(Link& link, const char* format, ...) __attribute__((format(printf, 3, 4)));
 		void SaySteps(Link& link);
+		void SayCounts(Link& link);
 		void Do(uint16_t code, std::vector<uint8_t> parameters = {});
 		void Done(uint16_t code, uint8_t status, const uint8_t* data, size_t length, int64_t now);
 		void Start(int64_t now);
@@ -212,6 +216,10 @@ namespace ps5::bluetooth
 		uint16_t m_running = 0; // the command whose answer is waited for
 		int64_t m_ranAt = 0;
 		bool m_resetAgain = false;
+		bool m_dropped = false; // a firmware from an earlier start was thrown out
+		int64_t m_askAt = 0;	// when the chip is asked anew after that
+		bool m_closeReset = false;
+		int m_told = 0; // events of no known kind that are in the log
 		int m_silent = 0; // commands without an answer in a row
 		int m_startStep = 0;
 
