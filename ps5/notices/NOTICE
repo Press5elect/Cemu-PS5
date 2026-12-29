@@ -67,7 +67,9 @@ Other authors whose work the port builds on
       AnyPad-PS5-English (https://github.com/S-Mohammad-A/AnyPad-PS5-English);
       ps5-wireless-pads (https://github.com/AngelLopezTorres/ps5-wireless-pads);
       Ghostcontrol-PS5-USB-Controller-Patcher
-      (https://github.com/StonedModder/Ghostcontrol-PS5-USB-Controller-Patcher).
+      (https://github.com/StonedModder/Ghostcontrol-PS5-USB-Controller-Patcher);
+      wiiuse (https://github.com/wiiuse/wiiuse) and Dolphin (https://github.com/dolphin-emu/dolphin):
+      which way a Remote's axes point.
 
     Realtek's Bluetooth chips (src/platform/ps5/input/bluetooth/Realtek.*): how such a chip gets its
     firmware was learned from Linux's drivers/bluetooth/btrtl.c (GPL-2.0-or-later, Copyright (C) 2015
