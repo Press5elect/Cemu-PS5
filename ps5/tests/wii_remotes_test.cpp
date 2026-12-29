@@ -109,7 +109,7 @@ namespace
 		r.Begin();
 		Check(r.Until([&] { return r.host->Now() == RemoteHost::State::Ready; }, 500), "an adapter is ready");
 		r.Run(20);
-		Check(r.controller.scan == 2 && r.controller.scanEvery <= 200, "it can be called, soon after a button, and not found");
+		Check(r.controller.scan == 2, "it can be called and not found");
 		FakeRemote& a = r.controller.Add(0x10);
 		r.Run(3000);
 		Check(r.controller.commands[0x0401] == 0, "nothing is searched before the player asks");
@@ -141,6 +141,10 @@ namespace
 		r.controller.PressAny(a, r.now);
 		Check(r.Until([&] { return r.came == 2; }, 3000), "a button: it is back");
 		Check(r.saves == 1, "the same key is not written again");
+		Check(r.Said("step by step"), "the log says how it came");
+		for (const auto& line : r.log)
+			if (line.find("step by step") != std::string::npos)
+				std::printf("%s\n", line.c_str());
 		Check(r.controller.commands[0x040D] == 1, "without a PIN");
 		// Cemu ends
 		r.host->Close(r.now);
@@ -187,6 +191,37 @@ namespace
 			Check(b.crossings == 0, "without a request of ours in between");
 			Check(c.reports > 30, "and its buttons are heard (" + std::to_string(c.reports) + ")");
 		}
+		// its channels and its key at the same time, in every order: the links' news and their data come on two endpoints
+		for (const auto crossed : {FakeRemote::Crossed::Merged, FakeRemote::Crossed::Two, FakeRemote::Crossed::Refused})
+			for (const int opens : {52, 80, 120, 300, 900})
+				for (const int key : {20, 100, 400})
+					for (const int late : {0, 60})
+					{
+						Rig c;
+						FakeRemote& b = c.controller.Add(0x10);
+						b.keys = a.keys;
+						b.crossed = crossed;
+						b.opensAfter = opens;
+						c.controller.keyTakes = key;
+						c.controller.newsLate = late;
+						c.Begin(RemoteHost::Kind::Own, r.saved);
+						c.Run(300);
+						for (int again = 1; again <= 2; ++again) // and once more after it was switched off
+						{
+							const std::string which = " (its channels after " + std::to_string(opens) + " ms, its key after " + std::to_string(key) + ", the news " + std::to_string(late) + " late, call " + std::to_string(again) + ")";
+							c.controller.PressAny(b, c.now);
+							const bool came = c.Until([&] { return c.came == again; }, 3000);
+							const auto before = c.reports;
+							if (came)
+								(void)c.Continuous(0);
+							c.Run(500);
+							if (!came || static_cast<int>(c.reports - before) < 30 || b.crossings)
+								Check(false, "a Remote that calls is back and heard" + which);
+							c.controller.SwitchOff(b);
+							c.Run(500);
+						}
+						Check(c.came == 2, "a Remote that calls is back, twice");
+					}
 		{
 			// connected, and it says nothing to what it is asked
 			Rig c;

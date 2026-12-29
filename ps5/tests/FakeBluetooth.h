@@ -47,6 +47,7 @@ namespace ps5::test
 		enum class Crossed : uint8_t { Merged, Two, Refused } crossed = Crossed::Merged;
 		unsigned crossings = 0;
 		int64_t askAt = 0; // its second request, on its way
+		int opensAfter = 300; // ms from the host's yes to its call until it opens the first
 		uint16_t second[2] = {}; // the host's channel and its own: the other one of two
 		bool secondReady = false;
 		std::map<Address, Bytes> keys;	 // the hosts it is bonded with
@@ -100,6 +101,8 @@ namespace ps5::test
 		bool inquiry = false;
 		uint8_t scan = 0;
 		unsigned scanEvery = 1280;
+		int keyTakes = 20; // ms until it asks for a Remote's key
+		int newsLate = 0;  // ms the news of a link comes after its first data: they come on two endpoints
 		std::deque<Bytes> events, data;
 		std::mt19937 random{1};
 
@@ -237,8 +240,8 @@ namespace ps5::test
 				if (FakeRemote* r = By(p); r && m_calling == r)
 				{
 					m_calling = nullptr;
-					Link(*r, now + 50);
-					r->openAt = now + 300;
+					Link(*r, now + 50 + newsLate);
+					r->openAt = now + r->opensAfter;
 				}
 				break;
 			case 0x040A:
@@ -251,7 +254,7 @@ namespace ps5::test
 				if (FakeRemote* r = ByHandle(Le(p, 0)))
 				{
 					m_proving = r;
-					Later(now + 20, 0x17, Bytes(r->address.begin(), r->address.end()));
+					Later(now + keyTakes, 0x17, Bytes(r->address.begin(), r->address.end()));
 				}
 				break;
 			case 0x040B:

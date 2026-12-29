@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string_view>
+#include <utility>
 
 namespace ps5::bluetooth
 {
@@ -35,8 +36,6 @@ namespace ps5::bluetooth
 			kRemoteName = 0x0419,
 			kReset = 0x0C03,
 			kScanEnable = 0x0C1A,
-			kPageScanActivity = 0x0C1C,
-			kPageScanType = 0x0C47,
 			kSupervision = 0x0C37,
 			kReadVersion = 0x1001,
 			kReadBuffers = 0x1005,
@@ -100,6 +99,27 @@ namespace ps5::bluetooth
 		std::vsnprintf(line, sizeof(line), format, args);
 		va_end(args);
 		m_hooks.log(line);
+	}
+
+	// The steps of a connection, with the ms since it was made. No key and no PIN is ever in them.
+	void RemoteHost::Note(Link& link, const char* format, ...)
+	{
+		if (!m_hooks.log || link.steps.size() > 1200)
+			return;
+		char text[140];
+		int n = std::snprintf(text, sizeof(text), "%s%d ", link.steps.empty() ? "" : ", ", static_cast<int>(link.began ? m_now - link.began : 0));
+		va_list args;
+		va_start(args, format);
+		std::vsnprintf(text + n, sizeof(text) - static_cast<size_t>(n), format, args);
+		va_end(args);
+		link.steps += text;
+	}
+
+	void RemoteHost::SaySteps(Link& link)
+	{
+		for (size_t at = 0; at < link.steps.size(); at += 240)
+			Say("bluetooth: %s, step by step (ms): %s", Text(link.address).c_str(), link.steps.substr(at, 240).c_str());
+		link.steps.clear();
 	}
 
 	void RemoteHost::Do(uint16_t code, std::vector<uint8_t> parameters)
@@ -387,10 +407,6 @@ namespace ps5::bluetooth
 		}
 		if (m_kind == Kind::Own)
 		{
-			// A Remote calls for a few seconds after a button. The usual 11 ms of listening every 1.28 s can miss that: every
-			// 160 ms, on both halves of the frequencies (the figures Linux uses to be reached quickly).
-			Do(kPageScanActivity, {0x00, 0x01, 0x12, 0x00});
-			Do(kPageScanType, {1});
 			Do(kScanEnable, {2}); // it can be called; it is not to be found
 		}
 		m_state = State::Ready;
@@ -468,7 +484,8 @@ namespace ps5::bluetooth
 				return;
 			}
 			link->handle = handle;
-			link->heard = now;
+			link->heard = link->began = now;
+			Note(*link, "connected");
 			Say("bluetooth: %s connected (%s)", Text(link->address).c_str(), link->incoming ? "it called" : "called");
 			Do(kSupervision, {d[1], d[2], 0x40, 0x1F}); // 5 s without a sign end the link
 			if (link->pin == Pin::None)
@@ -479,6 +496,13 @@ namespace ps5::bluetooth
 			}
 			else
 				Prove(*link, now);
+			// what it said before this news came
+			for (const std::vector<uint8_t>& early : std::exchange(m_early, {}))
+				if ((Get16(early.data()) & 0x0FFF) == handle && link->step != Step::Ending)
+				{
+					Note(*link, "(sent before this)");
+					Data(early.data(), early.size(), now);
+				}
 			return;
 		}
 		case 0x04: // Connection Request: address, class, type
@@ -511,6 +535,8 @@ namespace ps5::bluetooth
 			}
 			++m_counts.foreignCalls;
 			if (m_kind == Kind::Own)
+				Say("bluetooth: %s calls and is not answered (%s)", Text(address).c_str(), d[9] != 1 ? "not a data link" : BondOf(address) ? "four are connected, or Cemu is not ready" : "it is not paired with this adapter");
+			if (m_kind == Kind::Own)
 				Do(kReject, With(address, {0x0F}));
 			else
 			{
@@ -532,6 +558,10 @@ namespace ps5::bluetooth
 			if (d[0] != 0)
 				return;
 			Say("bluetooth: %s disconnected (0x%02x)", Text(link->address).c_str(), d[3]);
+			if (link->step != Step::Up)
+				SaySteps(*link);
+			if (m_kind == Kind::Own && !m_closing && m_state == State::Ready)
+				Do(kScanEnable, {2}); // so that it can call again, whatever the chip made of the link's end
 			link->handle = 0xFFFF;
 			if (link->step == Step::Proving && link->pinSent)
 				Proved(*link, 0x05, now); // it hung up on the PIN
@@ -547,7 +577,11 @@ namespace ps5::bluetooth
 			if (!link)
 				++m_counts.foreignEvents;
 			else if (link->step == Step::Proving)
-				link->heard = now, Proved(*link, d[0], now);
+			{
+				link->heard = now;
+				Note(*link, "key checked: 0x%02x", d[0]);
+				Proved(*link, d[0], now);
+			}
 			return;
 		}
 		case 0x07: // Remote Name Request Complete: status, address, name
@@ -601,6 +635,7 @@ namespace ps5::bluetooth
 				return;
 			}
 			link->heard = now;
+			Note(*link, code == 0x17 ? "asked for the key" : "asked for the PIN");
 			if (code == 0x17)
 				ReplyKey(*link);
 			else
@@ -863,7 +898,7 @@ namespace ps5::bluetooth
 		{
 			link.step = Step::Opening;
 			link.since = now;
-			link.acted = 0;
+			MaybeUp(link, now); // one that called can have opened both its channels meanwhile
 			return;
 		}
 		Say("bluetooth: %s refused %s (0x%02x)", Text(link.address).c_str(),
@@ -942,6 +977,7 @@ namespace ps5::bluetooth
 				std::vector<uint8_t> p;
 				Put16(p, channel == &link.control ? kControlPsm : kInterruptPsm);
 				Put16(p, channel->local);
+				Note(link, "we ask for %s", channel == &link.control ? "control" : "data");
 				Signal(link, 0x02, link.signal, p);
 			}
 			else if (!channel->ours)
@@ -967,6 +1003,8 @@ namespace ps5::bluetooth
 		}
 		link.step = Step::Up;
 		link.since = now;
+		Note(link, "ready");
+		SaySteps(link);
 		Say("bluetooth: Remote %d is ready (%s, %s)", link.place + 1, Text(link.address).c_str(),
 			link.incoming ? "paired before" : link.pin == Pin::Host ? "paired with SYNC" : "for this time, with 1 and 2");
 		if (!link.incoming)
@@ -1029,6 +1067,7 @@ namespace ps5::bluetooth
 				if (n < 4)
 					break;
 				const uint16_t psm = Get16(d), theirs = Get16(d + 2);
+				Note(link, "it opens %02x (%x)", psm, theirs);
 				Channel* channel = psm == kControlPsm ? &link.control : psm == kInterruptPsm ? &link.interrupt : nullptr;
 				std::vector<uint8_t> p;
 				if (channel && theirs >= 0x40 && link.step != Step::Calling)
@@ -1071,6 +1110,7 @@ namespace ps5::bluetooth
 				if (n < 8)
 					break;
 				Channel* channel = channelOf(Get16(d + 2));
+				Note(link, "its answer for %x: %x, %u", Get16(d + 2), Get16(d), Get16(d + 4));
 				if (!channel || channel->remote)
 					break;
 				const uint16_t result = Get16(d + 4);
@@ -1090,6 +1130,7 @@ namespace ps5::bluetooth
 				if (n < 4)
 					break;
 				Channel* channel = channelOf(Get16(d));
+				Note(link, "its set-up of %x", Get16(d));
 				std::vector<uint8_t> p;
 				if (!channel || !channel->remote)
 				{
@@ -1114,6 +1155,7 @@ namespace ps5::bluetooth
 				if (n < 6)
 					break;
 				Channel* channel = channelOf(Get16(d));
+				Note(link, "our set-up of %x: %u", Get16(d), Get16(d + 4));
 				if (!channel)
 					break;
 				if (Get16(d + 4) == 0)
@@ -1126,6 +1168,7 @@ namespace ps5::bluetooth
 				if (n < 4)
 					break;
 				Channel* channel = channelOf(Get16(d));
+				Note(link, "it closes %x", Get16(d));
 				if (!channel || channel->remote != Get16(d + 2))
 					break;
 				Signal(link, 0x07, id, {d[0], d[1], d[2], d[3]});
@@ -1145,6 +1188,8 @@ namespace ps5::bluetooth
 					Signal(link, 0x0B, id, {d[0], d[1], 1, 0});
 				break;
 			case 0x01: // Command Reject
+				Note(link, "it does not know that (%u)", n >= 2 ? Get16(d) : 0u);
+				break;
 			case 0x07:
 			case 0x09:
 			case 0x0B:
@@ -1195,7 +1240,11 @@ namespace ps5::bluetooth
 		Link* link = ByHandle(Get16(data) & 0x0FFF);
 		if (!link || link->step == Step::Ending)
 		{
-			m_counts.foreignData += !link;
+			// The news of a link and its data come on two endpoints: the data can be first
+			if (!link && m_kind == Kind::Own && m_early.size() < 16 && std::any_of(m_links.begin(), m_links.end(), [](const Link& l) { return l.step == Step::Answering || l.step == Step::Calling; }))
+				m_early.emplace_back(data, data + length);
+			else
+				m_counts.foreignData += !link;
 			return;
 		}
 		const int piece = data[1] >> 4 & 3;
@@ -1366,13 +1415,17 @@ namespace ps5::bluetooth
 			}
 			// on the shared controller while the handle is surely still its: a link left behind keeps the Remote from coming back
 			if (in > 9000 || (m_kind == Kind::Shared && now - link.heard > 2500))
+			{
+				Note(link, "we hang up: its key was not checked");
 				Hang(link, now, "it did not answer");
+			}
 			break;
 		case Step::Opening:
 			if (in > 8000 || (m_kind == Kind::Shared && now - link.heard > 2500))
 			{
 				if (Seen* seen = SeenOf(link.address))
 					seen->next = now + 4000;
+				Note(link, "we hang up: its channels are not open (control %d%d%d, data %d%d%d)", link.control.remote != 0, link.control.ours, link.control.theirs, link.interrupt.remote != 0, link.interrupt.ours, link.interrupt.theirs);
 				Hang(link, now, "its channels did not open");
 			}
 			else
@@ -1416,6 +1469,8 @@ namespace ps5::bluetooth
 		for (Link& link : m_links)
 			LinkStep(link, now);
 		std::erase_if(m_links, [](const Link& link) { return link.step == Step::Ending && link.handle == 0xFFFF; });
+		if (!m_early.empty() && std::none_of(m_links.begin(), m_links.end(), [](const Link& link) { return link.step == Step::Answering || link.step == Step::Calling; }))
+			m_early.clear();
 		SearchStep(now);
 		if (m_closing && ((m_links.empty() && m_commands.empty() && !m_running) || now - m_closing > 500))
 			m_state = State::Closed;

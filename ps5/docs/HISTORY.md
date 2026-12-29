@@ -18,6 +18,16 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-29 — A Wii Remote that calls, once more (PC-tested; not run on the console)
+
+- **Console log of build 90eea20f:** the entry below did not fix it. After the restart the Remote called, was connected, never became ready, and the host hung up 8.2 s later. Switched off later, no call of it was logged.
+  What the build did right: the adapter was ready at once, a Remote paired with SYNC gave its first report 55 ms after it was ready, and the cursor followed how it is held. Its MotionPlus did not answer.
+- **Fixed:** a Remote that calls can open both its channels while its key is still being checked. The host looked at them only when a later message came, and none does: it waited, and hung up. Reproduced with the made-up Remote: 30 of 90
+  orders of channels, key and news failed in this way, now none.
+- **Fixed:** data that comes before the news of its link (they are two USB endpoints) is kept until then.
+- **Back to the chip's own figures:** the 160 ms listening of the entry below. After a link's end the adapter is told again that it can be called, as Linux does.
+- **Log:** every step of a connection with its time, and each call that is not answered, with the reason.
+
 ## 2026-12-29 — A Wii Remote that came back was deaf, and a pointer for every Remote (PC-tested; not run on the console)
 
 - **Console log of build 1769307c:** the TP-Link UB500 (`2357:0604`) works: a Remote paired with SYNC, and connected by itself after a restart and after it was switched off. But it was of no use then until it was paired anew, and the

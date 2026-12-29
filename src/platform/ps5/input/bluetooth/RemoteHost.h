@@ -141,6 +141,8 @@ namespace ps5::bluetooth
 			int flying = 0;
 			int64_t flew = 0;
 			uint8_t signal = 1;
+			int64_t began = 0;	// when it was connected
+			std::string steps;	// what happened since, for the log
 		};
 		struct Seen // a device that answered the search
 		{
@@ -161,6 +163,8 @@ namespace ps5::bluetooth
 		};
 
 		void Say(const char* format, ...) __attribute__((format(printf, 2, 3)));
+		void Note(Link& link, const char* format, ...) __attribute__((format(printf, 3, 4)));
+		void SaySteps(Link& link);
 		void Do(uint16_t code, std::vector<uint8_t> parameters = {});
 		void Done(uint16_t code, uint8_t status, const uint8_t* data, size_t length, int64_t now);
 		void Start(int64_t now);
@@ -222,6 +226,7 @@ namespace ps5::bluetooth
 
 		std::deque<Link> m_links; // references stay good while others are added
 		std::vector<Seen> m_seen;
+		std::deque<std::vector<uint8_t>> m_early; // data of a link whose news has not come yet
 		bool m_searching = false;
 		int64_t m_searchEnd = 0, m_inquiryAt = 0, m_nextInquiry = 0;
 		bool m_inquiry = false, m_limited = false;
