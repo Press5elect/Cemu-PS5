@@ -10,6 +10,10 @@
 #include "Cafe/OS/libs/coreinit/coreinit_FG.h"
 #include "Cafe/CafeSystem.h"
 #include "Cafe/GraphicPack/GraphicPack2.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/SaveState/SaveState.h" // PS5: save states
+#include "Cafe/SaveState/StateStream.h"
+#endif
 
 extern MPTR _entryPoint;
 extern RPLModule* applicationRPX;
@@ -196,6 +200,15 @@ MPTR CoreInitEntry(sint32 argc, MPTR argv)
 
 sint32 _coreinitTitleEntryPoint;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void OSPS5InitState(PS5StateStream& s) // PS5: save states
+{
+	s.Pointer(_coreinitInfo);
+	s.Pod(argStorageIndex);
+	s.Pod(_coreinitTitleEntryPoint);
+}
+#endif
+
 void coreinit_start(PPCInterpreter_t* hCPU)
 {
 	if (!_coreinitInfo)
@@ -223,4 +236,7 @@ void coreinit_start(PPCInterpreter_t* hCPU)
 	hCPU->gpr[4] = memory_getVirtualOffsetFromPointer(_coreinitInfo->argv);
 	hCPU->gpr[3] = _coreinitInfo->argc;
 	hCPU->instructionPointer = _coreinitTitleEntryPoint;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	SaveState::TitleStarted(); // PS5: a save state takes the place of the title's start here
+#endif
 }

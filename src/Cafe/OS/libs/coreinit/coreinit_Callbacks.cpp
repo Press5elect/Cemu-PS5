@@ -1,5 +1,6 @@
 #include "Cafe/OS/libs/coreinit/coreinit.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Thread.h"
+#include "Cafe/OS/libs/coreinit/coreinit_WaitRecord.h"
 #include "util/helpers/fspinlock.h"
 #include "Common/CafeStaticVar.h"
 
@@ -34,6 +35,16 @@ struct CoreinitAsyncCallback
 		s_activeCallback = nullptr;
 		s_asyncCallbackSpinlock.unlock();
 	}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	static bool ps5Pending()
+	{
+		s_asyncCallbackSpinlock.lock();
+		const bool pending = !s_asyncCallbackQueue.empty() || s_activeCallback;
+		s_asyncCallbackSpinlock.unlock();
+		return pending;
+	}
+#endif
 
 	static void Reset()
 	{
@@ -96,7 +107,11 @@ CafeStaticVar<char, 32> _g_coreinitCBThreadName{coreinit::g_coreinitStaticData};
 
 void _coreinitCallbackThread(PPCInterpreter_t* hCPU)
 {
-	while (coreinit::OSWaitSemaphore(g_asyncCallbackAsync.GetPtr()))
+	const auto wait = [] {
+		PS5_WAIT(.kind = PS5WaitRecord::Kind::Again, .callable = _coreinitCallbackThread);
+		return coreinit::OSWaitSemaphore(g_asyncCallbackAsync.GetPtr());
+	};
+	while (wait())
 	{
 		CoreinitAsyncCallback::callNextFromQueue();
 	}
@@ -132,6 +147,14 @@ void InitializeAsyncCallback()
 	strcpy(_g_coreinitCBThreadName.GetPtr(), "Callback Thread");
 	coreinit::OSSetThreadName(g_coreinitCallbackThread.GetPtr(), _g_coreinitCBThreadName.GetPtr());
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: save states: calls that wait or run, which are the host's
+bool OSPS5AsyncCallbacksPending()
+{
+	return CoreinitAsyncCallback::ps5Pending();
+}
+#endif
 
 void ResetAsyncCallback()
 {

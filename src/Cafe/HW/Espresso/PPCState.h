@@ -41,6 +41,8 @@ typedef struct
 	uint64 tb;
 }PPCInterpreterGlobal_t;
 
+struct PS5WaitRecord;
+
 struct PPCInterpreter_t
 {
 	// The recompiled code reads and writes these all the time. They come first and close together, so that its instructions can hold the
@@ -107,6 +109,12 @@ struct PPCInterpreter_t
 
 	// extra variables for recompiler
 	void* rspTemp;
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: save states (coreinit_WaitRecord.h)
+	const PS5WaitRecord* ps5Wait; // how the library call this thread waits in is finished; none: unknown
+	uint32 ps5CallbackDepth;		  // guest functions called by native code that are not done yet
+#endif
 };
 
 // parameter access (legacy C style)

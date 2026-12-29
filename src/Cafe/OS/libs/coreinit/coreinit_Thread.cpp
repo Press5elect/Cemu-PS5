@@ -2,12 +2,15 @@
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 #include "platform/ps5/diag/PerfStats.h" // PS5: the boot log's "perf:" lines
 #include "platform/ps5/diag/StuckCore.h"
+#include "Cafe/SaveState/StateStream.h" // PS5: save states
+#include "Cafe/OS/common/OSUtil.h"
 #endif
 #include "Cafe/HW/Espresso/PPCCallback.h"
 #include "Cafe/OS/RPL/rpl.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Thread.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Time.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Alarm.h"
+#include "Cafe/OS/libs/coreinit/coreinit_WaitRecord.h"
 #include "Cafe/OS/libs/coreinit/coreinit_GHS.h"
 #include "Cafe/OS/libs/snd_core/ax.h"
 #include "Cafe/HW/Espresso/Debugger/GDBStub.h"
@@ -66,6 +69,11 @@ std::vector<OSThread_t*> s_activeThreads;
 
 
 void nnNfp_update();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+std::string osLib_ps5FunctionName(HLEIDX hleFunc);
+bool osLib_ps5IsFunction(HLEIDX hleFunc, std::string_view names);
+bool OSPS5AsyncCallbacksPending(); // coreinit_Callbacks.cpp
+#endif
 
 namespace coreinit
 {
@@ -76,6 +84,8 @@ namespace coreinit
 #endif
 	void __OSAddReadyThreadToRunQueue(OSThread_t* thread);
 	void __OSRemoveThreadFromRunQueues(OSThread_t* thread);
+	void OSLockMutexInternal(OSMutex* mutex);
+	void OSFastMutex_LockInternal(OSFastMutex* fastMutex);
 };
 
 namespace coreinit
@@ -168,6 +178,10 @@ namespace coreinit
 		uint32 selectedCore;
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 		CemodThreadState cemod; // PS5: the .cemod mod's code this thread is in, while others run
+		// PS5: save states: how the thread goes on when its fiber runs for the first time. A new thread has nothing to
+		// finish; one out of a state may have the rest of a library call to do (__OSPS5FinishWait)
+		PS5WaitRecord resume;
+		std::atomic_bool resumeTimedOut{false};
 #endif
 	};
 
@@ -186,6 +200,10 @@ namespace coreinit
 		cemu_assert_debug(s_threadToFiber.find(thread) == s_threadToFiber.end());
 
 		OSHostThread* hostThread = new OSHostThread(thread);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		hostThread->ppcInstance.ps5Wait = &hostThread->resume;
+		hostThread->ppcInstance.ps5CallbackDepth = 0;
+#endif
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 		if (g_cemodActive) // PS5: a thread made by a mod's code is the mod's
 		{
@@ -766,6 +784,7 @@ namespace coreinit
 		bool hasLock = false;
 		if (__OSPS5YieldInPlace(hasLock))
 			return;
+		PS5_WAIT(.kind = PS5WaitRecord::Kind::Done, .functions = "OSYieldThread");
 		if (hasLock)
 			PPCCore_switchToSchedulerWithLock();
 		else
@@ -790,10 +809,14 @@ namespace coreinit
 	void OSSleepTicks(uint64 ticks)
 	{
 		cemu_assert_debug(__OSHasSchedulerLock() == false);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		const uint32 callerR1 = PPCInterpreter_getCurrentInstance()->gpr[1];
+#endif
 		StackAllocator<OSThreadQueue> _threadQueue;
 		OSInitThreadQueue(_threadQueue.GetPointer());
 		__OSLockScheduler();
 		OSHostAlarm* hostAlarm = OSHostAlarmCreate(OSGetTime() + ticks, 0, _OSSleepTicks_alarmHandler, _threadQueue.GetPointer());
+		PS5_WAIT(.kind = PS5WaitRecord::Kind::Sleep, .functions = "OSSleepTicks", .r1 = callerR1, .sync = _threadQueue.GetPointer(), .alarm = hostAlarm);
 		_threadQueue.GetPointer()->queueAndWait(OSGetCurrentThread());
 		OSHostAlarmDestroy(hostAlarm);
 		__OSUnlockScheduler();
@@ -829,6 +852,7 @@ namespace coreinit
 		{
 			cemu_assert_debug(thread->joinQueue.isEmpty());
 			// thread still running, wait in join queue
+			PS5_WAIT(.kind = PS5WaitRecord::Kind::Again, .functions = "OSJoinThread");
 			thread->joinQueue.queueAndWait(OSGetCurrentThread());
 		}
 		else if (thread->state != OSThread_t::THREAD_STATE::STATE_MORIBUND)
@@ -853,6 +877,7 @@ namespace coreinit
 		if (!thread->deallocatorFunc.IsNull())
 		{
 			__OSQueueThreadDeallocation(thread);
+			PS5_WAIT(.kind = PS5WaitRecord::Kind::Done, .hasResult = true, .result = 1, .functions = "OSJoinThread");
 			PPCCore_switchToSchedulerWithLock(); // make sure the deallocation function runs before we return
 		}
 
@@ -933,7 +958,10 @@ namespace coreinit
 			thread->wakeUpTime = PPCInterpreter_getMainCoreCycleCounter();
 			// reschedule if thread has higher priority
 			if (PPCInterpreter_getCurrentInstance() && __OSCoreShouldSwitchToThread(coreinit::OSGetCurrentThread(), thread, false))
+			{
+				PS5_WAIT(.kind = PS5WaitRecord::Kind::Done, .hasResult = true, .result = (uint32)previousSuspendCount, .functions = "OSResumeThread|OSContinueThread");
 				PPCCore_switchToSchedulerWithLock();
+			}
 		}
 		return previousSuspendCount;
 	}
@@ -963,6 +991,7 @@ namespace coreinit
 		if (OSGetCurrentThread() == thread)
 		{
 			thread->suspendCounter = thread->suspendCounter + 1;
+			PS5_WAIT(.kind = PS5WaitRecord::Kind::Done, .functions = "OSSuspendThread");
 			PPCCore_switchToSchedulerWithLock();
 		}
 		else
@@ -991,6 +1020,7 @@ namespace coreinit
 	void OSSleepThread(OSThreadQueue* threadQueue)
 	{
 		__OSLockScheduler();
+		PS5_WAIT(.kind = PS5WaitRecord::Kind::Done, .functions = "OSSleepThread");
 		threadQueue->queueAndWait(OSGetCurrentThread());
 		__OSUnlockScheduler();
 	}
@@ -998,7 +1028,11 @@ namespace coreinit
 	void OSWakeupThread(OSThreadQueue* threadQueue)
 	{
 		__OSLockScheduler();
-		threadQueue->wakeupEntireWaitQueue(true);
+		if (!threadQueue->isEmpty())
+		{
+			PS5_WAIT(.kind = PS5WaitRecord::Kind::Done, .functions = "OSWakeupThread|OSSignalCond|OSFastCond_Signal");
+			threadQueue->wakeupEntireWaitQueue(true);
+		}
 		__OSUnlockScheduler();
 	}
 
@@ -1090,7 +1124,10 @@ namespace coreinit
 		if (currentThread && currentThread != thread)
 		{
 			if (__OSCoreShouldSwitchToThread(currentThread, thread, false))
+			{
+				PS5_WAIT(.kind = PS5WaitRecord::Kind::Done, .hasResult = true, .result = 1, .functions = "OSSetThreadPriority");
 				PPCCore_switchToSchedulerWithLock();
+			}
 		}
 		__OSUnlockScheduler();
 		return true;
@@ -1354,13 +1391,15 @@ namespace coreinit
 	Fiber* g_idleLoopFiber[3]{};
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-	// PS5: the quick menu's pause. A core reaches the gate between two time slices (__OSFiberThreadEntry)
-	// or in its idle loop, never inside an HLE call and never with the scheduler lock held, so every guest
-	// thread stays where it was and the scheduler's state is the one it had. OSSchedulerEnd wakes the
-	// cores, which then leave as at any other end.
+	// PS5: the quick menu's pause. A core reaches the gate in its idle loop only: with the pause set,
+	// __OSThreadSwitchToNext always goes there, so every guest thread is stored in its OSThread_t and in the
+	// queues it belongs to, no guest fiber is half way through anything, and the scheduler lock is not held.
+	// A save state is made and loaded there (OSPS5HoldStopped). OSSchedulerEnd wakes the cores, which then
+	// leave as at any other end.
 	std::mutex s_ps5PauseMtx;
 	std::condition_variable s_ps5PauseCv;
 	sint32 s_ps5PausedCores = 0;
+	bool s_ps5MainCorePaused = false; // the core that looks after sound and alarms stands at the gate
 
 	void __OSPS5PauseGate()
 	{
@@ -1369,9 +1408,14 @@ namespace coreinit
 		cemu_assert_debug(!__OSHasSchedulerLock());
 		std::unique_lock lock(s_ps5PauseMtx);
 		s_ps5PausedCores++;
+		const bool isMainCore = !g_isMulticoreMode || t_assignedCoreIndex == 1;
+		if (isMainCore)
+			s_ps5MainCorePaused = true;
 		ps5::stuck::SliceEnded(t_assignedCoreIndex);
 		s_ps5PauseCv.wait(lock, [] { return !s_ps5CoresPaused.load() || !sSchedulerActive.load(); });
 		s_ps5PausedCores--;
+		if (isMainCore)
+			s_ps5MainCorePaused = false;
 		ps5::stuck::SliceEnded(t_assignedCoreIndex);
 	}
 
@@ -1396,6 +1440,19 @@ namespace coreinit
 	{
 		std::lock_guard lock(s_ps5PauseMtx);
 		return s_ps5PausedCores;
+	}
+
+	bool OSPS5HoldStopped()
+	{
+		cemu_assert_debug(!__OSHasSchedulerLock());
+		__OSLockScheduler();
+		{
+			std::lock_guard lock(s_ps5PauseMtx);
+			if (s_ps5CoresPaused.load() && s_ps5MainCorePaused && std::ranges::none_of(__currentCoreThread, [](OSThread_t* thread) { return thread != nullptr; }))
+				return true;
+		}
+		__OSUnlockScheduler();
+		return false;
 	}
 #endif
 
@@ -1523,6 +1580,10 @@ namespace coreinit
 		// for main thread we force switching to the idle loop since it calls __OSCheckSystemEvents()
 		if(isMainThread)
 			Fiber::Switch(*g_idleLoopFiber[t_assignedCoreIndex]);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		else if (s_ps5CoresPaused.load(std::memory_order::relaxed))
+			Fiber::Switch(*g_idleLoopFiber[t_assignedCoreIndex]); // PS5: to the pause's gate
+#endif
 		else if (OSThread_t* nextThread = __OSGetNextRunableThread(coreIndex))
 		{
 			cemu_assert_debug(nextThread->state == OSThread_t::THREAD_STATE::STATE_RUNNING);
@@ -1545,6 +1606,47 @@ namespace coreinit
 		__OSThreadStartTimeslice(hostThread->m_thread, &hostThread->ppcInstance);
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: a thread out of a save state runs for the first time: what was left of the library call it waited in.
+	// The registers are the call's, with its caller's stack pointer.
+	static void __OSPS5FinishWait(OSHostThread* hostThread)
+	{
+		PPCInterpreter_t* const hCPU = &hostThread->ppcInstance;
+		const PS5WaitRecord& wait = hostThread->resume; // (and hCPU->ps5Wait still points at it)
+		OSThread_t* const thread = hostThread->m_thread;
+		using Kind = PS5WaitRecord::Kind;
+		if (wait.kind == Kind::RelockFastMutex)
+		{
+			thread->waitingForFastMutex = nullptr;
+			OSFastMutex* const fastMutex = (OSFastMutex*)wait.sync;
+			OSFastMutex_LockInternal(fastMutex);
+			fastMutex->lockCount = wait.lockCount;
+		}
+		else
+		{
+			__OSLockScheduler();
+			thread->waitingForMutex = nullptr;
+			thread->waitingForFastMutex = nullptr;
+			if (wait.alarm)
+				OSHostAlarmDestroy(wait.alarm);
+			if (wait.kind == Kind::RelockMutex)
+			{
+				OSMutex* const mutex = (OSMutex*)wait.sync;
+				OSLockMutexInternal(mutex);
+				mutex->lockCount = wait.lockCount;
+			}
+			__OSUnlockScheduler();
+		}
+		if (wait.kind == Kind::Again || wait.kind == Kind::AgainSignaled)
+			return; // the instruction pointer is still at the call
+		if (wait.kind == Kind::EventTimeout)
+			hCPU->gpr[3] = hostThread->resumeTimedOut ? 0 : 1;
+		else if (wait.hasResult)
+			hCPU->gpr[3] = wait.result;
+		hCPU->instructionPointer = hCPU->spr.LR;
+	}
+#endif
+
 #ifdef __arm64__
 	void __OSFiberThreadEntry(uint32 _high, uint32 _low)
 	{
@@ -1565,6 +1667,11 @@ namespace coreinit
 #endif
 		__OSThreadStartTimeslice(hostThread->m_thread, &hostThread->ppcInstance);
 		__OSUnlockScheduler(); // lock is always held when switching to a fiber, so we need to unlock it here
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (hostThread->resume.kind != PS5WaitRecord::Kind::Guest)
+			__OSPS5FinishWait(hostThread); // PS5: out of a save state
+		hCPU->ps5Wait = nullptr;
+#endif
 		while (true)
 		{
 			if (hCPU->remainingCycles > 0)
@@ -1581,13 +1688,19 @@ namespace coreinit
 			hCPU->reservedMemValue = 0;
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-			__OSPS5PauseGate(); // PS5: the quick menu's pause, between two time slices
 			if (g_cemodActive) // PS5: what a .cemod mod's end has to do on a guest thread
 				OSPS5RunHostTask();
 #endif
 			// reschedule
 			__OSLockScheduler();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			static constexpr PS5WaitRecord s_betweenInstructions{};
+			hCPU->ps5Wait = &s_betweenInstructions; // PS5: save states
+#endif
 			__OSThreadSwitchToNext();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			hCPU->ps5Wait = nullptr;
+#endif
 			__OSUnlockScheduler();
 		}
 	}
@@ -1778,7 +1891,11 @@ namespace coreinit
 	void __OSTerminatorThreadFunc(PPCInterpreter_t* hCPU)
 	{
 		uint32 coreIndex = OSGetCoreId();
-		while (OSWaitSemaphore(s_terminatorThreads[coreIndex].semaphoreQueuedDeallocators.GetPtr()))
+		const auto wait = [coreIndex] {
+			PS5_WAIT(.kind = PS5WaitRecord::Kind::Again, .callable = __OSTerminatorThreadFunc);
+			return OSWaitSemaphore(s_terminatorThreads[coreIndex].semaphoreQueuedDeallocators.GetPtr());
+		};
+		while (wait())
 		{
 			TerminatorThread::DeallocatorQueueEntry queueEntry;
 			s_terminatorThreads[coreIndex].queueDeallocators.pop(queueEntry);
@@ -1809,6 +1926,152 @@ namespace coreinit
 			OSResumeThread(s_terminatorThreads[i].terminatorThread.GetPtr());
 		}
 	}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: save states (ps5/docs/research/08-save-states.md). All of it with OSPS5HoldStopped's hold.
+
+	std::string OSPS5UndescribedWait()
+	{
+		cemu_assert_debug(__OSHasSchedulerLock());
+		for (auto& it : s_terminatorThreads)
+			if (!it.queueDeallocators.empty())
+				return "a thread is being freed";
+		if (OSPS5AsyncCallbacksPending())
+			return "a callback is due";
+		for (OSThread_t* const thread : s_activeThreads)
+		{
+			if (thread->state == OSThread_t::THREAD_STATE::STATE_NONE || thread->state == OSThread_t::THREAD_STATE::STATE_MORIBUND)
+				continue;
+			const OSHostThread& hostThread = *s_threadToFiber.at(thread);
+			const PPCInterpreter_t& cpu = hostThread.ppcInstance;
+			const PS5WaitRecord* const wait = cpu.ps5Wait;
+			if (wait && cpu.ps5CallbackDepth == 0 && (wait->kind == PS5WaitRecord::Kind::Guest || wait == &hostThread.resume))
+				continue; // (one that has not gone on yet since a state was loaded was looked at when that was made)
+			const uint32 opcode = memory_read<uint32>(thread->context.srr0);
+			const bool isCall = (opcode >> 26) == 1 && (opcode & 0xFFFF) != 0xFFD0;
+			const HLEIDX function = opcode & 0xFFFF;
+			if (wait && cpu.ps5CallbackDepth == 0 && isCall &&
+				((wait->functions && osLib_ps5IsFunction(function, wait->functions)) || (wait->callable && PPCInterpreter_getHLECall(function) == wait->callable)))
+				continue;
+			std::string name = isCall ? osLib_ps5FunctionName(function) : std::string();
+			if (name.empty())
+				name = fmt::format("{:08x}", (uint32)thread->context.srr0);
+			return fmt::format("thread {:08x} ({}) is in {}{}", MEMPTR<void>(thread).GetMPTR(), thread->threadName ? thread->threadName.GetPtr() : "no name", name,
+							   cpu.ps5CallbackDepth ? ", which called the game back" : "");
+		}
+		return {};
+	}
+
+	// "OSLockMutex 3, OSWaitEvent 5 (2 woken) ...", for the log: where the threads of a state are
+	std::string OSPS5DescribeWaits()
+	{
+		std::map<std::string, std::pair<uint32, uint32>> waits;
+		for (OSThread_t* const thread : s_activeThreads)
+		{
+			if (thread->state == OSThread_t::THREAD_STATE::STATE_NONE || thread->state == OSThread_t::THREAD_STATE::STATE_MORIBUND)
+				continue;
+			const PS5WaitRecord& wait = *s_threadToFiber.at(thread)->ppcInstance.ps5Wait;
+			std::string name = "own code";
+			if (wait.kind != PS5WaitRecord::Kind::Guest)
+				name = osLib_ps5FunctionName(memory_read<uint32>(thread->context.srr0) & 0xFFFF);
+			if (const size_t dot = name.find('.'); dot != std::string::npos)
+				name.erase(0, dot + 1);
+			auto& [all, woken] = waits[name.empty() ? "system threads" : name];
+			all++;
+			woken += wait.kind != PS5WaitRecord::Kind::Guest && thread->state != OSThread_t::THREAD_STATE::STATE_WAITING;
+		}
+		std::string text;
+		for (const auto& [name, count] : waits)
+			text += fmt::format("{}{} {}{}", text.empty() ? "" : ", ", name, count.first, count.second ? fmt::format(" ({} woken)", count.second) : "");
+		return text;
+	}
+
+	static void __OSPS5ResumedEventTimeout(uint64 currentTick, void* context)
+	{
+		OSHostThread* const hostThread = (OSHostThread*)context;
+		if (hostThread->m_thread->state != OSThread_t::THREAD_STATE::STATE_WAITING)
+			return;
+		hostThread->resumeTimedOut = true;
+		((OSThreadQueue*)hostThread->resume.sync)->cancelWait(hostThread->m_thread);
+	}
+
+	// The threads, after the memory, the alarms and the clock.
+	void OSPS5ThreadState(PS5StateStream& s)
+	{
+		cemu_assert_debug(__OSHasSchedulerLock());
+		using Kind = PS5WaitRecord::Kind;
+		s.Pod(s_lehmer_lcg);
+		std::vector<OSThread_t*> threads = s_activeThreads;
+		uint32 count = (uint32)threads.size();
+		s.Pod(count);
+		if (s.Loading())
+		{
+			for (auto& it : s_threadToFiber)
+				delete it.second;
+			s_threadToFiber.clear();
+			threads.assign(count, nullptr);
+			for (sint32 i = 0; i < PPC_CORE_COUNT; i++)
+			{
+				g_coreRunQueueThreadCount[i].reset();
+				for (OSThread_t* thread = g_coreRunQueue.GetPtr()[i].head.GetPtr(); thread; thread = thread->linkRun[i].next.GetPtr())
+					g_coreRunQueueThreadCount[i].increment();
+			}
+		}
+		for (OSThread_t*& thread : threads)
+		{
+			s.Pointer(thread);
+			OSHostThread* hostThread;
+			PS5WaitRecord wait;
+			bool timedOut = false;
+			uint64 alarmTick = 0;
+			if (s.Loading())
+			{
+				if (!thread)
+					return s.Fail("a thread in it has no address");
+				__OSCreateHostThread(thread);
+				hostThread = s_threadToFiber.at(thread);
+			}
+			const bool isWaiting = thread->state == OSThread_t::THREAD_STATE::STATE_WAITING;
+			if (!s.Loading())
+			{
+				hostThread = s_threadToFiber.at(thread);
+				const bool ended = thread->state == OSThread_t::THREAD_STATE::STATE_NONE || thread->state == OSThread_t::THREAD_STATE::STATE_MORIBUND;
+				if (!ended)
+					wait = *hostThread->ppcInstance.ps5Wait;
+				if (wait.kind == Kind::EventTimeout)
+					timedOut = wait.timedOut ? wait.timedOut->load() : hostThread->resumeTimedOut.load();
+				if (isWaiting && wait.alarm)
+					alarmTick = OSPS5HostAlarmTick(wait.alarm);
+			}
+			s.Pod(wait.kind);
+			s.Pod(wait.hasResult);
+			s.Pod(wait.result);
+			s.Pod(wait.r1);
+			s.Pod(wait.lockCount);
+			s.Pointer(wait.sync);
+			s.Pod(timedOut);
+			s.Pod(alarmTick);
+			if (!s.Loading())
+				continue;
+			hostThread->resumeTimedOut = timedOut;
+			hostThread->resume = wait;
+			if (wait.r1)
+				thread->context.gpr[1] = _swapEndianU32(wait.r1);
+			if (wait.kind == Kind::Sleep && isWaiting)
+				hostThread->resume.alarm = OSHostAlarmCreate(alarmTick, 0, _OSSleepTicks_alarmHandler, wait.sync);
+			else if (wait.kind == Kind::EventTimeout && isWaiting)
+				hostThread->resume.alarm = OSHostAlarmCreate(alarmTick, 0, __OSPS5ResumedEventTimeout, hostThread);
+			else if (wait.kind == Kind::AgainSignaled && !isWaiting)
+				((OSEvent*)wait.sync)->state = OSEvent::EVENT_STATE::STATE_SIGNALED; // it was taken for this thread, which looks again
+		}
+		if (s.Loading())
+		{
+			s_activeThreadListSRWLock.LockWrite();
+			s_activeThreads = threads;
+			s_activeThreadListSRWLock.UnlockWrite();
+		}
+	}
+#endif
 
 	CafeStaticVar<std::array<char, 64>, PPC_CORE_COUNT> _defaultThreadName{coreinit::g_coreinitStaticData};
 

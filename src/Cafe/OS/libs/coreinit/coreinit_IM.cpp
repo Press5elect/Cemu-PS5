@@ -1,4 +1,7 @@
 #include "Cafe/OS/common/OSCommon.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/SaveState/StateStream.h" // PS5: save states
+#endif
 
 // APD = Automatic Power Down
 
@@ -31,6 +34,9 @@ namespace coreinit
 	}
 
 	bool imDimIsEnabled = true;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void OSPS5DimState(PS5StateStream& s) { s.Pod(imDimIsEnabled); } // PS5: save states
+#endif
 
 	void coreinitExport_IMEnableDim(PPCInterpreter_t* hCPU)
 	{

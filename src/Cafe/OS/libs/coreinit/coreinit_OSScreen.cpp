@@ -20,6 +20,13 @@ namespace coreinit
 	};
 
 	void* currentScreenBasePtr[2] = { 0 };
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+
+	bool OSPS5ScreenInUse() // PS5: save states
+	{
+		return currentScreenBasePtr[0] || currentScreenBasePtr[1];
+	}
+#endif
 
 	void _OSScreen_Clear(uint32 screenIndex, uint32 color)
 	{

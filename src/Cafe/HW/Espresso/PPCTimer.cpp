@@ -3,6 +3,10 @@
 #include "util/helpers/fspinlock.h"
 #include "util/highresolutiontimer/HighResolutionTimer.h"
 #include "Common/cpu_features.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/HW/Espresso/PPCState.h"
+#include "Cafe/SaveState/StateStream.h" // PS5: save states
+#endif
 
 #if defined(ARCH_X86_64)
 #include <immintrin.h>
@@ -147,6 +151,22 @@ void PPCTimer_ps5Freeze(bool frozen)
 	if (now > _rdtscLastMeasure)
 		_rdtscLastMeasure = now; // the time of the pause does not count
 	s_ps5TimerFrozen = frozen;
+	sTimerSpinlock.unlock();
+}
+#endif
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: save states: the guest's clock, while it is frozen
+void PPCTimer_ps5State(PS5StateStream& s)
+{
+	sTimerSpinlock.lock();
+	cemu_assert_debug(s_ps5TimerFrozen);
+	s.Pod(_tickSummary);
+	if (s.Loading())
+		_rdtscAcc = {};
+	s.Pod(ppcCyclesSince2000);
+	s.Pod(ppcCyclesSince2000TimerClock);
+	s.Pod(ppcCyclesSince2000_UTC);
 	sTimerSpinlock.unlock();
 }
 #endif

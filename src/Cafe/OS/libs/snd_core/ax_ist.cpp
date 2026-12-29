@@ -1,3 +1,4 @@
+#include "Cafe/OS/libs/coreinit/coreinit_WaitRecord.h"
 #include "Cafe/OS/libs/snd_core/ax.h"
 #include "Cafe/OS/libs/snd_core/ax_internal.h"
 #include "Cafe/HW/Espresso/PPCState.h"
@@ -1024,10 +1025,14 @@ namespace snd_core
 
 	void AXIst_ThreadEntry(PPCInterpreter_t* hCPU)
 	{
+		[[maybe_unused]] const uint32 entryR1 = hCPU->gpr[1];
 		while (true)
 		{
 			StackAllocator<coreinit::OSMessage, 1> msg;
-			OSReceiveMessage(__AXIstThreadMsgQueue.GetPtr(), msg.GetPointer(), OS_MESSAGE_BLOCK);
+			{
+				PS5_WAIT(.kind = PS5WaitRecord::Kind::Again, .callable = AXIst_ThreadEntry, .r1 = entryR1);
+				OSReceiveMessage(__AXIstThreadMsgQueue.GetPtr(), msg.GetPointer(), OS_MESSAGE_BLOCK);
+			}
 			if (msg.GetPointer()->message == 2)
 			{
 				cemuLog_logDebug(LogType::Force, "Shut down of AX thread requested");

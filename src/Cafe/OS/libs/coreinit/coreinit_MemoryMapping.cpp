@@ -24,6 +24,14 @@ namespace coreinit
 	};
 
 	std::vector<OSVirtMemoryEntry> s_allocatedVirtMemory;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+
+	bool OSPS5VirtMemoryInUse() // PS5: save states
+	{
+		std::lock_guard _l(s_memMappingMtx);
+		return !s_allocatedVirtMemory.empty();
+	}
+#endif
 
 	MPTR _OSAllocVirtAddr(uint32 size, uint32 alignment)
 	{

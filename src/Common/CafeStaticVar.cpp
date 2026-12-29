@@ -111,6 +111,21 @@ void CafeStaticData::Deallocate()
 	s_iosuStaticDataBlocks.erase(this);
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: save states: where the libraries' own guest memory is. They hold pointers into it, so a state needs it at the
+// same places. (The system services' is not in a state.)
+std::vector<std::pair<uint64, uint32>> CafeStaticData::PS5GetBlocks()
+{
+	std::unique_lock _l(s_cafeStaticDataMutex);
+	std::vector<std::pair<uint64, uint32>> blocks;
+	for (const CafeStaticData* block : s_iosuStaticDataBlocks)
+		if (block->m_mode == Mode::COS)
+			blocks.emplace_back((uint64)((uintptr_t)block - (uintptr_t)&s_cafeStaticDataMutex), MEMPTR<void>(block->m_allocation).GetMPTR());
+	std::ranges::sort(blocks);
+	return blocks;
+}
+#endif
+
 CafeStaticData::~CafeStaticData()
 {
 	std::unique_lock _l(s_cafeStaticDataMutex);

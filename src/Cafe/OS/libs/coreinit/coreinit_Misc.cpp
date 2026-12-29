@@ -6,6 +6,9 @@
 #include "Cafe/Filesystem/fsc.h"
 #include "config/LaunchSettings.h"
 #include <pugixml.hpp>
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/SaveState/StateStream.h" // PS5: save states
+#endif
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 #include "Cafe/OS/libs/cemuextend/CemodActive.h" // PS5: .cemod mods
@@ -822,6 +825,16 @@ namespace coreinit
 
 	bool s_transitionToBackground = false;
 	bool s_transitionToForeground = false;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+
+	void OSPS5MiscState(PS5StateStream& s) // PS5: save states
+	{
+		s.Pod(g_homeButtonMenuEnabled);
+		s.Pod(s_sdkVersion);
+		s.Pod(s_transitionToBackground);
+		s.Pod(s_transitionToForeground);
+	}
+#endif
 
 	void StartBackgroundForegroundTransition()
 	{

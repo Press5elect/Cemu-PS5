@@ -6,6 +6,9 @@ namespace coreinit
 	class OSHostAlarm;
 	OSHostAlarm* OSHostAlarmCreate(uint64 nextFire, uint64 period, void(*callbackFunc)(uint64 currentTick, void* context), void* context);
 	void OSHostAlarmDestroy(OSHostAlarm* hostAlarm);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	uint64 OSPS5HostAlarmTick(OSHostAlarm* alarm); // PS5: save states: when it fires next
+#endif
 
 	struct OSAlarm_t;
 

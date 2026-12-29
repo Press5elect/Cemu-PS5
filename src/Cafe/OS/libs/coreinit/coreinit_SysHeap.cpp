@@ -1,6 +1,9 @@
 #include "Cafe/OS/common/OSCommon.h"
 #include "Cafe/OS/libs/coreinit/coreinit_SysHeap.h"
 #include "Cafe/OS/libs/coreinit/coreinit_MEM_ExpHeap.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/SaveState/StateStream.h" // PS5: save states
+#endif
 
 namespace coreinit
 {
@@ -32,6 +35,16 @@ namespace coreinit
 		_sysHeapAllocCounter = 0;
 		_sysHeapFreeCounter = 0;
 	}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void OSPS5SysHeapState(PS5StateStream& s) // PS5: save states
+	{
+		s.Pointer(_sysHeapHandle);
+		s.Pod(_sysHeapAllocCounter);
+		s.Pod(_sysHeapFreeCounter);
+		s.Pod(heapBaseAddress);
+	}
+#endif
 
 	void InitializeSysHeap()
 	{

@@ -3,6 +3,9 @@
 #include "Cafe/OS/libs/coreinit/coreinit_MEM.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Thread.h"
 #include "Cafe/OS/RPL/rpl.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/SaveState/StateStream.h" // PS5: save states
+#endif
 
 namespace coreinit
 {
@@ -45,6 +48,13 @@ namespace coreinit
 	#define IOB_FLAG_OUT			(0x2)
 
 	#define IOB_FLAG_CHANNEL(__x)	((__x)<<18)
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void OSPS5GHSState(PS5StateStream& s) // PS5: save states
+	{
+		s.Pod(_flockMutexMask);
+	}
+#endif
 
 	void PrepareGHSRuntime()
 	{

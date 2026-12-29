@@ -1,6 +1,6 @@
 # Save states: what stands in the way, and the plan
 
-2026-12-27. Read in Cemu's code, in this port and in RPCS3's savestates. Nothing is built yet.
+2026-12-27, read in Cemu's code, in this port and in RPCS3's savestates. Stage 1 is built and passes on the PC (2026-12-29); nothing of it is in the menus yet.
 
 ## Size is not the obstacle
 
@@ -57,10 +57,21 @@ Taken into the plan:
 
 | Stage | Work | Done when |
 |---|---|---|
-| 1 | Threads: let the ones that can run reach a place in the game's own code, and put the waiting ones back before their call. Memory, clocks, alarms, modules, function numbers. | A test program with threads, mutexes, events, message queues and alarms is saved on the PC, loaded by a new process, and gives the same results as without the state, in both CPU modes |
+| 1 (done on the PC) | Threads: stop them between two time slices; a thread that waits in a call says how the call is finished without its native stack. Memory, clocks, alarms, modules, function numbers. | A test program with threads, mutexes, events, message queues and alarms is saved on the PC, loaded by a new process, and gives the same results as without the state, in both CPU modes |
 | 2 | Files, sound, controllers, the GPU's registers and queue; a refusal with its reason for the rest | The graphics and sound test programs go on after loading |
 | 3 | The GPU's own pictures, at the resolution they were drawn in | A picture drawn once before the state is still there after loading, bit for bit |
 | 4 | Slots with a picture and a time in the In-Game Menu, in the Wii U Menu look; size and time on the console; checksums; space checked first | On the console, several games are saved and loaded, also after a restart of the app |
+
+## Stage 1 as built
+
+- **A stop where nothing is half done** (`coreinit_Thread.cpp`). With the pause set, a core always goes to its idle loop and waits there. Every thread is then in the game's own lists. The In-Game Menu's pause uses the same.
+- **Wait records** (`coreinit_WaitRecord.h`). Each call that can wait says how it is finished without its native stack: made again (a mutex, a semaphore, a
+  message), returned from (an event), or finished in steps (a condition's mutex taken again, a sleep's alarm set again). The check at each save: the instruction the thread stands at must be the call the record is for.
+- **No record, no state.** A thread inside other native code gets a millisecond more, again and again for up to 5 s; then the save is refused with the function's name.
+- **The file** (`src/Cafe/SaveState`): five parts, each with a length and a checksum. All of it is checked before anything of the game is touched. Memory in blocks of 64 KiB, empty ones left out. Written beside the old one, then renamed.
+- **Refused, with the reason:** another game, update, build, CPU mode or memory size; other modules loaded than now; open files; a game that has started its picture or sound; a `.cemod` mod. The last three groups are stage 2.
+- **Known limit:** the system libraries' memory must be at the places it had. That holds after a fresh start of Cemu PS5; a second game in one run is not tested yet and may be refused.
+- **Test:** `ps5/tests/guest/run-state-test.py` (the suite's `save states`).
 
 - A state belongs to a game, its update, its mods and community patches, and the format's version. Another combination is refused.
 - Game saves are not part of a state and are not turned back by one.

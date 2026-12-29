@@ -5,6 +5,9 @@
 #include "Cafe/OS/libs/coreinit/coreinit_DynLoad.h"
 #include "Cafe/OS/libs/coreinit/coreinit_MEM.h"
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/SaveState/StateStream.h" // PS5: save states
+#endif
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 #include "Cafe/OS/libs/cemuextend/CemodActive.h" // PS5: .cemod mods
 #include "Cafe/HW/Espresso/WupsDynLoadInterception.h"
 #endif
@@ -17,6 +20,27 @@ namespace coreinit
 	MPTR _osDynLoadTLSFuncFree = MPTR_NULL;
 
 	static std::vector<NotifyCallbackEntry> notifyCallbacks;
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void OSPS5DynLoadState(PS5StateStream& s) // PS5: save states
+	{
+		s.Pod(_osDynLoadFuncAlloc);
+		s.Pod(_osDynLoadFuncFree);
+		s.Pod(_osDynLoadTLSFuncAlloc);
+		s.Pod(_osDynLoadTLSFuncFree);
+		uint32 count = (uint32)notifyCallbacks.size();
+		s.Pod(count);
+		if (s.Loading())
+			notifyCallbacks.clear();
+		for (uint32 i = 0; i < count && s.Why().empty(); i++)
+		{
+			if (s.Loading())
+				notifyCallbacks.emplace_back(nullptr, nullptr);
+			s.Pod(notifyCallbacks[i].callback);
+			s.Pod(notifyCallbacks[i].userContext);
+		}
+	}
+#endif
 
 	uint32 OSDynLoad_SetAllocator(MPTR allocFunc, MPTR freeFunc)
 	{

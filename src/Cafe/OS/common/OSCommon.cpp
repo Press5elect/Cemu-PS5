@@ -31,6 +31,7 @@
 #include "Cafe/OS/libs/padscore/padscore.h"
 #include "Cafe/OS/libs/camera/camera.h"
 #include "../libs/swkbd/swkbd.h"
+#include "util/crypto/crc32.h"
 
 struct osFunctionEntry_t
 {
@@ -106,6 +107,54 @@ extern "C" DLLEXPORT void osLib_registerHLEFunction(const char* libraryName, con
 {
 	osLib_addFunctionInternal(libraryName, functionName, osFunction);
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: the library functions behind a number of the HLE table, for save states: "coreinit.OSLockMutex"
+uint64 PPCInterpreter_ps5FunctionToOffset(HLECALL function);
+
+std::string osLib_ps5FunctionName(HLEIDX hleFunc)
+{
+	for (const auto& it : *s_osFunctionTable)
+		if (it.hleFunc == hleFunc)
+			return it.name;
+	return {};
+}
+
+// whether it is one of `names` ("OSWakeupThread|OSSignalCond", coreinit's)
+bool osLib_ps5IsFunction(HLEIDX hleFunc, std::string_view names)
+{
+	for (const auto& it : *s_osFunctionTable)
+	{
+		if (it.hleFunc != hleFunc || !it.name.starts_with("coreinit."))
+			continue;
+		const std::string_view name = std::string_view(it.name).substr(9);
+		for (size_t begin = 0; begin <= names.size();)
+		{
+			const size_t end = std::min(names.find('|', begin), names.size());
+			if (names.substr(begin, end - begin) == name)
+				return true;
+			begin = end + 1;
+		}
+	}
+	return false;
+}
+
+// each library function (its name's checksum) and where it is in this build
+std::vector<std::pair<uint32, uint64>> osLib_ps5FunctionLayout()
+{
+	std::map<uint32, uint64> layout;
+	for (const auto& it : *s_osFunctionTable)
+		layout[crc32_calc(it.name.data(), it.name.size())] = PPCInterpreter_ps5FunctionToOffset(PPCInterpreter_getHLECall(it.hleFunc));
+	return {layout.begin(), layout.end()};
+}
+
+// after PPCInterpreter_ps5SetHleTable
+void osLib_ps5RenumberFunctions(const std::vector<HLEIDX>& newNumbers)
+{
+	for (auto& it : *s_osFunctionTable)
+		it.hleFunc = newNumbers.at(it.hleFunc);
+}
+#endif
 
 sint32 osLib_getFunctionIndex(const char* libraryName, const char* functionName)
 {

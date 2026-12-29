@@ -3,6 +3,7 @@
 #include "Cafe/OS/libs/coreinit/coreinit_Thread.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Alarm.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Time.h"
+#include "Cafe/OS/libs/coreinit/coreinit_WaitRecord.h"
 #include "util/helpers/fspinlock.h"
 
 namespace coreinit
@@ -44,6 +45,7 @@ namespace coreinit
 		else
 		{
 			// enter wait queue
+			PS5_WAIT(.kind = PS5WaitRecord::Kind::Done, .functions = "OSWaitEvent");
 			event->threadQueue.queueAndWait(OSGetCurrentThread());
 		}
 	}
@@ -101,6 +103,7 @@ namespace coreinit
 			data.threadQueue = &event->threadQueue;
 			data.hasTimeout = false;
 			auto hostAlarm = coreinit::OSHostAlarmCreate(OSGetTime() + coreinit::EspressoTime::ConvertNsToTimerTicks(timeout), 0, _OSWaitEventWithTimeoutHandler, &data);
+			PS5_WAIT(.kind = PS5WaitRecord::Kind::EventTimeout, .functions = "OSWaitEventWithTimeout", .sync = &event->threadQueue, .alarm = hostAlarm, .timedOut = &data.hasTimeout);
 			event->threadQueue.queueAndWait(OSGetCurrentThread());
 			coreinit::OSHostAlarmDestroy(hostAlarm);
 			if (data.hasTimeout)
@@ -126,12 +129,16 @@ namespace coreinit
 			if (event->threadQueue.isEmpty())
 				event->state = OSEvent::EVENT_STATE::STATE_SIGNALED;
 			else
+			{
+				PS5_WAIT(.kind = PS5WaitRecord::Kind::Done, .functions = "OSSignalEvent");
 				event->threadQueue.wakeupSingleThreadWaitQueue(true);
+			}
 		}
 		else
 		{
 			// in manual mode wake up all threads and set to signaled
 			event->state = OSEvent::EVENT_STATE::STATE_SIGNALED;
+			PS5_WAIT(.kind = PS5WaitRecord::Kind::Done, .functions = "OSSignalEvent");
 			event->threadQueue.wakeupEntireWaitQueue(true);
 		}
 	}
@@ -155,12 +162,16 @@ namespace coreinit
 			if (event->threadQueue.isEmpty())
 				event->state = OSEvent::EVENT_STATE::STATE_SIGNALED;
 			else
+			{
+				PS5_WAIT(.kind = PS5WaitRecord::Kind::Done, .functions = "OSSignalEventAll");
 				event->threadQueue.wakeupEntireWaitQueue(true);
+			}
 		}
 		else
 		{
 			// in manual mode wake up all threads and set to signaled
 			event->state = OSEvent::EVENT_STATE::STATE_SIGNALED;
+			PS5_WAIT(.kind = PS5WaitRecord::Kind::Done, .functions = "OSSignalEventAll");
 			event->threadQueue.wakeupEntireWaitQueue(true);
 		}
 	}
@@ -188,6 +199,7 @@ namespace coreinit
 	bool OSWaitRendezvous(OSRendezvous* rendezvous, uint32 coreMask)
 	{
 		__OSLockScheduler();
+		PS5_WAIT(.kind = PS5WaitRecord::Kind::Again, .functions = "OSWaitRendezvous");
 		rendezvous->coreHit[OSGetCoreId()] = 1;
 		OSSignalEventAllInternal(g_rendezvousEvent.GetPtr());
 		while (true)
@@ -253,6 +265,7 @@ namespace coreinit
 			{
 				if (failedAttempts >= 0x800)
 					cemuLog_log(LogType::Force, "Detected long-term contested OSLockMutex");
+				PS5_WAIT(.kind = PS5WaitRecord::Kind::Again, .functions = "OSLockMutex");
 				currentThread->waitingForMutex = mutex;
 				mutex->threadQueue.queueAndWait(currentThread);
 				currentThread->waitingForMutex = nullptr;
@@ -316,7 +329,10 @@ namespace coreinit
 			currentThread->mutexQueue.removeMutex(mutex);
 			mutex->owner = nullptr;
 			if (!mutex->threadQueue.isEmpty())
+			{
+				PS5_WAIT(.kind = PS5WaitRecord::Kind::Done, .functions = "OSUnlockMutex");
 				mutex->threadQueue.wakeupSingleThreadWaitQueue(true, true);
+			}
 		}
 		// currentThread->cancelState = currentThread->cancelState & ~0x10000;
 	}
@@ -364,6 +380,7 @@ namespace coreinit
 		if (!mutex->threadQueue.isEmpty())
 			mutex->threadQueue.wakeupEntireWaitQueue(false);
 		// wait on condition
+		PS5_WAIT(.kind = PS5WaitRecord::Kind::RelockMutex, .functions = "OSWaitCond", .lockCount = prevLockCount, .sync = mutex);
 		cond->threadQueue.queueAndWait(currentThread);
 		// reacquire mutex
 		OSLockMutexInternal(mutex);
@@ -400,6 +417,7 @@ namespace coreinit
 				semaphore->count = prevCount - 1;
 				return prevCount;
 			}
+			PS5_WAIT(.kind = PS5WaitRecord::Kind::Again, .functions = "OSWaitSemaphore");
 			semaphore->threadQueue.queueAndWait(OSGetCurrentThread());
 		}
 	}
@@ -429,7 +447,11 @@ namespace coreinit
 		cemu_assert_debug(__OSHasSchedulerLock());
 		sint32 prevCount = semaphore->count;
 		semaphore->count = prevCount + 1;
-		semaphore->threadQueue.wakeupEntireWaitQueue(reschedule);
+		if (!semaphore->threadQueue.isEmpty())
+		{
+			PS5_WAIT(.kind = PS5WaitRecord::Kind::Done, .hasResult = true, .result = (uint32)prevCount, .functions = "OSSignalSemaphore");
+			semaphore->threadQueue.wakeupEntireWaitQueue(reschedule);
+		}
 		return prevCount;
 	}
 
@@ -503,6 +525,7 @@ namespace coreinit
 			}
 			else
 			{
+				PS5_WAIT(.kind = PS5WaitRecord::Kind::Again, .functions = "OSFastMutex_Lock");
 				currentThread->waitingForFastMutex = fastMutex;
 				__OSLockScheduler();
 				fastMutex->threadQueueSmall.queueOnly(currentThread);
@@ -608,6 +631,7 @@ namespace coreinit
 		if (!fastMutex->threadQueueSmall.isEmpty())
 			fastMutex->threadQueueSmall.wakeupEntireWaitQueue(false);
 		// wait on condition
+		PS5_WAIT(.kind = PS5WaitRecord::Kind::RelockFastMutex, .functions = "OSFastCond_Wait", .lockCount = prevLockCount, .sync = fastMutex);
 		fastCond->threadQueue.queueAndWait(OSGetCurrentThread());
 		// reacquire mutex
 		__OSUnlockScheduler();

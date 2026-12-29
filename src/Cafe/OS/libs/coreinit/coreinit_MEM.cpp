@@ -8,6 +8,9 @@
 #include "coreinit_DynLoad.h"
 #include "util/ChunkedHeap/ChunkedHeap.h"
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/SaveState/StateStream.h" // PS5: save states
+#endif
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 #include "Cafe/OS/libs/cemuextend/CemodActive.h" // PS5: .cemod mods
 #include "Cafe/HW/Espresso/WupsHeapInterception.h"
 #endif
@@ -646,6 +649,29 @@ namespace coreinit
         memset(&g_list2, 0, sizeof(g_list2));
         memset(&g_list3, 0, sizeof(g_list3));
     }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: save states
+	void OSPS5MemState(PS5StateStream& s)
+	{
+		std::vector<std::pair<uint32, uint32>> areas = s_cosSysHeap->ps5GetAllocations();
+		s.Vector(areas);
+		if (s.Loading())
+			s_cosSysHeap->ps5SetAllocations(areas);
+		s.Pod(g_heapTableCount);
+		for (auto& heap : g_heapTable)
+			s.Pointer(heap);
+		s.Pod(g_slockInitialized);
+		s.Pod(g_listsInitialized);
+		s.Pod(g_list1);
+		s.Pod(g_list2);
+		s.Pod(g_list3);
+		s.Pod(gHeapFillValues);
+		s.Pointer(gDefaultHeap);
+		for (auto& heap : sHeapBaseHandle)
+			s.Pointer(heap);
+	}
+#endif
 
 	void InitializeMEM()
 	{

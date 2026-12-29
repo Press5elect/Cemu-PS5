@@ -33,10 +33,10 @@ mkdir -p "$out"
 machdep=(-DESPRESSO -mcpu=750 -meabi -mhard-float)
 cflags=(-O2 -g -Wall -Wextra -Wno-unused-parameter -ffunction-sections -fno-strict-aliasing
         "${machdep[@]}" -D__WIIU__ -D__WUT__ -I"$WUT_ROOT/include" -Wa,-m750cl)
-# program NAME SOURCE_FOLDER
+# program NAME SOURCE_FOLDER [MORE_SOURCES...]
 program() {
     local name=$1 folder=$2 objects=() source object
-    for source in "$folder"/*.c; do
+    for source in "$folder"/*.c "${@:3}"; do
         object="$out/$name-$(basename "${source%.c}").o"
         "$cc" "${cflags[@]}" -c "$source" -o "$object"
         objects+=("$object")
@@ -54,6 +54,7 @@ program cemu-guest-test "$here/src"
 program cemu-gfx-test "$here/gfx"
 program cemu-settings-test "$here/settings"
 program cemu-save-test "$here/save"
+program cemu-state-test "$here/state" "$here/src/report.c"
 # the library run-settings-live.py puts into cafeLibs (its own entry: wut 1.9.2's crt0_rpl.s returns without its return address)
 "$cc" "${cflags[@]}" -c "$here/settings-lib/settingslib.c" -o "$out/settingslib.o"
 "$cc" "${machdep[@]}" -specs="$WUT_ROOT/share/wut.specs" -specs="$WUT_ROOT/share/rpl.specs" -Wl,--entry=rpl_entry "$out/settingslib.o" -L"$WUT_ROOT/lib" -lwut -o "$out/settingslib.elf"

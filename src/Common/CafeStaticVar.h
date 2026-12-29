@@ -23,6 +23,9 @@ public:
 	bool IsAllocated() const { return m_allocation != nullptr; }
 
 	static bool HasAnyAllocations();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	static std::vector<std::pair<uint64, uint32>> PS5GetBlocks(); // PS5: save states
+#endif
 private:
 	friend class CafeStaticVarBase;
 	std::vector<CafeStaticVarBase*>* m_vars{}; // pointer to make this class constinit compatible

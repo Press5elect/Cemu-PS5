@@ -1,5 +1,6 @@
 #include "Cafe/OS/common/OSCommon.h"
 #include "Cafe/OS/libs/coreinit/coreinit_MessageQueue.h"
+#include "Cafe/OS/libs/coreinit/coreinit_WaitRecord.h"
 
 namespace coreinit
 {
@@ -37,6 +38,7 @@ namespace coreinit
 		{
 			if ((flags & OS_MESSAGE_BLOCK))
 			{
+				PS5_WAIT(.kind = PS5WaitRecord::Kind::Again, .functions = "OSReceiveMessage");
 				msgQueue->threadQueueReceive.queueAndWait(OSGetCurrentThread());
 			}
 			else
@@ -53,7 +55,11 @@ namespace coreinit
 		msgQueue->usedCount = (uint32)msgQueue->usedCount - 1;
 		// wake up any thread waiting to add a message
 		if (!msgQueue->threadQueueSend.isEmpty())
+		{
+			// (the system's queue has more to do after this)
+			PS5_WAIT(.kind = PS5WaitRecord::Kind::Done, .hasResult = true, .result = 1, .functions = isSystemMessageQueue ? nullptr : "OSReceiveMessage");
 			msgQueue->threadQueueSend.wakeupSingleThreadWaitQueue(true);
+		}
 		__OSUnlockScheduler(msgQueue);
 		if(isSystemMessageQueue)
 			HandleReceivedSystemMessage(msg);
@@ -86,6 +92,7 @@ namespace coreinit
 		{
 			if ((flags & OS_MESSAGE_BLOCK))
 			{
+				PS5_WAIT(.kind = PS5WaitRecord::Kind::Again, .functions = "OSSendMessage");
 				msgQueue->threadQueueSend.queueAndWait(OSGetCurrentThread());																  
 			}
 			else
@@ -114,7 +121,10 @@ namespace coreinit
 		}
 		// wake up any thread waiting to read a message
 		if (!msgQueue->threadQueueReceive.isEmpty())
+		{
+			PS5_WAIT(.kind = PS5WaitRecord::Kind::Done, .hasResult = true, .result = 1, .functions = "OSSendMessage");
 			msgQueue->threadQueueReceive.wakeupSingleThreadWaitQueue(true);
+		}
 		__OSUnlockScheduler();
 		return 1;
 	}

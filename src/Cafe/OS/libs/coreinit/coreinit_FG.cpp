@@ -1,5 +1,8 @@
 #include "Cafe/OS/common/OSCommon.h"
 #include <memory>
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/SaveState/StateStream.h" // PS5: save states
+#endif
 
 #define FG_BUCKET_AREA_FREE					0	// free area available game
 #define FG_BUCKET_AREA_AUDIO_TRANSITION		1	// transition audio buffer
@@ -50,6 +53,14 @@ namespace coreinit
 		return nullptr;
 	}
 
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void OSPS5ForegroundState(PS5StateStream& s) // PS5: save states
+	{
+		s.Pod(fgAddr);
+		s.Pod(fgSaveAreaAddr);
+	}
+#endif
 
 	bool OSGetForegroundBucket(MEMPTR<void>* offset, uint32be* size)
 	{

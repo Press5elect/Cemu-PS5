@@ -3,8 +3,12 @@
 #include "Cafe/OS/libs/coreinit/coreinit_Thread.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Time.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Alarm.h"
+#include "Cafe/OS/libs/coreinit/coreinit_WaitRecord.h"
 #include "Cafe/HW/Espresso/Recompiler/PPCRecompiler.h"
 #include "Cafe/OS/RPL/rpl.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/SaveState/StateStream.h" // PS5: save states
+#endif
 
 // #define ALARM_LOGGING
 
@@ -109,6 +113,10 @@ namespace coreinit
 		{
 			return m_nextFire;
 		}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		uint64 getPeriod() const { return m_period; }
+#endif
 
 		static bool quickCheckForAlarm(uint64 currentTick)
 		{
@@ -408,6 +416,7 @@ namespace coreinit
 				__OSUnlockScheduler();
 				return false;
 			}
+			PS5_WAIT(.kind = PS5WaitRecord::Kind::Again, .functions = "OSGetAlarmFromQueue");
 			queue->threadQueue.queueAndWait(OSGetCurrentThread());
 		}
 		OSAlarm_t* alarm = queue->head.GetPtr();
@@ -448,11 +457,57 @@ namespace coreinit
         __OSUnlockScheduler();
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: save states. With the scheduler lock held.
+	uint64 OSPS5HostAlarmTick(OSHostAlarm* alarm)
+	{
+		return alarm->getNextFire();
+	}
+
+	// The guest's alarms. The host alarms of threads that sleep or wait with a limit are made again with their threads.
+	void OSPS5AlarmState(PS5StateStream& s)
+	{
+		uint32 count = (uint32)g_activeAlarms.size();
+		s.Pod(count);
+		const auto entry = [&](OSAlarm_t*& alarm, uint64& nextFire, uint64& period) {
+			s.Pointer(alarm);
+			s.Pod(nextFire);
+			s.Pod(period);
+		};
+		if (!s.Loading())
+		{
+			for (auto& it : g_activeAlarms)
+			{
+				OSAlarm_t* alarm = it.first;
+				uint64 nextFire = it.second->getNextFire(), period = it.second->getPeriod();
+				entry(alarm, nextFire, period);
+			}
+			return;
+		}
+		for (auto& it : g_activeAlarms)
+			OSHostAlarmDestroy(it.second);
+		g_activeAlarms.clear();
+		OSHostAlarm::Reset(); // (what is left are the alarms of threads that are gone)
+		OSHostAlarm::updateEarliestAlarmAtomic();
+		for (uint32 i = 0; i < count && s.Why().empty(); i++)
+		{
+			OSAlarm_t* alarm;
+			uint64 nextFire, period;
+			entry(alarm, nextFire, period);
+			// (one that has fired and waits for the alarm thread fires again: that only has the thread look)
+			g_activeAlarms[alarm] = OSHostAlarmCreate(nextFire, period, __OSHostAlarmTriggered, nullptr);
+		}
+	}
+#endif
+
 	void _OSAlarmThread(PPCInterpreter_t* hCPU)
 	{
 		while( true )
 		{
-			OSWaitEvent(g_alarmEvent.GetPtr());
+			{
+				PS5_WAIT(.kind = PS5WaitRecord::Kind::AgainSignaled, .callable = _OSAlarmThread, .sync = g_alarmEvent.GetPtr());
+				OSWaitEvent(g_alarmEvent.GetPtr());
+			}
 			uint64 currentTick = OSGetTime();
 			while (true)
 			{

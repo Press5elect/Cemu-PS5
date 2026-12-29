@@ -122,6 +122,9 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd -- "$here/../.." && pwd)
 work=${1:-$root/.deps/host-tests}
 mkdir -p "$work/include"
+# the PC's Vulkan driver keeps translated code that fits one processor only: none from another machine or an earlier run
+export MESA_SHADER_CACHE_DIR="$work/mesa-cache"
+rm -rf "$work/mesa-cache"
 CC=${CC:-clang}
 CXX=${CXX:-clang++}
 
@@ -494,6 +497,16 @@ if [ -x "${DEVKITPRO:-/opt/devkitpro}/devkitPPC/bin/powerpc-eabi-gcc" ] && [ -f 
     done
 else
     echo "pause: skipped (no devkitPPC or no test program)"
+fi
+
+echo "== save states"
+# A program that waits in every way the system's library has is saved over and over; each state is loaded by a new process,
+# which must end with the results of a run without one. And files that must be refused (guest/run-state-test.py).
+if [ -f "$work/titles-guest/cemu-state-test.rpx" ]; then
+    run "save states" python3 "$root/ps5/tests/guest/run-state-test.py" "$work/states" --rpx "$work/titles-guest/cemu-state-test.rpx" \
+        --host "$root/build/pc-core/guest-test-host/cemu-guest-host" --host "$root/build/pc-ps5abi/guest-test-host/cemu-guest-host" --states 8
+else
+    echo "save states: skipped (no devkitPPC)"
 fi
 
 echo "== settings live"

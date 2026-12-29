@@ -14,6 +14,9 @@
 #include "coreinit_IPCBuf.h"
 #include "Cafe/CafeSystem.h"
 #include "Cafe/TitleList/TitleInfo.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/SaveState/StateStream.h" // PS5: save states
+#endif
 
 #define FS_CB_PLACEHOLDER_FINISHCMD (MPTR)(0xF122330E)
 
@@ -224,6 +227,31 @@ namespace coreinit
 
 	/* FS client management */
 	FSClientBody_t* g_fsRegisteredClientBodies = nullptr;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+
+	extern bool s_fsaInitDone;
+	extern std::vector<FSAClientHandle> s_fsa_activeClients;
+
+	// PS5: save states: what must be the same in the run that loads it ...
+	void OSPS5FSFit(PS5StateStream& s)
+	{
+		std::vector<FSAClientHandle> clients = s_fsa_activeClients;
+		std::string mounts = fmt::format("{}:{}:{}:{}", _sdCard01Mounted, s_sdCardMountPath, _mlc01Mounted, s_mlcMountPath);
+		const auto clientsHere = clients;
+		const auto mountsHere = mounts;
+		s.Vector(clients);
+		s.String(mounts);
+		if (clients != clientsHere || mounts != mountsHere)
+			s.Fail("the game has files open in it");
+	}
+
+	// ... and what it brings
+	void OSPS5FSState(PS5StateStream& s)
+	{
+		s.Pointer(g_fsRegisteredClientBodies);
+		s.Pod(s_fsaInitDone);
+	}
+#endif
 
 	sint32 FSGetClientNum()
 	{

@@ -18,6 +18,12 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-29 — Save states, stage 1 (PC-tested; not run on the console, and nothing in the menus yet)
+
+- **What works:** a program's threads, memory, clock and alarms are saved, and a new process goes on from there with the same results. What it does, refuses and leaves for later: `research/08-save-states.md`, "Stage 1 as built".
+- **What changes for every game:** the In-Game Menu's pause now stops a core only in its idle loop, no longer between two slices of a thread.
+- **The suite** gives the PC's Vulkan driver an empty cache of its own: code from another processor in it had stopped the graphics tests.
+
 ## 2026-12-28 — USB Bluetooth adapters with a Realtek chip (PC-tested; not run on the console yet)
 
 - **A console run** with two adapters, `2357:0604` and `37ad:0600`: both were found, opened, and answered; Cemu then refused them, because their chip needs a firmware at each power-up. Both are RTL8761B adapters:

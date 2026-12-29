@@ -90,6 +90,8 @@ static_assert(sizeof(crt_t) == 0x1D8, "");
 
 #pragma pack(1)
 
+class PS5StateStream; // PS5: save states
+
 namespace coreinit
 {
 
@@ -626,6 +628,13 @@ namespace coreinit
 	// time slices, with no lock held, until the pause ends or the scheduler stops.
 	void OSPS5SetCoresPaused(bool paused);
 	sint32 OSPS5PausedCoreCount(); // cores that are stopped at the pause now
+	// Save states: with the pause set, true once no guest thread is on a core and none can come there; the scheduler
+	// lock is held then. False: not yet, and the lock is not held.
+	bool OSPS5HoldStopped();
+	// Why the threads cannot be described right now (empty: they can). With the scheduler lock held.
+	std::string OSPS5UndescribedWait();
+	std::string OSPS5DescribeWaits(); // where they are, for the log
+	void OSPS5ThreadState(PS5StateStream& s);
 	// PS5: has a guest thread do `work` between two of its time slices, only while a .cemod mod is used. False when none
 	// took it in time, or when it did not end in time: it then stays where it is until the scheduler ends.
 	bool OSPS5RunOnGuestThread(std::function<void()> work, uint32 takenWithinMs, uint32 doneWithinMs);

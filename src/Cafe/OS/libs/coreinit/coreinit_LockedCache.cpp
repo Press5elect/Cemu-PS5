@@ -1,6 +1,9 @@
 #include "Cafe/OS/common/OSCommon.h"
 #include "Cafe/OS/libs/coreinit/coreinit.h"
 #include "Cafe/HW/Latte/Core/LatteBufferCache.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/SaveState/StateStream.h" // PS5: save states
+#endif
 
 /*
 	Locked cache is mapped to the following memory regions:
@@ -28,6 +31,17 @@ namespace coreinit
 		0xFFC40000, // core 1
 		0xFFC80000  // core 2
 	};
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	extern uint32 LCIsEnabled[PPC_CORE_COUNT];
+
+	void OSPS5LockedCacheState(PS5StateStream& s) // PS5: save states
+	{
+		s.Pod(lcCacheMask);
+		s.Pod(lcAllocatedBlocks);
+		s.Pod(LCIsEnabled);
+	}
+#endif
 
 	void coreinitExport_LCGetMaxSize(PPCInterpreter_t* hCPU)
 	{

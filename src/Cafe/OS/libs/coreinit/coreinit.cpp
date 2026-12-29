@@ -34,8 +34,18 @@
 #include "Cafe/OS/libs/coreinit/coreinit_MEM_FrmHeap.h"
 #include "Cafe/OS/libs/coreinit/coreinit_MEM_BlockHeap.h"
 #include "Cafe/OS/libs/coreinit/coreinit_MEM_ExpHeap.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/SaveState/StateStream.h" // PS5: save states
+#endif
 
 CoreinitSharedData* gCoreinitData = nullptr;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+
+void OSPS5SharedDataState(PS5StateStream& s) // PS5: save states
+{
+	s.Pointer(gCoreinitData);
+}
+#endif
 
 sint32 ScoreStackTrace(OSThread_t* thread, MPTR sp)
 {

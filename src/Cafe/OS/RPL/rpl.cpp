@@ -18,6 +18,7 @@
 #include "Cafe/OS/RPL/rplExternal.h" // PS5: .cemod mods
 #include "Cafe/OS/RPL/RPLTLSMapping.h"
 #include "Cafe/OS/libs/cemuextend/CemodActive.h"
+#include "Cafe/SaveState/StateStream.h" // PS5: save states
 extern std::recursive_mutex g_rplLoaderMutex;
 #endif
 
@@ -2696,6 +2697,99 @@ void RPLLoader_ReleaseCodeCaveMem(MEMPTR<void> addr)
 {
 	heapCodeCaveArea.free(addr.GetMPTR());
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: save states. What must be the same in the run that loads one: the modules and where they are ...
+uint64 PPCInterpreter_ps5FunctionToOffset(HLECALL function);
+HLECALL PPCInterpreter_ps5FunctionFromOffset(uint64 offset);
+
+static std::vector<std::pair<uint64, uint32>> RPLLoader_ps5CallableExports()
+{
+	std::vector<std::pair<uint64, uint32>> functions;
+	for (const auto& [function, address] : g_map_callableExports)
+		functions.emplace_back(PPCInterpreter_ps5FunctionToOffset(function), address);
+	return functions;
+}
+
+void RPLLoader_ps5Fit(PS5StateStream& s)
+{
+	std::vector<uint32> here{rplLoader_sdataAddr, rplLoader_sdata2Addr, (uint32)rplLoader_applicationHasMemoryControl};
+	std::string names;
+	for (const RPLModule* module : s_rplModuleList)
+	{
+		names += fmt::format("{} {} {};", module->moduleName, module->isLinked, module->entrypointCalled);
+		for (const uint32 value : {module->regionMappingBase_text.GetMPTR(), (uint32)module->regionMappingBase_data, (uint32)module->regionMappingBase_loaderInfo, (uint32)module->regionSize_text, (uint32)module->regionSize_data})
+			here.push_back(value);
+	}
+	for (const RPLDependency* dependency : s_rplDependencyList)
+		names += fmt::format("{} {} {} {};", dependency->moduleName, dependency->loadAttempted, dependency->hleEntrypointCalled, dependency->rplLoaderContext != nullptr);
+	auto values = here;
+	auto savedNames = names;
+	s.String(savedNames);
+	s.Vector(values);
+	if (savedNames != names)
+		s.Fail("the game has other libraries loaded in it than at its start");
+	else if (values != here)
+		s.Fail("the game's code or data is at another place in it");
+	// host code keeps the addresses of functions it gave to the guest: what this run gave out must be the same
+	const auto functions = RPLLoader_ps5CallableExports();
+	auto savedFunctions = functions;
+	s.Vector(savedFunctions);
+	const std::map<uint64, uint32> saved(savedFunctions.begin(), savedFunctions.end());
+	for (const auto& [function, address] : functions)
+		if (const auto it = saved.find(function); it == saved.end() || it->second != address)
+			return s.Fail("the system's functions are at other places in it");
+	for (const VHeap* heap : {(const VHeap*)&rplLoaderHeap_lowerAreaCodeMem2, (const VHeap*)&rplLoaderHeap_codeArea2})
+	{
+		auto allocations = heap->ps5GetAllocations();
+		s.Vector(allocations);
+		if (!heap->ps5CanAllocate(allocations))
+			return s.Fail("a memory list in it is damaged");
+	}
+}
+
+// ... and what it brings
+void RPLLoader_ps5State(PS5StateStream& s)
+{
+	for (VHeap* heap : {(VHeap*)&rplLoaderHeap_lowerAreaCodeMem2, (VHeap*)&rplLoaderHeap_codeArea2})
+	{
+		auto allocations = heap->ps5GetAllocations();
+		s.Vector(allocations);
+		if (s.Loading())
+			heap->ps5SetAllocations(allocations);
+	}
+	g_heapTrampolineArea.ps5State(s);
+	auto functions = RPLLoader_ps5CallableExports();
+	s.Vector(functions);
+	s.Vector(list_mappedFunctionImports);
+	if (s.Loading())
+	{
+		g_map_callableExports.clear();
+		for (const auto& [offset, address] : functions)
+			g_map_callableExports.emplace(PPCInterpreter_ps5FunctionFromOffset(offset), address);
+	}
+	s.Pod(rplLoader_maxCodeAddress);
+	s.Pod(rplLoader_currentTLSModuleIndex);
+	s.Pod(rplLoader_currentHandleCounter);
+	s.Pod(rplLoader_currentTlsModuleIndex);
+	s.Pod(rplLoader_currentDataAllocatorAddr);
+	for (RPLDependency* dependency : s_rplDependencyList)
+	{
+		s.Pod(dependency->referenceCount);
+		s.Pod(dependency->coreinitHandle);
+		s.Pod(dependency->tlsModuleIndex);
+	}
+	for (RPLModule* module : s_rplModuleList)
+	{
+		module->heapTrampolineArea.ps5State(s);
+		std::vector<std::pair<MPTR, MPTR>> trampolines(module->trampolineMap.begin(), module->trampolineMap.end());
+		s.Vector(trampolines);
+		if (s.Loading())
+			module->trampolineMap = {trampolines.begin(), trampolines.end()};
+		s.Pod(module->fileInfo.tlsModuleIndex);
+	}
+}
+#endif
 
 void RPLLoader_UnloadAll()
 {

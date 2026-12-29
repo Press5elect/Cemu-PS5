@@ -4,6 +4,8 @@
 
 std::unordered_set<std::string> s_unsupportedHLECalls;
 
+void PPCInterpreter_virtualHLE(PPCInterpreter_t* hCPU, unsigned int opcode);
+
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 // PS5: each library function a title calls that Cemu does not have is in the log, once a title. Three
 // cores can come here at once.
@@ -70,6 +72,61 @@ HLECALL PPCInterpreter_getHLECall(HLEIDX funcIndex)
 		return nullptr;
 	return s_ppcHleTable[funcIndex];
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: save states. The numbers in the guest's code are places in this table, and it fills in the order in which the
+// titles of this run asked for their functions. A state keeps the functions as distances from this one: only the same
+// build has the same.
+uint64 PPCInterpreter_ps5FunctionToOffset(HLECALL function)
+{
+	return (uint64)((uintptr_t)function - (uintptr_t)&PPCInterpreter_virtualHLE);
+}
+
+HLECALL PPCInterpreter_ps5FunctionFromOffset(uint64 offset)
+{
+	return (HLECALL)((uintptr_t)&PPCInterpreter_virtualHLE + (uintptr_t)offset);
+}
+
+std::vector<uint64> PPCInterpreter_ps5GetHleTable()
+{
+	std::unique_lock _l(s_ppcHleTableMutex);
+	std::vector<uint64> table;
+	for (sint32 i = 0; i < s_ppcHleTableWriteIndex; i++)
+		table.push_back(PPCInterpreter_ps5FunctionToOffset(s_ppcHleTable[i]));
+	return table;
+}
+
+// The state's functions at the state's numbers, and those only this run has behind them. Where each number of before is
+// now; empty when none has changed.
+std::vector<HLEIDX> PPCInterpreter_ps5SetHleTable(const std::vector<uint64>& saved)
+{
+	std::unique_lock _l(s_ppcHleTableMutex);
+	const std::vector<HLECALL> before(s_ppcHleTable, s_ppcHleTable + s_ppcHleTableWriteIndex);
+	std::unordered_map<HLECALL, HLEIDX> numbers;
+	s_ppcHleTableWriteIndex = 0;
+	const auto add = [&](HLECALL function) {
+		if (numbers.emplace(function, s_ppcHleTableWriteIndex).second)
+		{
+			cemu_assert(s_ppcHleTableWriteIndex < HLE_TABLE_CAPACITY);
+			s_ppcHleTable[s_ppcHleTableWriteIndex++] = function;
+		}
+	};
+	for (const uint64 offset : saved)
+		add(PPCInterpreter_ps5FunctionFromOffset(offset));
+	for (HLECALL function : before)
+		add(function);
+	std::vector<HLEIDX> newNumbers;
+	bool changed = false;
+	for (size_t i = 0; i < before.size(); i++)
+	{
+		newNumbers.push_back(numbers.at(before[i]));
+		changed |= newNumbers.back() != (HLEIDX)i;
+	}
+	if (!changed)
+		newNumbers.clear();
+	return newNumbers;
+}
+#endif
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 // PS5: the last library calls of each core, for the crash report (diag/GuestCrash.cpp). A core's ring is

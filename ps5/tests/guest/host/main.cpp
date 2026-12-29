@@ -106,6 +106,7 @@
 #include "diag/PerfStats.h"
 #include "diag/StuckCore.h"
 
+#include "Cafe/SaveState/SaveState.h"
 #include "Cafe/CafeSystem.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
 #include "Cafe/HW/Latte/Core/LatteOverlay.h"
@@ -215,6 +216,12 @@ namespace
 		bool noUpdate = false; // --title-test: the titles start without their updates (Game Settings, Use Update)
 		unsigned pauseAt = 0;  // the quick menu's pause (CafeSystem::PauseTitle) this long after the launch, in ms (0: none)
 		unsigned pauseFor = 0; // and for this long
+		std::string stateSave; // --state-save: a save state every --state-every ms, to <this>.1, .2 ...
+		unsigned stateEvery = 200;
+		unsigned stateCount = 1;
+		std::string stateLoad; // --state-load: the program goes on from this state instead of starting
+		bool stateBack = false;	   // --state-back: after the last --state-save, the running program goes back to the first
+		bool stateRefused = false; // --state-refused: that must not work, and the program then starts
 		bool dumpCode = false; // --dump-code: each translated function in the work folder's dump/recompiler/ppc_<address>.bin
 		bool stuckWatch = false; // --stuck-watch: a core that stays in one time slice is reported and helped (diag/StuckCore.h)
 		unsigned holdCoreAt = 0; // --hold-core-at: the first core stays in host code from this long after its start on, in ms
@@ -456,6 +463,30 @@ namespace
 			if (a == "--waiting-at" && next(value))
 			{
 				o.waitingAt = static_cast<unsigned>(std::stoul(value));
+				continue;
+			}
+			if (a == "--state-save" && next(o.stateSave))
+				continue;
+			if (a == "--state-load" && next(o.stateLoad))
+				continue;
+			if (a == "--state-back")
+			{
+				o.stateBack = true;
+				continue;
+			}
+			if (a == "--state-refused")
+			{
+				o.stateRefused = true;
+				continue;
+			}
+			if (a == "--state-every" && next(value))
+			{
+				o.stateEvery = static_cast<unsigned>(std::stoul(value));
+				continue;
+			}
+			if (a == "--state-count" && next(value))
+			{
+				o.stateCount = static_cast<unsigned>(std::stoul(value));
 				continue;
 			}
 			if (a == "--pause-at" && next(value))
@@ -2263,6 +2294,60 @@ int main(int argc, char** argv)
 			return false;
 		};
 	}
+	// --state-save, --state-load (run-state-test.py)
+	bool statesOk = true;
+	unsigned statesMade = 0;
+	bool stateLoaded = o.stateLoad.empty();
+	uint64_t nextStateNs = 0;
+	if (!stateLoaded)
+		SaveState::HoldNextTitle();
+	if (!o.stateSave.empty() || !stateLoaded)
+		run.poll = [&]() {
+			if (!stateLoaded)
+			{
+				if (!SaveState::TitleWaits())
+					return false;
+				const std::string why = SaveState::Load(_utf8ToPath(o.stateLoad));
+				std::printf("cemu-guest-host: state: %s%s\n", why.empty() ? "loaded" : "not loaded: ", why.c_str());
+				std::fflush(stdout);
+				stateLoaded = true;
+				if (why.empty() == o.stateRefused)
+				{
+					statesOk = false;
+					return true;
+				}
+				if (!o.stateSave.empty() && o.stateEvery == 0) // before any of its threads has run
+				{
+					const std::string again = SaveState::Save(_utf8ToPath(o.stateSave + ".1"));
+					statesOk = again.empty();
+					statesMade = o.stateCount;
+					std::printf("cemu-guest-host: state: saved again%s%s\n", again.empty() ? "" : ": FAILED: ", again.c_str());
+				}
+				CafeSystem::ResumeTitle();
+				return false;
+			}
+			if (o.stateSave.empty() || statesMade >= o.stateCount || coreinit::OSGetSchedulerThreads().empty())
+				return false;
+			const uint64_t now = NowNs();
+			if (nextStateNs == 0)
+				nextStateNs = now + uint64_t(o.stateEvery) * 1000000ull;
+			if (now < nextStateNs)
+				return false;
+			nextStateNs += uint64_t(o.stateEvery) * 1000000ull;
+			const std::string why = SaveState::Save(_utf8ToPath(fmt::format("{}.{}", o.stateSave, ++statesMade)));
+			if (!why.empty())
+			{
+				std::printf("cemu-guest-host: state %u: FAILED: %s\n", statesMade, why.c_str());
+				statesOk = false;
+			}
+			if (o.stateBack && statesMade == o.stateCount)
+			{
+				const std::string back = SaveState::Load(_utf8ToPath(o.stateSave + ".1"));
+				std::printf("cemu-guest-host: state: back to the first%s%s\n", back.empty() ? "" : ": FAILED: ", back.c_str());
+				statesOk = statesOk && back.empty();
+			}
+			return false;
+		};
 	ps5::stuck::Watch stuckWatch;
 	auto started = std::chrono::steady_clock::now();
 	bool held = false;
@@ -2324,5 +2409,5 @@ int main(int argc, char** argv)
 	CafeSystem::Shutdown();
 	std::fflush(stdout);
 	// Cemu's threads (audio, title list, timers) are not all joined by Shutdown: leave at once.
-	_exit(result.exited && report.Passed() && pause.ok ? 0 : 1);
+	_exit(result.exited && report.Passed() && pause.ok && statesOk && stateLoaded && (o.stateSave.empty() || statesMade == o.stateCount) ? 0 : 1);
 }

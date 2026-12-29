@@ -1,0 +1,635 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Press5elect
+// Additional term (GPL-3.0 section 7(b)): keep the attribution "Cemu-PS5 by Press5elect"; see ps5/notices/NOTICE.
+//
+// Cemu-PS5 - save states: the file, the memory, and the order in which everything else is written and read.
+#include "Cafe/SaveState/SaveState.h"
+#include "Cafe/SaveState/StateStream.h"
+
+#include "Cafe/CafeSystem.h"
+#include "Cafe/HW/Espresso/PPCState.h"
+#include "Cafe/HW/Espresso/Recompiler/PPCRecompiler.h"
+#include "Cafe/HW/Latte/Core/Latte.h"
+#include "Cafe/HW/MMU/MMU.h"
+#include "Cafe/OS/libs/cemuextend/CemodActive.h"
+#include "Cafe/OS/libs/coreinit/coreinit_Thread.h"
+#include "Cafe/OS/libs/snd_core/ax_internal.h"
+#include "Common/CafeStaticVar.h"
+#include "Common/FileStream.h"
+#include "util/crypto/crc32.h"
+
+#include <zstd.h>
+
+// each library's own part (declared here: nobody else calls them)
+std::vector<std::pair<uint32, uint64>> osLib_ps5FunctionLayout();
+void osLib_ps5RenumberFunctions(const std::vector<HLEIDX>& newNumbers);
+std::vector<uint64> PPCInterpreter_ps5GetHleTable();
+std::vector<HLEIDX> PPCInterpreter_ps5SetHleTable(const std::vector<uint64>& saved);
+void PPCTimer_ps5State(PS5StateStream& s);
+void RPLLoader_ps5Fit(PS5StateStream& s);
+void RPLLoader_ps5State(PS5StateStream& s);
+void OSPS5InitState(PS5StateStream& s);
+void OSPS5SharedDataState(PS5StateStream& s);
+namespace coreinit
+{
+	std::vector<std::thread::native_handle_type>& OSGetSchedulerThreads();
+	void OSPS5AlarmState(PS5StateStream& s);
+	void OSPS5DimState(PS5StateStream& s);
+	void OSPS5DynLoadState(PS5StateStream& s);
+	void OSPS5ForegroundState(PS5StateStream& s);
+	void OSPS5FSFit(PS5StateStream& s);
+	void OSPS5FSState(PS5StateStream& s);
+	void OSPS5GHSState(PS5StateStream& s);
+	void OSPS5IPCFit(PS5StateStream& s);
+	bool OSPS5IPCPending();
+	void OSPS5LockedCacheState(PS5StateStream& s);
+	void OSPS5MemState(PS5StateStream& s);
+	void OSPS5MiscState(PS5StateStream& s);
+	bool OSPS5ScreenInUse();
+	void OSPS5SysHeapState(PS5StateStream& s);
+	bool OSPS5VirtMemoryInUse();
+} // namespace coreinit
+
+namespace SaveState
+{
+	namespace
+	{
+		constexpr char kMagic[8] = {'C', 'P', 'S', '5', 'S', 'T', 'A', 'T'};
+		constexpr uint32 kVersion = 1; // any change of what a part holds
+
+		enum class Part : uint32
+		{
+			Fit = 1,	  // what must be the same in the run that loads it
+			Hle = 2,	  // the numbers of the library functions
+			Memory = 3,	  // the guest's memory
+			Libraries = 4, // the libraries' variables
+			Threads = 5,  // clock, alarms, threads
+		};
+		constexpr Part kParts[] = {Part::Fit, Part::Hle, Part::Memory, Part::Libraries, Part::Threads};
+
+		struct FileHeader
+		{
+			char magic[8];
+			uint32 version;
+			uint32 parts;
+		};
+
+		struct PartHeader
+		{
+			Part part;
+			uint32 crc;
+			uint64 size;
+		};
+
+		std::mutex s_lock; // one at a time
+		std::atomic_bool s_holdNext{false};
+		std::atomic_bool s_titleWaits{false};
+
+		// ---- memory ----
+
+		// The memory goes in pieces of 64 blocks of 64 KiB. A piece says which of its blocks are not empty, and has those.
+		constexpr uint32 kBlock = 64 * 1024;
+		constexpr uint32 kPiece = 64 * kBlock;
+
+		struct PieceHeader
+		{
+			uint32 address;
+			uint32 size; // compressed; 0: all empty
+			uint64 blocks;
+		};
+
+		bool IsInState(const MMURange* range)
+		{
+			switch (range->areaId)
+			{
+			case MMU_MEM_AREA_ID::IOSU_PRIVATE: // the system services' own
+			case MMU_MEM_AREA_ID::RPLLOADER:	// the loader's workspace
+			case MMU_MEM_AREA_ID::SHAREDDATA:	// fonts, the same in every run
+				return false;
+			default:
+				return range->isMapped();
+			}
+		}
+
+		std::vector<std::pair<uint32, uint32>> MemoryRanges()
+		{
+			std::vector<std::pair<uint32, uint32>> ranges;
+			for (const MMURange* range : memory_getMMURanges())
+				if (IsInState(range))
+					ranges.emplace_back(range->getBase(), range->getSize());
+			std::ranges::sort(ranges);
+			return ranges;
+		}
+
+		uint32 PieceBytes(const std::pair<uint32, uint32>& range, uint32 offset)
+		{
+			return std::min(kPiece, range.second - offset);
+		}
+
+		// the emulated cores stand still meanwhile, so theirs are free
+		void OnAllCores(size_t count, const std::function<void(size_t)>& work)
+		{
+			std::atomic_size_t next{0};
+			const auto run = [&] {
+				for (size_t i; (i = next.fetch_add(1)) < count;)
+					work(i);
+			};
+			std::vector<std::thread> threads;
+			for (int i = 0; i < 3; i++)
+				threads.emplace_back(run);
+			run();
+			for (std::thread& thread : threads)
+				thread.join();
+		}
+
+		std::vector<uint8> CollectMemory()
+		{
+			struct Piece
+			{
+				PieceHeader header;
+				uint32 bytes;
+				std::vector<uint8> data;
+			};
+			std::vector<Piece> pieces;
+			for (const auto& range : MemoryRanges())
+				for (uint32 offset = 0; offset < range.second; offset += kPiece)
+					pieces.push_back({{range.first + offset, 0, 0}, PieceBytes(range, offset), {}});
+			OnAllCores(pieces.size(), [&](size_t i) {
+				Piece& piece = pieces[i];
+				const uint8* const memory = memory_base + piece.header.address;
+				static thread_local std::vector<uint8> full;
+				full.clear();
+				for (uint32 offset = 0; offset < piece.bytes; offset += kBlock)
+				{
+					const uint32 size = std::min(kBlock, piece.bytes - offset);
+					const uint8* const block = memory + offset;
+					if (block[0] == 0 && memcmp(block, block + 1, size - 1) == 0)
+						continue;
+					piece.header.blocks |= 1ull << (offset / kBlock);
+					full.insert(full.end(), block, block + size);
+				}
+				if (full.empty())
+					return;
+				piece.data.resize(ZSTD_compressBound(full.size()));
+				const size_t size = ZSTD_compress(piece.data.data(), piece.data.size(), full.data(), full.size(), 1);
+				cemu_assert(!ZSTD_isError(size));
+				piece.data.resize(size);
+				piece.data.shrink_to_fit();
+				piece.header.size = static_cast<uint32>(size);
+			});
+			size_t total = 0;
+			for (const Piece& piece : pieces)
+				total += piece.data.empty() ? 0 : sizeof(PieceHeader) + piece.data.size();
+			std::vector<uint8> out;
+			out.reserve(total);
+			for (Piece& piece : pieces)
+			{
+				if (piece.data.empty())
+					continue;
+				const uint8* const header = reinterpret_cast<const uint8*>(&piece.header);
+				out.insert(out.end(), header, header + sizeof(PieceHeader));
+				out.insert(out.end(), piece.data.begin(), piece.data.end());
+				std::vector<uint8>().swap(piece.data);
+			}
+			return out;
+		}
+
+		struct MemoryPieces
+		{
+			struct Piece
+			{
+				uint32 bytes; // of guest memory
+				uint64 blocks = 0;
+				std::span<const uint8> data;
+			};
+			std::map<uint32, Piece> pieces; // every piece of the memory, also those that are empty in the state
+		};
+
+		// the state's memory, checked against this run's: nothing is written yet
+		bool ReadMemory(std::span<const uint8> data, MemoryPieces& memory)
+		{
+			for (const auto& range : MemoryRanges())
+				for (uint32 offset = 0; offset < range.second; offset += kPiece)
+					memory.pieces[range.first + offset].bytes = PieceBytes(range, offset);
+			while (!data.empty())
+			{
+				PieceHeader header;
+				if (data.size() < sizeof(header))
+					return false;
+				memcpy(&header, data.data(), sizeof(header));
+				data = data.subspan(sizeof(header));
+				const auto it = memory.pieces.find(header.address);
+				if (it == memory.pieces.end() || header.size > data.size())
+					return false;
+				MemoryPieces::Piece& piece = it->second;
+				size_t full = 0;
+				for (uint32 offset = 0; offset < piece.bytes; offset += kBlock)
+					if (header.blocks >> (offset / kBlock) & 1)
+						full += std::min(kBlock, piece.bytes - offset);
+				if (ZSTD_getFrameContentSize(data.data(), header.size) != full)
+					return false;
+				piece.blocks = header.blocks;
+				piece.data = data.first(header.size);
+				data = data.subspan(header.size);
+			}
+			return true;
+		}
+
+		// Only what is different is written, and code that is different is translated again.
+		void WriteMemory(const MemoryPieces& memory)
+		{
+			std::vector<std::pair<uint32, const MemoryPieces::Piece*>> pieces;
+			for (const auto& [address, piece] : memory.pieces)
+				pieces.emplace_back(address, &piece);
+			std::mutex codeLock;
+			std::vector<uint32> changedCode;
+			OnAllCores(pieces.size(), [&](size_t i) {
+				const auto& [address, piece] = pieces[i];
+				static thread_local std::vector<uint8> full(kPiece);
+				if (!piece->data.empty())
+				{
+					const size_t size = ZSTD_decompress(full.data(), full.size(), piece->data.data(), piece->data.size());
+					cemu_assert(!ZSTD_isError(size));
+				}
+				const uint8* source = full.data();
+				for (uint32 offset = 0; offset < piece->bytes; offset += kBlock)
+				{
+					const uint32 size = std::min(kBlock, piece->bytes - offset);
+					uint8* const block = memory_base + address + offset;
+					if (piece->blocks >> (offset / kBlock) & 1)
+					{
+						const bool same = memcmp(block, source, size) == 0;
+						if (!same)
+							memcpy(block, source, size);
+						source += size;
+						if (same)
+							continue;
+					}
+					else
+					{
+						if (block[0] == 0 && memcmp(block, block + 1, size - 1) == 0)
+							continue;
+						memset(block, 0, size);
+					}
+					if (address + offset < MEMORY_CODEAREA_ADDR + MEMORY_CODEAREA_SIZE)
+					{
+						std::lock_guard lock(codeLock);
+						changedCode.push_back(address + offset);
+					}
+				}
+			});
+			for (const uint32 address : changedCode)
+				PPCRecompiler_invalidateRange(address, address + kBlock);
+		}
+
+		// ---- the other parts ----
+
+		void FitPart(PS5StateStream& s)
+		{
+			uint64 titleId = CafeSystem::GetForegroundTitleId();
+			uint32 title[] = {CafeSystem::GetForegroundTitleVersion(), CafeSystem::GetRPXHashBase(), CafeSystem::GetRPXHashUpdated()};
+			const auto titleIdHere = titleId;
+			const auto titleHere = std::to_array(title);
+			s.Pod(titleId);
+			s.Pod(title);
+			if (titleId != titleIdHere || std::to_array(title) != titleHere)
+				return s.Fail("it is from another game or another update of it");
+
+			auto layout = osLib_ps5FunctionLayout();
+			const std::map<uint32, uint64> layoutHere(layout.begin(), layout.end());
+			s.Vector(layout);
+			for (const auto& [name, offset] : layout)
+				if (const auto it = layoutHere.find(name); it != layoutHere.end() && it->second != offset)
+					return s.Fail("it is from another version of Cemu PS5");
+
+			uint32 cores = coreinit::OSGetSchedulerThreads().size();
+			const uint32 coresHere = cores;
+			s.Pod(cores);
+			if (cores != coresHere)
+				return s.Fail("it was made with another CPU mode");
+
+			auto ranges = MemoryRanges();
+			const auto rangesHere = ranges;
+			s.Vector(ranges);
+			if (ranges != rangesHere)
+				return s.Fail("the game has another amount of memory in it");
+
+			auto blocks = CafeStaticData::PS5GetBlocks();
+			const auto blocksHere = blocks;
+			s.Vector(blocks);
+			if (blocks != blocksHere)
+				return s.Fail("the system libraries' memory is at other places in it");
+
+			RPLLoader_ps5Fit(s);
+			coreinit::OSPS5FSFit(s);
+			coreinit::OSPS5IPCFit(s);
+		}
+
+		void HlePart(PS5StateStream& s)
+		{
+			std::vector<uint64> table = PPCInterpreter_ps5GetHleTable();
+			s.Vector(table);
+			if (!s.Loading())
+				return;
+			const std::vector<HLEIDX> newNumbers = PPCInterpreter_ps5SetHleTable(table);
+			if (newNumbers.empty())
+				return;
+			osLib_ps5RenumberFunctions(newNumbers);
+			PPCRecompiler_invalidateRange(0, MEMORY_CODEAREA_ADDR + MEMORY_CODEAREA_SIZE); // translated calls have the functions in them
+		}
+
+		void LibrariesPart(PS5StateStream& s)
+		{
+			RPLLoader_ps5State(s);
+			OSPS5InitState(s);
+			OSPS5SharedDataState(s);
+			coreinit::OSPS5MemState(s);
+			coreinit::OSPS5SysHeapState(s);
+			coreinit::OSPS5DynLoadState(s);
+			coreinit::OSPS5GHSState(s);
+			coreinit::OSPS5LockedCacheState(s);
+			coreinit::OSPS5ForegroundState(s);
+			coreinit::OSPS5DimState(s);
+			coreinit::OSPS5MiscState(s);
+			coreinit::OSPS5FSState(s);
+		}
+
+		void ThreadsPart(PS5StateStream& s)
+		{
+			PPCTimer_ps5State(s);
+			coreinit::OSPS5AlarmState(s);
+			coreinit::OSPS5ThreadState(s);
+		}
+
+		// what no waiting helps against
+		std::string Unsupported()
+		{
+			if (g_cemodActive)
+				return "a .cemod mod is in use";
+			if (LatteGPUState.gx2InitCalled != 0 || coreinit::OSPS5ScreenInUse())
+				return "the game shows a picture";
+			if (snd_core::sndGeneric.isInitialized)
+				return "the game plays sound";
+			if (coreinit::OSPS5VirtMemoryInUse())
+				return "the game maps memory itself";
+			return {};
+		}
+
+		// Stops the title where each of its threads can be described, and holds it there: the scheduler lock is held then.
+		// Empty: it is. While one cannot be, the title goes on for a moment.
+		class Stopped
+		{
+		  public:
+			explicit Stopped(uint32 patienceMs)
+			{
+				m_wasPaused = CafeSystem::IsTitlePaused();
+				m_why = Stop(std::chrono::steady_clock::now() + std::chrono::milliseconds(patienceMs));
+				m_held = m_why.empty();
+				if (!m_held && !m_wasPaused)
+					CafeSystem::ResumeTitle();
+			}
+			~Stopped()
+			{
+				if (!m_held)
+					return;
+				__OSUnlockScheduler();
+				if (!m_wasPaused)
+					CafeSystem::ResumeTitle();
+			}
+			const std::string& Why() const { return m_why; }
+			uint32 Tries() const { return m_tries; }
+
+		  private:
+			// empty, with the lock; or why not, without it
+			std::string Stop(std::chrono::steady_clock::time_point end)
+			{
+				if (!CafeSystem::IsTitleRunning())
+					return "no game is running";
+				if (!m_wasPaused)
+					CafeSystem::PauseTitle();
+				std::string why;
+				while (true)
+				{
+					// a thread's time slice ends after about a millisecond at the latest
+					while (!coreinit::OSPS5HoldStopped())
+					{
+						if (std::chrono::steady_clock::now() >= end || !CafeSystem::IsTitlePaused())
+							return why.empty() ? "the game's threads do not stop" : why;
+						std::this_thread::sleep_for(std::chrono::microseconds(200));
+					}
+					why = Unsupported();
+					const bool never = !why.empty();
+					if (!never)
+						why = coreinit::OSPS5IPCPending() ? "a request to the system is not answered yet" : coreinit::OSPS5UndescribedWait();
+					if (why.empty())
+						return {};
+					__OSUnlockScheduler();
+					if (never || std::chrono::steady_clock::now() >= end)
+						return why;
+					CafeSystem::ResumeTitle();
+					std::this_thread::sleep_for(std::chrono::milliseconds(1));
+					if (!CafeSystem::PauseTitle())
+						return "the game has ended";
+					m_tries++;
+				}
+			}
+
+			std::string m_why;
+			bool m_wasPaused = false;
+			bool m_held = false;
+			uint32 m_tries = 1;
+		};
+
+		bool WriteAll(FileStream& file, const void* data, uint64 size)
+		{
+			for (const uint8* bytes = static_cast<const uint8*>(data); size != 0;)
+			{
+				const sint32 step = static_cast<sint32>(std::min<uint64>(size, 16 * 1024 * 1024));
+				if (file.writeData(bytes, step) != step)
+					return false;
+				bytes += step;
+				size -= step;
+			}
+			return true;
+		}
+
+		uint64 MsSince(std::chrono::steady_clock::time_point start)
+		{
+			return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+		}
+	} // namespace
+
+	std::string Save(const fs::path& path, uint32 patienceMs)
+	{
+		std::lock_guard lock(s_lock);
+		const auto start = std::chrono::steady_clock::now();
+		std::map<Part, std::vector<uint8>> parts;
+		uint64 stoppedAfter, heldFor;
+		uint32 tries;
+		std::string waits;
+		{
+			Stopped stopped(patienceMs);
+			if (!stopped.Why().empty())
+			{
+				cemuLog_log(LogType::Force, "Save state: none made: {}", stopped.Why());
+				return stopped.Why();
+			}
+			stoppedAfter = MsSince(start);
+			tries = stopped.Tries();
+			waits = coreinit::OSPS5DescribeWaits();
+			const auto collect = [&](Part part, void (*write)(PS5StateStream&)) {
+				PS5StateStream s;
+				write(s);
+				parts[part] = std::move(s.Data());
+			};
+			collect(Part::Fit, FitPart);
+			collect(Part::Hle, HlePart);
+			parts[Part::Memory] = CollectMemory();
+			collect(Part::Libraries, LibrariesPart);
+			collect(Part::Threads, ThreadsPart);
+			heldFor = MsSince(start) - stoppedAfter;
+		} // the title goes on
+
+		std::error_code ec;
+		fs::create_directories(path.parent_path(), ec);
+		fs::path temporary = path;
+		temporary += ".new";
+		uint64 total = sizeof(FileHeader);
+		bool written = false;
+		if (std::unique_ptr<FileStream> file(FileStream::createFile2(temporary)); file)
+		{
+			FileHeader header{};
+			memcpy(header.magic, kMagic, sizeof(kMagic));
+			header.version = kVersion;
+			header.parts = std::size(kParts);
+			written = WriteAll(*file, &header, sizeof(header));
+			for (const Part part : kParts)
+			{
+				const std::vector<uint8>& data = parts[part];
+				const PartHeader partHeader{part, crc32_calc(data.data(), data.size()), data.size()};
+				written = written && WriteAll(*file, &partHeader, sizeof(partHeader)) && WriteAll(*file, data.data(), data.size());
+				total += sizeof(partHeader) + data.size();
+			}
+		}
+		if (written && fs::file_size(temporary, ec) == total && !ec)
+			fs::rename(temporary, path, ec);
+		else
+			written = false;
+		if (!written || ec)
+		{
+			fs::remove(temporary, ec);
+			cemuLog_log(LogType::Force, "Save state: {} could not be written", _pathToUtf8(path));
+			return "the file could not be written";
+		}
+		cemuLog_log(LogType::Force, "Save state: made, {:.1f} MiB, the game stood still for {} ms (stopped after {} ms, try {}), {} ms in all",
+					total / 1048576.0, heldFor, stoppedAfter, tries, MsSince(start));
+		cemuLog_log(LogType::Force, "Save state: threads: {}", waits);
+		return {};
+	}
+
+	std::string Load(const fs::path& path, uint32 patienceMs)
+	{
+		std::lock_guard lock(s_lock);
+		const auto start = std::chrono::steady_clock::now();
+		const auto refuse = [&](std::string why) {
+			cemuLog_log(LogType::Force, "Save state: not loaded: {}", why);
+			return why;
+		};
+		std::vector<uint8> data;
+		{
+			std::unique_ptr<FileStream> file(FileStream::openFile2(path));
+			if (!file)
+				return refuse("the file cannot be opened");
+			data.resize(file->GetSize());
+			for (size_t pos = 0; pos < data.size();)
+			{
+				const sint32 step = static_cast<sint32>(std::min<size_t>(data.size() - pos, 16 * 1024 * 1024));
+				if (file->readData(data.data() + pos, step) != static_cast<uint32>(step))
+					return refuse("the file cannot be read");
+				pos += step;
+			}
+		}
+		// all of the file is checked before anything of the title is touched
+		std::map<Part, std::span<const uint8>> parts;
+		{
+			std::span<const uint8> rest(data);
+			FileHeader header;
+			if (rest.size() < sizeof(header))
+				return refuse("the file is damaged");
+			memcpy(&header, rest.data(), sizeof(header));
+			rest = rest.subspan(sizeof(header));
+			if (memcmp(header.magic, kMagic, sizeof(kMagic)) != 0)
+				return refuse("the file is not a save state");
+			if (header.version != kVersion)
+				return refuse("it is from another version of Cemu PS5");
+			for (uint32 i = 0; i < header.parts; i++)
+			{
+				PartHeader part;
+				if (rest.size() < sizeof(part))
+					return refuse("the file is damaged");
+				memcpy(&part, rest.data(), sizeof(part));
+				rest = rest.subspan(sizeof(part));
+				if (part.size > rest.size() || crc32_calc(rest.data(), part.size) != part.crc)
+					return refuse("the file is damaged");
+				parts[part.part] = rest.first(part.size);
+				rest = rest.subspan(part.size);
+			}
+			for (const Part part : kParts)
+				if (!parts.contains(part))
+					return refuse("the file is damaged");
+		}
+		const uint64 readAfter = MsSince(start);
+
+		Stopped stopped(patienceMs);
+		if (!stopped.Why().empty())
+			return refuse(stopped.Why());
+		PS5StateStream fit(parts[Part::Fit]);
+		FitPart(fit);
+		if (fit.Why().empty())
+			fit.End();
+		if (!fit.Why().empty())
+			return refuse(fit.Why());
+		MemoryPieces memory;
+		if (!ReadMemory(parts[Part::Memory], memory))
+			return refuse("the file is damaged");
+
+		// from here on the title is the state's
+		const auto apply = [&](Part part, void (*read)(PS5StateStream&)) {
+			PS5StateStream s(parts[part]);
+			read(s);
+			s.End();
+			if (!s.Why().empty())
+			{
+				cemuLog_log(LogType::Force, "Save state: part {}: {}", static_cast<uint32>(part), s.Why());
+				cemu_assert(false); // its checksum was right: this build wrote what it cannot read
+			}
+		};
+		apply(Part::Hle, HlePart);
+		WriteMemory(memory);
+		apply(Part::Libraries, LibrariesPart);
+		apply(Part::Threads, ThreadsPart);
+		s_titleWaits = false;
+		cemuLog_log(LogType::Force, "Save state: loaded in {} ms ({} ms to read it)", MsSince(start), readAfter);
+		return {};
+	}
+
+	void HoldNextTitle()
+	{
+		s_titleWaits = false;
+		s_holdNext = true;
+	}
+
+	bool TitleWaits()
+	{
+		return s_titleWaits;
+	}
+
+	void TitleStarted()
+	{
+		if (!s_holdNext.exchange(false))
+			return;
+		CafeSystem::PauseTitle();
+		s_titleWaits = true;
+		PPCInterpreter_relinquishTimeslice();
+	}
+} // namespace SaveState

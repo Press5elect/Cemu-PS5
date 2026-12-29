@@ -412,6 +412,69 @@ public:
 		allocNum = (uint32)map_allocatedRange.size();
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: save states: what is allocated (offset and size), in order; and exactly that and nothing else
+	std::vector<std::pair<uint32, uint32>> ps5GetAllocations() const
+	{
+		std::vector<std::pair<uint32, uint32>> list;
+		for (const auto& [offset, range] : map_allocatedRange)
+			list.emplace_back(offset, range->size);
+		std::ranges::sort(list);
+		return list;
+	}
+
+	bool ps5CanAllocate(const std::vector<std::pair<uint32, uint32>>& list) const
+	{
+		uint32 end = 0;
+		for (const auto& [offset, size] : list)
+		{
+			if (offset < end || size == 0 || offset > m_heapSize || size > m_heapSize - offset)
+				return false;
+			end = offset + size;
+		}
+		return true;
+	}
+
+	void ps5SetAllocations(const std::vector<std::pair<uint32, uint32>>& list)
+	{
+		for (auto*& bucket : bucketFreeRange)
+			while (allocRange_t* const range = bucket)
+			{
+				bucket = range->nextFree;
+				delete range;
+			}
+		for (auto& it : map_allocatedRange)
+			delete it.second;
+		map_allocatedRange.clear();
+		m_statsMemAllocated = 0;
+		allocRange_t* last = nullptr;
+		uint32 end = 0;
+		const auto add = [&](uint32 offset, uint32 size, bool isFree) {
+			allocRange_t* const range = new allocRange_t(offset, size, isFree);
+			range->prevOrdered = last;
+			if (last)
+				last->nextOrdered = range;
+			last = range;
+			end = offset + size;
+			if (isFree)
+				trackFreeRange(range);
+			else
+			{
+				map_allocatedRange.emplace(offset, range);
+				m_statsMemAllocated += size;
+			}
+		};
+		for (const auto& [offset, size] : list)
+		{
+			if (offset > end)
+				add(end, offset - end, true);
+			add(offset, size, false);
+		}
+		if (end < m_heapSize)
+			add(end, m_heapSize - end, true);
+	}
+#endif
+
 private:
 	unsigned ulog2(uint32 v)
 	{
@@ -642,6 +705,33 @@ public:
 
 	uint32 getCurrentBlockOffset() const { return m_currentBlockOffset; }
 	uint8* getCurrentBlockPtr() const { return m_currentBlockPtr; }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: save states: the blocks, the current one and what is used of it
+	template<typename TStream>
+	void ps5State(TStream& s)
+	{
+		uint32 count = (uint32)m_allocatedBlocks.size();
+		s.Pod(count);
+		if (s.Loading())
+		{
+			m_allocatedBlocks.clear();
+			for (; count != 0 && s.Why().empty(); count--)
+			{
+				void* block;
+				s.Pointer(block);
+				m_allocatedBlocks.push_back(block);
+			}
+		}
+		else
+		{
+			for (void*& block : m_allocatedBlocks)
+				s.Pointer(block);
+		}
+		s.Pointer(m_currentBlockPtr);
+		s.Pod(m_currentBlockOffset);
+	}
+#endif
 
 private:
 	void allocateAdditionalChunk()

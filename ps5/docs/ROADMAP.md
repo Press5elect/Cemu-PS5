@@ -411,12 +411,12 @@ touch cursor followed (Settings › Graphics › Screen Layout, console steps §
   - Full speed is held during shader compilation with a cold cache (async compile on, skipped-draw count
     logged), never by shipping a warm cache.
 
-## Save states (after M9's dips; planned 2026-12-27, nothing built)
+## Save states (planned 2026-12-27; stage 1 done on the PC 2026-12-29)
 
 Saving a game at any moment and going on from there, which Cemu cannot do. What stands in the way, and what I take from RPCS3, OGBox, Crux2 and PSFlyCast, is in
 [research/08-save-states.md](research/08-save-states.md), with the four stages this follows and the limits that stay.
 
-- **Stage 1:** threads, memory, clocks and modules. A test program is saved on the PC and goes on in a new process, in both CPU modes.
+- **Stage 1 (done on the PC):** threads, memory, clocks and modules. A test program is saved on the PC and goes on in a new process, in both CPU modes.
 - **Stage 2:** files, sound, controllers, the GPU's registers and queue.
 - **Stage 3:** the pictures only the GPU has.
 - **Stage 4:** slots with a picture and a time in the In-Game Menu, on the console.

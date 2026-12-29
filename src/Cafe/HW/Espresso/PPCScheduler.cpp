@@ -74,6 +74,7 @@ PPCInterpreter_t* PPCCore_executeCallbackInternal(uint32 functionMPTR)
 	hCPU->instructionPointer = functionMPTR;
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	bool isStart = true;
+	hCPU->ps5CallbackDepth++; // PS5: save states: the rest of this is on the fiber's stack
 #endif
 	// execute code until we return from the function
 	while (true)
@@ -109,6 +110,9 @@ PPCInterpreter_t* PPCCore_executeCallbackInternal(uint32 functionMPTR)
 		}
 		coreinit::OSYieldThread();
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	hCPU->ps5CallbackDepth--;
+#endif
 	// save area
 	hCPU->gpr[1] += 16 * 4;
 	// restore LR and instruction pointer

@@ -4,7 +4,11 @@
 #include "Cafe/HW/Espresso/PPCCallback.h"
 #include "coreinit_MessageQueue.h"
 #include "coreinit_IPC.h"
+#include "coreinit_WaitRecord.h"
 #include "util/helpers/fspinlock.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/SaveState/StateStream.h" // PS5: save states
+#endif
 
 namespace coreinit
 {
@@ -192,7 +196,10 @@ namespace coreinit
 		while (true)
 		{
 			OSMessage msg;
-			OSReceiveMessage(gIPCThreadMsgQueue.GetPtr() + coreIndex, &msg, OS_MESSAGE_BLOCK);
+			{
+				PS5_WAIT(.kind = PS5WaitRecord::Kind::Again, .callable = __IPCDriverThreadFunc);
+				OSReceiveMessage(gIPCThreadMsgQueue.GetPtr() + coreIndex, &msg, OS_MESSAGE_BLOCK);
+			}
 			cemu_assert(msg.data2 == 1); // type must be callback
 			MEMPTR<void> cbFunc{ msg.message };
 			cemu_assert(cbFunc != nullptr);
@@ -221,6 +228,31 @@ namespace coreinit
 	static uint32 s_pendingOpenClose{0};
 	static uint32 s_activeReplyDeliveries{0}; // replies already being delivered to coreinit
 	static std::atomic_bool s_ipcShutdown{false};
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: save states: a request the system still works on is the host's
+	bool OSPS5IPCPending()
+	{
+		std::lock_guard lock(s_ipcKernelLock);
+		if (s_pendingOpenClose != 0 || s_activeReplyDeliveries != 0)
+			return true;
+		for (uint32 core = 0; core < (uint32)Espresso::CORE_COUNT; core++)
+			if (IPCDriver_GetByCore(core).fifoFreeBuffers.numQueuedEntries != (sint32)IPC_NUM_RESOURCE_BUFFERS)
+				return true;
+		return false;
+	}
+
+	void OSPS5IPCFit(PS5StateStream& s)
+	{
+		std::lock_guard lock(s_ipcKernelLock);
+		std::vector<IOSDevHandle> handles = s_openIOSHandles;
+		std::ranges::sort(handles);
+		const auto here = handles;
+		s.Vector(handles);
+		if (handles != here)
+			s.Fail("the game uses system services in it that it does not use at its start");
+	}
+#endif
 
 	static void IPCSubmitFromKernel(uint32 coreIndex, IPCCommandBody* command)
 	{

@@ -3,6 +3,7 @@
 #include "GX2_Event.h"
 #include "Cafe/HW/Latte/Core/LattePM4.h"
 #include "Cafe/HW/MMU/MMU.h"
+#include "Cafe/OS/libs/coreinit/coreinit_WaitRecord.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Thread.h"
 #include "Cafe/HW/Latte/Core/Latte.h"
 #include "GX2.h"
@@ -187,7 +188,11 @@ namespace GX2
 
 	void __GX2CallbackThread(PPCInterpreter_t* hCPU)
 	{
-		while (coreinit::OSWaitSemaphore(s_eventCbQueueSemaphore))
+		const auto wait = [] {
+			PS5_WAIT(.kind = PS5WaitRecord::Kind::Again, .callable = __GX2CallbackThread);
+			return coreinit::OSWaitSemaphore(s_eventCbQueueSemaphore);
+		};
+		while (wait())
 		{
 			GX2EventQueueEntry entry;
 			if (!s_eventCbQueue.try_pop(entry))
