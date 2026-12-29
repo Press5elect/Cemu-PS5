@@ -37,10 +37,11 @@ namespace coreinit
 	void OSPS5DimState(PS5StateStream& s);
 	void OSPS5DynLoadState(PS5StateStream& s);
 	void OSPS5ForegroundState(PS5StateStream& s);
-	void OSPS5FSFit(PS5StateStream& s);
+	void OSPS5FSMountsState(PS5StateStream& s);
+	void OSPS5FSMountsUse(bool use);
 	void OSPS5FSState(PS5StateStream& s);
 	void OSPS5GHSState(PS5StateStream& s);
-	void OSPS5IPCFit(PS5StateStream& s);
+	void OSPS5IPCState(PS5StateStream& s);
 	bool OSPS5IPCPending();
 	void OSPS5LockedCacheState(PS5StateStream& s);
 	void OSPS5MemState(PS5StateStream& s);
@@ -49,6 +50,19 @@ namespace coreinit
 	void OSPS5SysHeapState(PS5StateStream& s);
 	bool OSPS5VirtMemoryInUse();
 } // namespace coreinit
+namespace iosu
+{
+	namespace fsa
+	{
+		void PS5State(PS5StateStream& s);
+		void PS5StateUse(bool use);
+	} // namespace fsa
+	namespace kernel
+	{
+		void PS5HandlesState(PS5StateStream& s);
+		void PS5HandlesUse(bool use);
+	} // namespace kernel
+} // namespace iosu
 
 namespace SaveState
 {
@@ -321,8 +335,19 @@ namespace SaveState
 				return s.Fail("the system libraries' memory is at other places in it");
 
 			RPLLoader_ps5Fit(s);
-			coreinit::OSPS5FSFit(s);
-			coreinit::OSPS5IPCFit(s);
+			if (!s.Why().empty())
+				return;
+			iosu::kernel::PS5HandlesState(s);
+			coreinit::OSPS5FSMountsState(s);
+			iosu::fsa::PS5State(s);
+		}
+
+		// What FitPart has opened and mounted for a state: it is the title's from now on, or it is given back.
+		void FitUse(bool use)
+		{
+			iosu::fsa::PS5StateUse(use);
+			coreinit::OSPS5FSMountsUse(use);
+			iosu::kernel::PS5HandlesUse(use);
 		}
 
 		void HlePart(PS5StateStream& s)
@@ -352,6 +377,7 @@ namespace SaveState
 			coreinit::OSPS5DimState(s);
 			coreinit::OSPS5MiscState(s);
 			coreinit::OSPS5FSState(s);
+			coreinit::OSPS5IPCState(s);
 		}
 
 		void ThreadsPart(PS5StateStream& s)
@@ -587,11 +613,12 @@ namespace SaveState
 		FitPart(fit);
 		if (fit.Why().empty())
 			fit.End();
+		MemoryPieces memory;
+		if (fit.Why().empty() && !ReadMemory(parts[Part::Memory], memory))
+			fit.Fail("the file is damaged");
+		FitUse(fit.Why().empty());
 		if (!fit.Why().empty())
 			return refuse(fit.Why());
-		MemoryPieces memory;
-		if (!ReadMemory(parts[Part::Memory], memory))
-			return refuse("the file is damaged");
 
 		// from here on the title is the state's
 		const auto apply = [&](Part part, void (*read)(PS5StateStream&)) {

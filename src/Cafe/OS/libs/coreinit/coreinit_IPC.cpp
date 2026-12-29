@@ -242,15 +242,10 @@ namespace coreinit
 		return false;
 	}
 
-	void OSPS5IPCFit(PS5StateStream& s)
+	void OSPS5IPCState(PS5StateStream& s)
 	{
 		std::lock_guard lock(s_ipcKernelLock);
-		std::vector<IOSDevHandle> handles = s_openIOSHandles;
-		std::ranges::sort(handles);
-		const auto here = handles;
-		s.Vector(handles);
-		if (handles != here)
-			s.Fail("the game uses system services in it that it does not use at its start");
+		s.Vector(s_openIOSHandles);
 	}
 #endif
 

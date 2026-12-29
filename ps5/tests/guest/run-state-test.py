@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 
+SAVES = "mlc01/usr/save" # where the program's files are
 START = "state test: " # what the program says first: one that goes on from a state must not say it
 MODES = ["interpreter", "singlecore", "multicore"]
 # every way to wait that a state can be made in: each must have been met in one of the states, or the test proves less than it says
@@ -38,9 +39,13 @@ def main():
     options.work.mkdir(parents=True)
     failures, waits, checks = [], set(), 0
 
-    def run(host, mode, name, *arguments):
-        """the program's exit code, results, output and log"""
+    def run(host, mode, name, *arguments, save=None, keep=False, change=None):
+        """the program's exit code, results, output and log; save: the run whose save folder it starts with"""
         work = options.work / f"{host.parent.parent.name}-{mode}-{name}"
+        if save:
+            shutil.copytree(options.work / f"{host.parent.parent.name}-{mode}-{save}" / SAVES, work / SAVES)
+            if change:
+                change(next((work / SAVES).rglob("a0.bin")))
         out = work.with_suffix(".txt")
         command = [host.resolve(), "--rpx", options.rpx.resolve(), "--mode", mode, "--work", work.resolve(), "--out", out.resolve(), "--timeout", "60",
                    *map(str, arguments)]
@@ -50,7 +55,8 @@ def main():
         ok = done.returncode == 0 and ended is not None and ended[2] == "0"
         log = (work / "log.txt").read_text(errors="replace") if (work / "log.txt").exists() else ""
         work.with_suffix(".log").write_text(done.stdout + done.stderr + log)
-        shutil.rmtree(work, ignore_errors=True)
+        if not keep:
+            shutil.rmtree(work, ignore_errors=True)
         return ok, results, done.stdout, log
 
     def check(name, ok, detail=""):
@@ -68,7 +74,7 @@ def main():
                 base = options.work / f"state-{host.parent.parent.name}-{mode}"
                 first[host, mode, "plain"] = pool.submit(run, host, mode, "plain")
                 first[host, mode, "saving"] = pool.submit(run, host, mode, "saving", "--state-save", base.resolve(), "--state-every", 3300 // options.states,
-                                                         "--state-count", options.states)
+                                                         "--state-count", options.states, keep=True)
         expected = first[options.host[0], MODES[0], "plain"].result()[1]
         check("the program", len(expected) > 30, f"{len(expected)} results")
         for (host, mode, name), future in first.items():
@@ -87,7 +93,7 @@ def main():
                     more = []
                     if number % 4 == 1: # this one is also saved again at once, for the next step
                         more = ["--state-save", f"{state}.again", "--state-every", 0]
-                    loads[host, mode, number] = pool.submit(run, host, mode, f"from-{number}", "--state-load", state, *more)
+                    loads[host, mode, number] = pool.submit(run, host, mode, f"from-{number}", "--state-load", state, *more, save="saving")
         for (host, mode, number), future in loads.items():
             ok, results, output, _ = future.result()
             check(f"{host.parent.parent.name} {mode} from state {number}", ok and START not in output and results == expected, output[-600:])
@@ -103,7 +109,7 @@ def main():
             for mode in MODES:
                 base = options.work / f"state-{host.parent.parent.name}-{mode}"
                 for number in range(1, options.states + 1, 4):
-                    again[host, mode, number] = pool.submit(run, host, mode, f"again-{number}", "--state-load", pathlib.Path(f"{base}.{number}.again.1").resolve())
+                    again[host, mode, number] = pool.submit(run, host, mode, f"again-{number}", "--state-load", pathlib.Path(f"{base}.{number}.again.1").resolve(), save="saving")
         for (host, mode, number), future in again.items():
             ok, results, output, _ = future.result()
             check(f"{host.parent.parent.name} {mode} from state {number}, saved again", ok and START not in output and results == expected, output[-600:])
@@ -125,6 +131,11 @@ def main():
         if len(options.host) > 1:
             path = (options.work / f"state-{options.host[1].parent.parent.name}-multicore.1").resolve()
             refused["build", "another version"] = pool.submit(run, host, "multicore", "bad-build", "--state-load", path, "--state-refused")
+        # a file the state has open is no longer there, or is another one
+        first_state = (options.work / f"state-{host.parent.parent.name}-multicore.1").resolve()
+        for name, change in (("file gone", lambda file: file.unlink()), ("file changed", lambda file: file.write_bytes(b"short"))):
+            refused[name, "a0.bin"] = pool.submit(run, host, "multicore", "bad-" + name.replace(" ", "-"), "--state-load", first_state, "--state-refused",
+                                                  save="saving", change=change)
         for (name, why), future in refused.items():
             ok, results, output, _ = future.result()
             check(f"refused: {name}", ok and START in output and results == expected and re.search(rf"state: not loaded: .*{why}", output), output[-600:])

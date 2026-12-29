@@ -46,6 +46,15 @@ bool strcpy_whole(char* dst, size_t dstLength, const char* src)
 	return true;
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: save states: the save folder nn_acp mounts (nn_acp.cpp)
+namespace nn::acp
+{
+	bool ACPPS5SaveDir(bool mounted);
+	bool ACPPS5SaveDirMounted();
+}
+#endif
+
 namespace coreinit
 {
 	CafeStaticVar<OSMutex> s_fsGlobalMutex{coreinit::g_coreinitStaticData};
@@ -232,24 +241,65 @@ namespace coreinit
 	extern bool s_fsaInitDone;
 	extern std::vector<FSAClientHandle> s_fsa_activeClients;
 
-	// PS5: save states: what must be the same in the run that loads it ...
-	void OSPS5FSFit(PS5StateStream& s)
+	// PS5: save states: where the title has the SD card, the console's storage and its save folder. Read from a state they are
+	// mounted at once, as the files open in it are on them; OSPS5FSMountsUse(false) takes that back.
+	struct PS5Mounts
 	{
-		std::vector<FSAClientHandle> clients = s_fsa_activeClients;
-		std::string mounts = fmt::format("{}:{}:{}:{}", _sdCard01Mounted, s_sdCardMountPath, _mlc01Mounted, s_mlcMountPath);
-		const auto clientsHere = clients;
-		const auto mountsHere = mounts;
-		s.Vector(clients);
-		s.String(mounts);
-		if (clients != clientsHere || mounts != mountsHere)
-			s.Fail("the game has files open in it");
+		bool sd = false, mlc = false, save = false;
+		std::string sdPath, mlcPath;
+		bool operator==(const PS5Mounts&) const = default;
+	};
+	static PS5Mounts s_ps5MountsBefore;
+
+	static PS5Mounts __FSPS5GetMounts()
+	{
+		return {_sdCard01Mounted, _mlc01Mounted, nn::acp::ACPPS5SaveDirMounted(), s_sdCardMountPath, s_mlcMountPath};
 	}
 
-	// ... and what it brings
+	static bool __FSPS5SetMounts(const PS5Mounts& mounts)
+	{
+		const auto set = [](bool& mounted, std::string& path, bool toMount, const std::string& newPath, const fs::path& folder) {
+			if (mounted == toMount && path == newPath)
+				return true;
+			if (mounted)
+				fsc_unmount(path, FSC_PRIORITY_BASE);
+			mounted = toMount;
+			path = newPath;
+			if (!toMount)
+				return true;
+			std::error_code ec;
+			fs::create_directories(folder, ec);
+			return mounted = FSCDeviceHostFS_Mount(path, _pathToUtf8(folder), FSC_PRIORITY_BASE);
+		};
+		nn::acp::ACPPS5SaveDir(mounts.save);
+		const bool sd = set(_sdCard01Mounted, s_sdCardMountPath, mounts.sd, mounts.sdPath, ActiveSettings::GetUserDataPath("sdcard/"));
+		return set(_mlc01Mounted, s_mlcMountPath, mounts.mlc, mounts.mlcPath, ActiveSettings::GetMlcPath()) && sd;
+	}
+
+	void OSPS5FSMountsState(PS5StateStream& s)
+	{
+		PS5Mounts mounts = __FSPS5GetMounts();
+		s_ps5MountsBefore = mounts;
+		s.Pod(mounts.sd);
+		s.Pod(mounts.mlc);
+		s.Pod(mounts.save);
+		s.String(mounts.sdPath);
+		s.String(mounts.mlcPath);
+		if (s.Loading() && s.Why().empty() && !__FSPS5SetMounts(mounts))
+			s.Fail("a folder the game has mounted in it cannot be mounted");
+	}
+
+	void OSPS5FSMountsUse(bool use)
+	{
+		if (!use)
+			__FSPS5SetMounts(s_ps5MountsBefore);
+	}
+
 	void OSPS5FSState(PS5StateStream& s)
 	{
 		s.Pointer(g_fsRegisteredClientBodies);
 		s.Pod(s_fsaInitDone);
+		s.Vector(s_fsa_activeClients);
 	}
 #endif
 
@@ -2787,6 +2837,13 @@ namespace coreinit
 		// misc
 		cafeExportRegister("coreinit", FSFlushQuotaAsync, LogType::CoreinitFile);
 		cafeExportRegister("coreinit", FSFlushQuota, LogType::CoreinitFile);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: these are complete above, but a title did not find them by their names
+		cafeExportRegister("coreinit", FSFlushFileAsync, LogType::CoreinitFile);
+		cafeExportRegister("coreinit", FSFlushFile, LogType::CoreinitFile);
+		cafeExportRegister("coreinit", FSRewindDirAsync, LogType::CoreinitFile);
+		cafeExportRegister("coreinit", FSRewindDir, LogType::CoreinitFile);
+#endif
 
 		cafeExportRegister("coreinit", FSSetUserData, LogType::CoreinitFile);
 		cafeExportRegister("coreinit", FSGetUserData, LogType::CoreinitFile);

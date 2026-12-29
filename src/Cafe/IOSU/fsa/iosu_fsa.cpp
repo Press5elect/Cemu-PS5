@@ -8,6 +8,7 @@
 #include "Cafe/OS/libs/coreinit/coreinit_FS.h"	 // get rid of this dependency, requires reworking some of the IPC stuff. See locations where we use coreinit::FSCmdBlockBody_t
 #include "Cafe/HW/Latte/Core/LatteBufferCache.h" // also remove this dependency
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/SaveState/StateStream.h"
 #include "platform/ps5/saves/SaveWatch.h"
 #include <semaphore>
 #endif
@@ -178,6 +179,10 @@ namespace iosu
 				bool isAllocated{false};
 				FSCVirtualFile* fscFile;
 				uint16 handleCheckValue;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				std::string ps5Path; // PS5: for a save state
+				FSC_ACCESS_FLAG ps5Access{};
+#endif
 			};
 
 		public:
@@ -234,6 +239,60 @@ namespace iosu
 				}
 				return count;
 			}
+
+			void PS5SetOrigin(FSResHandle handle, std::string path, FSC_ACCESS_FLAG access)
+			{
+				auto& it = m_handleTable.at((uint32)handle >> 16);
+				it.ps5Path = std::move(path);
+				it.ps5Access = access;
+			}
+
+			// PS5: a save state: the open files (or folders) and where the game is in each. Read from one, they are opened anew
+			// beside the present ones, which stay until PS5Use(true).
+			void PS5State(PS5StateStream& s)
+			{
+				uint32 count = std::ranges::count_if(m_handleTable, [](const auto& it) { return it.isAllocated; });
+				s.Pod(count);
+				uint32 counter = m_currentCounter;
+				s.Pod(counter);
+				m_ps5NewCounter = counter;
+				if (!s.Loading())
+				{
+					for (uint32 index = 0; index < m_handleTable.size(); index++)
+						if (m_handleTable[index].isAllocated)
+							PS5EntryState(s, index, m_handleTable[index]);
+					return;
+				}
+				for (uint32 i = 0; i < count && s.Why().empty(); i++)
+				{
+					_FSAHandleResource entry;
+					uint32 index = 0;
+					PS5EntryState(s, index, entry);
+					if (entry.isAllocated)
+						m_ps5New.emplace_back(index, std::move(entry));
+				}
+			}
+
+			void PS5Use(bool use)
+			{
+				if (use)
+				{
+					PS5CloseAll();
+					m_currentCounter = m_ps5NewCounter;
+				}
+				for (auto& [index, entry] : m_ps5New)
+				{
+					if (!use)
+					{
+						fsc_close(entry.fscFile);
+						continue;
+					}
+					if (HAS_FLAG(entry.ps5Access, FSC_ACCESS_FLAG::WRITE_PERMISSION))
+						ps5::savewatch::Opened(entry.fscFile, entry.ps5Path, false);
+					m_handleTable[index] = std::move(entry);
+				}
+				m_ps5New.clear();
+			}
 #endif
 
 			FSCVirtualFile* GetByHandle(FSResHandle handle)
@@ -251,6 +310,64 @@ namespace iosu
 			}
 
 		private:
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			void PS5EntryState(PS5StateStream& s, uint32& index, _FSAHandleResource& entry)
+			{
+				s.Pod(index);
+				s.Pod(entry.handleCheckValue);
+				s.String(entry.ps5Path);
+				s.Pod(entry.ps5Access);
+				const bool writes = HAS_FLAG(entry.ps5Access, FSC_ACCESS_FLAG::WRITE_PERMISSION);
+				bool isFile = false;
+				uint64 position = 0, size = 0;
+				std::vector<FSCDirEntry> listing; // a folder's, from the first look into it on: the game goes on with the same one
+				if (!s.Loading())
+				{
+					isFile = entry.fscFile->fscGetType() == FSC_TYPE_FILE;
+					if (isFile)
+					{
+						if (writes)
+							entry.fscFile->fscFlush();
+						position = entry.fscFile->fscGetSeek();
+						size = entry.fscFile->fscQueryValueU64(FSC_QUERY_SIZE);
+					}
+					else if (entry.fscFile->dirIterator)
+					{
+						position = entry.fscFile->dirIterator->index;
+						listing = entry.fscFile->dirIterator->dirEntries;
+					}
+				}
+				s.Pod(isFile);
+				s.Pod(position);
+				s.Pod(size);
+				s.Vector(listing);
+				if (!s.Loading() || !s.Why().empty())
+					return;
+				// it is there already: opening it again must neither make nor empty it
+				const uint8 again = (uint8)entry.ps5Access & ~((uint8)FSC_ACCESS_FLAG::FILE_ALLOW_CREATE | (uint8)FSC_ACCESS_FLAG::FILE_ALWAYS_CREATE);
+				sint32 status;
+				FSCVirtualFile* file = index < m_handleTable.size() ? fsc_open(entry.ps5Path.c_str(), (FSC_ACCESS_FLAG)again, &status) : nullptr;
+				if (!file)
+					return s.Fail(fmt::format("the game has a file open in it that is not there now: {}", entry.ps5Path));
+				const bool isFileHere = file->fscGetType() == FSC_TYPE_FILE;
+				const uint64 sizeHere = isFileHere ? file->fscQueryValueU64(FSC_QUERY_SIZE) : 0;
+				// what the game writes itself may have grown since
+				if (isFileHere != isFile || (writes ? sizeHere < size : sizeHere != size))
+				{
+					fsc_close(file);
+					return s.Fail(fmt::format("a file the game has open in it is another one now: {}", entry.ps5Path));
+				}
+				if (isFile)
+					file->fscSetSeek(position);
+				else if (!listing.empty() && !file->dirIterator)
+					file->dirIterator = new FSCVirtualFile::FSCDirIteratorState{(sint32)position, std::move(listing)};
+				entry.fscFile = file;
+				entry.isAllocated = true;
+			}
+
+			std::vector<std::pair<uint32, _FSAHandleResource>> m_ps5New; // from a state, not in use yet
+			uint32 m_ps5NewCounter = 1;
+#endif
 			uint32 m_currentCounter = 1;
 			std::array<_FSAHandleResource, 0x3C0> m_handleTable;
 		};
@@ -306,7 +423,7 @@ namespace iosu
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 			// PS5: a save file opened to be written, for the frontend (SaveWatch.h)
 			const bool ps5Writes = HAS_FLAG(accessModifier, FSC_ACCESS_FLAG::WRITE_PERMISSION);
-			const std::string ps5Path = ps5Writes ? __FSATranslatePath(client, path) : std::string();
+			const std::string ps5Path = __FSATranslatePath(client, path);
 			const ps5::savewatch::Request ps5Request(ps5Writes && ps5::savewatch::IsSave(ps5Path));
 #endif
 			FSCVirtualFile* fscFile = __FSAOpenNode(client, path, accessModifier, fscStatus);
@@ -329,6 +446,7 @@ namespace iosu
 			}
 			*fileHandle = fsFileHandle;
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			sFileHandleTable.PS5SetOrigin(fsFileHandle, ps5Path, accessModifier);
 			if (ps5Writes)
 				ps5::savewatch::Opened(fscFile, ps5Path, HAS_FLAG(accessModifier, FSC_ACCESS_FLAG::FILE_ALWAYS_CREATE));
 #endif
@@ -356,6 +474,9 @@ namespace iosu
 				return FSA_RESULT::MAX_DIRS;
 			}
 			*dirHandle = fsDirHandle;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			sDirHandleTable.PS5SetOrigin(fsDirHandle, __FSATranslatePath(client, path), FSC_ACCESS_FLAG::OPEN_DIR | FSC_ACCESS_FLAG::OPEN_FILE);
+#endif
 			cemuLog_log(LogType::CoreinitFile, "Open directory {} (result: ok handle: 0x{})", path, (uint32)*dirHandle);
 			return FSA_RESULT::OK;
 		}
@@ -988,6 +1109,52 @@ namespace iosu
 		}
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: a save state: the title's connections and what it has open. No request is on its way while it is made or loaded,
+		// so the service's thread waits for one. What a state brings is only opened here; PS5StateUse puts it in place or drops it.
+		static std::vector<std::pair<uint32, std::string>> s_ps5NewClients;
+
+		void PS5State(PS5StateStream& s)
+		{
+			s_ps5NewClients.clear();
+			uint32 count = std::ranges::count_if(sFSAClientArray, [](const FSAClient& client) { return client.isAllocated; });
+			s.Pod(count);
+			for (uint32 index = 0; !s.Loading() && index < sFSAClientArray.size(); index++)
+			{
+				if (!sFSAClientArray[index].isAllocated)
+					continue;
+				uint32 number = index;
+				s.Pod(number);
+				s.String(sFSAClientArray[index].workingDirectory);
+			}
+			for (uint32 i = 0; s.Loading() && i < count && s.Why().empty(); i++)
+			{
+				auto& [number, folder] = s_ps5NewClients.emplace_back();
+				s.Pod(number);
+				s.String(folder);
+				if (number >= sFSAClientArray.size())
+					s.Fail("a number in it is too high");
+			}
+			sFileHandleTable.PS5State(s);
+			sDirHandleTable.PS5State(s);
+		}
+
+		void PS5StateUse(bool use)
+		{
+			sFileHandleTable.PS5Use(use);
+			sDirHandleTable.PS5Use(use);
+			if (use)
+			{
+				for (FSAClient& client : sFSAClientArray)
+					client.ReleaseAndCleanup();
+				for (const auto& [number, folder] : s_ps5NewClients)
+				{
+					sFSAClientArray[number].AllocateAndInitialize();
+					sFSAClientArray[number].workingDirectory = folder;
+				}
+			}
+			s_ps5NewClients.clear();
+		}
+
 		// PS5: after the title's last request (its threads are gone, its memory still there): what it left open is closed, so
 		// nothing written stays in a buffer and the next title has every handle.
 		void PS5TitleEnds()

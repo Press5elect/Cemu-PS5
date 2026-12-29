@@ -4,6 +4,9 @@
 #include "Cafe/OS/libs/coreinit/coreinit_IPC.h"
 #include "util/highresolutiontimer/HighResolutionTimer.h"
 #include "Common/CafeStaticVar.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "Cafe/SaveState/StateStream.h"
+#endif
 
 namespace iosu
 {
@@ -486,6 +489,77 @@ namespace iosu
 			handleOut = devHandle;
 			return IOS_ERROR_OK;
 		}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: a save state: the title's handles to the system services. Read from one they are only looked at here;
+		// PS5HandlesUse puts them in place. Of the services only the file system keeps something for each handle that a state
+		// brings along (iosu_fsa.cpp); those named here keep nothing; for any other, the title must have the same handles now.
+		static std::vector<std::pair<uint32, IPCActiveDeviceHandle>> s_ps5NewHandles;
+
+		void PS5HandlesState(PS5StateStream& s)
+		{
+			std::unique_lock lock(sInternalMutex);
+			s_ps5NewHandles.clear();
+			std::multiset<std::pair<std::string, IOSDevHandle>> here, inState;
+			const auto note = [](auto& list, const IPCActiveDeviceHandle& handle) {
+				static constexpr std::array<std::string_view, 5> kFree{"/dev/fsa", "/dev/act", "/dev/acp_main", "/dev/boss", "/dev/odm"};
+				if (std::ranges::find(kFree, handle.path) == kFree.end())
+					list.emplace(handle.path, handle.dispatchTargetHandle);
+			};
+			for (const IPCActiveDeviceHandle& handle : sActiveDeviceHandles)
+				if (handle.isSet)
+					note(here, handle);
+			uint32 count = std::ranges::count_if(sActiveDeviceHandles, [](const auto& handle) { return handle.isSet; });
+			s.Pod(count);
+			const auto entry = [&s](uint32& index, IPCActiveDeviceHandle& handle) {
+				s.Pod(index);
+				s.Pod(handle.handleCheckValue);
+				s.String(handle.path);
+				s.Pod(handle.hasDispatchTargetHandle);
+				s.Pod(handle.dispatchTargetHandle);
+			};
+			if (!s.Loading())
+			{
+				for (uint32 index = 0; index < MAX_NUM_ACTIVE_DEV_HANDLES; index++)
+					if (sActiveDeviceHandles[index].isSet)
+						entry(index, sActiveDeviceHandles[index]);
+				return;
+			}
+			for (uint32 i = 0; i < count && s.Why().empty(); i++)
+			{
+				auto& [index, handle] = s_ps5NewHandles.emplace_back();
+				entry(index, handle);
+				const IOSResourceManager* manager = _IOS_FindResourceManager(handle.path.c_str());
+				if (index >= MAX_NUM_ACTIVE_DEV_HANDLES || !manager)
+					return s.Fail(fmt::format("the game uses a system service in it that is not there: {}", handle.path));
+				handle.isSet = true;
+				handle.msgQueueId = manager->msgQueueId;
+				note(inState, handle);
+			}
+			if (here != inState)
+			{
+				std::string names;
+				for (const auto* list : {&here, &inState})
+					for (const auto& service : *list)
+						if (here.count(service) != inState.count(service) && names.find(service.first) == std::string::npos)
+							names += " " + service.first;
+				s.Fail("the game uses a system service in another way in it:" + names);
+			}
+		}
+
+		void PS5HandlesUse(bool use)
+		{
+			std::unique_lock lock(sInternalMutex);
+			if (use)
+			{
+				for (IPCActiveDeviceHandle& handle : sActiveDeviceHandles)
+					handle = {};
+				for (auto& [index, handle] : s_ps5NewHandles)
+					sActiveDeviceHandles[index] = std::move(handle);
+			}
+			s_ps5NewHandles.clear();
+		}
+#endif
 
 		IOS_ERROR _IPCDestroyResourceHandle(IOSDevHandle devHandle)
 		{

@@ -54,6 +54,25 @@ namespace acp
 	}
 
     bool sSaveDirMounted{false};
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	static bool s_ps5SaveDirMounted = false; // PS5: (the one above is never set)
+
+	// PS5: a save state: the save folder is mounted once the title asks for it
+	bool ACPPS5SaveDir(bool mounted)
+	{
+		const bool before = s_ps5SaveDirMounted;
+		if (mounted && !before)
+			ACPMountSaveDir();
+		else if (!mounted && before)
+			ACPUnmountSaveDir();
+		return before;
+	}
+
+	bool ACPPS5SaveDirMounted()
+	{
+		return s_ps5SaveDirMounted;
+	}
+#endif
 
 	ACPStatus ACPMountSaveDir()
 	{
@@ -65,6 +84,9 @@ namespace acp
 		// mount save path
 		const auto mlc = ActiveSettings::GetMlcPath("usr/save/{:08x}/{:08x}/user/", high, low);
 		FSCDeviceHostFS_Mount("/vol/save/", _pathToUtf8(mlc), FSC_PRIORITY_BASE);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		s_ps5SaveDirMounted = true;
+#endif
 		nnResult mountResult = BUILD_NN_RESULT(NN_RESULT_LEVEL_SUCCESS, NN_RESULT_MODULE_NN_ACP, 0);
 		return _ACPConvertResultToACPStatus(&mountResult);
 	}
@@ -73,6 +95,9 @@ namespace acp
     {
         cemu_assert_debug(!sSaveDirMounted);
         fsc_unmount("/vol/save/", FSC_PRIORITY_BASE);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		s_ps5SaveDirMounted = false;
+#endif
         return ACPStatus::SUCCESS;
     }
 

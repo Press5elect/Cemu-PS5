@@ -3,7 +3,7 @@
 // Additional term (GPL-3.0 section 7(b)): keep the attribution "Cemu-PS5 by Press5elect"; see ps5/notices/NOTICE.
 //
 // Cemu-PS5 - the save state test (run-state-test.py): some thirty threads on the three cores that wait for each other in
-// every way coreinit has, count, and check what they get, for about four seconds. The results at the end depend on nothing
+// every way coreinit has, count, and check what they get, and a few with files open, for about four seconds. The results at the end depend on nothing
 // but the program: a run that goes on from a save state must end with the same ones as a run without.
 #include "../src/report.h"
 
@@ -13,6 +13,7 @@
 #include <coreinit/event.h>
 #include <coreinit/fastcondition.h>
 #include <coreinit/fastmutex.h>
+#include <coreinit/filesystem.h>
 #include <coreinit/messagequeue.h>
 #include <coreinit/mutex.h>
 #include <coreinit/rendezvous.h>
@@ -20,16 +21,12 @@
 #include <coreinit/thread.h>
 #include <coreinit/threadqueue.h>
 #include <coreinit/time.h>
+#include <nn/save.h>
 
 #include <malloc.h>
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
-
-// wut's start opens the file system and the SD card; a state of a program with open files is not possible yet
-void __init_wut_newlib(void);
-void __fini_wut_newlib(void);
-void __init_wut(void) { __init_wut_newlib(); }
-void __fini_wut(void) { __fini_wut_newlib(); }
 
 #define ANY OS_THREAD_ATTRIB_AFFINITY_ANY
 #define ROUNDS 700
@@ -46,7 +43,7 @@ typedef struct
 	OSThread thread __attribute__((aligned(16)));
 	uint8_t stack[8192] __attribute__((aligned(16)));
 	uint64_t result;
-	volatile uint32_t wrong;
+	volatile uint32_t wrong; // the line of the first thing that was
 } Worker;
 
 static Worker* self(void) { return (Worker*)OSGetThreadSpecific(OS_THREAD_SPECIFIC_0); }
@@ -56,11 +53,12 @@ static void add(uint64_t* h, uint64_t v)
 	*h = (*h ^ v) * 0x100000001b3ull;
 }
 
-static void expect(int ok)
+static void expect_line(int ok, int line)
 {
-	if (!ok)
-		self()->wrong++;
+	if (!ok && !self()->wrong)
+		self()->wrong = line;
 }
+#define expect(ok) expect_line(ok, __LINE__)
 
 // ---- mutexes: three threads, the lock taken twice, held over a sleep now and then ----
 
@@ -468,6 +466,142 @@ static int compute_worker(int seed, void* argv)
 	return 0;
 }
 
+// ---- files: one read from its start to its end again and again, one written, a folder looked through, reads answered by
+// message. Each stays open for the whole run: only the place in it says what comes next. ----
+
+#define FILE_SIZE 20000
+#define FILE_FOLDER "/vol/save/common/state"
+FSStatus FSIsEof(FSClient* client, FSCmdBlock* block, FSFileHandle file, FSErrorFlag errors); // (not in wut's headers)
+
+static FSClient s_clients[2];
+
+static uint8_t file_byte(uint32_t at) { return (at * 2654435761u) >> 24; }
+
+static void file_prepare(void)
+{
+	static FSCmdBlock block;
+	uint8_t* data = (uint8_t*)memalign(0x40, FILE_SIZE);
+	FSInit();
+	FSAddClient(&s_clients[0], FS_ERROR_FLAG_ALL);
+	FSAddClient(&s_clients[1], FS_ERROR_FLAG_ALL);
+	FSInitCmdBlock(&block);
+	SAVEInit();
+	SAVEInitSaveDir(255);
+	FSMakeDir(&s_clients[0], &block, FILE_FOLDER, FS_ERROR_FLAG_ALL);
+	for (uint32_t i = 0; i < FILE_SIZE; i++)
+		data[i] = file_byte(i);
+	for (int i = 0; i < 7; i++)
+	{
+		char path[64];
+		FSFileHandle file;
+		sprintf(path, FILE_FOLDER "/%c%d.bin", 'a' + i, i * 37);
+		if (FSOpenFile(&s_clients[0], &block, path, "w", &file, FS_ERROR_FLAG_ALL) == FS_STATUS_OK)
+		{
+			FSWriteFile(&s_clients[0], &block, data, 1, i ? 100 * i : FILE_SIZE, file, 0, FS_ERROR_FLAG_ALL);
+			FSCloseFile(&s_clients[0], &block, file, FS_ERROR_FLAG_ALL);
+		}
+	}
+	free(data);
+}
+
+static int file_reader(int async, void* argv)
+{
+	static FSCmdBlock blocks[2];
+	static uint8_t buffers[2][1024] __attribute__((aligned(0x40)));
+	static OSMessageQueue answers;
+	static OSMessage messages[2];
+	FSCmdBlock* block = &blocks[async];
+	uint8_t* buffer = buffers[async];
+	FSFileHandle file = 0;
+	uint32_t at = 0;
+	FSInitCmdBlock(block);
+	if (async)
+		OSInitMessageQueue(&answers, messages, 2);
+	expect(FSOpenFile(&s_clients[async], block, FILE_FOLDER "/a0.bin", "r", &file, FS_ERROR_FLAG_ALL) == FS_STATUS_OK);
+	for (int i = 0; i < ROUNDS; i++)
+	{
+		FSStatus got;
+		if (async)
+		{
+			OSMessage answer;
+			FSAsyncData how = {NULL, 0, &answers};
+			expect(FSReadFileAsync(&s_clients[1], block, buffer, 1, 777, file, 0, FS_ERROR_FLAG_ALL, &how) == FS_STATUS_OK);
+			OSReceiveMessage(&answers, &answer, OS_MESSAGE_FLAGS_BLOCKING);
+			got = FSGetAsyncResult((FSMessage*)&answer)->status;
+		}
+		else
+			got = FSReadFile(&s_clients[0], block, buffer, 1, 1000, file, 0, FS_ERROR_FLAG_ALL);
+		expect(got == (int)(FILE_SIZE - at < (async ? 777u : 1000u) ? FILE_SIZE - at : (async ? 777u : 1000u)));
+		for (int k = 0; k < got; k++)
+			expect(buffer[k] == file_byte(at + k));
+		at += got > 0 ? got : 0;
+		add(&self()->result, at);
+		if (got <= 0 || at == FILE_SIZE)
+		{
+			expect(FSIsEof(&s_clients[async], block, file, FS_ERROR_FLAG_ALL) == FS_STATUS_END);
+			expect(FSSetPosFile(&s_clients[async], block, file, at = async * 5, FS_ERROR_FLAG_ALL) == FS_STATUS_OK);
+		}
+		if (i % 2 == 0)
+			pause_us(9000);
+	}
+	expect(FSCloseFile(&s_clients[async], block, file, FS_ERROR_FLAG_ALL) == FS_STATUS_OK);
+	return 0;
+}
+
+static int file_writer(int argc, void* argv)
+{
+	static FSCmdBlock block;
+	static uint8_t buffer[512] __attribute__((aligned(0x40)));
+	FSFileHandle file = 0;
+	FSInitCmdBlock(&block);
+	expect(FSOpenFile(&s_clients[0], &block, "/vol/save/common/written.bin", "w+", &file, FS_ERROR_FLAG_ALL) == FS_STATUS_OK);
+	for (uint32_t i = 0; i < ROUNDS / 2; i++)
+	{
+		const uint32_t size = 1 + i % 511;
+		for (uint32_t k = 0; k < size; k++)
+			buffer[k] = file_byte(i * 7 + k);
+		expect(FSWriteFile(&s_clients[0], &block, buffer, 1, size, file, 0, FS_ERROR_FLAG_ALL) == (int)size);
+		pause_us(7000);
+	}
+	expect(FSSetPosFile(&s_clients[0], &block, file, 0, FS_ERROR_FLAG_ALL) == FS_STATUS_OK);
+	for (uint32_t i = 0; i < ROUNDS / 2; i++)
+	{
+		const uint32_t size = 1 + i % 511;
+		expect(FSReadFile(&s_clients[0], &block, buffer, 1, size, file, 0, FS_ERROR_FLAG_ALL) == (int)size);
+		for (uint32_t k = 0; k < size; k++)
+			expect(buffer[k] == file_byte(i * 7 + k));
+	}
+	expect(FSCloseFile(&s_clients[0], &block, file, FS_ERROR_FLAG_ALL) == FS_STATUS_OK);
+	return 0;
+}
+
+static int folder_reader(int argc, void* argv)
+{
+	static FSCmdBlock block;
+	FSDirectoryHandle folder = 0;
+	int seen = 0;
+	FSInitCmdBlock(&block);
+	expect(FSOpenDir(&s_clients[1], &block, FILE_FOLDER, &folder, FS_ERROR_FLAG_ALL) == FS_STATUS_OK);
+	for (int i = 0; i < ROUNDS / 2; i++)
+	{
+		FSDirectoryEntry entry;
+		if (FSReadDir(&s_clients[1], &block, folder, &entry, FS_ERROR_FLAG_ALL) != FS_STATUS_OK)
+		{
+			expect(seen == 7);
+			seen = 0;
+			expect(FSRewindDir(&s_clients[1], &block, folder, FS_ERROR_FLAG_ALL) == FS_STATUS_OK);
+		}
+		else
+		{
+			seen++;
+			add(&self()->result, entry.name[0] * 1000 + entry.info.size);
+		}
+		pause_us(8000);
+	}
+	expect(FSCloseDir(&s_clients[1], &block, folder, FS_ERROR_FLAG_ALL) == FS_STATUS_OK);
+	return 0;
+}
+
 static volatile uint32_t s_working = 1;
 
 static int clock_worker(int argc, void* argv)
@@ -522,12 +656,17 @@ static Worker s_workers[] = {
 	{"compute 1", compute_worker, 2, CPU(1), 20},
 	{"compute 2", compute_worker, 3, CPU(2), 20},
 	{"compute any", compute_worker, 4, ANY, 21},
+	{"file read", file_reader, 0, CPU(0), 16},
+	{"file read async", file_reader, 1, CPU(1), 16},
+	{"file write", file_writer, 0, CPU(2), 16},
+	{"folder", folder_reader, 0, ANY, 16},
 	{"clock", clock_worker, 0, ANY, 12},
 };
 #define COUNT (sizeof(s_workers) / sizeof(s_workers[0]))
 
 int main(int argc, char** argv)
 {
+	file_prepare();
 	OSInitMutex(&s_mutex);
 	OSInitMutex(&s_conditionMutex);
 	OSFastMutex_Init(&s_fastMutex, "fast");
@@ -574,7 +713,9 @@ int main(int argc, char** argv)
 		gt_hash_init(&h);
 		gt_hash_u64(&h, s_workers[i].result);
 		gt_sum(s_workers[i].name, &h);
-		gt_check(s_workers[i].name, s_workers[i].wrong == 0, "something else than expected");
+		char what[64];
+		sprintf(what, "something else than expected in line %u", (unsigned)s_workers[i].wrong);
+		gt_check(s_workers[i].name, s_workers[i].wrong == 0, what);
 	}
 	gt_check("mutex count", s_mutexCount == 3 * ROUNDS, "");
 	gt_check("fast mutex count", s_fastMutexCount == 3 * ROUNDS, "");
