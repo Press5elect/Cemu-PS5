@@ -18,6 +18,10 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-29 — Home can be arranged (PC-tested; not run on the console)
+
+- **New:** hold Cross on a game to pick it up, move it, and put it down. The order is kept; Sort by Name in the game's menu goes back. A short Cross still starts the game, now when it is let go.
+
 ## 2026-12-29 — Save states, stage 4: in the In-Game Menu (PC-tested; not run on the console)
 
 - **What works:** six slots for each game, with a picture, the time and the size. A game I own was played on the PC from its first dialog into its story by loading a state in a new process at each step. Sizes and times:

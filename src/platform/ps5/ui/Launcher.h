@@ -23,6 +23,7 @@
 // limited per frame, and a steady frame allocates nothing (the preview's bench counts).
 #pragma once
 
+#include "ui/HomeOrder.h"
 #include "ui/ArtworkLoader.h"
 #include "ui/Fonts.h"
 #include "ui/Input.h"
@@ -73,6 +74,7 @@ namespace ps5::ui
 		ISaves* saves = nullptr; // copying, exporting, importing and deleting saves; may be null (not offered)
 		IGameUpdates* updates = nullptr; // a game's Game Update; may be null (not offered)
 		ISystemUpdates* systemUpdates = nullptr; // System Updates; may be null (the dock then has the community patches alone)
+		IHomeOrder* homeOrder = nullptr; // Home as the player arranged it; may be null (by name)
 		IShaderCaches* shaderCaches = nullptr; // a game's Shader Caches; may be null (not offered)
 		std::string resourceFolder;			// <title>/resources: ui/cemu-banner.png, ui/cemu-button.png, fonts/
 		Fonts::FallbackFn fallbackFont = nullptr;

@@ -68,6 +68,8 @@ namespace ps5::ui
 										 env.resourceFolder + "/sharedFonts/CafeStd.ttf");
 		if (env.settings)
 			env.settings->Load(s.settings);
+		if (env.homeOrder)
+			s.home.order.arranged = env.homeOrder->Load();
 		s.folders.Bind(env.folders);
 		s.controllers.Bind(env.controllers);
 		s.packs.Bind(env.graphicPacks);
@@ -292,19 +294,30 @@ namespace ps5::ui
 	{
 		if (!env.library)
 			return;
-		const uint64_t keepHome = (home.selected >= 0 && home.selected < static_cast<int>(entries.size())) ? entries[home.selected].titleId : 0;
+		const int homeGame = HomeGame(home.selected);
+		const uint64_t keepHome = homeGame >= 0 ? entries[static_cast<size_t>(homeGame)].titleId : 0;
 		const uint64_t keepLibrary =
 			(library.selected >= 0 && library.selected < static_cast<int>(entries.size())) ? entries[library.selected].titleId : 0;
 		libraryGeneration = env.library->Generation();
 		env.library->Snapshot(entries);
 		env.library->System(system);
 		// Focus follows the title, not the index, across a rescan.
+		home.games.clear();
+		for (const LibraryEntry& entry : entries)
+			home.games.push_back(entry.titleId);
+		if (home.grabbed && std::find(home.games.begin(), home.games.end(), home.grabbed) == home.games.end())
+			HomeDrop(false); // it is gone
+		PlaceHome();
+		home.slide.assign(entries.size(), ImVec2(0.f, 0.f));
+		const auto placeOf = [this](size_t entry) {
+			return static_cast<int>(std::find(home.places.begin(), home.places.end(), static_cast<int>(entry)) - home.places.begin());
+		};
 		home.selected = 0;
 		library.selected = 0;
 		for (size_t i = 0; i < entries.size(); ++i)
 		{
 			if (entries[i].titleId == keepHome)
-				home.selected = static_cast<int>(i);
+				home.selected = placeOf(i);
 			if (entries[i].titleId == keepLibrary)
 				library.selected = static_cast<int>(i);
 		}
@@ -315,7 +328,8 @@ namespace ps5::ui
 			{
 				if (entries[i].titleId != pendingFocus)
 					continue;
-				home.selected = library.selected = static_cast<int>(i);
+				home.selected = placeOf(i);
+				library.selected = static_cast<int>(i);
 				home.pageScroll.value = static_cast<float>(home.selected / WiiUHome::kPerPage);
 				library.scroll.value = static_cast<float>(std::max(0, library.selected - 4));
 				pendingFocus = 0;
@@ -326,7 +340,7 @@ namespace ps5::ui
 
 	const LibraryEntry* Launcher::Impl::Selected() const
 	{
-		const int index = tab == Tab::Library ? library.selected : home.selected;
+		const int index = tab == Tab::Library ? library.selected : HomeGame(home.selected);
 		if (index < 0 || index >= static_cast<int>(entries.size()))
 			return nullptr;
 		return &entries[static_cast<size_t>(index)];
@@ -509,6 +523,11 @@ namespace ps5::ui
 			HandleOverlay(in);
 			return;
 		}
+		if (home.grabbed) // nothing else until it is put down
+		{
+			HomeInput(in, dt);
+			return;
+		}
 		if (in.Pressed(kOptions))
 		{
 			overlay = Overlay::MainMenu;
@@ -533,7 +552,7 @@ namespace ps5::ui
 		switch (tab)
 		{
 		case Tab::Home:
-			HomeInput(in);
+			HomeInput(in, dt);
 			break;
 		case Tab::Library:
 			LibraryInput(in);
@@ -648,6 +667,16 @@ namespace ps5::ui
 					if (Selected())
 						shaderCaches.Open(Selected()->titleId, Selected()->name);
 					break;
+				case GameAction::SortHome:
+				{
+					const LibraryEntry* game = Selected();
+					home.order.arranged.clear();
+					PlaceHome();
+					home.selected = game ? static_cast<int>(game - entries.data()) : 0; // by name: the library's own order
+					if (!env.homeOrder->Save({}))
+						ShowToast("The order of Home could not be saved.");
+					break;
+				}
 				}
 			}
 		}
@@ -764,6 +793,8 @@ namespace ps5::ui
 			actions.push_back(GameAction::ShaderCaches);
 		if (env.saves)
 			actions.push_back(GameAction::Saves);
+		if (tab == Tab::Home && env.homeOrder && !home.order.arranged.empty())
+			actions.push_back(GameAction::SortHome);
 		return actions;
 	}
 
@@ -972,6 +1003,7 @@ namespace ps5::ui
 				case GameAction::Saves: tiles.push_back({"Saves", "Copy, import, export, delete", Icon::Folder}); break;
 				case GameAction::Update: tiles.push_back({"Game Update", "Get the newest update", Icon::Download}); break;
 				case GameAction::ShaderCaches: tiles.push_back({"Shader Caches", "For less stutter while playing", Icon::Chip}); break;
+				case GameAction::SortHome: tiles.push_back({"Sort by Name", "Home in order of name again", Icon::Grid}); break;
 				}
 		}
 		const MenuState& state = overlay == Overlay::MainMenu ? menu : context;

@@ -387,6 +387,7 @@ namespace ps5::frontend
 		env.graphicPacks = &ps5::frontend::GraphicPacks();
 		env.mods = &ps5::frontend::Mods();
 		env.saves = &ps5::frontend::Saves();
+		env.homeOrder = &ps5::frontend::HomeOrderStore();
 		env.updates = &ps5::frontend::GameUpdates();
 		StartTitleUpdates(options.titleFolder, options.version);
 		env.systemUpdates = &TitleUpdates();

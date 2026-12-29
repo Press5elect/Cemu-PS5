@@ -81,6 +81,7 @@ namespace
 		// Menu's layout (<QuickMenu>: its entries' names in their order, "" for the menu as it comes).
 		std::vector<std::string> packFolders;
 		std::string quickMenu;
+		std::string homeOrder; // <HomeOrder>: ui/HomeOrder.h
 		ps5::frontend::PhonePadConfig phonePad;
 		bool accountAsked = false;
 		std::string seenVersion;
@@ -115,6 +116,7 @@ namespace
 					packFolders.push_back(path);
 			}
 			quickMenu = launcher.get("QuickMenu", "");
+			homeOrder = launcher.get("HomeOrder", "");
 			phonePad.on = launcher.get<sint32>("PhoneGamePad", 0) == 1;
 			phonePad.key = launcher.get("PhoneGamePadKey", "");
 			accountAsked = launcher.get<sint32>("AccountAsked", 0) == 1;
@@ -151,6 +153,7 @@ namespace
 					for (const std::string& path : packFolders)
 						folders.set("Entry", path.c_str());
 					section.set("QuickMenu", quickMenu.c_str());
+					section.set("HomeOrder", homeOrder.c_str());
 					section.set<sint32>("PhoneGamePad", phonePad.on ? 1 : 0);
 					section.set("PhoneGamePadKey", phonePad.key.c_str());
 					section.set<sint32>("AccountAsked", accountAsked ? 1 : 0);
@@ -271,6 +274,28 @@ namespace ps5::frontend
 			s_config.Data().quickMenu = line;
 		}
 		return s_config.Save();
+	}
+
+	ps5::ui::IHomeOrder& HomeOrderStore()
+	{
+		class Store final : public ps5::ui::IHomeOrder
+		{
+			std::vector<uint64_t> Load() override
+			{
+				auto lock = s_config.Lock();
+				return ps5::ui::HomeOrderFrom(s_config.Data().homeOrder);
+			}
+			bool Save(const std::vector<uint64_t>& arranged) override
+			{
+				{
+					auto lock = s_config.Lock();
+					s_config.Data().homeOrder = ps5::ui::HomeOrderText(arranged);
+				}
+				return s_config.Save();
+			}
+		};
+		static Store store;
+		return store;
 	}
 
 	bool AccountAsked()

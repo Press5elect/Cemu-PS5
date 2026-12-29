@@ -10,6 +10,7 @@
 // <Diagnostics><BootLog>0</BootLog></Diagnostics>. Saved only when a value changed.
 #pragma once
 
+#include "ui/HomeOrder.h"
 #include "ui/Settings.h"
 
 #include <string>
@@ -38,6 +39,7 @@ namespace ps5::frontend
 	bool SetGraphicPackFolders(const std::vector<std::string>& folders);
 	// The In-Game Menu's layout (Triangle in the menu, ui/QuickLayout.h): one line, "" for the menu as it
 	// comes. Set saves settings.xml when the line changed.
+	ps5::ui::IHomeOrder& HomeOrderStore(); // Home as the player arranged it
 	std::string QuickMenuLayout();
 	bool SetQuickMenuLayout(const std::string& line);
 

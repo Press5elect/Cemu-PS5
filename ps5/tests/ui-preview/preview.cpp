@@ -298,9 +298,11 @@ namespace
 		bool Request(uint64_t titleId, char*, size_t) override
 		{
 			requested = titleId;
+			++count;
 			return true;
 		}
 		uint64_t requested = 0;
+		int count = 0;
 	};
 
 	struct Harness
@@ -308,6 +310,18 @@ namespace
 		int width, height;
 		std::string resources, titles, out;
 		std::unique_ptr<DirectoryLibrary> library;
+		struct FakeHomeOrder final : IHomeOrder
+		{
+			std::string text; // as the config keeps it
+			int saves = 0;
+			std::vector<uint64_t> Load() override { return HomeOrderFrom(text); }
+			bool Save(const std::vector<uint64_t>& arranged) override
+			{
+				text = HomeOrderText(arranged);
+				++saves;
+				return true;
+			}
+		} homeOrder;
 		CpuTextures textures;
 		PreviewLaunch launch;
 		// The launcher shown again after a game (frontend/LauncherDisplay.cpp's later showings).
@@ -430,6 +444,7 @@ namespace
 			env.graphicPacks = &packs;
 			env.mods = &mods;
 			env.saves = &saves;
+			env.homeOrder = &homeOrder;
 			env.updates = &updates;
 			env.systemUpdates = &system;
 			env.shaderCaches = &shaderCaches;
@@ -1418,6 +1433,67 @@ static int Shots(Harness& h)
 		char name[32];
 		std::snprintf(name, sizeof(name), "logo-phase-%d.png", k);
 		h.Step(0, true, name);
+	}
+	// Home arranged: a game picked up with a long Cross, moved, put down, put back, and by name again
+	int homeOrderFailures = 0;
+	{
+		auto check = [&homeOrderFailures](bool ok, const char* what) {
+			std::printf("home order: %s: %s\n", what, ok ? "ok" : "FAILED");
+			homeOrderFailures += !ok;
+		};
+		const std::vector<uint64_t> games{1, 2, 3, 4};
+		HomeOrder order;
+		check(order.Places(games) == std::vector<int>{0, 1, 2, 3}, "by name before anything is moved");
+		order.Move(games, 0, 2);
+		check(order.arranged == std::vector<uint64_t>{2, 3, 1, 4}, "a game moves on, those between move up");
+		order.Move(games, 3, 0);
+		check(order.arranged == std::vector<uint64_t>{4, 2, 3, 1}, "and to the front");
+		check(order.Places({1, 3, 4, 9}) == std::vector<int>{2, 1, 0, 3}, "one is away and one is new: the new one is last");
+		order.Move({1, 3, 4, 9}, 3, 1);
+		check(order.arranged == std::vector<uint64_t>{4, 2, 9, 3, 1}, "the one that is away keeps its place");
+		check(HomeOrderFrom(HomeOrderText(order.arranged)) == order.arranged && HomeOrderFrom("x").empty() && HomeOrderFrom("").empty(), "kept as text");
+
+		const auto hold = [&h](uint32_t button, int frames) {
+			for (int i = 0; i < frames; ++i)
+				h.Step(button);
+			h.Step(0);
+		};
+		const int requests = h.launch.count;
+		hold(kCross, 40);
+		check(h.launch.count == requests, "a long Cross does not start the game");
+		h.Press(kRight, 2);
+		for (int i = 0; i < 4; ++i)
+			h.Step(0);
+		h.Step(kDown, true, "home-arrange-slide.png"); // the others on their way
+		h.Step(0);
+		h.Shot("home-arrange.png");
+		h.Press(kDown, 4);
+		h.Press(kOptions);
+		h.Press(kSquare);
+		check(h.homeOrder.saves == 0, "nothing is written before it is put down");
+		h.Press(kCircle);
+		check(h.homeOrder.saves == 0, "Circle puts it back");
+		hold(kCross, 40);
+		h.Press(kRight, 3);
+		h.Press(kCross);
+		check(h.homeOrder.saves == 1 && h.launch.count == requests, "Cross puts it down, once written, and starts nothing");
+		const std::vector<uint64_t> now = HomeOrderFrom(h.homeOrder.text);
+		check(now.size() > 4 && now[3] < now[0] && now[0] < now[1] && now[1] < now[2], "it is the fourth now");
+		hold(kCross, 40);
+		h.Press(kR2);
+		h.Shot("home-arrange-page2.png");
+		h.Press(kCross);
+		h.Press(kSquare);
+		h.Shot("home-arrange-menu.png");
+		h.Press(kLeft); // the last entry
+		h.Press(kCross);
+		check(h.homeOrder.text.empty() && h.homeOrder.saves == 3, "Sort by Name");
+		h.Press(kSquare);
+		h.Press(kCircle);
+		h.Press(kLeft, 12);
+		h.Press(kUp, 2);
+		h.Press(kL2);
+		h.Press(kLeft, 12);
 	}
 	h.Press(kRight, 2);
 	h.Press(kDown);
@@ -2572,7 +2648,7 @@ static int Shots(Harness& h)
 	const bool playRight = PlayShots(h);
 	std::printf("controllers: %s\n", controllerFailures == 0 ? "all checks passed" : "FAILED");
 	std::printf("account: %s\n", accountFailures == 0 ? "all checks passed" : "FAILED");
-	return (writesRight && g_badTextures == 0 && settingsFailures == 0 && folderFailures == 0 && controllerFailures == 0 && accountFailures == 0 && gameSettingsFailures == 0 && shaderCacheFailures == 0 && modFailures == 0 && saveFailures == 0 && updateFailures == 0 && playRight) ? 0 : 2;
+	return (writesRight && g_badTextures == 0 && settingsFailures == 0 && folderFailures == 0 && controllerFailures == 0 && accountFailures == 0 && gameSettingsFailures == 0 && shaderCacheFailures == 0 && modFailures == 0 && saveFailures == 0 && homeOrderFailures == 0 && updateFailures == 0 && playRight) ? 0 : 2;
 }
 
 static int Bench(Harness& h)

@@ -81,11 +81,20 @@ namespace ps5::ui
 		};
 		static constexpr int kDockCount = 7;
 		static const char* DockLabel(int index);
+		static ImVec2 Place(int place); // its middle, logical, with the pages side by side
 	};
 
 	struct HomeState
 	{
-		int selected = 0;	   // index into entries
+		int selected = 0;	   // a place on Home (its game: HomeGame)
+		HomeOrder order;
+		std::vector<uint64_t> games; // the entries' title IDs
+		std::vector<int> places;	 // place -> index into entries
+		std::vector<ImVec2> slide;	 // by entry: how far its tile still is from its place, logical
+		float crossHeld = -1.f;		 // Cross went down on a game this long ago; negative: it did not
+		uint64_t grabbed = 0;		 // the game in the player's hand
+		std::vector<uint64_t> before; // the order it was taken from
+		Anim lift;					 // 0 to 1 as it is picked up
 		Anim pageScroll;	   // animated page (fractional while sliding)
 		Anim tileFocus[64];	   // per visible slot (two pages during a slide)
 		int dock = 0; // the dock's button
@@ -140,6 +149,7 @@ namespace ps5::ui
 		Update,
 		ShaderCaches,
 		Saves,
+		SortHome, // on Home, once it is arranged
 	};
 
 	struct Launcher::Impl
@@ -238,7 +248,12 @@ namespace ps5::ui
 		void UploadLogo();
 
 		// Screens.cpp
-		void HomeInput(const NavFrame& in);
+		void HomeInput(const NavFrame& in, float dt);
+		int HomeStep(const NavFrame& in, bool& dock) const; // the place the directions lead to
+		void HomeMove(int to);								// the game in hand
+		void HomeDrop(bool keep);
+		void PlaceHome();									// after the entries or the order changed
+		int HomeGame(int place) const { return place >= 0 && place < static_cast<int>(home.places.size()) ? home.places[static_cast<size_t>(place)] : -1; }
 		void LibraryInput(const NavFrame& in);
 		void SettingsInput(const NavFrame& in);
 		void AboutInput(const NavFrame& in);

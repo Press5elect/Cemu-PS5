@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <utility>
 
 namespace ps5::ui
 {
@@ -212,8 +213,114 @@ namespace ps5::ui
 		return std::max(1, static_cast<int>((entries.size() + perPage - 1) / perPage));
 	}
 
-	void Launcher::Impl::HomeInput(const NavFrame& in)
+	void Launcher::Impl::PlaceHome()
 	{
+		home.places = home.order.Places(home.games);
+	}
+
+	int Launcher::Impl::HomeStep(const NavFrame& in, bool& dock) const
+	{
+		dock = false;
+		const int n = static_cast<int>(entries.size()), selected = home.selected;
+		const int kPerPage = WiiUHome::kPerPage, cols = WiiUHome::kColumns, rows = WiiUHome::kRows;
+		const int page = selected / kPerPage;
+		const int pages = HomePageCount();
+		const int slot = selected % kPerPage;
+		const int col = slot % cols, row = slot / cols;
+		if (in.Repeat(kLeft))
+		{
+			if (col > 0)
+				return selected - 1;
+			if (page > 0)
+				return std::min(n - 1, (page - 1) * kPerPage + row * cols + cols - 1);
+		}
+		else if (in.Repeat(kRight))
+		{
+			if (col < cols - 1 && selected + 1 < n && (selected + 1) / kPerPage == page)
+				return selected + 1;
+			if (page + 1 < pages)
+			{
+				const int target = (page + 1) * kPerPage + row * cols;
+				return target < n ? target : (page + 1) * kPerPage;
+			}
+		}
+		else if (in.Repeat(kUp))
+		{
+			if (row > 0)
+				return selected - cols;
+		}
+		else if (in.Repeat(kDown))
+		{
+			const int lastOnPage = std::min(n, (page + 1) * kPerPage) - 1;
+			const int below = selected + cols;
+			if (row + 1 < rows && below <= lastOnPage)
+				return below;
+			if (row + 1 < rows && lastOnPage >= page * kPerPage + (row + 1) * cols)
+				return lastOnPage; // a shorter next row: its last tile
+			dock = true;
+		}
+		else if (in.Repeat(kL2) && page > 0)
+			return std::max(0, selected - kPerPage);
+		else if (in.Repeat(kR2) && page + 1 < pages)
+			return std::min(n - 1, selected + kPerPage);
+		return selected;
+	}
+
+	void Launcher::Impl::HomeMove(int to)
+	{
+		HomeState& h = home;
+		const std::vector<int> old = h.places;
+		h.order.Move(h.games, h.selected, to);
+		PlaceHome();
+		// Every tile starts where it was and slides to its new place.
+		for (size_t place = 0; place < h.places.size(); ++place)
+		{
+			const int game = h.places[place];
+			const int was = static_cast<int>(std::find(old.begin(), old.end(), game) - old.begin());
+			if (was == static_cast<int>(place) || ctx.reducedMotion)
+				continue;
+			const ImVec2 a = WiiUHome::Place(was), b = WiiUHome::Place(static_cast<int>(place));
+			h.slide[static_cast<size_t>(game)].x += a.x - b.x;
+			h.slide[static_cast<size_t>(game)].y += a.y - b.y;
+		}
+		h.selected = to;
+	}
+
+	void Launcher::Impl::HomeDrop(bool keep)
+	{
+		HomeState& h = home;
+		const uint64_t game = std::exchange(h.grabbed, 0);
+		h.crossHeld = -1.f;
+		if (keep)
+		{
+			if (h.order.arranged != h.before && !env.homeOrder->Save(h.order.arranged))
+				ShowToast("The order of Home could not be saved.");
+			return;
+		}
+		const int now = h.selected;
+		const auto place = [&] {
+			for (size_t i = 0; i < h.places.size(); ++i)
+				if (h.games[static_cast<size_t>(h.places[i])] == game)
+					return static_cast<int>(i);
+			return now;
+		};
+		HomeOrder back;
+		back.arranged = h.before;
+		if (std::find(h.games.begin(), h.games.end(), game) != h.games.end())
+		{
+			const std::vector<int> places = back.Places(h.games);
+			for (size_t i = 0; i < places.size(); ++i)
+				if (h.games[static_cast<size_t>(places[i])] == game)
+					HomeMove(static_cast<int>(i)); // it slides back
+		}
+		h.order.arranged = h.before;
+		PlaceHome();
+		h.selected = place();
+	}
+
+	void Launcher::Impl::HomeInput(const NavFrame& in, float dt)
+	{
+		constexpr float kHold = 0.5f; // Cross held this long picks the game up
 		const int n = static_cast<int>(entries.size());
 		if (n == 0)
 		{
@@ -225,50 +332,41 @@ namespace ps5::ui
 		}
 		HomeState& h = home;
 		h.selected = std::clamp(h.selected, 0, n - 1);
-		const int kPerPage = WiiUHome::kPerPage, cols = WiiUHome::kColumns, rows = WiiUHome::kRows;
-		const int page = h.selected / kPerPage;
-		const int pages = HomePageCount();
-		const int slot = h.selected % kPerPage;
-		const int col = slot % cols, row = slot / cols;
-		if (in.Repeat(kLeft))
+		bool dock = false;
+		const int to = HomeStep(in, dock);
+		if (h.grabbed)
 		{
-			if (col > 0)
-				--h.selected;
-			else if (page > 0)
-				h.selected = std::min(n - 1, (page - 1) * kPerPage + row * cols + cols - 1);
+			if (to != h.selected)
+				HomeMove(to);
+			else if (in.Pressed(kCross))
+				HomeDrop(true);
+			else if (in.Pressed(kCircle))
+				HomeDrop(false);
+			return;
 		}
-		else if (in.Repeat(kRight))
+		// A short press starts the game when it ends; a long one picks it up.
+		if (h.crossHeld >= 0.f && !in.pressed)
 		{
-			if (col < cols - 1 && h.selected + 1 < n && (h.selected + 1) / kPerPage == page)
-				++h.selected;
-			else if (page + 1 < pages)
+			if (!(in.held & kCross))
 			{
-				const int target = (page + 1) * kPerPage + row * cols;
-				h.selected = target < n ? target : (page + 1) * kPerPage;
+				h.crossHeld = -1.f;
+				RequestPlay();
 			}
+			else if ((h.crossHeld += dt) >= kHold && env.homeOrder && n > 1)
+			{
+				h.crossHeld = -1.f;
+				h.before = h.order.arranged;
+				h.grabbed = Selected()->titleId;
+			}
+			return;
 		}
-		else if (in.Repeat(kUp))
-		{
-			if (row > 0)
-				h.selected -= cols;
-		}
-		else if (in.Repeat(kDown))
-		{
-			const int lastOnPage = std::min(n, (page + 1) * kPerPage) - 1;
-			const int below = h.selected + cols;
-			if (row + 1 < rows && below <= lastOnPage)
-				h.selected = below;
-			else if (row + 1 < rows && lastOnPage >= page * kPerPage + (row + 1) * cols)
-				h.selected = lastOnPage; // a shorter next row: its last tile
-			else
-				zone = Zone::Tabs; // the dock
-		}
-		else if (in.Repeat(kL2) && page > 0)
-			h.selected = std::max(0, h.selected - kPerPage);
-		else if (in.Repeat(kR2) && page + 1 < pages)
-			h.selected = std::min(n - 1, h.selected + kPerPage);
+		h.crossHeld = -1.f;
+		if (dock)
+			zone = Zone::Tabs;
+		else if (to != h.selected)
+			h.selected = to;
 		else if (in.Pressed(kCross))
-			RequestPlay();
+			h.crossHeld = 0.f;
 		else if (in.Pressed(kSquare))
 		{
 			overlay = Overlay::Context;

@@ -375,6 +375,12 @@ namespace ps5::ui
 			}
 	}
 
+	ImVec2 WiiUHome::Place(int place)
+	{
+		const int slot = place % kPerPage;
+		return ImVec2(kFirstX + static_cast<float>(place / kPerPage) * kPageStride + static_cast<float>(slot % kColumns) * kPitchX, kFirstY + static_cast<float>(slot / kColumns) * kPitchY);
+	}
+
 	void Launcher::Impl::DrawWiiUHome(float dt)
 	{
 		ImDrawList* dl = ctx.dl;
@@ -386,6 +392,14 @@ namespace ps5::ui
 		h.pageScroll.Step(static_cast<float>(page), dt, ctx.reducedMotion ? 0.f : theme.t.page * 0.35f);
 		const float scroll = h.pageScroll.value;
 		DrawWiiUTop();
+
+		h.lift.Step(h.grabbed ? 1.f : 0.f, dt, ctx.reducedMotion ? 0.f : theme.t.focus * 0.45f);
+		const float rest = ctx.reducedMotion ? 0.f : std::exp(-dt * 14.f);
+		for (ImVec2& s : h.slide)
+		{
+			s.x = std::abs(s.x) < 0.5f ? 0.f : s.x * rest;
+			s.y = std::abs(s.y) < 0.5f ? 0.f : s.y * rest;
+		}
 
 		const LibraryEntry* chosen = nullptr;
 		ArtView chosenArt;
@@ -401,20 +415,25 @@ namespace ps5::ui
 				offset *= 1.25f; // the page before leaves the screen whole: the logo stands there
 			for (int slot = 0; slot < perPage; ++slot)
 			{
-				const float x = kFirstX + offset + (slot % WiiUHome::kColumns) * kPitchX, y = kFirstY + (slot / WiiUHome::kColumns) * kPitchY;
+				const int index = pg * perPage + slot, game = HomeGame(index);
+				float x = kFirstX + offset + (slot % WiiUHome::kColumns) * kPitchX, y = kFirstY + (slot / WiiUHome::kColumns) * kPitchY;
+				if (game >= 0)
+				{
+					x += h.slide[static_cast<size_t>(game)].x;
+					y += h.slide[static_cast<size_t>(game)].y;
+				}
 				const ImVec2 o = theme.P(x, y);
 				if (o.x < -theme.S(kFocusW) || o.x > theme.OutputW() + theme.S(kFocusW))
 					continue;
-				const int index = pg * perPage + slot;
 				const Rect r(o.x - theme.S(kTile * 0.5f), o.y - theme.S(kTile * 0.5f), o.x + theme.S(kTile * 0.5f), o.y + theme.S(kTile * 0.5f));
-				if (index >= n)
+				if (game < 0)
 				{
 					ClearGlass(ctx, r, theme.S(28.f), 0.6f); // an empty place
 					continue;
 				}
-				const LibraryEntry& e = entries[static_cast<size_t>(index)];
+				const LibraryEntry& e = entries[static_cast<size_t>(game)];
 				const bool focused = index == h.selected && zone == Zone::Content;
-				Anim& focus = h.tileFocus[index % 64];
+				Anim& focus = h.tileFocus[game % 64];
 				focus.Step(focused ? 1.f : 0.f, dt, ctx.reducedMotion ? 0.f : theme.t.focus * 0.45f);
 				const ArtView view = art.Get(e.titleId, ArtKind::Icon, artPx, artPx, frame);
 				if (focused)
@@ -455,11 +474,19 @@ namespace ps5::ui
 		if (chosen)
 		{
 			const float f = ctx.reducedMotion ? 1.f : chosenFocus;
+			// In the player's hand it stands higher, over a place that waits for it.
+			const float lift = h.lift.value;
+			if (lift > 0.01f)
+			{
+				const Rect place(chosenAt.x - theme.S(kTile * 0.5f), chosenAt.y - theme.S(kTile * 0.5f), chosenAt.x + theme.S(kTile * 0.5f), chosenAt.y + theme.S(kTile * 0.5f));
+				ClearGlass(ctx, place, theme.S(28.f), 0.6f);
+				chosenAt.y -= theme.S(26.f * lift);
+			}
 			const float w = theme.S(Lerp(kTile, kFocusW, f)), bh = theme.S(Lerp(kTile, kFocusH, f));
 			const float pw = theme.S(Lerp(kArt, kFocusArtW, f)), ph = theme.S(Lerp(kArt, kFocusArtH, f));
 			const Rect box(chosenAt.x - w * 0.5f, chosenAt.y - bh * 0.5f, chosenAt.x + w * 0.5f, chosenAt.y + bh * 0.5f);
 			const float radius = theme.S(36.f), inset = (w - pw) * 0.5f;
-			kit::SoftShadow(dl, box.Offset(0, theme.S(6.f)), radius, theme.S(22.f), Fade(p.glassShadow, 1.6f), true);
+			kit::SoftShadow(dl, box.Offset(0, theme.S(6.f + 30.f * lift)), radius, theme.S(22.f + 16.f * lift), Fade(p.glassShadow, 1.6f), true);
 			kit::GradientRect(dl, box, radius, p.frameTop, p.frameBottom);
 			kit::RoundedRectOutline(dl, box.Expand(-theme.S(5.f)), radius - theme.S(5.f), Rgb(0xFFFFFF, 46), theme.S(8.f));
 			kit::RoundedRectOutline(dl, box.Expand(-theme.S(1.5f)), radius - theme.S(1.5f), Fade(p.frameDeep, 0.6f), theme.S(3.f));
@@ -468,12 +495,13 @@ namespace ps5::ui
 				kit::RoundedImage(dl, chosenArt.texture, picture, theme.S(16.f));
 			else
 				widget::Placeholder(ctx, picture, theme.S(16.f), chosen->name.c_str(), chosenArt.state == ArtState::Loading, theme.m.fontBody);
-			Outlined(ctx, 48.f, ImVec2(box.Centre().x, (picture.y1 + box.y1) * 0.5f - theme.S(3.f)), "Start", f);
+			Outlined(ctx, 48.f, ImVec2(box.Centre().x, (picture.y1 + box.y1) * 0.5f - theme.S(3.f)), h.grabbed ? "Move" : "Start", f);
 			if (overlay == Overlay::None)
 			{
 				Corners(ctx, box, f);
 				const bool under = (h.selected % perPage) < WiiUHome::kColumns; // the top row
-				Bubble(ctx, ImVec2(chosenAt.x, under ? box.y1 - theme.S(2.f) : box.y0 + theme.S(4.f)), chosen->name.c_str(), f, under);
+				if (!h.grabbed) // it would hide where the game goes
+					Bubble(ctx, ImVec2(chosenAt.x, under ? box.y1 - theme.S(2.f) : box.y0 + theme.S(4.f)), chosen->name.c_str(), f, under);
 			}
 		}
 	}
@@ -557,7 +585,8 @@ namespace ps5::ui
 			DrawGamePad(dl, theme.P(1806.f, 968.f), theme.S(150.f) * grow, connected > 0);
 		if (overlay != Overlay::None)
 			return; // a menu over it has its own hints (DrawHints)
-		widget::Hint(ctx, theme.P(1754.f, 0).x, theme.P(0, 1044.f).y, Glyph::Options, "Menu", false);
+		if (!home.grabbed)
+			widget::Hint(ctx, theme.P(1754.f, 0).x, theme.P(0, 1044.f).y, Glyph::Options, "Menu", false);
 
 		// What the buttons do, in the free corner at the left.
 		struct Item
@@ -566,9 +595,11 @@ namespace ps5::ui
 			const char* label;
 		};
 		static constexpr Item onGames[] = {{Glyph::Cross, "Start"}, {Glyph::Square, "Game Options"}, {Glyph::Triangle, "Info"}};
+		static constexpr Item onGamesHold[] = {{Glyph::Cross, "Start (hold: Move)"}, {Glyph::Square, "Game Options"}, {Glyph::Triangle, "Info"}};
+		static constexpr Item inHand[] = {{Glyph::DPad, "Move"}, {Glyph::Cross, "Put Down"}, {Glyph::Circle, "Cancel"}};
 		static constexpr Item onDock[] = {{Glyph::Cross, "Open"}, {Glyph::Circle, "Back"}};
 		const bool games = zone != Zone::Tabs;
-		const Item* items = games ? onGames : onDock;
+		const Item* items = home.grabbed ? inHand : !games ? onDock : env.homeOrder && entries.size() > 1 ? onGamesHold : onGames;
 		const int count = games ? 3 : 2;
 		for (int i = 0; i < count; ++i)
 			widget::Hint(ctx, theme.P(56.f, 0).x, theme.P(0, 1036.f - 46.f * static_cast<float>(count - 1 - i)).y, items[i].glyph, items[i].label, false);
