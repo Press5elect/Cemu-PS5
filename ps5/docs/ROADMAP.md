@@ -413,7 +413,7 @@ touch cursor followed (Settings › Graphics › Screen Layout, console steps §
 
 ## Save states (after M9's dips; planned 2026-12-27, nothing built)
 
-Saving a game at any moment and going on from there, which Cemu cannot do. What stands in the way, and what I take from RPCS3, is in
+Saving a game at any moment and going on from there, which Cemu cannot do. What stands in the way, and what I take from RPCS3, OGBox, Crux2 and PSFlyCast, is in
 [research/08-save-states.md](research/08-save-states.md), with the four stages this follows and the limits that stay.
 
 - **Stage 1:** threads, memory, clocks and modules. A test program is saved on the PC and goes on in a new process, in both CPU modes.
