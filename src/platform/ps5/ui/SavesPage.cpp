@@ -274,12 +274,13 @@ namespace ps5::ui
 		const int count = static_cast<int>(lines.size());
 		m_scroll = std::clamp(m_scroll, std::max(0, m_focus - kVisible + 1), std::max(0, m_focus));
 		m_scroll = std::min(m_scroll, std::max(0, count - kVisible));
+		ctx.PointMore(ctx.R(kListX, kFirstRow, kListX + kListW, kFirstRow + kVisible * kRowH - 10.f), m_scroll > 0, m_scroll + kVisible < count);
 		for (int i = m_scroll; i < std::min(count, m_scroll + kVisible); ++i)
 		{
 			const Line& line = lines[static_cast<size_t>(i)];
 			const float y = kFirstRow + static_cast<float>(i - m_scroll) * kRowH;
 			const Rect r = ctx.R(kListX, y, kListX + kListW, y + kRowH - 10.f);
-			widget::Row(ctx, r, i == m_focus);
+			widget::Row(ctx, r, i, &m_focus);
 			const float textY = r.Centre().y - size * 0.6f;
 			kit::TextEllipsis(dl, body, size, ImVec2(r.x0 + theme.S(28.f), textY), r.W() * 0.66f, line.dim ? p.disabled : p.text, line.label.c_str());
 			kit::Text(dl, regular, size, ImVec2(r.x1 - theme.S(28.f) - kit::TextSize(regular, size, line.value.c_str()).x, textY), p.textSecondary, line.value.c_str());

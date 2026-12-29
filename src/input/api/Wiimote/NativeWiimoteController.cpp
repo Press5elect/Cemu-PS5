@@ -81,6 +81,39 @@ bool NativeWiimoteController::ps5_is_settled() const
 	const auto state = m_provider->get_state(m_index);
 	return state.m_calibrated && (!HAS_FLAG(state.flags, kExtensionConnected) || state.m_extension.index() != 0 || state.ps5_mp.runs());
 }
+
+bool NativeWiimoteController::ps5_sample(PS5Sample& sample)
+{
+	if (!m_provider->is_connected(m_index))
+	{
+		(void)m_provider->get_controllers(); // one that came is taken in
+		if (!m_provider->is_connected(m_index))
+			return false;
+	}
+	const auto state = m_provider->get_state(m_index);
+	sample.buttons = state.buttons;
+	sample.seen = state.ir_camera.mode != kIRDisabled && state.m_calibrated &&
+				  std::any_of(state.ir_camera.dots.cbegin(), state.ir_camera.dots.cend(), [](const IRDot& dot) { return dot.visible; });
+	sample.position = state.ir_camera.position;
+	sample.gyro = state.ps5_mp.phase == ps5::input::motionplus::Phase::On;
+	sample.speed = state.ps5_mp.speed;
+	sample.roll = state.m_calibrated ? state.m_roll : 0.f;
+	return true;
+}
+
+namespace
+{
+	std::atomic<bool> s_ps5_game{false}, s_ps5_menu{false};
+	std::array<std::atomic<uint16>, 8> s_ps5_held{}; // from the menu, until each is let go
+}
+
+void NativeWiimoteController::ps5_game(bool runs, bool menu)
+{
+	if (s_ps5_menu.exchange(menu) && !menu)
+		for (auto& held : s_ps5_held)
+			held = 0xFFFF; // what is not pressed drops out at the next look
+	s_ps5_game = runs;
+}
 #endif
 
 bool NativeWiimoteController::is_mpls_attached() const
@@ -218,7 +251,17 @@ ControllerState NativeWiimoteController::raw_state()
 	if (!is_connected())
 		return result;
 
-	const auto state = m_provider->get_state(m_index);
+	auto state = m_provider->get_state(m_index);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (s_ps5_menu)
+		return result;
+	if (s_ps5_game)
+	{
+		auto& held = s_ps5_held[m_index % s_ps5_held.size()];
+		held &= state.buttons;
+		state.buttons &= static_cast<uint16>(~(held | 1u << kWiimoteButton_Home));
+	}
+#endif
 	for (int i = 0; i < std::numeric_limits<uint16>::digits; i++)
 		result.buttons.SetButtonState(i, (state.buttons & (1 << i)) != 0);
 

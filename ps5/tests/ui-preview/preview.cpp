@@ -22,12 +22,14 @@
 #include "FakePhonePad.h"
 #include "FakeMods.h"
 #include "FakeSaves.h"
+#include "FakeStates.h"
 #include "FakeUpdates.h"
 #include "FakeSystemUpdates.h"
 #include "FakeShaderCaches.h"
 #include "FakeInGameServices.h"
 #include "XmlSettingsStore.h"
 
+#include "input/RemotePointer.h"
 #include "ui/Folders.h"
 #include "ui/InGameMenu.h"
 #include "ui/WiiUInGame.h"
@@ -295,14 +297,15 @@ namespace
 	{
 	public:
 		bool Available(char*, size_t) const override { return true; }
-		bool Request(uint64_t titleId, char*, size_t) override
+		bool Request(uint64_t titleId, int state, char*, size_t) override
 		{
 			requested = titleId;
+			fromState = state;
 			++count;
 			return true;
 		}
 		uint64_t requested = 0;
-		int count = 0;
+		int count = 0, fromState = -1;
 	};
 
 	struct Harness
@@ -341,6 +344,7 @@ namespace
 		ps5::preview::FakeGraphicPacks packs;
 		ps5::preview::FakeMods mods;
 		ps5::preview::FakeSaves saves;
+		ps5::preview::FakeStates states;
 		ps5::preview::FakeUpdates updates;
 		ps5::preview::FakeSystemUpdates system;
 		ps5::preview::FakeShaderCaches shaderCaches;
@@ -444,6 +448,7 @@ namespace
 			env.graphicPacks = &packs;
 			env.mods = &mods;
 			env.saves = &saves;
+			env.states = &states;
 			env.homeOrder = &homeOrder;
 			env.updates = &updates;
 			env.systemUpdates = &system;
@@ -616,6 +621,24 @@ static bool PlayShots(const Harness& base)
 		check(played != 0 && h.launcher.Starting(), "Play is taken and the launcher shows Starting");
 		h.Press(kCircle);
 		check(h.launcher.Starting(), "the Starting screen takes no input");
+		h.Close();
+	}
+	{
+		// a game started from a save state
+		Harness h;
+		fresh(h);
+		if (!h.Init(false))
+			return false;
+		h.library->WaitForScan();
+		h.Settle();
+		h.Press(kSquare);
+		h.Press(kDown, 2);
+		h.Press(kCross);
+		h.Press(kRight);
+		h.Press(kCross);
+		for (int i = 0; i < 80; ++i)
+			h.Step(0);
+		check(h.launch.requested != 0 && h.launch.count == 1 && h.launch.fromState == 1, "Cross on a save state starts the game from it");
 		h.Close();
 	}
 	// the game's shader caches, looked for before it starts: installed, skipped, no answer
@@ -927,17 +950,16 @@ static bool PlayShots(const Harness& base)
 		check(menu.Snapshot().more == 8, "More shows its eight entries as it comes");
 		{
 			// Save States: three slots with a picture, one of them from another version
-			const auto fill = [&](int slot, const char* when, const char* size, bool usable) {
+			const auto fill = [&](int slot, const char* when, bool usable) {
 				StateSlot& s = services.states[static_cast<size_t>(slot)];
 				s.used = true;
 				s.usable = usable;
 				std::snprintf(s.when, sizeof(s.when), "%s", when);
-				std::snprintf(s.size, sizeof(s.size), "%s", size);
 				s.texture = game;
 			};
-			fill(0, "2026-12-29, 18:05", "212.4 MB", true);
-			fill(1, "2026-12-28, 21:40", "198.0 MB", true);
-			fill(3, "2026-12-20, 09:12", "205.7 MB", false);
+			fill(0, "2026-12-29, 18:05", true);
+			fill(1, "2026-12-28, 21:40", true);
+			fill(3, "2026-12-20, 09:12", false);
 			step(kRight);
 			step(0, "ingame-menu-states-tile.png");
 			step(kCross);
@@ -975,6 +997,15 @@ static bool PlayShots(const Harness& base)
 			step(0);
 			check(services.stateAction == StateAction::Delete && !menu.Snapshot().state[3].used, "it can be deleted");
 			step(kUp);
+			// made with other Community Patches: the menu says so, and the game is started again from it
+			services.states[0].restarts = true;
+			step(kSquare);
+			check(std::strstr(menu.Snapshot().help, "other Community Patches") != nullptr, "the menu says that the game restarts with the state's patches");
+			step(0, "ingame-menu-states-patches.png");
+			step(kSquare);
+			services.stateOver = true;
+			check(step(0) == InGameChoice::StartState && menu.Snapshot().stateFocus == 0, "a state with other Community Patches starts the game again");
+			services.states[0].restarts = false;
 			step(kSquare);
 			step(0, "ingame-menu-states-load.png");
 			step(kSquare);
@@ -1191,6 +1222,129 @@ static bool PlayShots(const Harness& base)
 			NavFrame circle;
 			circle.pressed = kCircle;
 			check(opened.Update(circle, 1.f / 60.f) == InGameChoice::Resume && !opened.Open(), "Circle resumes the game");
+		}
+		{
+			// The Wii Remote in the menu and on the software keyboard, drawn as on the GPU's thread
+			InGameMenu remote;
+			services.layout.clear(); // More with all its entries again
+			remote.SetServices(&services);
+			remote.SetTitle(playedName.c_str());
+			remote.Configure(MenuButton::HoldOptions);
+			InGameChoice chose = InGameChoice::None;
+			GameKeyboardView keys;
+			keys.maxLength = 16;
+			std::string typed;
+			const auto at = [&](float x, float y, uint32_t pressed, const char* shot = nullptr) {
+				NavFrame n;
+				n.pressed = n.repeated = n.held = pressed;
+				n.dt = 1.f / 60.f;
+				n.pointer = {true, x / 1920.f, y / 1080.f, -0.2f, (pressed & kCross) != 0};
+				n = GamePointer().Apply(n, [&](const Pointer::Target& t) {
+					if (t.kind != kTargetKey)
+						remote.Aim(t.kind, t.value);
+					else
+					{
+						keys.cursor.row = t.value / 100;
+						keys.cursor.col = t.value % 100;
+					}
+				});
+				if (keys.open)
+				{
+					char c = 0;
+					const KeyAction action = KeyboardInput(n, keys.cursor, false, c);
+					if (action == KeyAction::Type)
+						typed.push_back(c);
+					else if (action == KeyAction::Done)
+						typed.push_back('!');
+				}
+				else
+					chose = remote.Update(n, 1.f / 60.f);
+				h.custom = [&, view = remote.Snapshot()](ImDrawList* dl) {
+					if (game.Valid())
+						dl->AddImage(game.id, ImVec2(0, 0), ImVec2(static_cast<float>(h.width), static_cast<float>(h.height)));
+					if (keys.open)
+						DrawGameKeyboard(dl, h.gameFont, static_cast<float>(h.width), static_cast<float>(h.height), keys, h.gameLarge);
+					else
+						DrawInGameMenu(dl, h.gameFont, static_cast<float>(h.width), static_cast<float>(h.height), view, h.gameLarge);
+				};
+				h.Step(0, shot != nullptr, shot);
+			};
+			at(960.f, 1070.f, kHome);
+			check(remote.Open(), "a Wii Remote's HOME opens the menu, whatever button of the pad does");
+			for (int i = 0; i < 20; ++i)
+				at(960.f, 1070.f, 0);
+			std::set<int> tiles, more;
+			for (int y = 40; y < 1060; y += 20)
+				for (int x = 40; x < 1900; x += 60)
+				{
+					at(static_cast<float>(x), static_cast<float>(y), 0);
+					if (GamePointer().Over())
+						(remote.Snapshot().zone == 0 ? tiles : more).insert(remote.Snapshot().zone == 0 ? remote.Snapshot().tile : remote.Snapshot().moreFocus);
+				}
+			// More has six of its eight on the screen: past its edge it goes on
+			for (float y = 560.f; y < 900.f && remote.Snapshot().moreFocus < 7; y += 4.f)
+				for (int i = 0; i < 3 || (GamePointer().Over() == kDown && i < 40); ++i)
+				{
+					at(1200.f, y, 0);
+					if (remote.Snapshot().zone == 1)
+						more.insert(remote.Snapshot().moreFocus);
+				}
+			for (float y = 830.f; y > 700.f; y -= 10.f)
+			{
+				at(1200.f, y, 0);
+				more.insert(remote.Snapshot().moreFocus);
+			}
+			check(tiles.size() == 6 && more.size() == 8, "every tile and every entry of More can be pointed at");
+			for (int y = 40; y < 1060 && !(remote.Snapshot().zone == 0 && remote.Snapshot().tile == 1 && GamePointer().Over()); y += 20)
+				for (int x = 40; x < 1900 && !(remote.Snapshot().zone == 0 && remote.Snapshot().tile == 1 && GamePointer().Over()); x += 60)
+					at(static_cast<float>(x), static_cast<float>(y), 0);
+			const ImVec2 tile = GamePointer().At();
+			at(tile.x, tile.y, 0, "ingame-pointer.png");
+			at(tile.x, tile.y, kCross);
+			check(remote.Snapshot().page == MenuPage::SaveStates, "A opens the tile it is on");
+			at(tile.x, tile.y, 0);
+			std::set<int> slots;
+			for (int y = 40; y < 1060; y += 40)
+				for (int x = 40; x < 1900; x += 80)
+				{
+					at(static_cast<float>(x), static_cast<float>(y), 0);
+					slots.insert(remote.Snapshot().stateFocus);
+				}
+			check(slots.size() == static_cast<size_t>(kStateSlots), "every slot can be pointed at");
+			at(960.f, 1070.f, kHome);
+			at(960.f, 1070.f, 0);
+			check(chose == InGameChoice::None || !remote.Open(), "HOME closes it");
+			keys.open = true;
+			at(960.f, 1070.f, 0);
+			std::set<std::pair<int, int>> reached;
+			for (int y = 300; y < 1000; y += 25)
+				for (int x = 40; x < 1900; x += 40)
+				{
+					at(static_cast<float>(x), static_cast<float>(y), 0);
+					reached.emplace(keys.cursor.row, keys.cursor.col);
+				}
+			int rowCount = 0;
+			const char* const* rows = KeyboardRows(false, false, rowCount);
+			size_t all = 0;
+			for (int i = 0; i < rowCount; ++i)
+				all += std::strlen(rows[i]);
+			check(reached.size() == all, "every key can be pointed at");
+			ImVec2 key{}, done{};
+			for (int y = 300; y < 1000; y += 25)
+				for (int x = 40; x < 1900; x += 40)
+				{
+					at(static_cast<float>(x), static_cast<float>(y), 0);
+					if (GamePointer().Over() == kCross && keys.cursor.row == 1 && keys.cursor.col == 2)
+						key = GamePointer().At();
+					if (GamePointer().Over() == kR1)
+						done = GamePointer().At();
+				}
+			at(key.x, key.y, 0, "ingame-keyboard-pointer.png");
+			at(key.x, key.y, kCross);
+			at(done.x, done.y, 0);
+			at(done.x, done.y, kCross);
+			check(typed == std::string(1, rows[1][2]) + "!", "A types the key it is on, and Done under the keys is Done");
+			at(0.f, 0.f, 0);
 		}
 		InGameMenu hold;
 		hold.Configure(MenuButton::HoldOptions);
@@ -1492,6 +1646,125 @@ static int Shots(Harness& h)
 		h.Press(kCircle);
 		h.Press(kLeft, 12);
 		h.Press(kUp, 2);
+		h.Press(kL2);
+		h.Press(kLeft, 12);
+	}
+	// The Wii Remote's cursor: where it points (RemotePointer.h), and the pages with it (Pointer.h)
+	int pointerFailures = 0;
+	{
+		auto check = [&pointerFailures](bool ok, const char* what) {
+			std::printf("pointer: %s: %s\n", what, ok ? "ok" : "FAILED");
+			pointerFailures += !ok;
+		};
+		using ps5::input::RemotePointer;
+		const float dt = 1.f / 60.f;
+		const auto run = [dt](RemotePointer& p, RemotePointer::Sample s, float seconds) {
+			for (float t = 0.f; t < seconds; t += dt)
+				p.Step(s, dt);
+		};
+		{
+			RemotePointer p;
+			run(p, {}, 0.5f);
+			check(!p.Shown(), "nothing seen, no MotionPlus: no cursor");
+			run(p, {true, 0.5f, 0.5f}, 0.5f);
+			check(p.Shown() && !p.ByGyro() && std::abs(p.X() - 0.5f) < 0.01f && std::abs(p.Y() - 0.5f) < 0.01f, "the sensor bar in the middle: the screen's middle");
+			run(p, {true, 0.7f, 0.4f}, 1.f);
+			const float x = p.X(), y = p.Y();
+			check(std::abs(x - 0.77f) < 0.01f && y < 0.4f, "to the right and up");
+			run(p, {true, 0.702f, 0.4f}, dt);
+			check(std::abs(p.X() - x) < 0.001f, "a hand that trembles does not move it");
+			p.Step({true, 0.2f, 0.4f}, dt);
+			for (int i = 0; i < 4; ++i)
+				p.Step({true, 0.2f, 0.4f}, dt);
+			check(p.X() < 0.25f, "a fast movement is followed within five frames");
+			const float before = p.X();
+			p.Step({false, 0.f, 0.f, true, 0.f, 0.f}, dt);
+			check(p.Shown() && p.ByGyro() && std::abs(p.X() - before) < 0.01f, "out of the bar's sight the MotionPlus goes on from there");
+			run(p, {false, 0.f, 0.f, true, 0.f, -34.f}, 0.5f);
+			check(std::abs(p.X() - before - 0.5f) < 0.03f, "17 degrees to the right: half the screen");
+			const float edge = p.X();
+			p.Step({true, 0.2f, 0.4f}, dt);
+			check(std::abs(p.X() - edge) < 0.06f, "the bar is back: no jump");
+			run(p, {true, 0.2f, 0.4f}, 1.5f);
+			check(std::abs(p.X() - 0.095f) < 0.02f, "and soon where it points");
+		}
+		{
+			RemotePointer p;
+			run(p, {false, 0.f, 0.f, true, 1.1f, 0.9f}, 5.f); // a MotionPlus that is a little off
+			const float x = p.X(), y = p.Y();
+			run(p, {false, 0.f, 0.f, true, 1.1f, 0.9f}, 0.9f);
+			check(std::abs(p.X() - x) + std::abs(p.Y() - y) < 0.004f, "a MotionPlus that is a little off does not drift");
+			run(p, {false, 0.f, 0.f, true, 20.f, 0.9f, 1.5707963f}, 0.5f);
+			check(p.X() > x + 0.2f && std::abs(p.Y() - y) < 0.12f, "on its right side, its up is the screen's right");
+			p.Centre();
+			check(p.X() == 0.5f && p.Y() == 0.5f, "in the middle again");
+			run(p, {false, 0.f, 0.f, true, 1.1f, 0.9f}, 7.f);
+			check(!p.Shown(), "put down: it goes");
+			RemotePointer low;
+			run(low, {true, 0.5f, 0.95f}, 0.5f);
+			const float past = low.Y();
+			run(low, {true, 0.5f, 0.75f}, 0.5f);
+			check(past > 0.99f && low.Y() < 0.8f, "a sensor bar over the TV: the height follows");
+		}
+		const auto point = [&h](float x, float y, bool a = false) {
+			h.pad.pointer = {true, x / 1920.f, y / 1080.f, 0.f, a};
+			h.Step(a ? static_cast<uint32_t>(kCross) : 0u);
+		};
+		const auto click = [&](float x, float y) {
+			point(x, y);
+			point(x, y, true);
+			point(x, y);
+		};
+		const int starts = h.launch.count;
+		point(960.f, 500.f);
+		h.pad.pointer.roll = -0.25f;
+		h.Shot("pointer-home.png");
+		for (int i = 0; i < 6; ++i)
+			point(960.f, 500.f, true);
+		for (int i = 0; i < 6; ++i)
+			point(960.f + 60.f * i, 500.f, true);
+		point(1300.f, 500.f);
+		check(h.launch.count == starts, "A let go beside the game it was pressed on starts nothing");
+		for (int i = 0; i < 40; ++i)
+			point(960.f, 500.f, true);
+		for (int i = 0; i < 20; ++i)
+			point(960.f + 24.f * i, 500.f + 13.f * i, true);
+		for (int i = 0; i < 20; ++i)
+			point(1416.f, 747.f, true);
+		h.Step(kCross, true, "pointer-carry.png");
+		const int saved = h.homeOrder.saves;
+		point(1416.f, 747.f);
+		const std::vector<uint64_t> placed = HomeOrderFrom(h.homeOrder.text);
+		// the test games' ids follow their names there: the eighth is the fifteenth now, those between moved up
+		const bool there = placed.size() > 15 && placed[14] > placed[6] && placed[14] < placed[7] && placed[13] < placed[15] && std::is_sorted(placed.begin(), placed.begin() + 14);
+		check(h.homeOrder.saves == saved + 1 && there && h.launch.count == starts, "held, carried and let go: it stays there");
+		click(1806.f, 536.f);
+		h.Settle();
+		h.Shot("pointer-page2.png");
+		click(114.f, 536.f);
+		h.Settle();
+		click(1806.f, 1000.f);
+		h.Settle();
+		point(960.f, 480.f);
+		h.Shot("pointer-menu.png");
+		click(960.f, 40.f); // beside it
+		h.Settle();
+		check(h.launch.count == starts, "A beside everything does nothing");
+		h.pad.pointer = {};
+		h.Press(kCircle);
+		// the settings: the dock's button, a category, a row
+		click(1374.f, 990.f);
+		h.Settle();
+		point(1200.f, 290.f);
+		h.Shot("pointer-settings.png");
+		h.pad.pointer = {};
+		h.Press(kCircle, 3);
+		h.Settle();
+		h.homeOrder.text.clear();
+		h.Press(kSquare);
+		h.Press(kLeft);
+		h.Press(kCross);
+		h.Press(kUp, 4);
 		h.Press(kL2);
 		h.Press(kLeft, 12);
 	}
@@ -1913,10 +2186,36 @@ static int Shots(Harness& h)
 		h.Press(kLeft);
 		h.Press(kSquare);
 		h.Press(kDown, 2);
+		h.Press(kRight);
 		h.Shot("game-menu-saves.png");
 		v.rows.clear();
 		h.Press(kCross);
 		h.Shot("saves-none.png");
+		h.Press(kCircle);
+		// the same menu's Save States, before Saves
+		h.Press(kSquare);
+		h.Press(kDown, 2);
+		h.Press(kCross);
+		h.Step(0);
+		h.Step(0);
+		h.Shot("states.png");
+		h.Press(kTriangle);
+		h.Shot("states-delete.png");
+		check(h.states.there.size() == 3, "states: a state is not deleted at the first press");
+		h.Press(kTriangle);
+		check(h.states.there.size() == 2, "states: the second press deletes it");
+		h.Press(kCross);
+		check(h.launch.count == 0, "states: an empty slot starts nothing");
+		h.Press(kDown);
+		h.Press(kCross);
+		check(h.launch.count == 0, "states: another version's starts nothing");
+		h.Shot("states-version.png");
+		h.states.there.clear();
+		h.Press(kCircle);
+		h.Press(kSquare);
+		h.Press(kDown, 2);
+		h.Press(kCross);
+		h.Shot("states-none.png");
 		h.Press(kCircle);
 		h.Press(kRight);
 	}
@@ -2648,7 +2947,7 @@ static int Shots(Harness& h)
 	const bool playRight = PlayShots(h);
 	std::printf("controllers: %s\n", controllerFailures == 0 ? "all checks passed" : "FAILED");
 	std::printf("account: %s\n", accountFailures == 0 ? "all checks passed" : "FAILED");
-	return (writesRight && g_badTextures == 0 && settingsFailures == 0 && folderFailures == 0 && controllerFailures == 0 && accountFailures == 0 && gameSettingsFailures == 0 && shaderCacheFailures == 0 && modFailures == 0 && saveFailures == 0 && homeOrderFailures == 0 && updateFailures == 0 && playRight) ? 0 : 2;
+	return (writesRight && g_badTextures == 0 && settingsFailures == 0 && folderFailures == 0 && controllerFailures == 0 && accountFailures == 0 && gameSettingsFailures == 0 && shaderCacheFailures == 0 && modFailures == 0 && saveFailures == 0 && homeOrderFailures == 0 && pointerFailures == 0 && updateFailures == 0 && playRight) ? 0 : 2;
 }
 
 static int Bench(Harness& h)

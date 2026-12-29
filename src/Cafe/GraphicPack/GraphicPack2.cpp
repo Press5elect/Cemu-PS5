@@ -14,6 +14,7 @@
 #include "Cafe/HW/Latte/Renderer/Renderer.h"
 #include "Cafe/HW/Latte/Renderer/RendererOuputShader.h"
 #include <cinttypes>
+#include <map>
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 #include "CemuVfs.h" // PS5: graphic packs in folders on USB drives and network shares
 #endif
@@ -684,6 +685,100 @@ std::vector<std::string> GraphicPack2::ps5DescribeActive()
 	std::ranges::sort(packs);
 	return packs;
 }
+
+std::vector<std::pair<std::string, std::string>> GraphicPack2::ps5Presets() const
+{
+	std::vector<std::pair<std::string, std::string>> presets;
+	for (const auto& preset : GetActivePresets())
+		presets.emplace_back(preset->category, preset->name);
+	return presets;
+}
+
+// All of them, then what they show: one of them alone can hide another one, which would then be changed.
+void GraphicPack2::ps5SetPresets(const std::vector<std::pair<std::string, std::string>>& presets)
+{
+	for (const auto& [category, name] : presets)
+		SetActivePreset(category, name, false);
+	UpdatePresetVisibility();
+	ValidatePresetSelections();
+}
+
+std::vector<GraphicPack2::ps5Choice> GraphicPack2::ps5ActiveChoices()
+{
+	std::vector<ps5Choice> choices;
+	for (const auto& pack : s_active_graphic_packs)
+		choices.push_back({pack->GetNormalizedPathString(), pack->m_ps5AppliedPresets});
+	return choices;
+}
+
+std::string GraphicPack2::ps5UseChoices(uint64 titleId, const std::vector<ps5Choice>& choices, bool onlyLook)
+{
+	std::map<std::string, const ps5Choice*> wanted;
+	for (const ps5Choice& choice : choices)
+		wanted[choice.path] = &choice;
+	std::vector<std::pair<GraphicPackPtr, const ps5Choice*>> packs;
+	for (const auto& pack : GetGraphicPacks())
+	{
+		if (!pack->ContainsTitleId(titleId))
+			continue;
+		const auto it = wanted.find(pack->GetNormalizedPathString());
+		packs.emplace_back(pack, it == wanted.end() ? nullptr : it->second);
+		if (it == wanted.end())
+			continue;
+		for (const auto& [category, name] : it->second->presets)
+			if (std::ranges::none_of(pack->GetPresets(), [&](const PresetPtr& preset) { return preset->category == category && preset->name == name; }))
+				return fmt::format("the Community Patch \"{}\" has no \"{}\" any more", pack->GetName(), name);
+		wanted.erase(it);
+	}
+	if (!wanted.empty())
+	{
+		const std::string path = wanted.begin()->first;
+		return fmt::format("a Community Patch it was made with is not there any more ({})", path);
+	}
+	if (onlyLook)
+		return {};
+	ps5UseOwnChoices();
+	for (const auto& [pack, choice] : packs)
+	{
+		s_ps5Own[pack->GetNormalizedPathString()] = {pack->GetNormalizedPathString(), pack->ps5Presets(), pack->IsEnabled()};
+		pack->SetEnabled(choice != nullptr);
+		if (choice)
+			pack->ps5SetPresets(choice->presets);
+	}
+	return {};
+}
+
+void GraphicPack2::ps5UseOwnChoices()
+{
+	for (const auto& pack : GetGraphicPacks())
+		if (const auto it = s_ps5Own.find(pack->GetNormalizedPathString()); it != s_ps5Own.end())
+		{
+			pack->SetEnabled(it->second.enabled);
+			pack->ps5SetPresets(it->second.presets);
+		}
+	s_ps5Own.clear();
+}
+
+GraphicPack2::ps5Choice GraphicPack2::ps5OwnChoice() const
+{
+	const auto it = s_ps5Own.find(GetNormalizedPathString());
+	return it != s_ps5Own.end() ? it->second : ps5Choice{GetNormalizedPathString(), ps5Presets(), IsEnabled()};
+}
+
+void GraphicPack2::ps5ChangeOwnChoice(bool enabled)
+{
+	if (const auto it = s_ps5Own.find(GetNormalizedPathString()); it != s_ps5Own.end())
+		it->second.enabled = enabled;
+}
+
+void GraphicPack2::ps5ChangeOwnChoice(const std::string& category, const std::string& preset)
+{
+	if (const auto it = s_ps5Own.find(GetNormalizedPathString()); it != s_ps5Own.end())
+	{
+		std::erase_if(it->second.presets, [&](const auto& own) { return own.first == category; });
+		it->second.presets.emplace_back(category, preset);
+	}
+}
 #endif
 
 bool GraphicPack2::RequiresRestart(bool changeEnableState, bool changePreset)
@@ -1293,6 +1388,7 @@ bool GraphicPack2::Activate()
 	m_activated = true;
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	m_ps5Applied = ps5Describe();
+	m_ps5AppliedPresets = ps5Presets();
 #endif
 	return true;
 }

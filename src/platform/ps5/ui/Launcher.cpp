@@ -79,6 +79,7 @@ namespace ps5::ui
 		s.systemUpdates.Bind(env.systemUpdates, env.graphicPacks, env.requestQuit, env.quitUser);
 		s.mods.Bind(env.mods, &s.folders);
 		s.saves.Bind(env.saves, &s.folders);
+		s.states.Bind(env.states);
 		s.phonePad.Bind(env.phonePad);
 		s.started = s.settings;
 		if (env.library)
@@ -105,6 +106,7 @@ namespace ps5::ui
 	{
 		Impl& s = *m;
 		s.art.ReleaseAll(s.queue);
+		s.states.Release(s.queue);
 		s.queue.Release(s.logo.large);
 		s.queue.Release(s.logo.button);
 		s.logo.large = Texture();
@@ -155,6 +157,11 @@ namespace ps5::ui
 		return m->art.Idle() && !m->logo.wantLarge && !m->logo.wantButton && m->splash <= 0.f && m->toastTime <= 0.f;
 	}
 
+	bool Launcher::PointerTick()
+	{
+		return m->pointer.TakeTick();
+	}
+
 	const char* Launcher::FontNote() const
 	{
 		return m->fonts.Describe();
@@ -182,16 +189,26 @@ namespace ps5::ui
 		s.ctx.time = s.time;
 		s.ctx.reducedMotion = s.settings.motion == Motion::Reduced;
 		s.queue.BeginFrame();
+		s.ctx.pointer = &s.pointer;
 		if (s.env.textures)
 		{
 			s.UploadLogo();
+			s.states.Upload(s.queue, *s.env.textures);
 			s.art.Pump(*s.env.textures, s.queue, s.frame);
 		}
 		if (s.env.library && s.env.library->Generation() != s.libraryGeneration)
 			s.RefreshLibrary();
 		s.scanning = s.env.library && s.env.library->Scanning();
 
-		s.HandleInput(input, dt);
+		s.pointer.Carry(s.home.grabbed && s.home.dragged);
+		NavFrame in = s.splash > 0.f || s.starting ? input : s.pointer.Apply(input);
+		if (in.Pressed(kHome)) // a Wii Remote's
+		{
+			in.pressed |= kOptions;
+			in.repeated |= kOptions;
+		}
+		s.HandleInput(in, dt);
+		s.pointer.Begin(s.theme.OutputW(), s.theme.OutputH(), s.theme.P(0.f, 0.f).x, s.theme.P(1920.f, 0.f).x);
 		SetActiveTheme(s.settings.theme); // a change shows at once
 		s.theme.colours = ActivePalette();
 		// The start's message, once the splash is gone (longer than a toast: it explains a setting changed).
@@ -261,6 +278,8 @@ namespace ps5::ui
 				s.mods.Draw(s.ctx, s.theme);
 			if (s.saves.Active() && !s.folders.Active())
 				s.saves.Draw(s.ctx, s.theme);
+			if (s.states.Active())
+				s.states.Draw(s.ctx, s.theme);
 			if (s.folders.Active())
 				s.folders.Draw(s.ctx, s.theme, s.fonts, dt);
 			if (s.controllers.Active())
@@ -281,6 +300,9 @@ namespace ps5::ui
 		s.DrawToast(dt);
 		s.DrawStarting();
 		s.DrawSplash();
+		s.pointer.End();
+		if (s.splash <= 0.f && !s.starting)
+			s.pointer.Draw(dl, s.theme.Scale());
 		if (s.splash > 0.f)
 			s.splash = std::max(0.f, s.splash - dt);
 		// Deletes wait for the GPU on the console: handed over in batches, not one by one.
@@ -348,7 +370,7 @@ namespace ps5::ui
 
 	bool Launcher::Impl::PageOpen() const
 	{
-		return folders.Active() || packs.Active() || gameSettings.Active() || mods.Active() || saves.Active() || update.Active() || systemUpdates.Active() ||
+		return folders.Active() || packs.Active() || gameSettings.Active() || mods.Active() || saves.Active() || states.Active() || update.Active() || systemUpdates.Active() ||
 			   controllers.Active() || shaderCaches.Active() || phonePad.Active();
 	}
 
@@ -358,7 +380,7 @@ namespace ps5::ui
 		toastTime = seconds > 0.f ? seconds : theme.t.toast;
 	}
 
-	void Launcher::Impl::RequestPlay()
+	void Launcher::Impl::RequestPlay(int state)
 	{
 		const LibraryEntry* entry = Selected();
 		if (!entry || !env.launch)
@@ -371,6 +393,7 @@ namespace ps5::ui
 		}
 		starting = true;
 		startingTitle = entry->titleId;
+		startingState = state;
 		startedFrom = tab;
 		startingTime = 0.f;
 		leavingTime = -1.f;
@@ -382,7 +405,7 @@ namespace ps5::ui
 	void Launcher::Impl::HandToHost()
 	{
 		char why[192] = "";
-		if (!env.launch->Request(startingTitle, why, sizeof(why)))
+		if (!env.launch->Request(startingTitle, startingState, why, sizeof(why)))
 		{
 			starting = false;
 			ShowToast(why);
@@ -478,6 +501,13 @@ namespace ps5::ui
 		if (saves.Active())
 		{
 			saves.Input(in);
+			return;
+		}
+		if (states.Active())
+		{
+			states.Input(in);
+			if (const int slot = states.TakeStart(); slot >= 0)
+				RequestPlay(slot);
 			return;
 		}
 		if (controllers.Active())
@@ -659,6 +689,10 @@ namespace ps5::ui
 					if (Selected())
 						saves.Open(Selected()->titleId, Selected()->name);
 					break;
+				case GameAction::States:
+					if (Selected())
+						states.Open(Selected()->titleId, Selected()->name);
+					break;
 				case GameAction::Update:
 					if (Selected())
 						update.Open(Selected()->titleId, Selected()->name);
@@ -791,6 +825,8 @@ namespace ps5::ui
 			actions.push_back(GameAction::Update);
 		if (env.shaderCaches)
 			actions.push_back(GameAction::ShaderCaches);
+		if (env.states)
+			actions.push_back(GameAction::States);
 		if (env.saves)
 			actions.push_back(GameAction::Saves);
 		if (tab == Tab::Home && env.homeOrder && !home.order.arranged.empty())
@@ -842,6 +878,11 @@ namespace ps5::ui
 		if (saves.Active())
 		{
 			saves.Hints(ctx, theme);
+			return;
+		}
+		if (states.Active())
+		{
+			states.Hints(ctx, theme);
 			return;
 		}
 		if (controllers.Active())
@@ -952,6 +993,7 @@ namespace ps5::ui
 			return;
 		const Palette& p = theme.colours;
 		ImDrawList* dl = ctx.dl;
+		pointer.Layer();
 		dl->AddRectFilled(ImVec2(0, 0), ImVec2(theme.OutputW(), theme.OutputH()), Fade(theme.colours.dim, overlayFade.value));
 		if (overlay == Overlay::GameInfo)
 		{
@@ -1000,13 +1042,14 @@ namespace ps5::ui
 				case GameAction::Settings: tiles.push_back({"Game Settings", "Settings for this game only", Icon::Gear}); break;
 				case GameAction::Patches: tiles.push_back({"Community Patches", "60 FPS, resolution, fixes", Icon::Display}); break;
 				case GameAction::Mods: tiles.push_back({"Mods", "Add mods, turn them on or off", Icon::Star}); break;
+				case GameAction::States: tiles.push_back({"Save States", "Start the game from one", Icon::Clock}); break;
 				case GameAction::Saves: tiles.push_back({"Saves", "Copy, import, export, delete", Icon::Folder}); break;
 				case GameAction::Update: tiles.push_back({"Game Update", "Get the newest update", Icon::Download}); break;
 				case GameAction::ShaderCaches: tiles.push_back({"Shader Caches", "For less stutter while playing", Icon::Chip}); break;
 				case GameAction::SortHome: tiles.push_back({"Sort by Name", "Home in order of name again", Icon::Grid}); break;
 				}
 		}
-		const MenuState& state = overlay == Overlay::MainMenu ? menu : context;
+		MenuState& state = overlay == Overlay::MainMenu ? menu : context;
 		const int count = static_cast<int>(tiles.size()), rows = (count + kMenuColumns - 1) / kMenuColumns;
 		constexpr float tileW = 356.f, tileH = 262.f, gap = 22.f;
 		const float w = 60.f + tileW * kMenuColumns + gap * (kMenuColumns - 1), h = 124.f + (tileH + gap) * static_cast<float>(rows) + 40.f;
@@ -1025,6 +1068,7 @@ namespace ps5::ui
 			const float x = x0 + 30.f + (tileW + gap) * static_cast<float>(i % kMenuColumns), y = y0 + 118.f + (tileH + gap) * static_cast<float>(i / kMenuColumns);
 			const Rect r = ctx.R(x, y, x + tileW, y + tileH);
 			const bool focus = i == state.index;
+			ctx.Point(r, &state.index, i);
 			look::Raised(dl, p, r, theme.S(22.f), theme.Scale());
 			if (focus)
 				look::Focus(dl, p, r, theme.S(22.f), theme.Scale());

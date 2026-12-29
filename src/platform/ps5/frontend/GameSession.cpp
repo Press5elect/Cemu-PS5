@@ -10,6 +10,7 @@
 //   sceSystemServiceGetStatus        declared here as Crux2's ps5/frontend/ps5_platform.cpp declares it
 //                                    (its fifth byte: the console's menu is over the title)
 
+#include "frontend/RemotePads.h"
 #include "frontend/GameSession.h"
 
 #include "diag/bootlog.h"
@@ -33,6 +34,7 @@
 #include "ui/InGameMenu.h"
 #include "ui/OnScreenKeyboard.h"
 #include "ui/PadHubPS5.h"
+#include "ui/Pointer.h"
 #include "ui/Theme.h"
 #include "ui/TouchCursor.h"
 #include "ui/WiiUInGame.h"
@@ -47,6 +49,7 @@
 #include "cpu/ThreadLayout.h"
 
 #include "Cafe/OS/libs/gx2/GX2_Command.h"
+#include "input/api/Wiimote/NativeWiimoteController.h"
 #include "Cafe/Account/Account.h"
 #include "Cafe/CafeSystem.h"
 #include "Cafe/HW/Latte/Core/LatteOverlay.h"
@@ -512,6 +515,16 @@ namespace ps5::frontend
 			~InGame() { ps5::bootlog::GameRuns(false); }
 		} inGame; // klog gets none of its lines: 43 microseconds a character
 
+		StateStart fromState;
+		if (request.titleId && request.state >= 0)
+			if (const std::string why = fromState.Begin(request.titleId, request.state); !why.empty())
+			{
+				ps5::bootlog::Line("states: slot %d cannot be started from: %s", request.state + 1, why.c_str());
+				result.messageTitle = "The save state could not be loaded";
+				result.message = "Slot " + std::to_string(request.state + 1) + ": " + why + ".";
+				return result;
+			}
+
 		// Cemu's settings for this run; a test program compiles each shader before its draw, so its pictures
 		// never miss one (Cemu's async_compile, restored after).
 		auto& config = GetConfig();
@@ -605,6 +618,7 @@ namespace ps5::frontend
 		else
 			EnsureDefaultControllers("the game starts");
 		hub.SetGameInputBlocked(false);
+		NativeWiimoteController::ps5_game(true, false);
 		hub.SetPlayerLights(true);
 
 		ps5::ui::InGameMenu menu;
@@ -671,6 +685,7 @@ namespace ps5::frontend
 			if (on)
 			{
 				hub.SetMenuOpen(true);
+				NativeWiimoteController::ps5_game(true, true);
 				ps5::phone::BlockTouch(true);
 				if (saveGate.Saving())
 				{
@@ -695,6 +710,7 @@ namespace ps5::frontend
 			else
 				CafeSystem::ResumeTitle();
 			ps5::phone::BlockTouch(keyboardUp);
+			NativeWiimoteController::ps5_game(true, keyboardUp);
 			hub.SetMenuOpen(false); // each pad is the game's again once every button on it is let go
 			ps5::bootlog::Line("game: resumed after %.1f s (%s)", std::chrono::duration<double>(Clock::now() - pausedAt).count(), why);
 			paused = false;
@@ -746,7 +762,13 @@ namespace ps5::frontend
 			return true;
 		};
 		// Every 16 ms on this thread while it runs: the pads and the menu, the first picture, the GPU thread.
+		bool stateLooked = false;
 		bool stateBusy = false; // a save state is being made, loaded or deleted
+		auto showNotice = [](const std::string& text) {
+			std::lock_guard lock(s_game.mutex);
+			s_game.notice = text;
+			s_game.noticeUntil = Clock::now() + std::chrono::seconds(10);
+		};
 		run.poll = [&]() -> bool {
 			const auto now = Clock::now();
 			const float dt = std::chrono::duration<float>(now - last).count();
@@ -835,13 +857,34 @@ namespace ps5::frontend
 			{
 				result.faulted = true;
 				services.WaitForState();
+				fromState.Join();
 				return !saveGate.Saving(); // the game's own threads may still be saving
 			}
 			RemotesTick(); // real Wii Remotes that came or went
+			if (fromState.Waits())
+				return false; // no menu yet: closing it would let the title go on
+			if (!std::exchange(stateLooked, true) && !fromState.Why().empty())
+				showNotice("The save state was not loaded: " + fromState.Why() + ".");
 			if (!request.menu)
 				return false;
 			hub.Poll(pad);
-			const ps5::ui::NavFrame in = nav.Update(pad, std::clamp(dt, 0.f, 0.1f));
+			const bool overGame = menu.Open() || keyboardUp;
+			AddRemotes(pad, std::clamp(dt, 0.f, 0.1f), overGame);
+			ps5::ui::NavFrame in = nav.Update(pad, std::clamp(dt, 0.f, 0.1f));
+			if (overGame)
+			{
+				in = ps5::ui::GamePointer().Apply(in, [&](const ps5::ui::Pointer::Target& target) {
+					if (target.kind != ps5::ui::kTargetKey)
+						menu.Aim(target.kind, target.value);
+					else if (!menu.Open())
+					{
+						keyCursor.row = target.value / 100;
+						keyCursor.col = target.value % 100;
+					}
+				});
+				if (ps5::ui::GamePointer().TakeTick())
+					RemoteTick();
+			}
 			// The menu takes the pads only once it can be seen (a picture of the game, or Cemu's shader-loading
 			// screen, has had the overlay): it is never chosen blind
 			if (s_game.overlays.load() == 0)
@@ -881,7 +924,7 @@ namespace ps5::frontend
 			}
 			menu.SetSaving(saveGate.Saving(), leaving != ps5::ui::InGameChoice::None);
 			ps5::ui::InGameChoice choice = menu.Update(in, std::clamp(dt, 0.f, 0.1f));
-			if (choice == ps5::ui::InGameChoice::ReturnToLibrary || choice == ps5::ui::InGameChoice::RestartGame)
+			if (choice == ps5::ui::InGameChoice::ReturnToLibrary || choice == ps5::ui::InGameChoice::RestartGame || choice == ps5::ui::InGameChoice::StartState)
 			{
 				if (saveGate.Saving() && leaving == ps5::ui::InGameChoice::None)
 					ps5::bootlog::Line("game: it is saving; it ends when the save is complete");
@@ -913,6 +956,7 @@ namespace ps5::frontend
 					keyboardUp = keyboard.open;
 					keyCursor = {};
 					hub.SetGameInputBlocked(keyboardUp);
+					NativeWiimoteController::ps5_game(true, keyboardUp || paused);
 					ps5::phone::BlockTouch(keyboardUp || paused);
 					ps5::bootlog::Line("game: the software keyboard is %s", keyboardUp ? "up" : "gone");
 				}
@@ -956,11 +1000,6 @@ namespace ps5::frontend
 			}
 			if (choice == ps5::ui::InGameChoice::StateLoaded)
 				setPaused(false, "a save state was loaded");
-			auto showNotice = [](const std::string& text) {
-				std::lock_guard lock(s_game.mutex);
-				s_game.notice = text;
-				s_game.noticeUntil = Clock::now() + std::chrono::seconds(10);
-			};
 			if (choice == ps5::ui::InGameChoice::CaptureFrame)
 			{
 				// The game goes on, and the first frame it starts from here is recorded (vulkan/DrawCapture.cpp)
@@ -989,6 +1028,14 @@ namespace ps5::frontend
 				result.restart = true;
 				return true;
 			}
+			if (choice == ps5::ui::InGameChoice::StartState)
+			{
+				result.startsState = menu.Snapshot().stateFocus;
+				ps5::bootlog::Line("menu: slot %d has other Community Patches: the title is shut down and started again with them", result.startsState + 1);
+				result.returned = true;
+				result.restart = true;
+				return true;
+			}
 			if (choice == ps5::ui::InGameChoice::ReturnToLibrary)
 			{
 				ps5::bootlog::Line("game: Return to Library: the title is shut down");
@@ -1002,6 +1049,7 @@ namespace ps5::frontend
 			ps5::profiler::Start(_pathToUtf8(ActiveSettings::GetExecutablePath().parent_path()).c_str()); // the game's threads join it as they start
 		ps5::stuck::g_neverEnds = &CloseApp;
 		const GuestRunResult ran = RunGuestProgram(run);
+		fromState.Join();
 		ps5::profiler::Stop();
 		ps5::cpu::EndLayout();
 		if (!paused)
@@ -1024,6 +1072,7 @@ namespace ps5::frontend
 		ps5::vulkan::drawcapture::Cancel(); // a frame asked for that never came
 		g_ps5SwkbdOwnKeyboard = false;
 		hub.SetGameInputBlocked(false);
+		NativeWiimoteController::ps5_game(false, false);
 		hub.SetMenuOpen(false);
 		hub.SetPlayerLights(false);
 		if (s_game.stallStreamed.exchange(false))

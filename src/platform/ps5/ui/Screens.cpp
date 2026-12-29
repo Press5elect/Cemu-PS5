@@ -291,6 +291,12 @@ namespace ps5::ui
 		HomeState& h = home;
 		const uint64_t game = std::exchange(h.grabbed, 0);
 		h.crossHeld = -1.f;
+		if (std::exchange(h.dragged, false) && !ctx.reducedMotion)
+			if (const int entry = HomeGame(h.selected); entry >= 0) // from the cursor to its place
+			{
+				const ImVec2 at = pointer.At(), place = theme.P(WiiUHome::Place(h.selected % WiiUHome::kPerPage).x, WiiUHome::Place(h.selected % WiiUHome::kPerPage).y);
+				h.slide[static_cast<size_t>(entry)] = ImVec2((at.x - place.x) / theme.Scale(), (at.y - place.y) / theme.Scale());
+			}
 		if (keep)
 		{
 			if (h.order.arranged != h.before && !env.homeOrder->Save(h.order.arranged))
@@ -334,6 +340,20 @@ namespace ps5::ui
 		h.selected = std::clamp(h.selected, 0, n - 1);
 		bool dock = false;
 		const int to = HomeStep(in, dock);
+		if (h.grabbed && h.dragged) // in the Wii Remote's hand, for as long as its A is held
+		{
+			// over an arrow for a moment: the next page
+			const uint32_t over = pointer.Over();
+			h.atArrow = over & (kL2 | kR2) ? h.atArrow + dt : 0.f;
+			if (!in.pointer.shown || !(in.held & kCross))
+				HomeDrop(true);
+			else if (h.atArrow > 0.6f)
+			{
+				h.atArrow = 0.f;
+				HomeMove(std::clamp(h.selected + (over & kR2 ? WiiUHome::kPerPage : -WiiUHome::kPerPage), 0, n - 1));
+			}
+			return;
+		}
 		if (h.grabbed)
 		{
 			if (to != h.selected)
@@ -345,6 +365,8 @@ namespace ps5::ui
 			return;
 		}
 		// A short press starts the game when it ends; a long one picks it up.
+		if (in.pointLeft)
+			h.crossHeld = -1.f; // the cursor went elsewhere with A held: nothing is started
 		if (h.crossHeld >= 0.f && !in.pressed)
 		{
 			if (!(in.held & kCross))
@@ -357,6 +379,8 @@ namespace ps5::ui
 				h.crossHeld = -1.f;
 				h.before = h.order.arranged;
 				h.grabbed = Selected()->titleId;
+				h.dragged = in.pointed;
+				h.atArrow = 0.f;
 			}
 			return;
 		}
@@ -489,6 +513,7 @@ namespace ps5::ui
 				const Rect r = ctx.R(x, 176.f, x + w, 222.f);
 				const bool on = l.view == i;
 				widget::Choice(ctx, r, on);
+				ctx.PointButton(r, i ? kRight : kLeft);
 				kit::Text(dl, f, fs, ImVec2(r.x0 + (r.W() - ts.x) * 0.5f, r.y0 + (r.H() - ts.y) * 0.5f), on ? p.textOnAccent : p.textSecondary, names[i]);
 				x += w + 12.f;
 			}
@@ -529,12 +554,15 @@ namespace ps5::ui
 		const ImVec2 clip0 = theme.P(44.f, top - 6.f), clip1 = theme.P(1876.f, top + rowH * visible - 2.f);
 		dl->PushClipRect(clip0, clip1, true);
 		const int first = std::max(0, static_cast<int>(std::floor(l.scroll.value)));
+		ctx.PointMore(ctx.R(70.f, top, 1850.f, top + rowH * visible - 8.f), target > 0.f, target < static_cast<float>(maxFirst));
 		for (int i = first; i < std::min(n, first + visible + 1); ++i)
 		{
 			const LibraryEntry& e = entries[static_cast<size_t>(i)];
 			const float y = top + (i - l.scroll.value) * rowH;
 			const Rect row = ctx.R(70.f, y, 1850.f, y + rowH - 8.f);
 			const bool focused = i == l.selected && zone == Zone::Content && overlay == Overlay::None;
+			if (row.Centre().y > clip0.y && row.Centre().y < clip1.y)
+				ctx.Point(row, &l.selected, i);
 			if (focused)
 			{
 				kit::RoundedRect(dl, row, theme.S(16.f), p.panel);
@@ -644,6 +672,15 @@ namespace ps5::ui
 		}
 	}
 
+	void Launcher::Impl::ShowCategory(int category)
+	{
+		if (zone == Zone::Actions)
+			SaveChangedSettings();
+		zone = Zone::Content;
+		settingsScreen.category = std::clamp(category, 0, kCategoryCount - 1);
+		settingsScreen.scroll = settingsScreen.row = 0;
+	}
+
 	void Launcher::Impl::OpenPhonePad()
 	{
 		SetTab(Tab::Settings, true);
@@ -714,6 +751,7 @@ namespace ps5::ui
 		if (count > kRows && !phonePad.Active())
 		{
 			const float h = kRows * kRowPitch - 10.f;
+			ctx.PointMore(ctx.R(kX0, kRowTop, kX1, kRowTop + h), st.scroll > 0, st.scroll + kRows < count);
 			const float y0 = kRowTop + h * st.scroll / count, y1 = kRowTop + h * (st.scroll + kRows) / count;
 			kit::RoundedRect(dl, ctx.R(1777.f, kRowTop, 1783.f, kRowTop + h), theme.S(3.f), p.hairline);
 			kit::RoundedRect(dl, ctx.R(1775.f, y0, 1785.f, y1), theme.S(5.f), p.accent);
@@ -742,6 +780,11 @@ namespace ps5::ui
 			const Rect r = ctx.R(kX0, y, kX1, y + kRowPitch - 10.f);
 			const float mid = r.Centre().y;
 			const bool focused = zone == Zone::Actions && overlay == Overlay::None && st.row == i;
+			const auto aim = [this, i] {
+				zone = Zone::Actions;
+				settingsScreen.row = i;
+			};
+			ctx.Point(r, aim);
 			if (focused)
 			{
 				widget::Selection(ctx, r, theme.S(18.f), 1.f);
@@ -762,6 +805,7 @@ namespace ps5::ui
 			{
 				const SettingId id = static_cast<SettingId>(row.setting);
 				DrawIcon(dl, Icon::ChevronLeft, ImVec2(vx - theme.S(24.f), mid), theme.S(18.f), focused ? p.accent : p.disabled);
+				ctx.Point(Rect(vx - theme.S(48.f), r.y0, vx, r.y1), aim, kLeft);
 				left -= theme.S(40.f);
 				if (Info(id).nextStart && settings.Get(id) != started.Get(id))
 				{
@@ -806,10 +850,16 @@ namespace ps5::ui
 		{
 			const bool here = i == st.category;
 			const ImVec2 o = theme.P(kFirst + kPitch * i, here ? 910.f : 940.f);
+			if (!phonePad.Active())
+				ctx.Point(Rect(o.x - theme.S(kPitch * 0.5f), o.y - theme.S(50.f), o.x + theme.S(kPitch * 0.5f), o.y + theme.S(50.f)), [this, i] { ShowCategory(i); }, 0);
 			DrawIcon(dl, kCategoryIcons[i], o, theme.S(here ? 74.f : 62.f), here ? p.text : p.mark, p.background);
 			if (here)
 				kit::GradientRect(dl, Rect(o.x - theme.S(30.f), o.y + theme.S(52.f), o.x + theme.S(30.f), o.y + theme.S(59.f)), theme.S(3.f), p.frameTop, p.frameBottom);
 		}
+		if (st.category > 0 && !phonePad.Active())
+			ctx.Point(ctx.R(10.f, 360.f, 122.f, 572.f), [this] { ShowCategory(settingsScreen.category - 1); }, 0);
+		if (st.category + 1 < kCategoryCount && !phonePad.Active())
+			ctx.Point(ctx.R(1798.f, 360.f, 1910.f, 572.f), [this] { ShowCategory(settingsScreen.category + 1); }, 0);
 		widget::PageArrow(ctx, false, 66.f, 466.f, 0.62f, st.category > 0);
 		widget::PageArrow(ctx, true, 1854.f, 466.f, 0.62f, st.category + 1 < kCategoryCount);
 	}
@@ -907,12 +957,15 @@ namespace ps5::ui
 		const float top = 280.f;
 		dl->PushClipRect(theme.P(44.f, top - 6.f), theme.P(1876.f, top + rowH * visible - 2.f), true);
 		const int first = std::max(0, static_cast<int>(std::floor(l.saveScroll.value)));
+		ctx.PointMore(ctx.R(70.f, top, 1850.f, top + rowH * visible - 8.f), target > 0.f, target < static_cast<float>(maxFirst));
 		for (int i = first; i < std::min(n, first + visible + 1); ++i)
 		{
 			const SaveEntry& e = system.saves[static_cast<size_t>(i)];
 			const float y = top + (i - l.saveScroll.value) * rowH;
 			const Rect row = ctx.R(70.f, y, 1850.f, y + rowH - 8.f);
 			const bool focused = i == l.saveSelected && zone == Zone::Content && overlay == Overlay::None;
+			if (row.Centre().y > theme.P(0, top).y && row.Centre().y < theme.P(0, top + rowH * visible).y)
+				ctx.Point(row, &l.saveSelected, i);
 			if (focused)
 			{
 				kit::RoundedRect(dl, row, theme.S(16.f), p.panel);

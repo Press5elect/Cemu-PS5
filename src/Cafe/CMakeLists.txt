@@ -751,6 +751,8 @@ if(CEMU_PS5 OR CEMU_GUEST_TEST_HOST)
 		HW/MMU/GuestMappedMemory.h
 		SaveState/SaveState.cpp
 		SaveState/SaveState.h
+		SaveState/StateMemory.cpp
+		SaveState/StateMemory.h
 		SaveState/StateStream.h
 		OS/RPL/RPLExternalModulePolicy.h
 		OS/RPL/RPLTLSMapping.h

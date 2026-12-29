@@ -15,6 +15,7 @@
 #include "ui/Launcher.h"
 #include "ui/ModsPage.h"
 #include "ui/SavesPage.h"
+#include "ui/StatesPage.h"
 #include "ui/SystemUpdates.h"
 #include "ui/UpdatePage.h"
 #include "ui/Widgets.h"
@@ -94,6 +95,8 @@ namespace ps5::ui
 		float crossHeld = -1.f;		 // Cross went down on a game this long ago; negative: it did not
 		uint64_t grabbed = 0;		 // the game in the player's hand
 		std::vector<uint64_t> before; // the order it was taken from
+		bool dragged = false;		 // by the Wii Remote's cursor, with its A held
+		float atArrow = 0.f;		 // that long over a page's arrow
 		Anim lift;					 // 0 to 1 as it is picked up
 		Anim pageScroll;	   // animated page (fractional while sliding)
 		Anim tileFocus[64];	   // per visible slot (two pages during a slide)
@@ -149,6 +152,7 @@ namespace ps5::ui
 		Update,
 		ShaderCaches,
 		Saves,
+		States,
 		SortHome, // on Home, once it is arranged
 	};
 
@@ -179,6 +183,7 @@ namespace ps5::ui
 		GraphicPacksUI packs;	   // a game's Graphic Packs (its options) and the community packs' download: the same
 		ModsUI mods;			   // a game's mods: the same
 		SavesUI saves;			   // a game's saves: the same
+		StatesUI states;		   // a game's save states: the same
 		UpdateUI update;		   // a game's update: the same
 		SystemUpdatesUI systemUpdates; // System Updates (the dock): the same
 		bool newPatches = false;   // the community patches the start's check found: not looked at yet
@@ -210,6 +215,7 @@ namespace ps5::ui
 		char startingName[160] = "";
 		float startingTime = 0.f;
 		float leavingTime = -1.f; // since the title was handed to the host; negative before
+		int startingState = -1;		   // the save state it starts from
 		uint64_t startingTitle = 0;	   // not yet handed to the host: its shader caches are looked for first
 
 		float time = 0.f;
@@ -220,13 +226,14 @@ namespace ps5::ui
 		float optionsHeld = 0.f;
 
 		Ctx ctx;
+		Pointer pointer;
 
 		// Launcher.cpp
 		void RefreshLibrary();
 		void SetTab(Tab tab, bool focusContent);
 		void SaveChangedSettings();
 		void ShowToast(const char* text, float seconds = 0.f); // 0: the theme's time
-		void RequestPlay();
+		void RequestPlay(int state = -1);
 		void PrepareStart(const NavFrame& in); // the shader caches before the game, then the host's turn
 		void HandToHost();
 		const LibraryEntry* Selected() const;
@@ -252,6 +259,7 @@ namespace ps5::ui
 		int HomeStep(const NavFrame& in, bool& dock) const; // the place the directions lead to
 		void HomeMove(int to);								// the game in hand
 		void HomeDrop(bool keep);
+		void ShowCategory(int category);
 		void PlaceHome();									// after the entries or the order changed
 		int HomeGame(int place) const { return place >= 0 && place < static_cast<int>(home.places.size()) ? home.places[static_cast<size_t>(place)] : -1; }
 		void LibraryInput(const NavFrame& in);

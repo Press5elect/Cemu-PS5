@@ -41,6 +41,7 @@ namespace ps5::ui
 	class IGameSettings; // a game's own settings (ui/GameSettings.h)
 	class IPhonePad; // Phone GamePad (ui/PhonePad.h)
 	class IMods; // a game's mods (ui/ModsPage.h)
+	class IStates; // the games' save states (ui/StatesPage.h)
 	class ISaves; // the games' saves (ui/SavesPage.h)
 	class IGameUpdates; // a game's update from Nintendo's servers (ui/UpdatePage.h)
 	class IShaderCaches; // a game's shader caches and their download (ui/ShaderCaches.h)
@@ -55,7 +56,8 @@ namespace ps5::ui
 		// False with a reason when no game can be started now.
 		virtual bool Available(char* why, size_t size) const = 0;
 		// True when the game will start; false with a reason (shown as a message) when it cannot.
-		virtual bool Request(uint64_t titleId, char* why, size_t size) = 0;
+		// `state`: the save state's slot it starts from, -1 for the beginning.
+		virtual bool Request(uint64_t titleId, int state, char* why, size_t size) = 0;
 	};
 
 	class ISystemUpdates;
@@ -72,6 +74,7 @@ namespace ps5::ui
 		IPhonePad* phonePad = nullptr; // Settings > Controls > Phone GamePad; may be null (not offered)
 		IMods* mods = nullptr; // a game's Mods; may be null (not offered)
 		ISaves* saves = nullptr; // copying, exporting, importing and deleting saves; may be null (not offered)
+		IStates* states = nullptr; // a game's save states; may be null (not offered)
 		IGameUpdates* updates = nullptr; // a game's Game Update; may be null (not offered)
 		ISystemUpdates* systemUpdates = nullptr; // System Updates; may be null (the dock then has the community patches alone)
 		IHomeOrder* homeOrder = nullptr; // Home as the player arranged it; may be null (by name)
@@ -138,6 +141,8 @@ namespace ps5::ui
 		int ControllersFocus() const;
 		// The screen Play was asked from (a Tab), for the launcher shown after the game.
 		uint8_t StartedFromTab() const;
+		// The Wii Remote's cursor came to something: a short rumble.
+		bool PointerTick();
 		const char* FontNote() const;
 		const char* LogoNote() const;
 		void SkipSplash();

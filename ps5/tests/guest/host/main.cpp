@@ -250,6 +250,8 @@ namespace
 		std::string net;			// --net: a network share mounted for --games
 		std::string phone;			// --phone: Phone GamePad with this key
 		std::string loadingOut;		// --loading-out: --play's loading screen, as PNG files that begin so
+		std::string playState;		// --play-state: --play starts from this slot's save state
+		std::string playPatch;		// --play-patch: community patches changed before --play starts, as in the launcher (play.cpp)
 		std::string script; // --script: what the player does in --play (play_script.h)
 		unsigned drawCapture = 0;	// --draw-capture: Capture Frame on this TV picture's frame (from 2; 0: none)
 	};
@@ -598,7 +600,7 @@ namespace
 				o.play = static_cast<unsigned>(std::stoul(value));
 				continue;
 			}
-			if ((a == "--net" && next(o.net)) || (a == "--phone" && next(o.phone)) || (a == "--loading-out" && next(o.loadingOut)) || (a == "--script" && next(o.script)))
+			if ((a == "--net" && next(o.net)) || (a == "--phone" && next(o.phone)) || (a == "--loading-out" && next(o.loadingOut)) || (a == "--script" && next(o.script)) || (a == "--play-state" && next(o.playState)) || (a == "--play-patch" && next(o.playPatch)))
 				continue;
 			if (a == "--touch" && next(value))
 			{
@@ -1338,6 +1340,7 @@ namespace
 #include "frontend/AccountServices.h"
 #include "frontend/GameSettingsFile.h"
 #include "frontend/InputSetup.h"
+#include "frontend/RemotePads.h"
 #include "input/WiiRemotes.h"
 #include "ui/GameSettings.h"
 #include "Cafe/Account/Account.h"
@@ -1982,6 +1985,55 @@ namespace
 		with([&] { remote.dots = {{212, 384}, {412, 384}}; });
 		check(wait([&] { kpad(); return std::fabs(manager.get_controller(1)->get_position().x - middle.x) > 0.1f; }), "and moves");
 		check(near(middle.x, 0.5f), "in the middle when the bar is");
+		// rolled to the right on its side, pointing to the right of the bar: its camera has the bar below, upright
+		with([&] { remote.accel[0] = 0x9A, remote.accel[2] = 0x80, remote.dots = {{512, 84}, {512, 284}}; });
+		check(wait([&] { kpad(); const auto at = manager.get_controller(1)->get_position(); return std::fabs(at.x - 0.76f) < 0.05f && std::fabs(at.y - 0.5f) < 0.05f; }), "rolled on its side it still points to the right");
+		with([&] { remote.accel[0] = 0x80, remote.accel[2] = 0x9A, remote.dots = {{412, 384}, {612, 384}}; });
+
+		{
+			// the frontend's cursor (RemotePads.cpp) and buttons
+			ps5::ui::PadState pad;
+			const auto look = [&] {
+				pad = {};
+				AddRemotes(pad, 1.f / 60.f);
+				return pad;
+			};
+			check(wait([&] { const auto p = look().pointer; return p.shown && near(p.x, 0.5f) && near(p.y, 0.5f); }), "the frontend's cursor is where it points");
+			with([&] { remote.buttons = 0x0800; });
+			check(wait([&] { return (look().buttons & ps5::ui::kCross) && pad.pointer.a; }), "A is Cross there");
+			const auto a = [&] { kpad(); return manager.get_controller(1)->is_mapping_down(WiimoteController::kButtonId_A); };
+			NativeWiimoteController::ps5_game(true, false);
+			check(wait([&] { return a(); }), "with no menu open the game has A");
+			NativeWiimoteController::ps5_game(true, true);
+			check(wait([&] { return !a(); }), "with the In-Game Menu open it has not");
+			NativeWiimoteController::ps5_game(true, false);
+			std::this_thread::sleep_for(std::chrono::milliseconds(100));
+			check(!a(), "nor while A is still held after it");
+			with([&] { remote.buttons = 0; });
+			check(wait([&] { return !(look().buttons & ps5::ui::kCross); }), "let go");
+			(void)a();
+			std::this_thread::sleep_for(std::chrono::milliseconds(50));
+			(void)a();
+			with([&] { remote.buttons = 0x0800; });
+			check(wait([&] { return a(); }), "pressed again the game has it");
+			with([&] { remote.buttons = 0x8000; });
+			check(wait([&] { return (look().buttons & ps5::ui::kHome) != 0; }), "HOME is the menu's");
+			with([&] { remote.buttons = 0; });
+			NativeWiimoteController::ps5_game(false, false);
+
+			// the sensor bar out of sight: the MotionPlus is turned on for the cursor, and off when no page is there
+			with([&] { remote.hasMotionPlus = true, remote.dots.clear(); });
+			check(wait([&] { look(); return remote.motionPlusOn && pad.pointer.shown; }, 15000), "no sensor bar: the MotionPlus is turned on and has the cursor");
+			with([&] { remote.gyro[0] += 1500, remote.gyro[1] += 1500, remote.gyro[2] += 1500; });
+			check(wait([&] { const auto p = look().pointer; return std::fabs(p.x - 0.5f) + std::fabs(p.y - 0.5f) > 0.2f; }), "and moves it");
+			with([&] { remote.gyro[0] -= 1500, remote.gyro[1] -= 1500, remote.gyro[2] -= 1500; remote.buttons = 0x0100; });
+			check(wait([&] { const auto p = look().pointer; return near(p.x, 0.5f) && near(p.y, 0.5f); }), "2 puts it in the middle");
+			with([&] { remote.buttons = 0; });
+			AddRemotes(pad, 0.f, false);
+			check(wait([&] { return !remote.motionPlusOn; }, 4000), "off again in the game");
+			with([&] { remote.hasMotionPlus = false, remote.dots = {{412, 384}, {612, 384}}; });
+			std::this_thread::sleep_for(std::chrono::milliseconds(200));
+		}
 
 		manager.get_controller(1)->start_rumble();
 		check(wait([&] { return remote.rumble; }, 1000), "it rumbles");
@@ -2238,6 +2290,8 @@ int main(int argc, char** argv)
 	std::error_code ec;
 	fs::path work = o.work.empty() ? fs::temp_directory_path() / fmt::format("cemu-guest-host-{}", getpid()) : fs::path(o.work);
 	fs::create_directories(work, ec);
+	const fs::path self = fs::read_symlink("/proc/self/exe", ec);
+	SaveState::SetBuild(fmt::format("{} {}", fs::file_size(self, ec), fs::last_write_time(self, ec).time_since_epoch().count()));
 	const fs::path rpx = fs::absolute(o.rpx, ec);
 
 	// --forward-console-logging: the guest's OSReport lines on standard output, as the PC's command
@@ -2272,7 +2326,7 @@ int main(int argc, char** argv)
 		for (const auto type : {TitleIdParser::TITLE_TYPE::BASE_TITLE, TitleIdParser::TITLE_TYPE::SYSTEM_TITLE})
 			for (const TitleId id : CafeTitleList::GetAllTitleIds())
 				if (TitleIdParser(id).GetType() == type)
-					return ps5::play::Run(id, o.play, o.phone, o.pauseAt, o.pauseFor, o.loadingOut, o.script);
+					return ps5::play::Run(id, o.play, o.phone, o.pauseAt, o.pauseFor, o.loadingOut, o.script, std::atoi(o.playState.c_str()), o.playPatch);
 		std::fprintf(stderr, "--play: no title in --games\n");
 		return 2;
 	}

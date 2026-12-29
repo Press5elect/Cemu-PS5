@@ -249,12 +249,14 @@ namespace ps5::preview
 			stateSlot = slot;
 			++stateStarts;
 		}
-		bool StateDone(std::string& says, bool& loaded) override
+		std::string StatesSpace() override { return "412.0 MB"; }
+		bool StateDone(std::string& says, ps5::ui::StateEnd& end) override
 		{
 			if (!stateOver)
 				return false;
 			stateOver = false;
-			loaded = stateAction == ps5::ui::StateAction::Load;
+			const bool loaded = stateAction == ps5::ui::StateAction::Load;
+			end = !loaded ? ps5::ui::StateEnd::Stays : states[static_cast<size_t>(stateSlot)].restarts ? ps5::ui::StateEnd::StartAgain : ps5::ui::StateEnd::Loaded;
 			if (stateAction == ps5::ui::StateAction::Save)
 				states[static_cast<size_t>(stateSlot)] = states[0];
 			if (stateAction == ps5::ui::StateAction::Delete)

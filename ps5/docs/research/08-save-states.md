@@ -1,6 +1,6 @@
 # Save states: what stands in the way, and the plan
 
-2026-12-27, read in Cemu's code, in this port and in RPCS3's savestates. Stages 1 and 2 are built and pass on the PC (2026-12-29); nothing of it is in the menus yet, and none of it has run on the console.
+2026-12-27, read in Cemu's code, in this port and in RPCS3's savestates. All four stages are built and pass on the PC (2026-12-29). States were made and loaded on a console with build f47905c5; what came after it has not run there.
 
 ## Size is not the obstacle
 
@@ -108,9 +108,23 @@ Taken into the plan:
 - **Not measured:** the console. The boot log's `Save state:`, `states:` and `memory` lines give it (TESTING 5.76).
 - **Test:** `run-state-slots-test.py` (host tests, "state slots"), the preview's `ingame-menu-states*` pictures, and `cemu-guest-host --play --script`, which plays a title from a list of presses, pictures, saves and loads.
 
+## Smaller, with their patches, and started from Home
+
+- **Why sharing.** About 60% of a state of the game I measured is data the game keeps compressed itself, so a stronger compression saves little: level 9 instead of 1 saved 6%. But states of one game have most of their memory in common.
+- **Shared files** (`StateMemory.cpp`). Memory is cut where its content says so (a rolling checksum, parts of 4 to 64 KiB), so data that has moved is still found. Each part is known by its SHA-1 and stored once, in `shared<N>.pack` beside the
+  states. A state names the files it needs. A file no state names is deleted, but nothing is while one of the states cannot be read. A file that only a replaced state needed is used again only while at least half of it is.
+- **Written in this order:** the shared file, then the state, each under another name first. A stop in between leaves the older states whole.
+- **The GPU's pictures** are stored as differences to the texels to the left and above, byte by byte, then compressed (zstd 3). In three scenes that took 34 to 40% off, and it is still bit for bit.
+- **Measured on the PC**, the same game at 1280x720: the first state 292.5 MiB (before: 325), the second 7.1, the third, in another scene, 42.8: together 343 MiB (before: about 1006). Loading takes about 1.1 s in a new process.
+- **Community patches.** A state has the names and presets of the patches it was made with. With others on, the game starts again with the state's (`GraphicPack2::ps5UseChoices`), for that run alone: what the player changes meanwhile goes into
+  the player's own choice, which is what `settings.xml` has. A patch that is gone, or has lost the preset, refuses the state by name.
+- **Starting from a state** (`frontend/StateSlots.cpp`, `StateStart`). The title is prepared as always and held before its first step, the state is loaded, and it goes on.
+- **Not measured:** the console, and a game at 4K.
+- **Test:** `run-state-slots-test.py`.
+
 ## Limits that stay
 
-- A state belongs to a game, its update, its mods and community patches, and the format's version. Another combination is refused.
+- A state belongs to a game, its update, its mods, and the build of Cemu PS5 that made it. Another combination is refused. With other community patches the game starts again with the state's.
 - Game saves are not part of a state and are not turned back by one.
 - States are written only when the player asks: a big file costs the internal drive writes, and the console slows writes after about 1.3 GiB.
 - Online play, amiibo, video playback and the software keyboard are refused at first.

@@ -165,11 +165,12 @@ namespace ps5::ui
 		const int mods = static_cast<int>(m_rows.size());
 		m_scroll = std::clamp(m_scroll, std::max(0, m_focus - kVisible + 1), std::max(0, m_focus));
 		m_scroll = std::min(m_scroll, std::max(0, mods + 1 - kVisible));
+		ctx.PointMore(ctx.R(kListX, kFirstRow, kListX + kListW, kFirstRow + kVisible * kRowH - 10.f), m_scroll > 0, m_scroll + kVisible < mods + 1);
 		for (int i = m_scroll; i < std::min(mods + 1, m_scroll + kVisible); ++i)
 		{
 			const float y = kFirstRow + static_cast<float>(i - m_scroll) * kRowH;
 			const Rect r = ctx.R(kListX, y, kListX + kListW, y + kRowH - 10.f);
-			widget::Row(ctx, r, i == m_focus);
+			widget::Row(ctx, r, i, &m_focus);
 			const float textY = r.Centre().y - size * 0.6f;
 			if (i == mods)
 			{

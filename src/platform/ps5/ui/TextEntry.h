@@ -26,7 +26,7 @@ namespace ps5::ui
 		// Done and Cancel close it; Text() keeps what was typed.
 		KeyAction Input(const NavFrame& in);
 		const std::string& Text() const { return m_text; }
-		void Draw(Ctx& ctx, Theme& theme) const;
+		void Draw(Ctx& ctx, Theme& theme);
 		// The buttons, from x on; returns the x after them.
 		float Hints(Ctx& ctx, Theme& theme, float x) const;
 

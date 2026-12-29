@@ -34,6 +34,11 @@
 #include "WindowSystem.h"
 #include "config/CemuConfig.h"
 
+#undef Always // X11's macro, as in launcher_settings.cpp
+#include "frontend/GraphicPackServices.h"
+#include "frontend/StateSlots.h"
+
+#include <sstream>
 #include <sys/resource.h>
 #include <unistd.h>
 
@@ -84,7 +89,7 @@ namespace ps5::play
 		}
 	}
 
-	int Run(uint64_t titleId, unsigned seconds, const std::string& phoneKey, unsigned pauseAt, unsigned pauseFor, const std::string& loadingOut, const std::string& scriptFile)
+	int Run(uint64_t titleId, unsigned seconds, const std::string& phoneKey, unsigned pauseAt, unsigned pauseFor, const std::string& loadingOut, const std::string& scriptFile, int state, const std::string& patch)
 	{
 		using Clock = std::chrono::steady_clock;
 		GetConfig().notification.shader_compiling = false;
@@ -112,6 +117,41 @@ namespace ps5::play
 			VulkanRenderer::GetInstance()->InitializeSurface({g_hostOutputWidth, g_hostOutputHeight}, true);
 			return true;
 		};
+		// as the launcher and frontend/GameSession.cpp do it
+		const auto patchIs = [titleId] {
+			for (const ui::PackInfo& pack : frontend::GraphicPacks().PacksFor(titleId))
+			{
+				std::string presets;
+				for (const auto& box : pack.presets)
+					if (box.active >= 0)
+						presets += " " + box.presets[static_cast<size_t>(box.active)];
+				std::printf("play: patch %s %s%s\n", pack.name.c_str(), pack.enabled ? "on" : "off", presets.c_str());
+			}
+		};
+		// NAME=on, NAME=off or NAME=CATEGORY/PRESET, more of them after a semicolon
+		std::istringstream changes(patch);
+		for (std::string change; std::getline(changes, change, ';');)
+		{
+			const size_t is = change.find('=');
+			const std::string name = change.substr(0, is), to = change.substr(is + 1);
+			for (const ui::PackInfo& pack : frontend::GraphicPacks().PacksFor(titleId))
+				if (pack.name != name)
+					continue;
+				else if (const size_t slash = to.find('/'); slash != std::string::npos)
+					frontend::GraphicPacks().SetPreset(pack.id, to.substr(0, slash), to.substr(slash + 1));
+				else
+					frontend::GraphicPacks().SetEnabled(pack.id, to == "on");
+		}
+		if (!patch.empty())
+			frontend::GraphicPacks().Save();
+		auto fromState = std::make_unique<frontend::StateStart>();
+		if (state > 0)
+			if (const std::string why = fromState->Begin(titleId, state - 1); !why.empty())
+			{
+				std::printf("play: not started from slot %d: %s\n", state, why.c_str());
+				return 1;
+			}
+		patchIs();
 		const auto start = Clock::now();
 		Clock::time_point from{};
 		double cpu = 0;
@@ -120,6 +160,8 @@ namespace ps5::play
 			script = std::make_unique<Script>(scriptFile, titleId);
 		options.poll = [&] {
 			const auto now = Clock::now();
+			if (fromState->Waits())
+				return false;
 			if (script)
 				return script->Poll();
 			if (from == Clock::time_point{})
@@ -163,8 +205,15 @@ namespace ps5::play
 		const frontend::GuestRunResult result = frontend::RunGuestProgram(options);
 		frontend::EndLoadingScreen();
 		phone::GameEnds();
+		const std::string stateWhy = fromState->Why();
+		fromState.reset();
+		if (state > 0)
+		{
+			std::printf("play: the state %s%s; after it:\n", stateWhy.empty() ? "was loaded" : "was NOT loaded: ", stateWhy.c_str());
+			patchIs();
+		}
 		phone::Use(false, {});
-		const bool right = result.launched && result.stopped && (!script || script->Right());
+		const bool right = result.launched && result.stopped && (!script || script->Right()) && stateWhy.empty();
 		script.reset();
 		std::printf("play: %s\n", right ? "ended" : "FAILED");
 		std::fflush(stdout);

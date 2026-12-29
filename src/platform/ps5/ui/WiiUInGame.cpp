@@ -34,6 +34,17 @@ namespace ps5::ui
 				ctx.fonts = &fonts;
 				ctx.reducedMotion = true;
 			}
+			// A screen the Wii Remote's cursor is used on.
+			void Pointed(float width, float height)
+			{
+				ctx.pointer = &GamePointer();
+				ctx.pointer->Begin(width, height, ctx.P(0.f, 0.f).x, ctx.P(1920.f, 0.f).x);
+			}
+			void Hand()
+			{
+				ctx.pointer->End();
+				ctx.pointer->Draw(ctx.dl, theme.Scale());
+			}
 			Theme theme;
 			Fonts fonts;
 			Ctx ctx;
@@ -105,6 +116,8 @@ namespace ps5::ui
 					continue; // it is opened over these (DrawPhoneTile)
 				const bool on = view.zone == 0 && view.tile == i;
 				const Rect r = c.R(x, y0, x + w, y1);
+				if (view.zone < 2)
+					c.PointGame(r, kTargetTile, i);
 				if (on)
 				{
 					kit::Glow(c.dl, r.Expand(c.S(4.f)), c.S(30.f), c.S(18.f), Fade(p.selection, 0.6f));
@@ -180,6 +193,7 @@ namespace ps5::ui
 				const InGameMenu::View::Entry& e = view.entry[i];
 				const float y = top + pitch * static_cast<float>(i - first), middle = y + pitch * 0.5f - 4.f;
 				const bool on = (view.zone == 1 || edit) && view.moreFocus == i;
+				c.PointGame(c.R(rx0 - 20.f, y - 1.f, rx1 + 20.f, y + pitch - 7.f), kTargetMore, i);
 				if (on)
 					look::Focus(c.dl, p, c.R(rx0 - 20.f, y - 1.f, rx1 + 20.f, y + pitch - 7.f), c.S(16.f), c.theme->Scale());
 				else if (i + 1 < last && !((view.zone == 1 || edit) && view.moreFocus == i + 1))
@@ -199,6 +213,7 @@ namespace ps5::ui
 			if (view.more > shown)
 			{
 				const float h = pitch * shown - 12.f, n = static_cast<float>(view.more);
+				c.PointMore(c.R(rx0 - 20.f, top, rx1 + 20.f, top + h), first > 0, last < view.more);
 				kit::RoundedRect(c.dl, c.R(rx1 + 22.f, top, rx1 + 26.f, top + h), c.S(2.f), p.hairline);
 				kit::RoundedRect(c.dl, c.R(rx1 + 21.f, top + h * static_cast<float>(first) / n, rx1 + 27.f, top + h * static_cast<float>(last) / n), c.S(3.f), p.accent);
 			}
@@ -207,48 +222,17 @@ namespace ps5::ui
 								 "Nothing else is chosen to be here: " UI_TRIANGLE " chooses.");
 		}
 
-		// Save States: a game's slots, three beside each other, each with its picture.
 		void DrawStates(const Ctx& c, const InGameMenu::View& view)
 		{
-			constexpr float x0 = 290.f, x1 = 1630.f, top = 142.f, gap = 28.f, w = (x1 - x0 - gap * 2.f) / 3.f, picture = (w - 24.f) * 9.f / 16.f, h = picture + 98.f;
 			const Palette& p = c.C();
 			widget::Panel(c, c.R(230.f, 30.f, 1690.f, 950.f), c.S(24.f));
 			Hairline(c, 238.f, 1682.f, 118.f);
 			widget::PageTitle(c, Icon::Clock, view.pageTitle);
-			Label(c, x1, 77.f, 24.f, 620.f, p.textSecondary, view.title, true);
-			for (int i = 0; i < kStateSlots; ++i)
-			{
-				const StateSlot& slot = view.state[i];
-				const float x = x0 + static_cast<float>(i % 3) * (w + gap), y = top + static_cast<float>(i / 3) * (h + 20.f);
-				const bool on = view.stateFocus == i;
-				const Rect r = c.R(x, y, x + w, y + h), at = c.R(x + 12.f, y + 12.f, x + w - 12.f, y + 12.f + picture);
-				if (on)
-				{
-					kit::Glow(c.dl, r, c.S(24.f), c.S(14.f), Fade(p.selection, 0.6f));
-					look::Filled(c.dl, p, r, c.S(24.f), c.theme->Scale());
-				}
-				else
-					look::Raised(c.dl, p, r, c.S(24.f), c.theme->Scale());
-				if (slot.texture.Valid())
-				{
-					kit::RoundedRect(c.dl, at, c.S(14.f), Rgb(0x000000));
-					kit::RoundedImage(c.dl, slot.texture, at, c.S(14.f), slot.usable ? IM_COL32_WHITE : IM_COL32(255, 255, 255, 110));
-				}
-				else
-				{
-					kit::GradientRect(c.dl, at, c.S(14.f), p.placeholderTop, p.placeholderBottom);
-					Centred(c, x + w * 0.5f, y + 12.f + picture * 0.5f, 28.f, w - 60.f, p.textSecondary, slot.used ? "No picture" : "Empty");
-				}
-				const ImU32 text = on ? p.textOnAccent : p.text, second = on ? p.textOnAccent : p.textSecondary;
-				char name[16];
-				std::snprintf(name, sizeof(name), "Slot %d", i + 1);
-				Label(c, x + 24.f, y + picture + 37.f, 28.f, w - 48.f, text, name);
-				if (!slot.used)
-					continue;
-				Label(c, x + w - 24.f, y + picture + 37.f, 24.f, 180.f, second, slot.size, true);
-				Label(c, x + 24.f, y + picture + 71.f, 24.f, w - 48.f, second, slot.usable ? slot.when : "From another version of Cemu PS5");
-			}
-			kit::TextWrapped(c.dl, c.F(Weight::Regular, 26.f), c.S(26.f), c.P(x0 + 4.f, 858.f), c.S(x1 - x0 - 8.f), view.stateAsked ? p.accentText : p.textSecondary, view.help);
+			DrawStateSlots(c, 0.f, view.state, view.stateFocus, view.title, view.stateSpace, [&](const Rect& r, int i) {
+				if (!view.stateBusy)
+					c.PointGame(r, kTargetState, i);
+			});
+			kit::TextWrapped(c.dl, c.F(Weight::Regular, 26.f), c.S(26.f), c.P(294.f, 858.f), c.S(1332.f), view.stateAsked ? p.accentText : p.textSecondary, view.help);
 			if (view.stateBusy)
 				return; // no button does anything
 			const StateSlot& slot = view.state[view.stateFocus];
@@ -287,6 +271,7 @@ namespace ps5::ui
 			if (first > 0 && first == view.rowFocus && view.row[first - 1].kind == MenuRow::Kind::Heading)
 				--first; // a heading just above the focused row is shown with it
 			const int last = std::min(view.rows, first + shown);
+			c.PointMore(c.R(x0, top, x1, top + pitch * shown - 8.f), first > 0, last < view.rows);
 			for (int i = first; i < last; ++i)
 			{
 				const MenuRow& r = view.row[i];
@@ -299,6 +284,7 @@ namespace ps5::ui
 				}
 				const bool on = view.rowFocus == i;
 				const float left = x0 + 28.f + (r.indent ? 48.f : 0.f);
+				c.PointGame(c.R(left - 28.f, y, x1, y + pitch - 8.f), kTargetRow, i);
 				if (on)
 					look::Focus(c.dl, p, c.R(left - 28.f, y, x1, y + pitch - 8.f), c.S(16.f), c.theme->Scale());
 				else if (i + 1 < last && view.rowFocus != i + 1)
@@ -347,7 +333,8 @@ namespace ps5::ui
 
 	void DrawWiiUInGameMenu(ImDrawList* dl, ImFont* text, ImFont* large, float width, float height, const InGameMenu::View& view)
 	{
-		const GameCtx game(dl, text, large, width, height);
+		GameCtx game(dl, text, large, width, height);
+		game.Pointed(width, height);
 		const Ctx& c = game.ctx;
 		const Palette& p = c.C();
 		const float t = std::clamp(view.opened, 0.f, 1.f);
@@ -378,6 +365,44 @@ namespace ps5::ui
 		}
 		if (view.message[0] && view.messageTime > 0.f)
 			Pill(c, page ? 1034.f : 44.f, view.message, std::min(1.f, view.messageTime / 0.3f), page); // a page's: beside its hints
+		game.Hand();
+	}
+
+	void DrawStateSlots(const Ctx& c, float down, const StateSlot* slots, int focus, const std::string& game, const std::string& space, const std::function<void(const Rect&, int)>& point)
+	{
+		constexpr float x0 = 290.f, x1 = 1630.f, top = 142.f, gap = 28.f, w = (x1 - x0 - gap * 2.f) / 3.f, picture = (w - 24.f) * 9.f / 16.f, h = picture + 98.f;
+		const Palette& p = c.C();
+		Label(c, x1, 77.f + down, 24.f, 760.f, p.textSecondary, (space.empty() ? game : game + "  \xE2\x80\xA2  " + space).c_str(), true);
+		for (int i = 0; i < kStateSlots; ++i)
+		{
+			const StateSlot& slot = slots[i];
+			const float x = x0 + static_cast<float>(i % 3) * (w + gap), y = down + top + static_cast<float>(i / 3) * (h + 20.f);
+			const bool on = focus == i;
+			const Rect r = c.R(x, y, x + w, y + h), at = c.R(x + 12.f, y + 12.f, x + w - 12.f, y + 12.f + picture);
+			point(r, i);
+			if (on)
+			{
+				kit::Glow(c.dl, r, c.S(24.f), c.S(14.f), Fade(p.selection, 0.6f));
+				look::Filled(c.dl, p, r, c.S(24.f), c.theme->Scale());
+			}
+			else
+				look::Raised(c.dl, p, r, c.S(24.f), c.theme->Scale());
+			if (slot.texture.Valid())
+			{
+				kit::RoundedRect(c.dl, at, c.S(14.f), Rgb(0x000000));
+				kit::RoundedImage(c.dl, slot.texture, at, c.S(14.f), slot.usable ? IM_COL32_WHITE : IM_COL32(255, 255, 255, 110));
+			}
+			else
+			{
+				kit::GradientRect(c.dl, at, c.S(14.f), p.placeholderTop, p.placeholderBottom);
+				Centred(c, x + w * 0.5f, y + 12.f + picture * 0.5f, 28.f, w - 60.f, p.textSecondary, slot.used ? "No picture" : "Empty");
+			}
+			char name[16];
+			std::snprintf(name, sizeof(name), "Slot %d", i + 1);
+			Label(c, x + 24.f, y + picture + 37.f, 28.f, w - 48.f, on ? p.textOnAccent : p.text, name);
+			if (slot.used)
+				Label(c, x + 24.f, y + picture + 71.f, 24.f, w - 48.f, on ? p.textOnAccent : p.textSecondary, slot.usable ? slot.when : "From another version of Cemu PS5");
+		}
 	}
 
 	// Under the picture: the name, what is being done and how far it is
@@ -524,7 +549,8 @@ namespace ps5::ui
 
 	void DrawWiiUGameKeyboard(ImDrawList* dl, ImFont* text, ImFont* large, float width, float height, const GameKeyboardView& view)
 	{
-		const GameCtx game(dl, text, large, width, height);
+		GameCtx game(dl, text, large, width, height);
+		game.Pointed(width, height);
 		const Ctx& c = game.ctx;
 		const Palette& p = c.C();
 		Veil(c, 0.55f);
@@ -553,6 +579,7 @@ namespace ps5::ui
 				const float x = x0 + static_cast<float>(k) * w;
 				const bool on = r == view.cursor.row && k == view.cursor.col;
 				widget::Key(c, c.R(x + 6.f, y, x + w - 6.f, y + keyH), on);
+				c.PointGame(c.R(x + 6.f, y, x + w - 6.f, y + keyH), kTargetKey, r * 100 + k);
 				char label[2] = {rows[r][k], 0};
 				if (view.cursor.shift && !view.cursor.symbols && label[0] >= 'a' && label[0] <= 'z')
 					label[0] = static_cast<char>(label[0] - 'a' + 'A');
@@ -564,5 +591,6 @@ namespace ps5::ui
 		for (const GameHint& hint : hints)
 			if (hint.glyph != Glyph::Triangle || !view.cursor.symbols)
 				x += widget::Hint(c, x, c.P(0, 902.f).y, hint.glyph, hint.label, false) + c.S(56.f);
+		game.Hand();
 	}
 }

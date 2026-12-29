@@ -33,6 +33,16 @@ namespace ps5::ui
 		kTouchPad = 1u << 13,
 		kL3 = 1u << 14,
 		kR3 = 1u << 15,
+		kHome = 1u << 16, // a Wii Remote's: the menu
+	};
+
+	// Where a real Wii Remote points (input/RemotePointer.h, ui/Pointer.h).
+	struct PointerState
+	{
+		bool shown = false;
+		float x = 0.5f, y = 0.5f; // of the 16:9 picture, 0 to 1
+		float roll = 0.f;		  // radians
+		bool a = false;			  // the Cross that is held is its A
 	};
 
 	// What a hub reports each frame: every connected pad merged (any pad can drive the launcher).
@@ -43,6 +53,7 @@ namespace ps5::ui
 		float leftY = 0.f; // -1..1, down positive
 		float rightY = 0.f;
 		int connected = 0; // pads connected now
+		PointerState pointer;
 	};
 
 	class IInputHub
@@ -63,6 +74,10 @@ namespace ps5::ui
 		int connected = 0;
 		bool connectionChanged = false;
 		float scroll = 0.f; // right stick, -1..1 (Library list)
+		float dt = 0.f;			// seconds since the last one
+		PointerState pointer;
+		bool pointed = false;	// Cross went down (or is held) on something with the cursor
+		bool pointLeft = false; // and the cursor is not on it any more
 
 		bool Pressed(uint32_t b) const { return (pressed & b) != 0; }
 		bool Repeat(uint32_t b) const { return (repeated & b) != 0; }

@@ -894,8 +894,14 @@ void WiimoteControllerProvider::parse_acceleration(WiimoteState& wiimote_state, 
 	tmp -= calib.zero;
 	acceleration = (wiimote_state.m_acceleration / tmp);
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: +X is the Remote's left side, so this is its turn to the right, which rotate_ir undoes. The other sign turned the
+	// dots further away: a Remote rolled in the hand pointed somewhere else.
+	wiimote_state.m_roll = std::atan2(acceleration.x, acceleration.z);
+#else
 	const float pi_2 = (float)std::numbers::pi / 2.0f;
 	wiimote_state.m_roll = std::atan2(acceleration.z, acceleration.x) - pi_2;
+#endif
 }
 
 void WiimoteControllerProvider::rotate_ir(WiimoteState& wiimote_state)

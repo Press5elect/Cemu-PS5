@@ -38,6 +38,21 @@ public:
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	void ps5_want_motion_plus(bool want) { m_provider->ps5_want_motion_plus(m_index, want); } // PS5
 	bool ps5_is_settled() const; // PS5: what is plugged into it is known
+	// PS5: what the frontend's cursor needs (frontend/RemotePads.cpp). False: the Remote is not there.
+	struct PS5Sample
+	{
+		uint16 buttons = 0; // a bit for each kWiimoteButton_
+		bool seen = false;	// the sensor bar
+		glm::vec2 position{};
+		bool gyro = false;
+		std::array<float, 3> speed{}; // as motionplus::Reading's
+		float roll = 0.f;
+	};
+	bool ps5_sample(PS5Sample& sample);
+	void ps5_rumble(bool on) { m_provider->set_rumble(m_index, on); }
+	// While a menu or keyboard of the frontend's is over the game, the game sees no button; after it, none that is still
+	// held from there. HOME is the In-Game Menu's while a game runs.
+	static void ps5_game(bool runs, bool menu);
 #endif
 
 	ControllerState raw_state() override;

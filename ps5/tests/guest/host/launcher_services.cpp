@@ -11,6 +11,7 @@
 #include "frontend/GameSettingsFile.cpp"
 #include "frontend/InputSetup.cpp"
 #include "frontend/RealRemotes.cpp"
+#include "frontend/RemotePads.cpp"
 
 #include <cstdarg>
 

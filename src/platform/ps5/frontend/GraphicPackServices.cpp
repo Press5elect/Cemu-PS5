@@ -273,6 +273,7 @@ namespace ps5::frontend
 				if (!gp)
 					return true;
 				gp->SetEnabled(on);
+				gp->ps5ChangeOwnChoice(on);
 				m_dirty = true;
 				const bool requiresRestart = gp->RequiresRestart(true, false);
 				const bool running = RunningWith(gp);
@@ -307,6 +308,7 @@ namespace ps5::frontend
 				if (!gp)
 					return true;
 				gp->SetActivePreset(category, preset);
+				gp->ps5ChangeOwnChoice(category, preset);
 				m_dirty = true;
 				const bool running = RunningWith(gp) && gp->IsActivated();
 				const bool requiresRestart = gp->RequiresRestart(false, true);
@@ -339,11 +341,12 @@ namespace ps5::frontend
 					const fs::path key = _utf8ToPath(gp->GetNormalizedPathString());
 					data.graphic_pack_entries.erase(key);
 					data.graphic_pack_entries.erase(gp->GetRulesPath().lexically_normal());
-					if (gp->IsEnabled())
+					const auto own = gp->ps5OwnChoice(); // not a save state's
+					if (own.enabled)
 					{
 						auto& entry = data.graphic_pack_entries[key];
-						for (const auto& preset : gp->GetActivePresets())
-							entry.try_emplace(preset->category, preset->name);
+						for (const auto& [category, preset] : own.presets)
+							entry.try_emplace(category, preset);
 					}
 					else if (gp->IsDefaultEnabled())
 						data.graphic_pack_entries[key].try_emplace("_disabled", "false");

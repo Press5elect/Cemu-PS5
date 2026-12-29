@@ -38,6 +38,7 @@
 #include "diag/crash.h"
 #include "cpu/fp_env.h"
 #include "diag/selftest.h"
+#include "Cafe/SaveState/SaveState.h"
 #include "frontend/CemuLibrary.h"
 #include "frontend/CpuTest.h"
 #include "frontend/GameSession.h"
@@ -273,6 +274,7 @@ int main(int, char**)
 		std::strftime(when, sizeof(when), "%Y-%m-%d %H:%M:%S UTC", tm);
 	// Line 1: the title and its version. Line 2: the build identity (dist/<id>/build-identity.txt).
 	ps5::bootlog::Line("Cemu-PS5 %s (%s), Cemu %s, starts %s", CEMU_PS5_VERSION, CEMU_PS5_TITLE_ID, CEMU_PS5_CEMU_REVISION, when);
+	SaveState::SetBuild(CEMU_PS5_BUILD_IDENTITY);
 	ps5::bootlog::Line("build: %s (source %s%s; built %s)", CEMU_PS5_BUILD_IDENTITY, CEMU_PS5_SOURCE_REVISION,
 					   CEMU_PS5_SOURCE_DIRTY ? ", uncommitted changes" : "", CEMU_PS5_BUILD_DATE);
 	ps5::bootlog::Line("pins: payload SDK %s, PS5_Vulkan tree %s, RADV from PS5_Mesa tree %s (archive sha256 %s)", CEMU_PS5_PIN_SDK, CEMU_PS5_PIN_VULKAN,
@@ -475,6 +477,7 @@ int main(int, char**)
 			ps5::frontend::GameRequest game;
 			game.titleId = shown.playTitle;
 			game.name = LibraryName(library, shown.playTitle);
+			game.state = shown.playState;
 			++games;
 			ps5::bootlog::Line("game: game %u of this session", games);
 			ps5::frontend::GameResult played = ps5::frontend::RunGame(game, pads, width, height);
@@ -489,8 +492,9 @@ int main(int, char**)
 					game.titleId = played.startsTitle;
 					game.name = LibraryName(library, game.titleId);
 				}
+				game.state = played.startsState;
 				++games;
-				ps5::bootlog::Line("game: game %u of this session (%s)", games, played.startsTitle ? "started by the title before it" : "Restart Game");
+				ps5::bootlog::Line("game: game %u of this session (%s)", games, played.startsTitle ? "started by the title before it" : played.startsState >= 0 ? "a save state with other Community Patches" : "Restart Game");
 				played = ps5::frontend::RunGame(game, pads, width, height);
 			}
 			display.firstShow = false;

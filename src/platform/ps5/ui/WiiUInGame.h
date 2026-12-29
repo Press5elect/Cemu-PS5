@@ -7,6 +7,10 @@
 #pragma once
 
 #include "ui/InGameMenu.h"
+#include "ui/Widgets.h"
+
+#include <functional>
+#include <string>
 
 namespace ps5::ui
 {
@@ -51,6 +55,9 @@ namespace ps5::ui
 	constexpr float kGameStartSeconds = 5.f;
 	void DrawGameStart(ImDrawList* dl, ImFont* text, float width, float height, const GameStartView& view, float seconds);
 
+	// Save States, the body of the page: the slots, three beside each other, each with its picture; at the title's right
+	// the game's name and what its states take. `y`: how far down everything is moved. `point`: a slot's place, for the cursor.
+	void DrawStateSlots(const Ctx& c, float y, const StateSlot* slots, int focus, const std::string& game, const std::string& space, const std::function<void(const Rect&, int)>& point);
 	void DrawWiiUInGameMenu(ImDrawList* dl, ImFont* text, ImFont* large, float width, float height, const InGameMenu::View& view);
 	void DrawWiiUInGameMessage(ImDrawList* dl, ImFont* text, float width, float height, const char* message, float left);
 	void DrawWiiUGameKeyboard(ImDrawList* dl, ImFont* text, ImFont* large, float width, float height, const GameKeyboardView& view);

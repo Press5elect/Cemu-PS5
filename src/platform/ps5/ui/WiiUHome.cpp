@@ -260,6 +260,7 @@ namespace ps5::ui
 
 	void widget::BackCorner(const Ctx& c, const char* label)
 	{
+		c.PointButton(c.R(0.f, 870.f, 300.f, 1080.f), kCircle);
 		const ImVec2 o = c.P(76.f, 1104.f);
 		const float radius = c.S(254.f);
 		for (int i = 0; i < 4; ++i)
@@ -426,6 +427,18 @@ namespace ps5::ui
 				if (o.x < -theme.S(kFocusW) || o.x > theme.OutputW() + theme.S(kFocusW))
 					continue;
 				const Rect r(o.x - theme.S(kTile * 0.5f), o.y - theme.S(kTile * 0.5f), o.x + theme.S(kTile * 0.5f), o.y + theme.S(kTile * 0.5f));
+				const ImVec2 place = theme.P(kFirstX + offset + (slot % WiiUHome::kColumns) * kPitchX, y - (game >= 0 ? h.slide[static_cast<size_t>(game)].y : 0.f));
+				if (overlay == Overlay::None && (game >= 0 || h.dragged))
+					ctx.Point(Rect(place.x - theme.S(kTile * 0.5f), place.y - theme.S(kTile * 0.5f), place.x + theme.S(kTile * 0.5f), place.y + theme.S(kTile * 0.5f)), [this, index, n] {
+						if (home.grabbed)
+						{
+							if (home.dragged && std::min(index, n - 1) != home.selected)
+								HomeMove(std::min(index, n - 1));
+							return;
+						}
+						zone = Zone::Content;
+						home.selected = index;
+					});
 				if (game < 0)
 				{
 					ClearGlass(ctx, r, theme.S(28.f), 0.6f); // an empty place
@@ -455,9 +468,15 @@ namespace ps5::ui
 			}
 		}
 		if (page + 1 < pages)
+		{
 			Arrow(ctx, true, 1806.f, 536.f, 1.f);
+			ctx.PointButton(ctx.R(1724.f, 380.f, 1920.f, 692.f), kR2);
+		}
 		if (page > 0)
+		{
 			Arrow(ctx, false, 114.f, 536.f, 1.f);
+			ctx.PointButton(ctx.R(0.f, 380.f, 196.f, 692.f), kL2);
+		}
 
 		if (n == 0)
 		{
@@ -481,6 +500,11 @@ namespace ps5::ui
 				const Rect place(chosenAt.x - theme.S(kTile * 0.5f), chosenAt.y - theme.S(kTile * 0.5f), chosenAt.x + theme.S(kTile * 0.5f), chosenAt.y + theme.S(kTile * 0.5f));
 				ClearGlass(ctx, place, theme.S(28.f), 0.6f);
 				chosenAt.y -= theme.S(26.f * lift);
+				if (h.dragged)
+				{
+					const ImVec2 hand = pointer.At();
+					chosenAt = ImVec2(Lerp(chosenAt.x, hand.x, lift), Lerp(chosenAt.y, hand.y, lift));
+				}
 			}
 			const float w = theme.S(Lerp(kTile, kFocusW, f)), bh = theme.S(Lerp(kTile, kFocusH, f));
 			const float pw = theme.S(Lerp(kArt, kFocusArtW, f)), ph = theme.S(Lerp(kArt, kFocusArtH, f));
@@ -536,6 +560,11 @@ namespace ps5::ui
 			const bool focused = zone == Zone::Tabs && home.dock == i;
 			home.dockFocus[i].Step(focused ? 1.f : 0.f, dt, ctx.reducedMotion ? 0.f : theme.t.focus * 0.45f);
 			const float f = home.dockFocus[i].value;
+			if (!home.grabbed)
+				ctx.Point(ctx.R(960.f + (i - (WiiUHome::kDockCount - 1) * 0.5f) * kDockPitch - 95.f, kDockY - 66.f, 960.f + (i - (WiiUHome::kDockCount - 1) * 0.5f) * kDockPitch + 95.f, kDockY + 66.f), [this, i] {
+					zone = Zone::Tabs;
+					home.dock = i;
+				});
 			const ImVec2 o = theme.P(960.f + (i - (WiiUHome::kDockCount - 1) * 0.5f) * kDockPitch, kDockY);
 			const float half = theme.S(kDockSize * 0.5f);
 			const Rect r(o.x - half, o.y - half, o.x + half, o.y + half);
@@ -586,7 +615,10 @@ namespace ps5::ui
 		if (overlay != Overlay::None)
 			return; // a menu over it has its own hints (DrawHints)
 		if (!home.grabbed)
+		{
 			widget::Hint(ctx, theme.P(1754.f, 0).x, theme.P(0, 1044.f).y, Glyph::Options, "Menu", false);
+			ctx.PointButton(ctx.R(1690.f, 880.f, 1920.f, 1080.f), kOptions);
+		}
 
 		// What the buttons do, in the free corner at the left.
 		struct Item

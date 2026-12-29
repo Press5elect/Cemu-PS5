@@ -40,6 +40,8 @@ the main interface.
 | `ui/Settings.*` | the launcher's settings: the inventory table (section, key, label, description, choices, default, where the words come from) and the store interface |
 | `ui/Launcher.*`, `ui/LauncherImpl.h`, `ui/Screens.cpp`, `ui/Widgets.*` | header, tabs, Home, Library, Settings, About, overlays, hint bar |
 | `ui/Controllers.*` | Cemu's Input settings (M7): the players, a player's page, the capture, through `IControllerSettings` (`frontend/InputSetup.*` on the console, `FakeControllerSettings.h` in the preview) |
+| `ui/StatesPage.*`, `frontend/StateSlots.*` | a game's Save States page (`IStates`), the In-Game Menu's slots, and the start from a state |
+| `ui/Pointer.*`, `input/RemotePointer.h`, `frontend/RemotePads.*` | a real Wii Remote's cursor and buttons on every page |
 | `ui/InGameMenu.*`, `ui/OnScreenKeyboard.*` | the In-Game Menu (pausing from M7); the on-screen keyboard of Settings › Folders and of the Wii U software keyboard |
 | `ui/QuickLayout.h` | which entries the In-Game Menu's More shows and in which order (Crux2's `bp_quick_layout.h`) |
 | `ui/SystemUpdates.*` | System Updates: the title's own updater, the community patches' download, What's New (`ISystemUpdates`) |
@@ -580,10 +582,15 @@ to Library cannot finish either, and the only way out is the console's power but
 ![The In-Game Menu](frontend/ingame-menu.png)
 
 **Save States** (the second tile) has six slots for the game. Cross saves to a slot, Square goes on from it, Triangle deletes it; what would lose something is asked once more. After a save the menu stays and says how it went; after a load
-the game goes on at once. A game's own saves are not touched, and a state fits only the version of Cemu PS5 that made it. What cannot be saved right now (a video, the software keyboard) is said in words. How it works:
+the game goes on at once. A state made with other Community Patches starts the game again with those, and the menu says so before it does. At the top right is what all the states of the game take together: they share what they have in common. A game's own saves are not touched, and a state fits only the version of Cemu PS5 that made it. What cannot be saved right now (a video, the software keyboard) is said in words. How it works:
 [research/08-save-states.md](research/08-save-states.md).
 
 ![Save States](frontend/ingame-menu-states.png)
+
+**Starting from a state.** Square on a game, **Save States**: the same six slots. Cross starts the game from one, Triangle twice deletes it. The game starts as always, with the Community Patches the state was made with, and before its own first
+step the state takes its place. If the state is damaged, a message says so and the game starts from the beginning; if a patch it needs is gone, the game does not start and the message names the patch. The patches the player has chosen are not changed by it.
+
+![Save States of a game that does not run](frontend/save-states.png)
 
 ![Return to Library](frontend/ingame-menu-return.png)
 
@@ -652,6 +659,10 @@ MotionPlus are the real ones (its speaker stays silent, as in Cemu), and nothing
   DualSense turns off meanwhile, it may not connect again until the console is restarted. The page says so before it turns it on. The chip is held only while a
   Remote is searched, connected, or waited for (two minutes).
 - **When it is not sure** which of two Bluetooth controllers is the console's, Cemu uses neither and says so.
+- **The pointer** (`input/RemotePointer.h`, `ui/Pointer.*`, `frontend/RemotePads.*`). A Remote moves a cursor on the launcher's pages, in the In-Game Menu and on the software keyboard. What it is on gets the focus; A chooses, B goes back, HOME opens the
+  In-Game Menu, 1 and 2 are Square and Triangle, Minus and Plus are L2 and R2. A list that goes on moves when the cursor is at its edge. On Home, A held on a game carries it.
+  - The sensor bar says where it points. Out of its sight for 1.5 s, the Remote's MotionPlus is turned on and moves the cursor on from there; 2 then puts it in the middle. With neither, the buttons still work.
+  - While a page is over the game, the game gets no button of the Remote, and after it none that is still held.
 
 ![Real Wii Remotes: pairing](frontend/controllers-real-pairing.png)
 

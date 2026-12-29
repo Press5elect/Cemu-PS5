@@ -293,6 +293,7 @@ namespace ps5::ui
 				kit::TextWrapped(dl, regular, size, theme.P(kListX, kFirstRow - 60.f), theme.S(kListW), p.textSecondary,
 								 "No community patches for this game are installed. Download latest community patches installs the "
 								 "community's packs; packs in other folders are added under Settings > Folders > Community Patch Folders.");
+			ctx.PointMore(ctx.R(kListX, kFirstRow, kListX + kListW, kFirstRow + kVisible * kRowH - 10.f), m_scroll > 0, m_scroll + kVisible < count);
 			for (int i = m_scroll; i < std::min(count, m_scroll + kVisible); ++i)
 			{
 				const PackRow& row = m_rows[static_cast<size_t>(i)];
@@ -305,7 +306,7 @@ namespace ps5::ui
 				}
 				const float indent = row.kind == PackRow::Kind::Preset ? 56.f : 0.f;
 				const Rect r = ctx.R(kListX + indent, y, kListX + kListW, y + kRowH - 10.f);
-				widget::Row(ctx, r, focused);
+				widget::Row(ctx, r, i, &m_focus);
 				const PackInfo* pack = row.pack >= 0 ? &m_list[static_cast<size_t>(row.pack)] : nullptr;
 				kit::TextEllipsis(dl, row.kind == PackRow::Kind::Preset ? regular : body, size, ImVec2(r.x0 + theme.S(28.f), r.Centre().y - size * 0.6f),
 								  r.W() * 0.6f, p.text, row.label.c_str());

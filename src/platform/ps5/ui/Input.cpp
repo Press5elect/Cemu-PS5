@@ -28,6 +28,8 @@ namespace ps5::ui
 	{
 		NavFrame frame;
 		frame.connected = state.connected;
+		frame.pointer = state.pointer;
+		frame.dt = dt;
 		frame.connectionChanged = m_connected >= 0 && m_connected != state.connected;
 		m_connected = state.connected;
 		if (state.connected <= 0)

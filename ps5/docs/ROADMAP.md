@@ -419,7 +419,8 @@ Saving a game at any moment and going on from there, which Cemu cannot do. What 
 - **Stage 1 (done on the PC):** threads, memory, clocks and modules. A test program is saved on the PC and goes on in a new process, in both CPU modes.
 - **Stage 2 (done on the PC):** files, sound, controllers, the system's libraries, the GPU's registers and queue. The graphics program goes on in a new process with the same picture.
 - **Stage 3 (done on the PC):** the pictures only the GPU has, bit for bit, at the resolution they were drawn in.
-- **Stage 4 (done on the PC):** six slots for each game in the In-Game Menu, with a picture, the time and the size. Open: the console (TESTING 5.76).
+- **Stage 4 (done on the PC):** six slots for each game in the In-Game Menu, with a picture and the time. Open: the console (TESTING 5.76).
+- **After it (done on the PC):** states share what they have in common; one made with other Community Patches starts the game again with them; a game can be started from a state. Open: the console (TESTING 5.77).
 - **Rule:** a state that would be incomplete is refused, with the reason. A game's own save is never touched by it.
 
 ## Saves (BUILT 2026-12-27; host tests pass; console acceptance not run)

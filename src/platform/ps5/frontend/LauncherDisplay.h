@@ -76,6 +76,7 @@ namespace ps5::frontend
 		unsigned selfTestChecks = 0;
 		unsigned selfTestFailed = 0;
 		uint64_t playTitle = 0; // Play was chosen for this title (0: Quit, the test's time, or no renderer)
+		int playState = -1;		// the save state's slot it starts from, -1 for the beginning
 		uint8_t playTab = 0;	// the screen it was chosen from (a ps5::ui::Tab)
 	};
 

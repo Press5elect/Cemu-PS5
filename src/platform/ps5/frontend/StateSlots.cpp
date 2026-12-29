@@ -10,6 +10,7 @@
 #include "frontend/ModServices.h" // ConsoleFiles
 #include "ui/Library.h"
 
+#include "Cafe/CafeSystem.h"
 #include "Cafe/HW/Latte/Renderer/Renderer.h"
 #include "Cafe/SaveState/SaveState.h"
 #include "config/ActiveSettings.h"
@@ -58,6 +59,103 @@ namespace ps5::frontend
 			std::snprintf(text, sizeof(text), "%s, %02d:%02d", date, local.tm_hour, local.tm_min);
 			return text;
 		}
+
+		StateSlot SlotOf(const SaveState::Info& info)
+		{
+			StateSlot slot;
+			slot.used = true;
+			slot.usable = info.thisBuild;
+			slot.restarts = info.thisBuild && SaveState::OtherPatches(info);
+			std::snprintf(slot.when, sizeof(slot.when), "%s", When(info.time).c_str());
+			return slot;
+		}
+
+		// The launcher's page
+		class LauncherStates final : public ps5::ui::IStates
+		{
+		public:
+			std::vector<Item> List(uint64_t titleId) override
+			{
+				std::vector<Item> items(ps5::ui::kStateSlots);
+				for (int i = 0; i < ps5::ui::kStateSlots; ++i)
+				{
+					const auto info = SaveState::Describe(_utf8ToPath(StateSlots::File(titleId, i)));
+					if (!info)
+						continue;
+					Item& item = items[static_cast<size_t>(i)];
+					item.slot = SlotOf(*info);
+					item.picture.width = info->width;
+					item.picture.height = info->height;
+					item.picture.rgba.reserve(info->picture.size() / 3 * 4);
+					for (size_t at = 0; at < info->picture.size(); ++at)
+					{
+						item.picture.rgba.push_back(info->picture[at]);
+						if (at % 3 == 2)
+							item.picture.rgba.push_back(255);
+					}
+				}
+				return items;
+			}
+			std::string Space(uint64_t titleId) override { return StateSlots::Space(titleId); }
+			std::string Delete(uint64_t titleId, int slot) override
+			{
+				const std::string why = SaveState::Delete(_utf8ToPath(StateSlots::File(titleId, slot)));
+				ps5::bootlog::Line("states: %016llx, slot %d deleted%s%s", static_cast<unsigned long long>(titleId), slot + 1, why.empty() ? "" : ": NO, ", why.c_str());
+				return why;
+			}
+		};
+	}
+
+	std::string StateStart::Begin(uint64_t titleId, int slot)
+	{
+		m_file = StateSlots::File(titleId, slot);
+		const auto info = SaveState::Describe(_utf8ToPath(m_file));
+		std::string why = !info ? "it is not there" : !info->thisBuild ? "it is from another version of Cemu PS5" : GraphicPack2::ps5UseChoices(titleId, info->patches);
+		if (!why.empty())
+			return why;
+		m_begun = m_waits = true;
+		SaveState::HoldNextTitle();
+		ps5::bootlog::Line("states: the game starts from slot %d, with the %zu Community Patches it was made with", slot + 1, info->patches.size());
+		return {};
+	}
+
+	bool StateStart::Waits()
+	{
+		if (!m_waits)
+			return false;
+		if (!m_thread.joinable() && SaveState::TitleWaits())
+			m_thread = std::thread([this] {
+				m_why = SaveState::Load(_utf8ToPath(m_file));
+				m_over = true;
+			});
+		if (!m_over)
+			return true;
+		Join();
+		m_waits = false;
+		ps5::bootlog::Line("states: %s%s", m_why.empty() ? "loaded, the game goes on from it" : "NOT loaded, the game starts from the beginning: ", m_why.c_str());
+		CafeSystem::ResumeTitle();
+		return false;
+	}
+
+	void StateStart::Join()
+	{
+		if (m_thread.joinable())
+			m_thread.join();
+	}
+
+	StateStart::~StateStart()
+	{
+		Join();
+		if (!m_begun)
+			return;
+		SaveState::HoldNextTitle(false);
+		GraphicPack2::ps5UseOwnChoices();
+	}
+
+	ps5::ui::IStates& States()
+	{
+		static LauncherStates states;
+		return states;
 	}
 
 	StateSlots::StateSlots(uint64_t titleId, TakePicture picture) : m_titleId(titleId), m_picture(std::move(picture)) {}
@@ -76,21 +174,26 @@ namespace ps5::frontend
 			picture.wanted = false;
 	}
 
-	std::string StateSlots::File(int slot) const
+	std::string StateSlots::File(uint64_t titleId, int slot)
 	{
-		return _pathToUtf8(ActiveSettings::GetUserDataPath("saveStates/{:016x}/slot{}.state", m_titleId, slot + 1));
+		return _pathToUtf8(ActiveSettings::GetUserDataPath("saveStates/{:016x}/slot{}.state", titleId, slot + 1));
+	}
+
+	std::string StateSlots::Space(uint64_t titleId)
+	{
+		const uint64 bytes = SaveState::SpaceOf(_utf8ToPath(File(titleId, 0)).parent_path());
+		char text[24] = "";
+		if (bytes)
+			ps5::ui::FormatBytes(bytes, text, sizeof(text));
+		return text;
 	}
 
 	StateSlot StateSlots::Look(int slot) const
 	{
-		StateSlot found;
-		const auto info = SaveState::Describe(_utf8ToPath(File(slot)));
+		const auto info = SaveState::Describe(_utf8ToPath(File(m_titleId, slot)));
 		if (!info)
-			return found;
-		found.used = true;
-		found.usable = info->thisBuild;
-		std::snprintf(found.when, sizeof(found.when), "%s", When(info->time).c_str());
-		ps5::ui::FormatBytes(info->size, found.size, sizeof(found.size));
+			return {};
+		StateSlot found = SlotOf(*info);
 		if (info->width > 0 && info->height > 0)
 		{
 			std::lock_guard lock(s_mutex);
@@ -119,18 +222,23 @@ namespace ps5::frontend
 		m_action = action;
 		m_slot = slot;
 		m_why.clear();
+		m_startAgain = false;
 		m_over.store(false);
 		ps5::bootlog::Line("states: %s, slot %d", Name(action), slot + 1);
-		m_thread = std::thread([this, file = File(slot), action] {
+		m_thread = std::thread([this, file = File(m_titleId, slot), action] {
 			const fs::path path = _utf8ToPath(file);
 			if (action == StateAction::Load)
-				m_why = SaveState::Load(path);
-			else if (action == StateAction::Delete)
 			{
-				std::error_code ec;
-				if (!fs::remove(path, ec) || ec)
-					m_why = "the file could not be deleted";
+				if (const auto info = SaveState::Describe(path); info && info->thisBuild && SaveState::OtherPatches(*info))
+				{
+					m_why = GraphicPack2::ps5UseChoices(m_titleId, info->patches, true); // are they all there?
+					m_startAgain = m_why.empty();
+				}
+				else
+					m_why = SaveState::Load(path);
 			}
+			else if (action == StateAction::Delete)
+				m_why = SaveState::Delete(path);
 			else
 			{
 				SaveState::Info info;
@@ -157,13 +265,13 @@ namespace ps5::frontend
 		});
 	}
 
-	bool StateSlots::Done(std::string& says, bool& loaded)
+	bool StateSlots::Done(std::string& says, ps5::ui::StateEnd& end)
 	{
 		if (m_slot < 0 || !m_over.load())
 			return false;
 		Wait();
 		const std::string slot = "Slot " + std::to_string(m_slot + 1);
-		loaded = m_action == StateAction::Load && m_why.empty();
+		end = m_action != StateAction::Load || !m_why.empty() ? ps5::ui::StateEnd::Stays : m_startAgain ? ps5::ui::StateEnd::StartAgain : ps5::ui::StateEnd::Loaded;
 		if (m_action != StateAction::Load)
 		{
 			{
@@ -174,7 +282,7 @@ namespace ps5::frontend
 			m_slots[m_slot] = Look(m_slot);
 		}
 		if (m_why.empty())
-			says = slot + (m_action == StateAction::Save ? " saved." : m_action == StateAction::Load ? " loaded." : " deleted.");
+			says = slot + (m_startAgain ? " was made with other Community Patches: the game starts again with them." : m_action == StateAction::Save ? " saved." : m_action == StateAction::Load ? " loaded." : " deleted.");
 		else
 			says = std::string(m_action == StateAction::Save ? "Not saved: " : m_action == StateAction::Load ? "Not loaded: " : "Not deleted: ") + m_why + ".";
 		ps5::bootlog::Line("states: %s", says.c_str());

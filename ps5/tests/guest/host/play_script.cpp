@@ -149,12 +149,14 @@ namespace ps5::play
 		if (d->busy)
 		{
 			std::string says;
-			bool loaded = false;
-			if (!d->slots.Done(says, loaded))
+			ui::StateEnd end{};
+			if (!d->slots.Done(says, end))
 				return false;
 			std::printf("play: %s\n", says.c_str());
 			std::fflush(stdout);
 			d->busy = false;
+			if (end == ui::StateEnd::StartAgain)
+				return d->ended = true; // --play-state is the start that follows
 			if (says.starts_with("Not ") != d->refused)
 				d->ok = false;
 			CafeSystem::ResumeTitle();

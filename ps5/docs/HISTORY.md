@@ -18,6 +18,20 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-29 — Save states: smaller, with their own patches, and started from Home (PC-tested; not run on the console)
+
+- **New:** Save States in a game's menu on Home and in the Library: the game starts from the state that is chosen there.
+- **New:** a state made with other Community Patches can be loaded. The game starts again with the state's patches and presets; the player's own choice is back after it.
+- **Changed:** what a game's states have in common is stored once, and the pictures the GPU has drawn are compressed better. Three states of a game I own: 343 MiB instead of about 1006. The first one alone is a tenth smaller.
+- **Changed:** the format is new (version 2). Older states are listed and can be deleted, not loaded.
+- **Fixed:** a state could be shown as another version's when another game had run before. It is now told by the build's identity, not by the libraries loaded so far.
+- **In a console's log of build f47905c5:** states of 166 to 764 MiB were made and loaded; the biggest took 13.5 s, 11.8 s of it writing; loading took about 0.5 s.
+
+## 2026-12-29 — A real Wii Remote's pointer in the frontend (PC-tested; not run on the console)
+
+- **New:** a cursor on the launcher's pages, in the In-Game Menu and on the software keyboard. The sensor bar moves it, and without one in sight the Remote's MotionPlus.
+- **Fixed:** a Remote that is held turned to a side pointed somewhere else, in games too.
+
 ## 2026-12-29 — Home can be arranged (PC-tested; not run on the console)
 
 - **New:** hold Cross on a game to pick it up, move it, and put it down. The order is kept; Sort by Name in the game's menu goes back. A short Cross still starts the game, now when it is let go.

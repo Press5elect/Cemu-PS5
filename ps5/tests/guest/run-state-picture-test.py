@@ -74,13 +74,18 @@ def main():
             failures.append(name)
             print(f"FAILED {name}: {problem}: {output[-600:]}")
 
+    def states(name):
+        """a folder of its own for each run's states: those of one folder share files, and one Cemu PS5 looks after them"""
+        folder = (options.work / name).resolve()
+        folder.mkdir(exist_ok=True)
+        return folder / "state"
+
     with concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
         first = {}
         for scene in SCENES:
-            state = (options.work / f"{scene}.state").resolve()
             first[scene] = (pool.submit(run, scene, "plain"),
-                            pool.submit(run, scene, "saving", "--state-save", state, "--state-every", 300, "--state-count", 3),
-                            pool.submit(run, scene, "back", "--state-save", f"{state}-back", "--state-every", 300, "--state-count", 2, "--state-back"))
+                            pool.submit(run, scene, "saving", "--state-save", states(f"{scene}-states"), "--state-every", 300, "--state-count", 3),
+                            pool.submit(run, scene, "back", "--state-save", states(f"{scene}-states-back"), "--state-every", 300, "--state-count", 2, "--state-back"))
         later = {}
         for scene, (plain, saving, back) in first.items():
             status, reference, output = plain.result()
@@ -93,21 +98,21 @@ def main():
             check(f"{scene}, back to the first state", back.result(), {reference}, "back to the first\n")
             for number, pictures in re.findall(r"state (\d+): made after (\d+) pictures", saving.result()[2]):
                 if int(pictures) < PICTURE - 1: # the state's program counts on; the host counts from the loading
-                    state = (options.work / f"{scene}.state.{number}").resolve()
-                    later[scene, number, pictures] = pool.submit(run, scene, f"from-{number}", "--state-load", state, "--state-save", f"{state}-again", "--state-every", 0,
-                                                                          picture=PICTURE - int(pictures)), {reference}, state
+                    state, again = states(f"{scene}-states").with_suffix(f".{number}"), states(f"{scene}-again-{number}")
+                    later[scene, number, pictures] = pool.submit(run, scene, f"from-{number}", "--state-load", state, "--state-save", again, "--state-every", 0,
+                                                                          picture=PICTURE - int(pictures)), {reference}, state, again.with_suffix(".1")
         # with the patch and without it, a state of the other is refused
         for scene, larger in (("larger", False), ("kept", True)):
             checks += 1
-            status, _, output = run(scene, "refused", "--state-load", (options.work / f"{scene}.state.1").resolve(), "--state-refused", larger=larger)
+            status, _, output = run(scene, "refused", "--state-load", states(f"{scene}-states").with_suffix(".1"), "--state-refused", larger=larger)
             if status or "not loaded: other Community Patches were on" not in output:
                 failures.append(f"{scene} refused")
                 print(f"FAILED {scene}, {'with' if larger else 'without'} the patch: exit code {status}: {output[-600:]}")
-        for (scene, number, pictures), (future, allowed, state) in later.items():
+        for (scene, number, pictures), (future, allowed, state, state_again) in later.items():
             loads += 1
             check(f"{scene}, from state {number} after {pictures} pictures", future.result(), allowed, "state: loaded")
             checks += 1
-            kept, again = pictures_of(state), pictures_of(pathlib.Path(f"{state}-again.1"))
+            kept, again = pictures_of(state), pictures_of(state_again)
             if len(kept) < 1000 or kept != again:
                 failures.append(f"{scene} {number} again")
                 print(f"FAILED {scene}, state {number}: {len(kept)} bytes of textures, {len(again)} in the state made again after loading, {'the same' if kept == again else 'not the same'}")

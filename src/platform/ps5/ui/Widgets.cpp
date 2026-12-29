@@ -46,6 +46,8 @@ namespace ps5::ui::widget
 {
 	void PageBackground(const Ctx& c)
 	{
+		if (c.pointer)
+			c.pointer->Layer();
 		WiiUBackground(c);
 		const float up = -c.theme->shiftY; // the panel stands where it does on every page
 		Panel(c, c.R(230.f, 30.f + up, 1690.f, 950.f + up), c.S(24.f));
@@ -70,12 +72,39 @@ namespace ps5::ui::widget
 			look::Focus(c.dl, c.C(), r, radius, c.theme->Scale(), amount);
 	}
 
+	// The button a glyph stands for; 0 for the directions and the sticks.
+	static uint32_t ButtonOf(Glyph glyph)
+	{
+		switch (glyph)
+		{
+		case Glyph::Cross: return kCross;
+		case Glyph::Circle: return kCircle;
+		case Glyph::Square: return kSquare;
+		case Glyph::Triangle: return kTriangle;
+		case Glyph::Options: return kOptions;
+		case Glyph::L1: return kL1;
+		case Glyph::R1: return kR1;
+		case Glyph::L2: return kL2;
+		case Glyph::R2: return kR2;
+		case Glyph::L3: return kL3;
+		case Glyph::R3: return kR3;
+		case Glyph::TouchPad: return kTouchPad;
+		default: return 0;
+		}
+	}
+
 	void Row(const Ctx& c, const Rect& r, bool focus)
 	{
 		if (focus)
 			Selection(c, r, c.S(14.f), 1.f);
 		else
 			kit::RoundedRect(c.dl, Rect(r.x0 + c.S(12.f), r.y1 + c.S(3.f), r.x1 - c.S(12.f), r.y1 + c.S(5.f)), 0.f, c.C().hairline); // as in Settings
+	}
+
+	void Row(const Ctx& c, const Rect& r, int index, int* focus)
+	{
+		Row(c, r, index == *focus);
+		c.Point(r, focus, index);
 	}
 
 	void Key(const Ctx& c, const Rect& r, bool on)
@@ -112,6 +141,8 @@ namespace ps5::ui::widget
 
 	void Dialog(const Ctx& c, float x0, float y0, float x1, float y1, const char* title)
 	{
+		if (c.pointer)
+			c.pointer->Layer();
 		Panel(c, c.R(x0, y0, x1, y1), c.S(28.f), false, 1.4f);
 		ImFont* font = c.F(Weight::SemiBold, 30.f);
 		const float room = c.S(x1 - x0 - 80.f), w = std::min(kit::TextSize(font, c.S(30.f), title).x, room);
@@ -122,6 +153,7 @@ namespace ps5::ui::widget
 	void CloseBar(const Ctx& c, float x, float y, Glyph glyph, const char* label)
 	{
 		const Rect r = c.R(x - 190.f, y - 36.f, x + 190.f, y + 36.f);
+		c.PointButton(r, ButtonOf(glyph));
 		const float radius = c.S(20.f);
 		kit::SoftShadow(c.dl, r.Offset(0, c.S(4.f)), radius, c.S(16.f), Fade(c.C().glassShadow, 1.4f), true);
 		kit::GradientRect(c.dl, r, radius, Rgb(0x6C6E70), Rgb(0x47494B));
@@ -220,6 +252,8 @@ namespace ps5::ui::widget
 		const float gap = c.S(11.f);
 		const float w = gw + gap + ts.x;
 		const float x0 = alignRight ? x - w : x;
+		if (const uint32_t button = ButtonOf(glyph))
+			c.PointButton(Rect(x0 - c.S(10.f), y - c.S(22.f), x0 + w + c.S(14.f), y + c.S(22.f)), button);
 		DrawGlyph(c.dl, glyph, ImVec2(x0 + gw * 0.5f, y), gs, c.C().text, marks);
 		kit::Text(c.dl, font, size, ImVec2(x0 + gw + gap, y - ts.y * 0.5f), c.C().text, label);
 		return w;

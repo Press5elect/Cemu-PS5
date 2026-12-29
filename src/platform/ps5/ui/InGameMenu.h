@@ -54,6 +54,7 @@ namespace ps5::ui
 		SaveBootLog,  // the boot log written out (the menu stays open)
 		RestartGame,  // the game ended and started again
 		StateLoaded,  // the menu closes, and the game goes on from the save state
+		StartState,	  // the game ended and started from the slot in focus, with the Community Patches the state has
 	};
 
 	// The pages an entry opens.
@@ -82,10 +83,18 @@ namespace ps5::ui
 	{
 		bool used = false;
 		bool usable = false; // else another version of Cemu PS5 made it
+		bool restarts = false; // made with other Community Patches than the game runs with: it is started again with them
 		char when[48] = "";	 // "2026-12-29, 18:05"
-		char size[24] = "";
 		uint32_t picture = 0; // a number of its own for each picture; 0: none
 		Texture texture;	  // of that picture, set where the View is drawn
+	};
+	// The slots are two rows of three.
+	int MoveStateFocus(const NavFrame& in, int focus);
+	enum class StateEnd : uint8_t
+	{
+		Stays,
+		Loaded,		// the game goes on from it
+		StartAgain, // InGameChoice::StartState
 	};
 
 	// A row of a page: plain data, so the View is copied without allocating.
@@ -140,10 +149,11 @@ namespace ps5::ui
 		// The page closes: what changed is saved, once.
 		virtual void Leave(MenuPage page) = 0;
 		// Save States: the slots; what is done with one, apart from this thread; and whether that is over (true
-		// once), what the menu says then, and whether the game now is the state's.
+		// once), what the menu says then, and how the game goes on.
 		virtual const std::vector<StateSlot>& States() = 0;
 		virtual void StartState(StateAction action, int slot) = 0;
-		virtual bool StateDone(std::string& says, bool& loaded) = 0;
+		virtual bool StateDone(std::string& says, StateEnd& end) = 0;
+		virtual std::string StatesSpace() = 0; // what the game's states take together, "" for none
 		// More's layout (quicklayout::Parse / Serialise), kept in the launcher's config.
 		virtual std::string Layout() = 0;
 		virtual void SetLayout(const std::string& line) = 0;
@@ -200,6 +210,7 @@ namespace ps5::ui
 			int stateFocus = 0;
 			bool stateAsked = false; // the button is to be pressed once more
 			StateAction stateAction = StateAction::Save; // what is asked, or being done
+			char stateSpace[24] = ""; // what the game's states take
 			bool stateBusy = false; // no button does anything until it is over
 			// a sentence shown for a few seconds at the foot ("Screenshot saved", a restart needed)
 			char message[200] = "";
@@ -215,6 +226,8 @@ namespace ps5::ui
 		// choice made in this step (Resume closes the menu; Return to Library and Restart Game leave it open
 		// while the game shuts down).
 		InGameChoice Update(const NavFrame& in, float dt);
+		// The Wii Remote's cursor came to this (Pointer.h: kind and value).
+		void Aim(int kind, int value);
 		// Opened by the session (the console's menu came up over the game).
 		void OpenNow();
 		void SetGamePadScreen(bool on) { m_view.gamepadScreen = on; }

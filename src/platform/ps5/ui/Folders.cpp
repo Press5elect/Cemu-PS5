@@ -848,12 +848,21 @@ namespace ps5::ui
 		}
 
 		// A list row with a selection highlight; returns the row's rectangle.
-		Rect DrawListRow(Ctx& ctx, Theme& theme, int i, int focus, int topScroll)
+		Rect ListRect(const Ctx& ctx, int visible)
+		{
+			return ctx.R(kListX, kFirstRow, kListX + kListW, kFirstRow + static_cast<float>(visible) * kRowH - 10.f);
+		}
+
+		Rect DrawListRow(Ctx& ctx, Theme& theme, int i, int& focus, int topScroll)
 		{
 			const float y = kFirstRow + (i - topScroll) * kRowH;
 			const Rect r = ctx.R(kListX, y, kListX + kListW, y + kRowH - 10.f);
-			const bool on = i == focus;
-			widget::Row(ctx, r, on);
+			widget::Row(ctx, r, i == focus);
+			const int visible = static_cast<int>((kBottomY - kFirstRow) / kRowH);
+			if (i >= topScroll && i < topScroll + visible)
+				ctx.Point(r, &focus, i);
+			else if (i == topScroll - 1 || i == topScroll + visible) // a page that hands over all its rows
+				ctx.PointMore(ListRect(ctx, visible), i < topScroll, i > topScroll);
 			return r;
 		}
 
@@ -1045,6 +1054,7 @@ namespace ps5::ui
 			kit::Text(dl, ctx.F(Weight::Regular, theme.m.fontSmall), theme.S(theme.m.fontSmall), theme.P(kListX, kBottomY - 30.f),
 					  p.bad, m_browseError.c_str());
 		}
+		ctx.PointMore(ListRect(ctx, visible), view.scroll > 0, view.scroll + visible < BrowseHead() + static_cast<int>(m_browseEntries.size()));
 		for (int i = 0; i < static_cast<int>(m_browseEntries.size()); ++i)
 		{
 			const int idx = i + BrowseHead();
@@ -1078,6 +1088,7 @@ namespace ps5::ui
 			view.scroll = view.focus;
 		if (view.focus >= view.scroll + visible)
 			view.scroll = view.focus - visible + 1;
+		ctx.PointMore(ListRect(ctx, visible), view.scroll > 0, view.scroll + visible < static_cast<int>(m_pickRows.size()));
 		for (int i = view.scroll; i < static_cast<int>(m_pickRows.size()) && i < view.scroll + visible; ++i)
 		{
 			const Rect r = DrawListRow(ctx, theme, i, view.focus, view.scroll);

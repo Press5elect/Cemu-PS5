@@ -45,6 +45,7 @@ add_library(CemuPS5Ui STATIC
 	ui/ShaderCaches.cpp
 	ui/ModsPage.cpp
 	ui/SavesPage.cpp
+	ui/StatesPage.cpp
 	ui/UpdatePage.cpp
 	ui/SystemUpdates.cpp
 	"${CMAKE_SOURCE_DIR}/ps5/third_party/qrcodegen/qrcodegen.cpp"
@@ -53,6 +54,7 @@ add_library(CemuPS5Ui STATIC
 	ui/InGameMenu.cpp
 	ui/QuickLayout.h
 	ui/Input.cpp
+	ui/Pointer.cpp
 	ui/Launcher.cpp
 	ui/Library.cpp
 	ui/OnScreenKeyboard.cpp
@@ -191,6 +193,8 @@ add_library(CemuPS5 STATIC
 	frontend/BluetoothFirmware.cpp
 	frontend/BluetoothFirmware.h
 	frontend/RealRemotes.cpp
+	frontend/RemotePads.cpp
+	frontend/RemotePads.h
 	frontend/RealRemotes.h
 	frontend/LauncherConfig.cpp
 	frontend/LauncherConfig.h

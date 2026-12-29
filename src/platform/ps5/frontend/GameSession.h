@@ -52,6 +52,7 @@ namespace ps5::frontend
 		std::string program;		 // or a Wii U program (an RPX's host path): the graphics test
 		std::string arguments;		 // the program's arguments
 		std::string name;			 // for the menu and the log (the game list's name)
+		int state = -1;				 // the save state's slot it starts from, with the Community Patches it was made with; -1: the beginning
 		unsigned timeoutSeconds = 0; // 0: none (a game)
 		bool testProgram = false;	 // no play time recorded, no shader cache, shaders compiled before their draws
 		unsigned capturePicture = 0; // this TV picture (from 1) saved as captureFile (PNG)
@@ -66,6 +67,7 @@ namespace ps5::frontend
 		bool exited = false;	 // it ended by itself
 		bool returned = false;	 // Return to Library (or Restart Game)
 		bool restart = false;	 // Restart Game: the same game is started again
+		int startsState = -1;	 // with restart: from this save state's slot
 		uint64_t startsTitle = 0; // the game to start next: this one asked for it (the Wii U Menu), 0 for none
 		bool faulted = false;	 // an error on the GPU thread
 		bool timedOut = false;

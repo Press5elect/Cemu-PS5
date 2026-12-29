@@ -7,6 +7,7 @@
 // Cemu-PS5 - the In-Game Menu. See InGameMenu.h.
 
 #include "ui/InGameMenu.h"
+#include "ui/Pointer.h"
 #include "ui/ButtonText.h"
 #include "ui/Widgets.h"
 #include "ui/WiiUInGame.h"
@@ -260,12 +261,14 @@ namespace ps5::ui
 		const std::vector<StateSlot>& slots = m_services->States();
 		for (int i = 0; i < kStateSlots; ++i)
 			v.state[i] = i < static_cast<int>(slots.size()) ? slots[static_cast<size_t>(i)] : StateSlot{};
+		Copy(v.stateSpace, m_services->StatesSpace().c_str());
 		const StateSlot& slot = v.state[v.stateFocus];
 		const char* help = "";
 		if (v.stateBusy)
 			help = v.stateAction == StateAction::Load ? "Loading\xE2\x80\xA6" : v.stateAction == StateAction::Save ? "Saving\xE2\x80\xA6 Do not turn off the console." : "Deleting\xE2\x80\xA6";
 		else if (v.stateAsked)
-			help = v.stateAction == StateAction::Load	? "What you have done in the game since then is lost. Press " UI_SQUARE " again to load it."
+			help = v.stateAction == StateAction::Load && slot.restarts ? "It was made with other Community Patches: the game restarts with them. What you have done since then is lost. Press " UI_SQUARE " again to load it."
+				   : v.stateAction == StateAction::Load	? "What you have done in the game since then is lost. Press " UI_SQUARE " again to load it."
 				   : v.stateAction == StateAction::Save ? "This slot has a save state. Press " UI_CROSS " again to replace it."
 														: "Press " UI_TRIANGLE " again to delete this save state.";
 		else if (slot.used && !slot.usable)
@@ -273,6 +276,20 @@ namespace ps5::ui
 		else
 			help = "A save state holds the game as it is right now. It fits this version of Cemu PS5 only, so save in the game too.";
 		Copy(v.help, help);
+	}
+
+	int MoveStateFocus(const NavFrame& in, int focus)
+	{
+		constexpr int kColumns = 3;
+		if (in.Repeat(kLeft) && focus % kColumns > 0)
+			return focus - 1;
+		if (in.Repeat(kRight) && focus % kColumns < kColumns - 1)
+			return focus + 1;
+		if (in.Repeat(kUp) && focus >= kColumns)
+			return focus - kColumns;
+		if (in.Repeat(kDown) && focus + kColumns < kStateSlots)
+			return focus + kColumns;
+		return focus;
 	}
 
 	void InGameMenu::StatesInput(const NavFrame& in)
@@ -286,16 +303,8 @@ namespace ps5::ui
 			ClosePage();
 			return;
 		}
-		constexpr int kColumns = 3;
 		const int from = v.stateFocus;
-		if (in.Repeat(kLeft) && from % kColumns > 0)
-			v.stateFocus = from - 1;
-		else if (in.Repeat(kRight) && from % kColumns < kColumns - 1)
-			v.stateFocus = from + 1;
-		else if (in.Repeat(kUp) && from >= kColumns)
-			v.stateFocus = from - kColumns;
-		else if (in.Repeat(kDown) && from + kColumns < kStateSlots)
-			v.stateFocus = from + kColumns;
+		v.stateFocus = MoveStateFocus(in, from);
 		const StateSlot& slot = v.state[v.stateFocus];
 		const auto want = [&](StateAction action, bool ask) {
 			if (ask && !(v.stateAsked && v.stateAction == action))
@@ -481,6 +490,42 @@ namespace ps5::ui
 		Refresh();
 	}
 
+	void InGameMenu::Aim(int kind, int value)
+	{
+		View& v = m_view;
+		if (!v.open || value < 0)
+			return;
+		if (kind == kTargetTile && value < kTiles && v.zone < 2)
+		{
+			v.zone = 0;
+			v.tile = value;
+			Refresh();
+		}
+		else if (kind == kTargetMore && value < v.more && v.zone < 2)
+		{
+			v.zone = 1;
+			v.moreFocus = value;
+			Refresh();
+		}
+		else if (kind == kTargetMore && value < v.more && v.zone == 3)
+		{
+			v.moreFocus = value;
+			Refresh();
+		}
+		else if (kind == kTargetRow && value < v.rows && v.zone == 2 && v.page != MenuPage::SaveStates && v.rowFocus != value)
+		{
+			v.rowFocus = value;
+			m_resetAsked = false;
+			RefreshPage();
+		}
+		else if (kind == kTargetState && value < kStateSlots && v.zone == 2 && v.page == MenuPage::SaveStates && !v.stateBusy && v.stateFocus != value)
+		{
+			v.stateFocus = value;
+			v.stateAsked = false;
+			RefreshStates();
+		}
+	}
+
 	InGameChoice InGameMenu::Update(const NavFrame& in, float dt)
 	{
 		View& v = m_view;
@@ -493,6 +538,11 @@ namespace ps5::ui
 		if (!v.open)
 		{
 			v.opened = 0.f;
+			if (in.Pressed(kHome)) // a Wii Remote's, whatever button of the pad it is
+			{
+				Opened();
+				return InGameChoice::None;
+			}
 			if (m_button == MenuButton::Options)
 			{
 				if (in.Pressed(kOptions))
@@ -532,12 +582,14 @@ namespace ps5::ui
 		if (v.zone == 2 && v.page == MenuPage::SaveStates && m_services)
 		{
 			std::string says;
-			bool loaded = false;
-			if (v.stateBusy && m_services->StateDone(says, loaded))
+			StateEnd end = StateEnd::Stays;
+			if (v.stateBusy && m_services->StateDone(says, end))
 			{
 				v.stateBusy = false;
+				if (end == StateEnd::StartAgain)
+					return InGameChoice::StartState;
 				ShowMessage(says.c_str());
-				if (loaded) // the game goes on from there
+				if (end == StateEnd::Loaded) // the game goes on from there
 				{
 					ClosePage();
 					v.open = false;
@@ -564,7 +616,7 @@ namespace ps5::ui
 			return InGameChoice::None;
 		}
 		// Options (or Circle) closes the menu, wherever the focus is
-		if (in.Pressed(kCircle) || (in.Pressed(kOptions) && !m_holdUsed))
+		if (in.Pressed(kCircle) || in.Pressed(kHome) || (in.Pressed(kOptions) && !m_holdUsed))
 		{
 			v.open = false;
 			m_held = 0.f;

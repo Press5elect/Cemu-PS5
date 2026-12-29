@@ -223,7 +223,7 @@ namespace ps5::ui
 			{
 				const float y = kFirst + static_cast<float>(i) * kRowH;
 				const Rect r = ctx.R(kX0, y, kX1, y + kRowH - 16.f);
-				widget::Row(ctx, r, i == m_focus);
+				widget::Row(ctx, r, i, &m_focus);
 				const float left = r.x0 + theme.S(32.f);
 				kit::Text(dl, bold, theme.S(34.f), ImVec2(left, r.y0 + theme.S(14.f)), p.text, rows[i].label);
 				kit::TextEllipsis(dl, small, smallSize, ImVec2(left, r.y0 + theme.S(62.f)), r.W() * 0.55f, p.textSecondary, rows[i].text.c_str());
@@ -351,6 +351,7 @@ namespace ps5::ui
 		m_scroll = std::min(m_scroll, m_scrollEnd);
 		if (whole > shown)
 		{
+			ctx.PointMore(view, m_scroll > 0.f, m_scroll < m_scrollEnd);
 			const Rect track(view.x1 - theme.S(10.f), view.y0, view.x1, view.y1);
 			const float length = shown * shown / whole, at = track.y0 + (shown - length) * (m_scroll / m_scrollEnd);
 			kit::RoundedRect(dl, track, track.W() * 0.5f, p.chip);

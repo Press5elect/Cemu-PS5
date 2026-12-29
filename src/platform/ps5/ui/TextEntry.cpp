@@ -46,7 +46,7 @@ namespace ps5::ui
 		return action;
 	}
 
-	void TextEntry::Draw(Ctx& ctx, Theme& theme) const
+	void TextEntry::Draw(Ctx& ctx, Theme& theme)
 	{
 		const Palette& p = theme.colours;
 		ImDrawList* dl = ctx.dl;
@@ -85,6 +85,7 @@ namespace ps5::ui
 									  startY + rowIdx * (keyH + 12.f) + keyH);
 				const bool on = rowIdx == m_cursor.row && c == m_cursor.col;
 				widget::Key(ctx, r, on);
+				ctx.Point(r, [this, rowIdx, c] { m_cursor.row = rowIdx; m_cursor.col = c; });
 				char label[2] = {rowsData[rowIdx][c], 0};
 				if (m_cursor.shift && !m_cursor.symbols && label[0] >= 'a' && label[0] <= 'z')
 					label[0] = static_cast<char>(label[0] - 'a' + 'A');

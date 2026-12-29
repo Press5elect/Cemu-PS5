@@ -373,6 +373,7 @@ namespace ps5::ui
 			const Rect r = ctx.R(kX, y, kX + kW, y + kRowH - 10.f);
 			const bool focus = static_cast<int>(at) == view.focus;
 			widget::Row(ctx, r, focus);
+			ctx.Point(r, &view.focus, static_cast<int>(at));
 			const float ty = r.Centre().y - size * 0.6f;
 			const bool enabled = i != kRowDelete || m_accounts.size() > 1;
 			kit::Text(dl, bold, size, ImVec2(r.x0 + theme.S(28.f), ty), enabled ? p.text : p.disabled, row.label);

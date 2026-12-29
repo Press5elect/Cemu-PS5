@@ -7,6 +7,7 @@
 #include "frontend/GameSettingsFile.h"
 #include "frontend/InputSetup.h"
 #include "frontend/RealRemotes.h"
+#include "frontend/RemotePads.h"
 
 #include "diag/bootlog.h"
 #include "input/PadMath.h"
@@ -924,6 +925,7 @@ namespace ps5::frontend
 
 	void RemotesTick()
 	{
+		RemotePadsTick();
 		const auto now = std::chrono::steady_clock::now();
 		if (now < s_remotes.next)
 			return;
@@ -958,7 +960,8 @@ namespace ps5::frontend
 				if (SlotOf(pad) != kDualSenses + place)
 					continue;
 				const auto remote = std::static_pointer_cast<NativeWiimoteController>(pad);
-				remote->ps5_want_motion_plus(settings.Type(player) == 4 && settings.Extension(player, 0));
+				SetRemoteRumble(place, remote->get_settings().rumble >= 1.f);
+				remote->ps5_want_motion_plus((settings.Type(player) == 4 && settings.Extension(player, 0)) || PointerWantsGyro(place));
 				if (index == 0)
 					Follow(place, player, remote, settings);
 				break;

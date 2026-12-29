@@ -463,6 +463,8 @@ namespace ps5::ui
 			}
 			const Rect r = ctx.R(x, cell.y, x + kCellW, cell.y + kCellH);
 			const bool focus = i == m_focus;
+			if (!m_capturing)
+				ctx.Point(r, &m_focus, i);
 			look::Raised(dl, p, r, theme.S(14.f), theme.Scale());
 			if (focus)
 				look::Focus(dl, p, r, theme.S(14.f), theme.Scale());
@@ -710,6 +712,7 @@ namespace ps5::ui
 			const float y = kY + static_cast<float>(i) * kRowH + (i >= 2 ? 24.f : 0.f);
 			const Rect r = ctx.R(kListX, y, kListX + kListW, y + kRowH - 10.f);
 			widget::Row(ctx, r, i == m_remoteFocus && !m_askRadio);
+			ctx.Point(r, &m_remoteFocus, i);
 			std::string label, value;
 			bool accent = false;
 			if (i == 0)
@@ -792,6 +795,8 @@ namespace ps5::ui
 			const Rect r = ctx.R(x, kY, x + kCardW, kY + kCardH);
 			const int kind = held::Of(*m_settings, i);
 			gamePad = gamePad || kind == held::GamePad;
+			if (!m_choosing)
+				ctx.Point(r, &m_focus, i);
 			look::Raised(dl, p, r, theme.S(22.f), theme.Scale());
 			if (i == m_focus)
 				look::Focus(dl, p, r, theme.S(22.f), theme.Scale(), m_choosing ? 0.5f : 1.f);
@@ -832,6 +837,8 @@ namespace ps5::ui
 			const float x = kX + kPicPitch * static_cast<float>(k);
 			const Rect r = ctx.R(x, kPicY, x + kPicW, kPicY + kPicH);
 			const bool can = held::Available(*m_settings, m_focus, k);
+			if (m_choosing && can)
+				ctx.Point(r, &m_kind, k);
 			look::Raised(dl, p, r, theme.S(16.f), theme.Scale(), can ? 1.f : 0.4f);
 			if (m_choosing && k == m_kind)
 				look::Focus(dl, p, r, theme.S(16.f), theme.Scale());
@@ -978,12 +985,12 @@ namespace ps5::ui
 		m_profileScroll = std::clamp(m_profileScroll, m_profileFocus - kVisible + 1, m_profileFocus);
 		m_profileScroll = std::max(0, m_profileScroll);
 		const std::string current = m_settings->Profile(m_player);
+		ctx.PointMore(ctx.R(kListX, kFirstRow, kListX + kListW, kFirstRow + kVisible * kRowH - 10.f), m_profileScroll > 0, m_profileScroll + kVisible < count);
 		for (int i = m_profileScroll; i < std::min(count, m_profileScroll + kVisible); ++i)
 		{
 			const float y = kFirstRow + static_cast<float>(i - m_profileScroll) * kRowH;
 			const Rect r = ctx.R(kListX, y, kListX + kListW, y + kRowH - 10.f);
-			const bool focus = i == m_profileFocus;
-			widget::Row(ctx, r, focus);
+			widget::Row(ctx, r, i, &m_profileFocus);
 			const std::string name = i ? m_profiles[static_cast<size_t>(i - 1)] : std::string("Save As\xE2\x80\xA6");
 			kit::TextEllipsis(dl, body, size, ImVec2(r.x0 + theme.S(28.f), r.Centre().y - size * 0.6f), r.W() * 0.7f, p.text, name.c_str());
 			if (i && name == current)
@@ -1021,6 +1028,7 @@ namespace ps5::ui
 			const float y = kFirstRow + (i - m_scroll) * kRowH;
 			const Rect r = ctx.R(kListX, y, kListX + kListW, y + kRowH - 10.f);
 			widget::Row(ctx, r, focused);
+			ctx.Point(r, &m_focus, i);
 			return r;
 		};
 		auto right = [&](const Rect& r, const char* text, bool accent) {
@@ -1052,6 +1060,7 @@ namespace ps5::ui
 				m_scroll = m_focus;
 			if (m_focus >= m_scroll + kVisible)
 				m_scroll = m_focus - kVisible + 1;
+			ctx.PointMore(ctx.R(kListX, kFirstRow, kListX + kListW, kFirstRow + kVisible * kRowH - 10.f), m_scroll > 0, m_scroll + kVisible < count);
 			for (int i = m_scroll; i < std::min(count, m_scroll + kVisible); ++i)
 			{
 				const Row& row = rows[i];

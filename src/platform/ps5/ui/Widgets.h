@@ -10,6 +10,7 @@
 #include "ui/DrawKit.h"
 #include "ui/Fonts.h"
 #include "ui/Icons.h"
+#include "ui/Pointer.h"
 #include "ui/Theme.h"
 
 namespace ps5::ui
@@ -25,6 +26,20 @@ namespace ps5::ui
 		// Hint keeps Circle's label here, and the corner is drawn after them.
 		bool cornerHints = false;
 		mutable const char* corner = nullptr;
+		Pointer* pointer = nullptr; // the Wii Remote's cursor; may be null
+		// What can be chosen, while it is drawn (Pointer.h): the focus `value` in `focus`; or `aim`; or only a button.
+		void Point(const Rect& r, int* focus, int value, uint32_t button = kCross) const { if (pointer) pointer->Add({r, button, focus, value, 0, false, {}}); }
+		void Point(const Rect& r, std::function<void()> aim, uint32_t button = kCross) const { if (pointer) pointer->Add({r, button, nullptr, 0, 0, false, std::move(aim)}); }
+		void PointButton(const Rect& r, uint32_t button) const { if (pointer) pointer->Add({r, button, nullptr, 0, 0, false, {}}); }
+		// A list with more above or below what is shown: the cursor just past its edge moves it on.
+		void PointMore(const Rect& list, bool above, bool below) const
+		{
+			if (pointer && above)
+				pointer->Add({Rect(list.x0, list.y0 - S(46.f), list.x1, list.y0), kUp, nullptr, 0, 0, true, {}});
+			if (pointer && below)
+				pointer->Add({Rect(list.x0, list.y1, list.x1, list.y1 + S(46.f)), kDown, nullptr, 0, 0, true, {}});
+		}
+		void PointGame(const Rect& r, int kind, int value) const { if (pointer) pointer->Add({r, kCross, nullptr, value, kind, false, {}}); }
 
 		const Palette& C() const { return theme->colours; }
 		const Metrics& M() const { return theme->m; }
@@ -64,6 +79,7 @@ namespace ps5::ui
 		void Selection(const Ctx& c, const Rect& r, float radius, float amount);
 		// A list's row, in focus or at rest.
 		void Row(const Ctx& c, const Rect& r, bool focus);
+		void Row(const Ctx& c, const Rect& r, int index, int* focus); // the same, and the cursor can choose it
 		// A keyboard's key; one of a few choices side by side.
 		void Key(const Ctx& c, const Rect& r, bool on);
 		void Choice(const Ctx& c, const Rect& r, bool on);

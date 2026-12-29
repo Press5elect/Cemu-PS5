@@ -175,6 +175,8 @@ namespace ps5::ui
 		}
 		if (m_view == View::Overview)
 		{
+			ctx.Point(ctx.R(textX, y0 + 250.f, textX + textW, y0 + 314.f), &m_focus, 0);
+			ctx.Point(ctx.R(textX, y0 + 322.f, textX + textW, y0 + 386.f), &m_focus, 1);
 			widget::ActionRow(ctx, ctx.R(textX, y0 + 250.f, textX + textW, y0 + 314.f), Icon::Download, "Download shader caches", true, m_focus == 0 ? 1.f : 0.f);
 			widget::ActionRow(ctx, ctx.R(textX, y0 + 322.f, textX + textW, y0 + 386.f), Icon::Refresh, "Remove shader caches", m_info.files, m_focus == 1 ? 1.f : 0.f);
 			kit::TextWrapped(dl, small, smallSize, theme.P(textX, y0 + 404.f), theme.S(textW), p.textSecondary,

@@ -59,7 +59,8 @@ namespace ps5::frontend
 		void Leave(ps5::ui::MenuPage page) override;
 		const std::vector<ps5::ui::StateSlot>& States() override { return m_states.Slots(); }
 		void StartState(ps5::ui::StateAction action, int slot) override { m_states.Start(action, slot); }
-		bool StateDone(std::string& says, bool& loaded) override { return m_states.Done(says, loaded); }
+		bool StateDone(std::string& says, ps5::ui::StateEnd& end) override { return m_states.Done(says, end); }
+		std::string StatesSpace() override { return StateSlots::Space(m_titleId); }
 		void WaitForState() { m_states.Wait(); }
 		std::string Layout() override;
 		void SetLayout(const std::string& line) override;

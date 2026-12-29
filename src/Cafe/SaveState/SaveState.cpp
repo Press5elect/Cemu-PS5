@@ -4,6 +4,7 @@
 //
 // Cemu-PS5 - save states: the file, the memory, and the order in which everything else is written and read.
 #include "Cafe/SaveState/SaveState.h"
+#include "Cafe/SaveState/StateMemory.h"
 #include "Cafe/SaveState/StateStream.h"
 
 #include "Cafe/CafeSystem.h"
@@ -148,7 +149,7 @@ namespace SaveState
 	namespace
 	{
 		constexpr char kMagic[8] = {'C', 'P', 'S', '5', 'S', 'T', 'A', 'T'};
-		constexpr uint32 kVersion = 1; // any change of what a part holds
+		constexpr uint32 kVersion = 2; // any change of what a part holds
 
 		enum class Part : uint32
 		{
@@ -177,190 +178,11 @@ namespace SaveState
 			uint64 size;
 		};
 
+		constexpr char kOtherPatches[] = "other Community Patches were on";
+
 		std::mutex s_lock; // one at a time
 		std::atomic_bool s_holdNext{false};
 		std::atomic_bool s_titleWaits{false};
-
-		// ---- memory ----
-
-		// The memory goes in pieces of 64 blocks of 64 KiB. A piece says which of its blocks are not empty, and has those.
-		constexpr uint32 kBlock = 64 * 1024;
-		constexpr uint32 kPiece = 64 * kBlock;
-
-		struct PieceHeader
-		{
-			uint32 address;
-			uint32 size; // compressed; 0: all empty
-			uint64 blocks;
-		};
-
-		bool IsInState(const MMURange* range)
-		{
-			switch (range->areaId)
-			{
-			case MMU_MEM_AREA_ID::IOSU_PRIVATE: // the system services' own
-			case MMU_MEM_AREA_ID::RPLLOADER:	// the loader's workspace
-			case MMU_MEM_AREA_ID::SHAREDDATA:	// fonts, the same in every run
-				return false;
-			default:
-				return range->isMapped();
-			}
-		}
-
-		std::vector<std::pair<uint32, uint32>> MemoryRanges()
-		{
-			std::vector<std::pair<uint32, uint32>> ranges;
-			for (const MMURange* range : memory_getMMURanges())
-				if (IsInState(range))
-					ranges.emplace_back(range->getBase(), range->getSize());
-			std::ranges::sort(ranges);
-			return ranges;
-		}
-
-		uint32 PieceBytes(const std::pair<uint32, uint32>& range, uint32 offset)
-		{
-			return std::min(kPiece, range.second - offset);
-		}
-
-		std::vector<uint8> CollectMemory()
-		{
-			struct Piece
-			{
-				PieceHeader header;
-				uint32 bytes;
-				std::vector<uint8> data;
-			};
-			std::vector<Piece> pieces;
-			for (const auto& range : MemoryRanges())
-				for (uint32 offset = 0; offset < range.second; offset += kPiece)
-					pieces.push_back({{range.first + offset, 0, 0}, PieceBytes(range, offset), {}});
-			PS5StateOnAllCores(pieces.size(), [&](size_t i) {
-				Piece& piece = pieces[i];
-				const uint8* const memory = memory_base + piece.header.address;
-				static thread_local std::vector<uint8> full;
-				full.clear();
-				for (uint32 offset = 0; offset < piece.bytes; offset += kBlock)
-				{
-					const uint32 size = std::min(kBlock, piece.bytes - offset);
-					const uint8* const block = memory + offset;
-					if (block[0] == 0 && memcmp(block, block + 1, size - 1) == 0)
-						continue;
-					piece.header.blocks |= 1ull << (offset / kBlock);
-					full.insert(full.end(), block, block + size);
-				}
-				if (full.empty())
-					return;
-				piece.data.resize(ZSTD_compressBound(full.size()));
-				const size_t size = ZSTD_compress(piece.data.data(), piece.data.size(), full.data(), full.size(), 1);
-				cemu_assert(!ZSTD_isError(size));
-				piece.data.resize(size);
-				piece.data.shrink_to_fit();
-				piece.header.size = static_cast<uint32>(size);
-			});
-			size_t total = 0;
-			for (const Piece& piece : pieces)
-				total += piece.data.empty() ? 0 : sizeof(PieceHeader) + piece.data.size();
-			std::vector<uint8> out;
-			out.reserve(total);
-			for (Piece& piece : pieces)
-			{
-				if (piece.data.empty())
-					continue;
-				const uint8* const header = reinterpret_cast<const uint8*>(&piece.header);
-				out.insert(out.end(), header, header + sizeof(PieceHeader));
-				out.insert(out.end(), piece.data.begin(), piece.data.end());
-				std::vector<uint8>().swap(piece.data);
-			}
-			return out;
-		}
-
-		struct MemoryPieces
-		{
-			struct Piece
-			{
-				uint32 bytes; // of guest memory
-				uint64 blocks = 0;
-				std::span<const uint8> data;
-			};
-			std::map<uint32, Piece> pieces; // every piece of the memory, also those that are empty in the state
-		};
-
-		// the state's memory, checked against this run's: nothing is written yet
-		bool ReadMemory(std::span<const uint8> data, MemoryPieces& memory)
-		{
-			for (const auto& range : MemoryRanges())
-				for (uint32 offset = 0; offset < range.second; offset += kPiece)
-					memory.pieces[range.first + offset].bytes = PieceBytes(range, offset);
-			while (!data.empty())
-			{
-				PieceHeader header;
-				if (data.size() < sizeof(header))
-					return false;
-				memcpy(&header, data.data(), sizeof(header));
-				data = data.subspan(sizeof(header));
-				const auto it = memory.pieces.find(header.address);
-				if (it == memory.pieces.end() || header.size > data.size())
-					return false;
-				MemoryPieces::Piece& piece = it->second;
-				size_t full = 0;
-				for (uint32 offset = 0; offset < piece.bytes; offset += kBlock)
-					if (header.blocks >> (offset / kBlock) & 1)
-						full += std::min(kBlock, piece.bytes - offset);
-				if (ZSTD_getFrameContentSize(data.data(), header.size) != full)
-					return false;
-				piece.blocks = header.blocks;
-				piece.data = data.first(header.size);
-				data = data.subspan(header.size);
-			}
-			return true;
-		}
-
-		// Only what is different is written, and code that is different is translated again.
-		void WriteMemory(const MemoryPieces& memory)
-		{
-			std::vector<std::pair<uint32, const MemoryPieces::Piece*>> pieces;
-			for (const auto& [address, piece] : memory.pieces)
-				pieces.emplace_back(address, &piece);
-			std::mutex codeLock;
-			std::vector<uint32> changedCode;
-			PS5StateOnAllCores(pieces.size(), [&](size_t i) {
-				const auto& [address, piece] = pieces[i];
-				static thread_local std::vector<uint8> full(kPiece);
-				if (!piece->data.empty())
-				{
-					const size_t size = ZSTD_decompress(full.data(), full.size(), piece->data.data(), piece->data.size());
-					cemu_assert(!ZSTD_isError(size));
-				}
-				const uint8* source = full.data();
-				for (uint32 offset = 0; offset < piece->bytes; offset += kBlock)
-				{
-					const uint32 size = std::min(kBlock, piece->bytes - offset);
-					uint8* const block = memory_base + address + offset;
-					if (piece->blocks >> (offset / kBlock) & 1)
-					{
-						const bool same = memcmp(block, source, size) == 0;
-						if (!same)
-							memcpy(block, source, size);
-						source += size;
-						if (same)
-							continue;
-					}
-					else
-					{
-						if (block[0] == 0 && memcmp(block, block + 1, size - 1) == 0)
-							continue;
-						memset(block, 0, size);
-					}
-					if (address + offset < MEMORY_CODEAREA_ADDR + MEMORY_CODEAREA_SIZE)
-					{
-						std::lock_guard lock(codeLock);
-						changedCode.push_back(address + offset);
-					}
-				}
-			});
-			for (const uint32 address : changedCode)
-				PPCRecompiler_invalidateRange(address, address + kBlock);
-		}
 
 		// ---- the other parts ----
 
@@ -399,11 +221,11 @@ namespace SaveState
 			uint32 packCount = packs.size();
 			s.Pod(packCount);
 			if (packCount != packsHere.size())
-				return s.Fail("other Community Patches were on");
+				return s.Fail(kOtherPatches);
 			for (std::string& pack : packs)
 				s.String(pack);
 			if (packs != packsHere)
-				return s.Fail("other Community Patches were on");
+				return s.Fail(kOtherPatches);
 
 			RPLLoader_ps5Fit(s);
 			if (!s.Why().empty())
@@ -619,47 +441,81 @@ namespace SaveState
 			uint32 m_tries = 1;
 		};
 
-		// The version of Cemu PS5 as far as a state sees it: where its library functions are (FitPart compares them one by one).
-		uint32 BuildMark()
-		{
-			static const uint32 mark = [] {
-				const auto layout = osLib_ps5FunctionLayout();
-				uint32 crc = 0;
-				for (const auto& [name, offset] : layout)
-				{
-					crc = crc32_calc(crc, &name, sizeof(name));
-					crc = crc32_calc(crc, &offset, sizeof(offset));
-				}
-				return crc;
-			}();
-			return mark;
-		}
+		uint32 s_buildMark = 0; // SetBuild
 
 		void InfoPart(PS5StateStream& s, Info& info)
 		{
-			uint32 build = BuildMark();
+			uint32 build = s_buildMark;
 			s.Pod(build);
-			info.thisBuild = build == BuildMark();
+			info.thisBuild = build == s_buildMark;
 			s.Pod(info.time);
 			s.Pod(info.width);
 			s.Pod(info.height);
 			s.Vector(info.picture);
 			if (info.width < 0 || info.height < 0 || info.width > 4096 || info.height > 4096 || info.picture.size() != static_cast<size_t>(info.width) * info.height * 3)
 				s.Fail("its picture is damaged");
+			s.Vector(info.packs);
+			const auto list = [&s](auto& values, const auto& one) {
+				uint32 count = values.size();
+				s.Pod(count);
+				for (uint32 i = 0; i < count && s.Why().empty(); i++)
+				{
+					if (s.Loading())
+						values.emplace_back();
+					one(values[i]);
+				}
+			};
+			list(info.patchesFit, [&s](std::string& text) { s.String(text); });
+			list(info.patches, [&](GraphicPack2::ps5Choice& patch) {
+				s.String(patch.path);
+				list(patch.presets, [&s](std::pair<std::string, std::string>& preset) {
+					s.String(preset.first);
+					s.String(preset.second);
+				});
+			});
 		}
 
-		bool WriteAll(const Storage& storage, const std::string& path, int file, uint64& offset, const void* data, uint64 size)
+		// every state in a folder; false: one of them cannot be read, so what it needs is not known
+		bool ForEachState(const fs::path& folder, const std::function<void(const fs::path&, const Info&)>& with)
 		{
-			for (const uint8* bytes = static_cast<const uint8*>(data); size != 0;)
+			std::error_code ec;
+			bool all = true;
+			for (const auto& entry : fs::directory_iterator(folder, ec))
 			{
-				const size_t step = std::min<uint64>(size, 16 * 1024 * 1024);
-				if (!(storage.write ? storage.write(path.c_str(), file, offset, bytes, step) : pwrite(file, bytes, step, static_cast<off_t>(offset)) == static_cast<ssize_t>(step)))
-					return false;
-				offset += step;
-				bytes += step;
-				size -= step;
+				const std::string extension = _pathToUtf8(entry.path().extension());
+				if (!entry.is_regular_file(ec) || extension == ".pack" || extension == ".new")
+					continue;
+				const auto info = Describe(entry.path());
+				if (!info)
+					continue; // no state
+				if (!info->known)
+					all = false;
+				else
+					with(entry.path(), *info);
 			}
-			return true;
+			return all && !ec;
+		}
+
+		// The packs that no state names any more
+		void Tidy(const fs::path& folder)
+		{
+			std::set<uint32> named;
+			if (!ForEachState(folder, [&](const fs::path&, const Info& info) {
+					for (const PackName& pack : info.packs)
+						named.insert(pack.number);
+				}))
+				return;
+			std::vector<fs::path> gone;
+			std::error_code ec;
+			for (const auto& entry : fs::directory_iterator(folder, ec))
+			{
+				const std::string name = _pathToUtf8(entry.path().filename());
+				uint32 number = 0;
+				if (std::sscanf(name.c_str(), "shared%u.pack", &number) == 1 && (name.ends_with(".new") || !named.contains(number)))
+					gone.push_back(entry.path());
+			}
+			for (const fs::path& path : gone)
+				fs::remove(path, ec);
 		}
 
 		uint64 MsSince(std::chrono::steady_clock::time_point start)
@@ -667,6 +523,11 @@ namespace SaveState
 			return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
 		}
 	} // namespace
+
+	void SetBuild(std::string_view identity)
+	{
+		s_buildMark = crc32_calc(identity.data(), identity.size());
+	}
 
 	std::string Save(const fs::path& path, uint32 patienceMs, Info info, const Storage& storage)
 	{
@@ -676,6 +537,13 @@ namespace SaveState
 		uint64 stoppedAfter, heldFor;
 		uint32 tries;
 		std::string waits, why;
+		std::vector<PackName> othersPacks, ownPacks;
+		const fs::path folder = path.parent_path();
+		ForEachState(folder, [&](const fs::path& state, const Info& there) {
+			auto& packs = state.filename() == path.filename() ? ownPacks : othersPacks;
+			packs.insert(packs.end(), there.packs.begin(), there.packs.end());
+		});
+		MemorySaver memory(folder, othersPacks, ownPacks);
 		{
 			Stopped stopped(patienceMs);
 			if (!stopped.Why().empty())
@@ -696,7 +564,11 @@ namespace SaveState
 			collect(Part::Fit, FitPart);
 			collect(Part::Loaded, LoadedPart);
 			collect(Part::Hle, HlePart);
-			parts[Part::Memory] = CollectMemory();
+			PS5StateStream pieces;
+			memory.Collect(pieces);
+			parts[Part::Memory] = std::move(pieces.Data());
+			info.patchesFit = GraphicPack2::ps5DescribeActive();
+			info.patches = GraphicPack2::ps5ActiveChoices();
 			collect(Part::Libraries, LibrariesPart);
 			collect(Part::Pictures, PicturesPart);
 			collect(Part::Threads, ThreadsPart);
@@ -710,12 +582,13 @@ namespace SaveState
 
 		if (!info.time)
 			info.time = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+		info.packs = memory.Packs();
 		{
 			PS5StateStream s;
 			InfoPart(s, info);
 			parts[Part::Info] = std::move(s.Data());
 		}
-		uint64 total = sizeof(FileHeader);
+		uint64 total = sizeof(FileHeader); // the state's own file
 		for (const Part part : kParts)
 			total += sizeof(PartHeader) + parts[part].size();
 
@@ -724,15 +597,17 @@ namespace SaveState
 			return words;
 		};
 		std::error_code ec;
-		fs::create_directories(path.parent_path(), ec);
+		fs::create_directories(folder, ec);
 		// the old state stays until the new one is complete, so there must be room for both
 		constexpr uint64 kLeaveFree = 64 * 1024 * 1024;
-		if (uint64 free = 0; storage.free && storage.free(path.parent_path(), free) && free < total + kLeaveFree)
-			return fail(fmt::format("there is not enough free space: it needs {} MB, and {} MB are free", (total + kLeaveFree) / 1000000 + 1, free / 1000000));
+		if (uint64 free = 0; storage.free && storage.free(folder, free) && free < total + memory.NewBytes() + kLeaveFree)
+			return fail(fmt::format("there is not enough free space: it needs {} MB, and {} MB are free", (total + memory.NewBytes() + kLeaveFree) / 1000000 + 1, free / 1000000));
 		fs::path temporary = path;
 		temporary += ".new";
 		const std::string temporaryPath = _pathToUtf8(temporary);
 		const auto writeStart = std::chrono::steady_clock::now();
+		if (!memory.Write(storage)) // the pack first: a state never names one that is not there
+			return fail("the file could not be written");
 		uint64 offset = 0;
 		bool written = false;
 		if (const int file = open(temporaryPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666); file >= 0)
@@ -751,24 +626,18 @@ namespace SaveState
 			written = (close(file) == 0) && written;
 		}
 		written = written && fs::file_size(temporary, ec) == total && !ec;
-		if (written)
-		{
-			if (storage.replace)
-				written = storage.replace(temporary, path);
-			else
-			{
-				fs::rename(temporary, path, ec);
-				written = !ec;
-			}
-		}
+		written = written && PutInPlace(storage, temporary, path);
 		if (!written)
 		{
 			fs::remove(temporary, ec);
+			Tidy(folder);
 			return fail("the file could not be written");
 		}
-		cemuLog_log(LogType::Force, "Save state: {:.1f} MiB written in {} ms", total / 1048576.0, MsSince(writeStart));
-		cemuLog_log(LogType::Force, "Save state: made, {:.1f} MiB ({:.1f} of them pictures), the game stood still for {} ms (stopped after {} ms, try {}), {} ms in all",
-					total / 1048576.0, parts[Part::Pictures].size() / 1048576.0, heldFor, stoppedAfter, tries, MsSince(start));
+		const uint64 newBytes = total + memory.NewBytes();
+		cemuLog_log(LogType::Force, "Save state: {:.1f} MiB written in {} ms", newBytes / 1048576.0, MsSince(writeStart));
+		Tidy(folder);
+		cemuLog_log(LogType::Force, "Save state: made, {:.1f} MiB new ({:.1f} of them pictures; {:.1f} MiB of the memory were there already), the game stood still for {} ms (stopped after {} ms, try {}), {} ms in all",
+					newBytes / 1048576.0, parts[Part::Pictures].size() / 1048576.0, memory.SharedBytes() / 1048576.0, heldFor, stoppedAfter, tries, MsSince(start));
 		cemuLog_log(LogType::Force, "Save state: threads: {}", waits);
 		return {};
 	}
@@ -824,6 +693,16 @@ namespace SaveState
 				if (!parts.contains(part))
 					return refuse("the file is damaged");
 		}
+		Info info;
+		{
+			PS5StateStream s(parts[Part::Info]);
+			InfoPart(s, info);
+			if (!s.Why().empty())
+				return refuse("the file is damaged");
+		}
+		MemoryLoader memory;
+		if (std::string why = memory.Read(path.parent_path(), info.packs, parts[Part::Memory]); !why.empty())
+			return refuse(std::move(why));
 		const uint64 readAfter = MsSince(start);
 
 		Stopped stopped(patienceMs);
@@ -833,8 +712,7 @@ namespace SaveState
 		FitPart(fit);
 		if (fit.Why().empty())
 			fit.End();
-		MemoryPieces memory;
-		if (fit.Why().empty() && !ReadMemory(parts[Part::Memory], memory))
+		if (fit.Why().empty() && !memory.Fits())
 			fit.Fail("the file is damaged");
 		FitUse(fit.Why().empty());
 		if (!fit.Why().empty())
@@ -855,7 +733,7 @@ namespace SaveState
 		};
 		apply(Part::Loaded, LoadedPart);
 		apply(Part::Hle, HlePart);
-		WriteMemory(memory);
+		memory.Write();
 		apply(Part::Libraries, LibrariesPart);
 		apply(Part::Pictures, PicturesPart);
 		apply(Part::Threads, ThreadsPart);
@@ -873,6 +751,8 @@ namespace SaveState
 			return std::nullopt;
 		Info info;
 		info.size = file->GetSize();
+		if (header.version == 1) // it has all of its memory in it
+			info.known = true;
 		if (header.version != kVersion || file->readData(&part, sizeof(part)) != sizeof(part) || part.part != Part::Info || part.size > 64 * 1024 * 1024)
 			return info; // from another version: it is there, and cannot be loaded
 		std::vector<uint8> data(part.size);
@@ -882,13 +762,39 @@ namespace SaveState
 		InfoPart(s, info);
 		if (!s.Why().empty())
 			return Info{.size = info.size};
+		info.known = true;
 		return info;
 	}
 
-	void HoldNextTitle()
+	std::string Delete(const fs::path& path)
+	{
+		std::lock_guard lock(s_lock);
+		std::error_code ec;
+		if (!fs::remove(path, ec) || ec)
+			return "the file could not be deleted";
+		Tidy(path.parent_path());
+		return {};
+	}
+
+	uint64 SpaceOf(const fs::path& folder)
+	{
+		uint64 space = 0;
+		std::error_code ec;
+		for (const auto& entry : fs::directory_iterator(folder, ec))
+			if (const uint64 size = entry.file_size(ec); !ec)
+				space += size;
+		return space;
+	}
+
+	bool OtherPatches(const Info& info)
+	{
+		return CafeSystem::IsTitleRunning() && info.patchesFit != GraphicPack2::ps5DescribeActive();
+	}
+
+	void HoldNextTitle(bool hold)
 	{
 		s_titleWaits = false;
-		s_holdNext = true;
+		s_holdNext = hold;
 	}
 
 	bool TitleWaits()

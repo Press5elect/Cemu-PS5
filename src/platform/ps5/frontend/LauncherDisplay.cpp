@@ -10,6 +10,7 @@
 //   wsi_videoout_take_wait_stats     PS5_Mesa src/vulkan/wsi/wsi_common_videoout.c (PUBLIC, in the RADV
 //                                    archive linked into the title; weak here, as Crux2 declares it)
 
+#include "frontend/RemotePads.h"
 #include "frontend/LauncherDisplay.h"
 
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanRenderer.h"
@@ -27,6 +28,7 @@
 #include "frontend/LauncherConfig.h"
 #include "frontend/ModServices.h"
 #include "frontend/SaveServices.h"
+#include "frontend/StateSlots.h"
 #include "frontend/TitleUpdateServices.h"
 #include "frontend/UpdateServices.h"
 #include "frontend/WindowSystemPS5.h"
@@ -245,15 +247,18 @@ namespace
 	{
 	public:
 		bool Available(char*, size_t) const override { return true; }
-		bool Request(uint64_t titleId, char*, size_t) override
+		bool Request(uint64_t titleId, int state, char*, size_t) override
 		{
 			m_title = titleId;
+			m_state = state;
 			return true;
 		}
 		uint64_t Pending() const { return m_title; }
+		int State() const { return m_state; }
 
 	private:
 		uint64_t m_title = 0;
+		int m_state = -1;
 	};
 }
 
@@ -387,6 +392,7 @@ namespace ps5::frontend
 		env.graphicPacks = &ps5::frontend::GraphicPacks();
 		env.mods = &ps5::frontend::Mods();
 		env.saves = &ps5::frontend::Saves();
+		env.states = &ps5::frontend::States();
 		env.homeOrder = &ps5::frontend::HomeOrderStore();
 		env.updates = &ps5::frontend::GameUpdates();
 		StartTitleUpdates(options.titleFolder, options.version);
@@ -436,6 +442,7 @@ namespace ps5::frontend
 			// empties it; what the second still finds is held, and waits to be let go.
 			hub.Poll(pad);
 			hub.Poll(pad);
+			AddRemotes(pad, 0.f);
 			nav.Begin(pad);
 			uint64_t frames = 0, failedAcquires = 0, fontFrame = 0;
 			bool fontUploadFreed = false;
@@ -463,6 +470,7 @@ namespace ps5::frontend
 
 				hub.Poll(pad);
 				RemotesTick(); // real Wii Remotes that came or went
+				AddRemotes(pad, dt);
 				const ps5::ui::NavFrame input = nav.Update(pad, dt);
 				if (!CemuPS5RendererAccess::BeginFrame(vk))
 				{
@@ -496,6 +504,8 @@ namespace ps5::frontend
 				static_cast<Renderer&>(vk).ImguiUpdateFontAtlas(); // the shared atlas (Dear ImGui 1.92+), after its texture
 				ImGui::NewFrame();
 				launcher.Frame(input, dt, ImGui::GetBackgroundDrawList());
+				if (launcher.PointerTick())
+					RemoteTick();
 				CemuPS5RendererAccess::BeginImguiPass(vk);
 				static_cast<Renderer&>(vk).ImguiEnd();
 				if (ending && screenshot)
@@ -580,6 +590,7 @@ namespace ps5::frontend
 							   static_cast<unsigned long long>(failedAcquires),
 							   launch.Pending() ? "Play" : s_quit.load() ? "Quit" : "the test's time");
 			result.playTitle = launch.Pending();
+			result.playState = launch.State();
 			result.playTab = launcher.StartedFromTab();
 			if (options.selfTest && selfTestPending)
 			{

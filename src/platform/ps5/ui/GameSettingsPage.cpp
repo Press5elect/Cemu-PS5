@@ -170,6 +170,7 @@ namespace ps5::ui
 			m_scroll = top;
 		if (m_focus >= m_scroll + kVisible)
 			m_scroll = m_focus - kVisible + 1;
+		ctx.PointMore(ctx.R(kListX, kFirstRow, kListX + kListW, kFirstRow + kVisible * kRowH - 10.f), m_scroll > 0, m_scroll + kVisible < count);
 		for (int i = m_scroll; i < std::min(count, m_scroll + kVisible); ++i)
 		{
 			const GameSettingRow& row = m_rows[static_cast<size_t>(i)];
@@ -181,7 +182,7 @@ namespace ps5::ui
 			}
 			const bool focused = i == m_focus, own = row.from == GameSettingRow::From::Own && row.kind != GameSettingRow::Kind::Open;
 			const Rect r = ctx.R(kListX, y, kListX + kListW, y + kRowH - 8.f);
-			widget::Row(ctx, r, focused);
+			widget::Row(ctx, r, i, &m_focus);
 			// a dot at the rows the game has its own value of
 			if (own)
 				dl->AddCircleFilled(ImVec2(r.x0 + theme.S(20.f), r.Centre().y), theme.S(6.f), p.accent, 20);

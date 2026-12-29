@@ -27,11 +27,11 @@ namespace ps5::ui
 			Icon icon = Icon::Folder;
 		};
 
-		void DrawRow(Ctx& ctx, Theme& theme, const Row& row, float y, bool focus)
+		void DrawRow(Ctx& ctx, Theme& theme, const Row& row, float y, int index, int& focus)
 		{
 			const Palette& p = theme.colours;
 			const Rect r = ctx.R(kX, y, kX + kW, y + kRowH - 12.f);
-			widget::Row(ctx, r, focus);
+			widget::Row(ctx, r, index, &focus);
 			DrawIcon(ctx.dl, row.icon, ImVec2(r.x0 + theme.S(48.f), r.Centre().y), theme.S(36.f), p.accent);
 			ImFont* bold = ctx.F(Weight::SemiBold, theme.m.fontBody);
 			ImFont* small = ctx.F(Weight::Regular, theme.m.fontSmall);
@@ -214,9 +214,9 @@ namespace ps5::ui
 					  (m_data.there ? " That folder holds " + SizeText(m_data.there) + " of Cemu's data already." : ""),
 				  p.textSecondary);
 			DrawRow(ctx, theme, {"Move the Data There", m_data.there ? "What is in the folder already is kept beside it, renamed." : "The old copy is deleted once everything is there.", "", Icon::Folder},
-					kRowsY, m_dataFocus == 0);
+					kRowsY, 0, m_dataFocus);
 			DrawRow(ctx, theme, {m_data.there ? "Use the Data That Is There" : "Start There Empty", "The data in " + m_dataNow.path + " stays where it is.", "", Icon::Folder},
-					kRowsY + kRowH, m_dataFocus == 1);
+					kRowsY + kRowH, 1, m_dataFocus);
 			return;
 		}
 		if (Busy(m_data.stage))
@@ -282,8 +282,9 @@ namespace ps5::ui
 		const int visible = static_cast<int>((kBottomY - 50.f - kRowsY) / kRowH);
 		view.focus = std::clamp(view.focus, 0, count - 1);
 		view.scroll = std::clamp(view.scroll, std::max(0, view.focus - visible + 1), view.focus);
+		ctx.PointMore(ctx.R(kX, kRowsY, kX + kW, kRowsY + visible * kRowH - 12.f), view.scroll > 0, view.scroll + visible < count);
 		for (int i = view.scroll; i < count && i < view.scroll + visible; ++i)
-			DrawRow(ctx, theme, rows[static_cast<size_t>(i)], kRowsY + (i - view.scroll) * kRowH, i == view.focus);
+			DrawRow(ctx, theme, rows[static_cast<size_t>(i)], kRowsY + (i - view.scroll) * kRowH, i, view.focus);
 		if (!m_dataError.empty())
 			kit::TextEllipsis(dl, ctx.F(Weight::SemiBold, theme.m.fontBody), body, theme.P(kX, kBottomY - 34.f), theme.S(kW), p.bad, m_dataError.c_str());
 	}

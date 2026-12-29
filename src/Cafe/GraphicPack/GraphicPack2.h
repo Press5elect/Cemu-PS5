@@ -187,6 +187,21 @@ public:
 	// PS5: save states: the active packs that change the game's code or the size of its pictures, with their presets and
 	// their rules as they were when each was activated
 	static std::vector<std::string> ps5DescribeActive();
+	// A pack that is on, with its presets (category, name). A save state has those it was made with, and the title is
+	// started with them for that run (ps5UseChoices); the player's own stay remembered, are what settings.xml keeps
+	// (ps5OwnChoice), and are back after it (ps5UseOwnChoices).
+	struct ps5Choice
+	{
+		std::string path;
+		std::vector<std::pair<std::string, std::string>> presets;
+		bool enabled = true;
+	};
+	static std::vector<ps5Choice> ps5ActiveChoices();
+	static std::string ps5UseChoices(uint64 titleId, const std::vector<ps5Choice>& choices, bool onlyLook = false); // empty: done, else what is missing
+	static void ps5UseOwnChoices();
+	ps5Choice ps5OwnChoice() const;
+	void ps5ChangeOwnChoice(bool enabled); // the player's change while a state's are used
+	void ps5ChangeOwnChoice(const std::string& category, const std::string& preset);
 #endif
 
 private:
@@ -262,6 +277,10 @@ private:
 	std::vector<TextureRule> m_texture_rules;
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	std::string m_ps5Applied; // ps5DescribeActive
+	std::vector<std::pair<std::string, std::string>> m_ps5AppliedPresets; // ps5ActiveChoices
+	std::vector<std::pair<std::string, std::string>> ps5Presets() const;
+	void ps5SetPresets(const std::vector<std::pair<std::string, std::string>>& presets);
+	static inline std::map<std::string, ps5Choice> s_ps5Own; // by path, while a state's choices are used
 	bool m_ps5TextureRules = false; // rules.txt has some; m_texture_rules is filled only while the pack is active
 #endif
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
