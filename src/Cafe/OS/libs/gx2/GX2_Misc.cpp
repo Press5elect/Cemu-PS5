@@ -16,6 +16,7 @@
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 #include "Cafe/OS/libs/cemuextend/CemodActive.h" // PS5: .cemod mods
 #include "Cafe/OS/libs/cemuextend/cemuextend.h"
+#include "Cafe/SaveState/StateStream.h"
 #endif
 
 void gx2Export_GX2SetSwapInterval(PPCInterpreter_t* hCPU)
@@ -359,3 +360,31 @@ namespace GX2
 		sGX2MainCoreIndex = 0;
 	}
 };
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: save states (ps5/docs/research/08-save-states.md): the variables of gx2 that are no guest memory. The GPU has
+// done all it was given.
+extern MPTR gx2CurrentContextStateMPTR;
+extern MPTR gx2Mem_defaultAlloc;
+extern MPTR gx2Mem_defaultFree;
+namespace GX2
+{
+	extern MPTR GX2RAllocateFunc;
+	extern MPTR GX2RFreeFunc;
+	void GX2CommandPS5State(PS5StateStream& s);
+	void GX2EventPS5State(PS5StateStream& s);
+
+	void GX2PS5State(PS5StateStream& s)
+	{
+		s.Pod(sGX2MainCoreIndex);
+		s.Pod(gx2CurrentContextStateMPTR);
+		s.Pod(gx2Mem_defaultAlloc);
+		s.Pod(gx2Mem_defaultFree);
+		s.Pod(GX2RAllocateFunc);
+		s.Pod(GX2RFreeFunc);
+		s.Pod(lastSwapTime);
+		GX2CommandPS5State(s);
+		GX2EventPS5State(s);
+	}
+}
+#endif

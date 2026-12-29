@@ -5,6 +5,7 @@
 #include "Cafe/OS/libs/snd_core/ax_internal.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Thread.h"
 #include "util/helpers/fspinlock.h"
+#include "Cafe/SaveState/StateStream.h"
 
 namespace snd_core
 {
@@ -1317,4 +1318,31 @@ namespace snd_core
 		vpbLoopTracker_prevCurrentOffset[voiceIndex] = currentOffset;
 		return vpbLoopTracker_loopCount[voiceIndex];
 	}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void AXVoicePS5State(PS5StateStream& s)
+	{
+		const auto voiceList = [&s](std::vector<AXVPB*>& voices) {
+			std::vector<uint32> addresses;
+			for (AXVPB* voice : voices)
+				addresses.push_back(MEMPTR<AXVPB>(voice).GetMPTR());
+			s.Vector(addresses);
+			voices.clear();
+			for (const uint32 address : addresses)
+				voices.push_back(MEMPTR<AXVPB>(address).GetPtr());
+		};
+		for (std::vector<AXVPB*>& voices : __AXVoicesPerPriority)
+			voiceList(voices);
+		voiceList(__AXFreeVoices);
+		s.Pointer(__AXVPBInternalVoiceArray);
+		s.Pointer(__AXVPBInternalVoiceShadowCopyArrayPtr);
+		s.Pointer(__AXVPBItdArrayPtr);
+		s.Pointer(__AXVPBArrayPtr);
+		s.Pod(__AXUserProtectionArraySize);
+		s.Pod(__AXUserProtectionArray);
+		s.Pod(__AXVoiceProtection);
+		s.Pod(vpbLoopTracker_loopCount);
+		s.Pod(vpbLoopTracker_prevCurrentOffset);
+	}
+#endif
 }

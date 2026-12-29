@@ -2,6 +2,7 @@
 #include "Cafe/OS/libs/snd_core/ax_internal.h"
 #include "Cafe/HW/Espresso/PPCState.h"
 #include "Common/CafeStaticVar.h"
+#include "Cafe/SaveState/StateStream.h"
 
 namespace snd_core
 {
@@ -302,4 +303,20 @@ namespace snd_core
 		return 0;
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void AXAuxPS5State(PS5StateStream& s)
+	{
+		s.Pod(__AXOldAuxDRCCallbackFunc);
+		s.Pod(__AXOldAuxDRCCallbackUserParam);
+		s.Pod(__AXOldAuxTVCallbackFunc);
+		s.Pod(__AXOldAuxTVCallbackUserParam);
+		s.Pod(__AXAuxDRCCallbackFunc);
+		s.Pod(__AXAuxDRCCallbackUserParam);
+		s.Pod(__AXAuxTVCallbackFunc);
+		s.Pod(__AXAuxTVCallbackUserParam);
+		s.Pod(__AXAuxRMTCallbackFunc);
+		s.Pod(__AXAuxRMTCallbackUserParam);
+		s.Pod(__AXCurrentAuxInputFrameIndex);
+	}
+#endif
 }

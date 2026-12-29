@@ -10,6 +10,7 @@
 #include "GX2_Command.h"
 #include "GX2_Shader.h"
 #include "GX2_Misc.h"
+#include "Cafe/SaveState/StateStream.h"
 #include "OS/libs/coreinit/coreinit_MEM.h"
 
 namespace GX2
@@ -543,3 +544,23 @@ namespace GX2
     }
 
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: save states (ps5/docs/research/08-save-states.md); the pool itself is guest memory
+namespace GX2
+{
+	void GX2CommandPS5State(PS5StateStream& s)
+	{
+		const auto coreState = [&s](GX2PerCoreCBState& state) {
+			s.Pointer(state.bufferPtr);
+			s.Pod(state.bufferSizeInU32s);
+			s.Pointer(state.currentWritePtr);
+			s.Pod(state.isDisplayList);
+		};
+		for (GX2PerCoreCBState& state : s_perCoreCBState)
+			coreState(state);
+		coreState(s_mainCoreLastCommandState);
+		s.Pod(s_cbBufferIsInternallyAllocated);
+	}
+}
+#endif

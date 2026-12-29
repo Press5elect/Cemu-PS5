@@ -33,6 +33,9 @@ typedef uint32be* LatteCMDPtr;
 void LatteThread_HandleOSScreen();
 
 void LatteThread_Exit();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void LatteThread_ps5DoWork(); // LatteThread.cpp
+#endif
 
 class DrawPassContext
 {
@@ -202,6 +205,9 @@ uint32 LatteCP_readU32Deprc()
 		// still no command data available, do some other tasks
 		LatteTiming_HandleTimedVsync();
 		LatteAsyncCommands_checkAndExecute();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		LatteThread_ps5DoWork(); // PS5: save states (this is between two commands)
+#endif
 		std::this_thread::yield();
 		performanceMonitor.gpuTime_idleTime.endMeasuring();
 	}

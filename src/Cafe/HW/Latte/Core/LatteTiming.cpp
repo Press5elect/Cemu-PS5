@@ -157,6 +157,7 @@ void LatteTiming_NotifyHostVSync()
 // PS5: true while the title is paused (CafeSystem::PauseTitle); set by the frontend's game session
 bool (*g_ps5GpuPausedHook)() = nullptr;
 void LatteRenderTarget_ps5RedrawPaused();
+bool LatteThread_ps5WorkNeedsVsync();
 #endif
 
 void LatteTiming_HandleTimedVsync()
@@ -165,7 +166,7 @@ void LatteTiming_HandleTimedVsync()
 	// PS5: every GPU wait loop comes here. While the title is paused there is no guest vsync; the last
 	// picture is shown again with the quick menu about 60 times a second, and the vsync timer starts
 	// again from the moment of the resume.
-	if (g_ps5GpuPausedHook && g_ps5GpuPausedHook())
+	if (g_ps5GpuPausedHook && g_ps5GpuPausedHook() && !LatteThread_ps5WorkNeedsVsync())
 	{
 		static uint64 s_ps5NextRedraw = 0;
 		const uint64 now = HighResolutionTimer::now().getTick();

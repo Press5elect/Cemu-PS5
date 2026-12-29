@@ -294,6 +294,7 @@ public:
 	// device to go idle (at once when it is lost) and destroy, as Vulkan allows on a lost device.
 	void PS5_SetFaulted() { m_ps5Faulted = true; }
 	bool PS5_Faulted() const { return m_ps5Faulted; }
+	const uint8* PS5_FinishAndReadBufferCache(); // everything done; the vertex and uniform buffer, null when the CPU cannot see it
 	bool PS5_HasStoreOpNone() const { return m_featureControl.deviceExtensions.ps5_load_store_op_none; }
 	void PS5_ToLoopLayout(class LatteTextureVk* texture, const char* why);
 	void PS5_ReturnToGeneral(class LatteTextureVk* texture);

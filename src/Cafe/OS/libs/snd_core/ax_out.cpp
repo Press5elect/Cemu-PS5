@@ -3,6 +3,7 @@
 #include "audio/IAudioAPI.h"
 #include "config/CemuConfig.h"
 #include "Common/CafeStaticVar.h"
+#include "Cafe/SaveState/StateStream.h"
 
 namespace snd_core
 {
@@ -553,4 +554,36 @@ namespace snd_core
 		}
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// The device is this run's own. Up to three quarters of a block wait to be given to it; with another number of
+	// channels these are left out.
+	void AXOutPS5State(PS5StateStream& s)
+	{
+		if (s.Loading() && isInitialized())
+			AXOut_init(); // makes the devices, if there are none
+		s.Pod(numProcessedFrames);
+		s.Pod(numQueuedFramesSndGeneric);
+		s.Pod(__AXMode);
+		s.Pod(__AXOutTVOutputChannelCount);
+		s.Pod(__AXOutDRCOutputChannelCount);
+		s.Pod(__buf_AXTVDMABuffers_0);
+		s.Pod(__buf_AXTVDMABuffers_1);
+		s.Pod(__buf_AXTVDMABuffers_2);
+		s.Pod(__buf_AXDRCDMABuffers_0);
+		s.Pod(__buf_AXDRCDMABuffers_1);
+		s.Pod(__buf_AXDRCDMABuffers_2);
+		std::unique_lock lock(g_audioMutex);
+		const auto waiting = [&s](const AudioAPIPtr& device, sint16* samples, size_t size, sint32& blocks) {
+			const sint32 channelsHere = device ? device->GetChannels() : 0;
+			sint32 channels = channelsHere;
+			s.Pod(channels);
+			s.Raw(samples, size);
+			s.Pod(blocks);
+			if (channels != channelsHere)
+				blocks = 0;
+		};
+		waiting(g_tvAudio, tempTVChannelData, sizeof(tempTVChannelData), tempAudioBlockCounter);
+		waiting(g_padAudio, tempDRCChannelData, sizeof(tempDRCChannelData), tempDRCAudioBlockCounter);
+	}
+#endif
 }

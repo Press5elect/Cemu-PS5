@@ -12,6 +12,7 @@
 #include "Cafe/OS/libs/coreinit/coreinit_Misc.h"
 #include "Cafe/HW/Espresso/PPCCallback.h"
 #include "Cafe/OS/RPL/rpl.h"
+#include "Cafe/SaveState/StateStream.h"
 
 namespace snd_user
 {
@@ -1802,3 +1803,11 @@ void PS5SoundEffectsMore_Register()
 	ps5effects::RegisterEffects<false>();
 	ps5effects::RegisterEffects<true>();
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void PS5SoundEffectsMore_State(PS5StateStream& s)
+{
+	s.Pod(ps5effects::s_alloc2);
+	s.Pod(ps5effects::s_free2);
+}
+#endif

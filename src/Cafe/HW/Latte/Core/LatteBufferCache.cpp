@@ -1453,6 +1453,38 @@ public:
         g_deallocateQueue.clear();
     }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: save states: vertices the GPU wrote are in its buffer alone, and the memory has a mark in their place. Here
+	// they go into the memory (which this cache then takes for data the game wrote, the same as it has).
+	static bool PS5_AnyStreamout()
+	{
+		return std::ranges::any_of(s_allCacheNodes, [](const BufferCacheNode* node) { return node->m_hasStreamoutData; });
+	}
+
+	static void PS5_StreamoutToMemory(const uint8* buffer)
+	{
+		for (BufferCacheNode* node : s_allCacheNodes)
+		{
+			if (!node->m_hasStreamoutData)
+				continue;
+			for (size_t page = 0; page < node->m_pageInfo.size(); page++)
+			{
+				if (!node->m_pageInfo[page].hasStreamoutData)
+					continue;
+				const MPTR address = node->m_rangeBegin + page * CACHE_PAGE_SIZE;
+				uint8* const memory = memory_getPointerFromPhysicalOffset(address);
+				const uint8* const written = buffer + node->getBufferOffset(address);
+				for (uint32 i = 0; i < CACHE_PAGE_SIZE; i += 16)
+				{
+					const uint64* const block = (const uint64*)(memory + i);
+					if (block[0] == c_streamoutSig0 && block[1] == c_streamoutSig1)
+						memcpy(memory + i, written + i, 16);
+				}
+			}
+		}
+	}
+#endif
+
 	static void ProcessDeallocations()
 	{
 		for(auto& itr : g_deallocateQueue)
@@ -1793,3 +1825,15 @@ void LatteBufferCache_incrementalCleanup()
 		delete range;
 	}
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+bool LatteBufferCache_ps5AnyStreamout()
+{
+	return BufferCacheNode::PS5_AnyStreamout();
+}
+
+void LatteBufferCache_ps5StreamoutToMemory(const uint8* buffer)
+{
+	BufferCacheNode::PS5_StreamoutToMemory(buffer);
+}
+#endif

@@ -168,6 +168,7 @@ extern void (*g_ps5OverlayHook)(bool isPadView);
 extern std::atomic<uint64> g_ps5PadPictureRect;
 extern bool g_ps5UseTitleUpdate; // src/Cafe/CafeSystem.cpp
 static float s_touch[2] = {}; // --touch
+static bool s_usesStates = false; // --state-save, --state-load
 extern void (*g_ps5BackbufferHook)(LatteTextureView* textureView, bool isPadView);
 // src/Cafe/HW/Latte/Core/LatteThread.cpp's PS5 hook: the GPU thread stopped on an error
 extern void (*g_ps5GpuStopHook)(const char* what);
@@ -175,6 +176,7 @@ extern void (*g_ps5GpuStopHook)(const char* what);
 extern void (*g_ps5AsyncCopyHook)();
 // src/Cafe/HW/Latte/Core/LatteTiming.cpp's PS5 hook: the title is paused (the GPU shows the last picture again)
 extern bool (*g_ps5GpuPausedHook)();
+extern std::atomic<uint64> g_ps5ScanPictures[2]; // LatteRenderTarget.cpp
 // src/Cafe/HW/Latte/Renderer/Vulkan/VulkanRenderer.cpp's PS5 hook: a TV image about to be presented
 extern void (*g_ps5TvPresentHook)(bool drawn);
 extern std::vector<fs::path> g_ps5GraphicPackFolders; // GraphicPack2.cpp's PS5 hunk
@@ -222,6 +224,7 @@ namespace
 		std::string stateLoad; // --state-load: the program goes on from this state instead of starting
 		bool stateBack = false;	   // --state-back: after the last --state-save, the running program goes back to the first
 		bool stateRefused = false; // --state-refused: that must not work, and the program then starts
+		bool UsesStates() const { return !stateSave.empty() || !stateLoad.empty(); }
 		bool dumpCode = false; // --dump-code: each translated function in the work folder's dump/recompiler/ppc_<address>.bin
 		bool stuckWatch = false; // --stuck-watch: a core that stays in one time slice is reported and helped (diag/StuckCore.h)
 		unsigned holdCoreAt = 0; // --hold-core-at: the first core stays in host code from this long after its start on, in ms
@@ -773,9 +776,14 @@ namespace
 	{
 		if (isPadView)
 			return;
-		if (CafeSystem::IsTitlePaused())
+		// The last picture again while the title is paused: not one of the program's. While a state is made the title is
+		// paused, too, but the GPU still finishes the pictures it was given.
+		static uint64_t s_sent = 0;
+		const uint64_t sent = g_ps5ScanPictures[LatteGPUState.isDRCPrimary ? 1 : 0];
+		const bool isLast = std::exchange(s_sent, sent) == sent;
+		if (s_usesStates ? isLast : CafeSystem::IsTitlePaused())
 		{
-			s_pausedRedraws.fetch_add(1); // the last picture again: not one of the program's
+			s_pausedRedraws.fetch_add(1);
 			return;
 		}
 		if (view && view->baseTexture)
@@ -925,6 +933,91 @@ namespace
 
 namespace
 {
+	// --state-save, --state-every, --state-count, --state-load, --state-back, --state-refused
+	class StateRun
+	{
+	  public:
+		explicit StateRun(const Options& options, std::function<void(uint64_t)> wentBack = {}) : o(options), m_wentBack(std::move(wentBack))
+		{
+			if (!m_loaded)
+				SaveState::HoldNextTitle();
+			s_usesStates = o.UsesStates();
+			if (s_usesStates)
+				g_ps5GpuPausedHook = [] { return CafeSystem::IsTitlePaused(); }; // as the frontend's game session sets it
+		}
+
+		bool Right() const { return m_ok && m_loaded && (o.stateSave.empty() || m_made == o.stateCount); }
+
+		// from the host's main thread, over and over; true ends the run
+		bool Poll()
+		{
+			if (!m_loaded)
+			{
+				if (!SaveState::TitleWaits())
+					return false;
+				const std::string why = SaveState::Load(_utf8ToPath(o.stateLoad));
+				std::printf("cemu-guest-host: state: %s%s\n", why.empty() ? "loaded" : "not loaded: ", why.c_str());
+				std::fflush(stdout);
+				m_loaded = true;
+				if (why.empty() == o.stateRefused)
+				{
+					m_ok = false;
+					return true;
+				}
+				if (!o.stateSave.empty() && o.stateEvery == 0) // before any of its threads has run
+				{
+					const std::string again = SaveState::Save(_utf8ToPath(o.stateSave + ".1"));
+					m_ok = again.empty();
+					m_made = o.stateCount;
+					std::printf("cemu-guest-host: state: saved again%s%s\n", again.empty() ? "" : ": FAILED: ", again.c_str());
+				}
+				CafeSystem::ResumeTitle();
+				return false;
+			}
+			if (o.stateSave.empty() || m_made >= o.stateCount || coreinit::OSGetSchedulerThreads().empty() || (o.capture && !g_ps5ScanPictures[0]))
+				return false; // (a graphics program: from its first picture on)
+			const uint64_t now = NowNs();
+			if (m_next == 0)
+				m_next = now + uint64_t(o.stateEvery) * 1000000ull;
+			if (now < m_next)
+				return false;
+			m_next += uint64_t(o.stateEvery) * 1000000ull;
+			if (o.capture)
+				CafeSystem::PauseTitle(); // until the pictures are counted: a state leaves a paused title paused
+			const std::string why = SaveState::Save(_utf8ToPath(fmt::format("{}.{}", o.stateSave, ++m_made)));
+			const uint64_t pictures = g_ps5ScanPictures[0]; // the game sent these to the TV: the GPU had done all it was given
+			if (o.capture)
+				CafeSystem::ResumeTitle();
+			if (m_made == 1)
+				m_firstAt = pictures;
+			if (!why.empty())
+			{
+				std::printf("cemu-guest-host: state %u: FAILED: %s\n", m_made, why.c_str());
+				m_ok = false;
+			}
+			else if (o.capture)
+				std::printf("cemu-guest-host: state %u: made after %llu pictures\n", m_made, (unsigned long long)pictures);
+			if (o.stateBack && m_made == o.stateCount)
+			{
+				CafeSystem::PauseTitle();
+				const std::string back = SaveState::Load(_utf8ToPath(o.stateSave + ".1"));
+				if (m_wentBack) // (the GPU has done everything here, too)
+					m_wentBack(g_ps5ScanPictures[0] - m_firstAt);
+				CafeSystem::ResumeTitle();
+				std::printf("cemu-guest-host: state: back to the first%s%s\n", back.empty() ? "" : ": FAILED: ", back.c_str());
+				m_ok = m_ok && back.empty();
+			}
+			return false;
+		}
+
+	  private:
+		const Options& o;
+		std::function<void(uint64_t)> m_wentBack; // with how many pictures there are more than when the first was made
+		bool m_ok = true, m_loaded = o.stateLoad.empty();
+		unsigned m_made = 0;
+		uint64_t m_next = 0, m_firstAt = 0;
+	};
+
 	// --capture: the program on Cemu's VulkanRenderer, C runs, each picture written and compared with the first.
 	int CaptureRuns(const Options& o, const fs::path& rpx)
 	{
@@ -1062,6 +1155,15 @@ namespace
 				};
 			else
 				run.poll = [] { return s_gpuStopped.load(); };
+			// picture --capture is one after the way back, too
+			StateRun states(o, [&o](uint64_t more) {
+				std::lock_guard lock(s_capture.mutex);
+				s_capture.want = o.capture + static_cast<unsigned>(more);
+			});
+			if (o.stateBack)
+				s_capture.want = ~0u;
+			if (o.UsesStates())
+				run.poll = [&states, inner = run.poll] { return states.Poll() || inner(); };
 			run.testProgram = !o.keepShaders;
 			bool packFileSeen = false;
 			constexpr const char* kPackFile = "/vol/content/pack-file.txt"; // gfx-pack-games
@@ -1165,7 +1267,7 @@ namespace
 				std::printf("cemu-guest-host: run %u: %s, mode %s (%s), %s, %.1f s; %u TV pictures; renderer %s\n", cycle, run.program.c_str(),
 							o.mode.c_str(), result.cpuMode, !result.prepared ? "did not load" : result.exited ? "exited" : "TIME LIMIT", result.seconds,
 							s_capture.pictures.load(), rendererGone ? "deleted" : "NOT deleted");
-			passed = result.exited && captured && rendererGone;
+			passed = result.exited && captured && rendererGone && states.Right();
 			if (o.drawCapture && cycle == 1)
 			{
 				std::string message = "it did NOT end";
@@ -2295,59 +2397,9 @@ int main(int argc, char** argv)
 		};
 	}
 	// --state-save, --state-load (run-state-test.py)
-	bool statesOk = true;
-	unsigned statesMade = 0;
-	bool stateLoaded = o.stateLoad.empty();
-	uint64_t nextStateNs = 0;
-	if (!stateLoaded)
-		SaveState::HoldNextTitle();
-	if (!o.stateSave.empty() || !stateLoaded)
-		run.poll = [&]() {
-			if (!stateLoaded)
-			{
-				if (!SaveState::TitleWaits())
-					return false;
-				const std::string why = SaveState::Load(_utf8ToPath(o.stateLoad));
-				std::printf("cemu-guest-host: state: %s%s\n", why.empty() ? "loaded" : "not loaded: ", why.c_str());
-				std::fflush(stdout);
-				stateLoaded = true;
-				if (why.empty() == o.stateRefused)
-				{
-					statesOk = false;
-					return true;
-				}
-				if (!o.stateSave.empty() && o.stateEvery == 0) // before any of its threads has run
-				{
-					const std::string again = SaveState::Save(_utf8ToPath(o.stateSave + ".1"));
-					statesOk = again.empty();
-					statesMade = o.stateCount;
-					std::printf("cemu-guest-host: state: saved again%s%s\n", again.empty() ? "" : ": FAILED: ", again.c_str());
-				}
-				CafeSystem::ResumeTitle();
-				return false;
-			}
-			if (o.stateSave.empty() || statesMade >= o.stateCount || coreinit::OSGetSchedulerThreads().empty())
-				return false;
-			const uint64_t now = NowNs();
-			if (nextStateNs == 0)
-				nextStateNs = now + uint64_t(o.stateEvery) * 1000000ull;
-			if (now < nextStateNs)
-				return false;
-			nextStateNs += uint64_t(o.stateEvery) * 1000000ull;
-			const std::string why = SaveState::Save(_utf8ToPath(fmt::format("{}.{}", o.stateSave, ++statesMade)));
-			if (!why.empty())
-			{
-				std::printf("cemu-guest-host: state %u: FAILED: %s\n", statesMade, why.c_str());
-				statesOk = false;
-			}
-			if (o.stateBack && statesMade == o.stateCount)
-			{
-				const std::string back = SaveState::Load(_utf8ToPath(o.stateSave + ".1"));
-				std::printf("cemu-guest-host: state: back to the first%s%s\n", back.empty() ? "" : ": FAILED: ", back.c_str());
-				statesOk = statesOk && back.empty();
-			}
-			return false;
-		};
+	StateRun states(o);
+	if (o.UsesStates())
+		run.poll = [&states]() { return states.Poll(); };
 	ps5::stuck::Watch stuckWatch;
 	auto started = std::chrono::steady_clock::now();
 	bool held = false;
@@ -2409,5 +2461,5 @@ int main(int argc, char** argv)
 	CafeSystem::Shutdown();
 	std::fflush(stdout);
 	// Cemu's threads (audio, title list, timers) are not all joined by Shutdown: leave at once.
-	_exit(result.exited && report.Passed() && pause.ok && statesOk && stateLoaded && (o.stateSave.empty() || statesMade == o.stateCount) ? 0 : 1);
+	_exit(result.exited && report.Passed() && pause.ok && states.Right() ? 0 : 1);
 }

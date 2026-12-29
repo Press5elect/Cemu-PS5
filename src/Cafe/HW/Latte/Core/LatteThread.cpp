@@ -113,6 +113,72 @@ void LatteThread_HandleOSScreen()
 }
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+namespace TCL
+{
+	bool PS5RingIsEmpty();
+}
+
+// PS5: save states (ps5/docs/research/08-save-states.md): work for this thread from another one. It is done where the
+// ring of commands is empty, that is, between two commands with everything the game has given to the GPU done.
+static std::mutex s_ps5WorkMutex;
+static std::condition_variable s_ps5WorkCv;
+static const std::function<void()>* s_ps5Work = nullptr;
+enum class PS5WorkState { None, Waits, WaitsWithVsync, Runs, Done, Failed };
+static std::atomic<PS5WorkState> s_ps5WorkState{PS5WorkState::None};
+
+// The vsync goes on then although the title is paused: the GPU may be at a wait for a flip. (One value says both: the
+// vsync takes the scheduler's lock, which the caller of work without it holds.)
+bool LatteThread_ps5WorkNeedsVsync()
+{
+	return s_ps5WorkState.load(std::memory_order_relaxed) == PS5WorkState::WaitsWithVsync;
+}
+
+void LatteThread_ps5DoWork()
+{
+	const auto waits = [] {
+		const PS5WorkState state = s_ps5WorkState.load(std::memory_order_acquire);
+		return state == PS5WorkState::Waits || state == PS5WorkState::WaitsWithVsync;
+	};
+	if (!waits() || !TCL::PS5RingIsEmpty())
+		return; // (looked at in this order: the game does not run while work waits, and what it gave the GPU just before is done first)
+	{
+		std::lock_guard lock(s_ps5WorkMutex);
+		if (!waits())
+			return; // given up
+		s_ps5WorkState = PS5WorkState::Runs;
+	}
+	struct Finish // also when the renderer throws, and at the thread's end
+	{
+		PS5WorkState state = PS5WorkState::Failed;
+		~Finish()
+		{
+			{
+				std::lock_guard lock(s_ps5WorkMutex);
+				s_ps5WorkState = state;
+			}
+			s_ps5WorkCv.notify_all();
+		}
+	} finish;
+	(*s_ps5Work)();
+	finish.state = PS5WorkState::Done;
+}
+
+// One caller at a time. False: the GPU did not come to the end of its commands until then, or it stopped with an error
+bool LatteThread_ps5Run(const std::function<void()>& work, std::chrono::steady_clock::duration patience, bool vsync)
+{
+	const auto end = std::chrono::steady_clock::now() + patience;
+	std::unique_lock lock(s_ps5WorkMutex);
+	s_ps5Work = &work;
+	s_ps5WorkState = vsync ? PS5WorkState::WaitsWithVsync : PS5WorkState::Waits;
+	s_ps5WorkCv.wait_until(lock, end, [] { return s_ps5WorkState > PS5WorkState::Runs; });
+	if (s_ps5WorkState == PS5WorkState::Runs)
+		s_ps5WorkCv.wait(lock, [] { return s_ps5WorkState > PS5WorkState::Runs; });
+	const bool done = s_ps5WorkState == PS5WorkState::Done;
+	s_ps5WorkState = PS5WorkState::None;
+	s_ps5Work = nullptr;
+	return done;
+}
+
 // PS5: how far this GPU thread's start got: LatteThread_Exit undoes only what was set up, when an
 // error stops the thread part way (the renderer's Initialize or Cemu's caches not reached).
 enum class PS5LatteStage
@@ -237,6 +303,9 @@ int Latte_ThreadEntry()
 		std::this_thread::yield();
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
 		LatteThread_HandleOSScreen();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		LatteThread_ps5DoWork(); // PS5: save states
+#endif
 		if (Latte_GetStopSignal())
 			LatteThread_Exit();
 	}

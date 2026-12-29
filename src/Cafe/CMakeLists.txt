@@ -123,6 +123,8 @@ add_library(CemuCafe
   HW/Latte/Core/LatteRenderTarget.cpp
   HW/Latte/Core/LatteRingBuffer.cpp
   HW/Latte/Core/LatteRingBuffer.h
+  HW/Latte/Core/LatteSaveState.cpp
+  HW/Latte/Core/LatteSaveState.h
   HW/Latte/Core/LatteShaderAssembly.h
   HW/Latte/Core/LatteShaderCache.cpp
   HW/Latte/Core/LatteShaderCache.h

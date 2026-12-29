@@ -500,3 +500,15 @@ namespace GX2
 	}
 
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: save states: the texture the game has open is in this process alone
+namespace GX2
+{
+	bool GX2TilingAperturePS5InUse()
+	{
+		std::lock_guard lock(s_apertureMtx);
+		return s_apertureUseMask != 0 || s_numActiveTilingThreads != 0;
+	}
+}
+#endif

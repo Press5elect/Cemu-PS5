@@ -4,6 +4,7 @@
 
 #include "Cafe/HW/Latte/Core/LatteQueryObject.h"
 #include "Cafe/HW/Latte/Renderer/Renderer.h"
+#include "Cafe/SaveState/StateStream.h"
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 #include "platform/ps5/diag/PerfStats.h" // PS5: the boot log's "perf:" lines
 #endif
@@ -52,6 +53,12 @@ uint32 LatteQuery_ps5Ask(uint32* queryObjectData)
 	queryObjectData[9] = _swapEndianU32('OCPU');
 	queryObjectData[PS5_ASKED_AT] = s_ps5LastAsked;
 	return s_ps5LastAsked;
+}
+
+// save states: the memories of the queries the game waits for have these numbers in them
+void LatteQuery_ps5State(PS5StateStream& s)
+{
+	s.Pod(s_ps5LastAsked);
 }
 
 // on the GPU thread, wherever it waits: looks for answers as soon as it has nothing else to do, not at the next vsync
@@ -280,6 +287,14 @@ void LatteQuery_EndOcclusionQuery(MPTR queryMPTR)
 		catchOpenGLError();
 	}
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: save states: the game has begun a query and not ended it
+bool LatteQuery_ps5AnyOpen()
+{
+	return _currentlyActiveRendererQuery || std::ranges::any_of(list_activeGX2Queries2, [](const LatteGX2QueryInformation* query) { return !query->queryEnded; });
+}
+#endif
 
 void LatteQuery_CancelActiveGPU7Queries()
 {

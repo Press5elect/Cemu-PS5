@@ -120,14 +120,15 @@ std::string osLib_ps5FunctionName(HLEIDX hleFunc)
 	return {};
 }
 
-// whether it is one of `names` ("OSWakeupThread|OSSignalCond", coreinit's)
+// whether it is one of `names` ("OSWakeupThread|OSSignalCond")
 bool osLib_ps5IsFunction(HLEIDX hleFunc, std::string_view names)
 {
 	for (const auto& it : *s_osFunctionTable)
 	{
-		if (it.hleFunc != hleFunc || !it.name.starts_with("coreinit."))
+		const size_t dot = it.name.find('.');
+		if (it.hleFunc != hleFunc || dot == std::string::npos)
 			continue;
-		const std::string_view name = std::string_view(it.name).substr(9);
+		const std::string_view name = std::string_view(it.name).substr(dot + 1);
 		for (size_t begin = 0; begin <= names.size();)
 		{
 			const size_t end = std::min(names.find('|', begin), names.size());

@@ -4,6 +4,7 @@
 #include "Cafe/OS/common/OSCommon.h"
 #include "Cafe/OS/libs/coreinit/coreinit_MessageQueue.h"
 #include "OS/libs/coreinit/coreinit_DynLoad.h"
+#include "Cafe/SaveState/StateStream.h"
 
 namespace snd_core
 {
@@ -690,4 +691,24 @@ namespace snd_core
 		return &s_COSsndcore2Module;
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void AXAuxPS5State(PS5StateStream& s);
+	void AXIstPS5State(PS5StateStream& s);
+	void AXMixPS5State(PS5StateStream& s);
+	void AXMultiVoicePS5State(PS5StateStream& s);
+	void AXOutPS5State(PS5StateStream& s);
+	void AXVoicePS5State(PS5StateStream& s);
+
+	// PS5: save states (ps5/docs/research/08-save-states.md): what of the sound is no guest memory
+	void PS5State(PS5StateStream& s)
+	{
+		s.Pod(sndGeneric);
+		AXAuxPS5State(s);
+		AXIstPS5State(s);
+		AXMixPS5State(s);
+		AXMultiVoicePS5State(s);
+		AXVoicePS5State(s);
+		AXOutPS5State(s);
+	}
+#endif
 }

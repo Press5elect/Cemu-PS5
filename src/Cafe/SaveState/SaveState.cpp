@@ -10,10 +10,11 @@
 #include "Cafe/HW/Espresso/PPCState.h"
 #include "Cafe/HW/Espresso/Recompiler/PPCRecompiler.h"
 #include "Cafe/HW/Latte/Core/Latte.h"
+#include "Cafe/HW/Latte/Core/LatteSaveState.h"
 #include "Cafe/HW/MMU/MMU.h"
 #include "Cafe/OS/libs/cemuextend/CemodActive.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Thread.h"
-#include "Cafe/OS/libs/snd_core/ax_internal.h"
+#include "Cafe/OS/libs/snd_user/snd_user.h"
 #include "Common/CafeStaticVar.h"
 #include "Common/FileStream.h"
 #include "util/crypto/crc32.h"
@@ -47,9 +48,24 @@ namespace coreinit
 	void OSPS5MemState(PS5StateStream& s);
 	void OSPS5MiscState(PS5StateStream& s);
 	bool OSPS5ScreenInUse();
+	void OSPS5ScreenState(PS5StateStream& s);
 	void OSPS5SysHeapState(PS5StateStream& s);
 	bool OSPS5VirtMemoryInUse();
 } // namespace coreinit
+namespace GX2
+{
+	void GX2PS5State(PS5StateStream& s);
+	bool GX2TilingAperturePS5InUse();
+} // namespace GX2
+namespace snd_core
+{
+	void PS5State(PS5StateStream& s);
+} // namespace snd_core
+namespace TCL
+{
+	void PS5State(PS5StateStream& s);
+	bool PS5RingIsEmpty();
+} // namespace TCL
 namespace iosu
 {
 	namespace fsa
@@ -378,6 +394,17 @@ namespace SaveState
 			coreinit::OSPS5MiscState(s);
 			coreinit::OSPS5FSState(s);
 			coreinit::OSPS5IPCState(s);
+			snd_core::PS5State(s);
+			snd_user::PS5State(s);
+			coreinit::OSPS5ScreenState(s);
+			TCL::PS5State(s);
+			GX2::GX2PS5State(s);
+			LatteSaveState::State(s); // last: the GPU goes on with it
+		}
+
+		bool ShowsPicture()
+		{
+			return LatteGPUState.gx2InitCalled != 0 || coreinit::OSPS5ScreenInUse();
 		}
 
 		void ThreadsPart(PS5StateStream& s)
@@ -392,10 +419,6 @@ namespace SaveState
 		{
 			if (g_cemodActive)
 				return "a .cemod mod is in use";
-			if (LatteGPUState.gx2InitCalled != 0 || coreinit::OSPS5ScreenInUse())
-				return "the game shows a picture";
-			if (snd_core::sndGeneric.isInitialized)
-				return "the game plays sound";
 			if (coreinit::OSPS5VirtMemoryInUse())
 				return "the game maps memory itself";
 			return {};
@@ -426,6 +449,36 @@ namespace SaveState
 			uint32 Tries() const { return m_tries; }
 
 		  private:
+			// with the lock: what a moment more helps against
+			static std::string NotYet()
+			{
+				if (coreinit::OSPS5IPCPending())
+					return "a request to the system is not answered yet";
+				if (GX2::GX2TilingAperturePS5InUse())
+					return "the game has a texture open";
+				return coreinit::OSPS5UndescribedWait();
+			}
+
+			// without the lock, for the GPU wakes threads: the cores stand still, so these only become ready to run
+			static std::string RestGPU()
+			{
+				std::string why = "the GPU waits for the game";
+				LatteThread_ps5Run([&why] { why = LatteSaveState::Rest(); }, std::chrono::milliseconds(100), true);
+				return why;
+			}
+
+			// with the lock when it returns true; the cores stop where a thread's time slice ends, after about a millisecond
+			static bool Hold(std::chrono::steady_clock::time_point end)
+			{
+				while (!coreinit::OSPS5HoldStopped())
+				{
+					if (std::chrono::steady_clock::now() >= end || !CafeSystem::IsTitlePaused())
+						return false;
+					std::this_thread::sleep_for(std::chrono::microseconds(200));
+				}
+				return true;
+			}
+
 			// empty, with the lock; or why not, without it
 			std::string Stop(std::chrono::steady_clock::time_point end)
 			{
@@ -436,17 +489,21 @@ namespace SaveState
 				std::string why;
 				while (true)
 				{
-					// a thread's time slice ends after about a millisecond at the latest
-					while (!coreinit::OSPS5HoldStopped())
-					{
-						if (std::chrono::steady_clock::now() >= end || !CafeSystem::IsTitlePaused())
-							return why.empty() ? "the game's threads do not stop" : why;
-						std::this_thread::sleep_for(std::chrono::microseconds(200));
-					}
+					if (!Hold(end))
+						return why.empty() ? "the game's threads do not stop" : why;
 					why = Unsupported();
 					const bool never = !why.empty();
 					if (!never)
-						why = coreinit::OSPS5IPCPending() ? "a request to the system is not answered yet" : coreinit::OSPS5UndescribedWait();
+						why = NotYet();
+					if (why.empty() && ShowsPicture())
+					{
+						__OSUnlockScheduler();
+						why = RestGPU();
+						if (!Hold(end))
+							return why.empty() ? "the game's threads do not stop" : why;
+						if (why.empty())
+							why = NotYet();
+					}
 					if (why.empty())
 						return {};
 					__OSUnlockScheduler();
@@ -621,6 +678,8 @@ namespace SaveState
 			return refuse(fit.Why());
 
 		// from here on the title is the state's
+		if (LatteGPUState.gx2InitCalled != 0)
+			cemu_assert(LatteThread_ps5Run([] { LatteSaveState::Forget(); }, std::chrono::seconds(60), false)); // (it rests: at once)
 		const auto apply = [&](Part part, void (*read)(PS5StateStream&)) {
 			PS5StateStream s(parts[part]);
 			read(s);

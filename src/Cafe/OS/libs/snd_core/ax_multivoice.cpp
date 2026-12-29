@@ -2,6 +2,7 @@
 #include "Cafe/OS/libs/snd_core/ax_internal.h"
 #include "Cafe/HW/MMU/MMU.h"
 #include "Common/CafeStaticVar.h"
+#include "Cafe/SaveState/StateStream.h"
 
 namespace snd_core
 {
@@ -191,4 +192,10 @@ namespace snd_core
 		return 0;
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void AXMultiVoicePS5State(PS5StateStream& s)
+	{
+		s.Pointer(__AXVPBMultiVoiceArray);
+	}
+#endif
 }

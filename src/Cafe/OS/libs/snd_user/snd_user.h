@@ -3,6 +3,7 @@
 #include "Cafe/OS/libs/snd_core/ax.h"
 #include "Cafe/OS/RPL/COSModule.h"
 
+class PS5StateStream;
 namespace snd_user
 {
 	struct MixControl;
@@ -16,6 +17,9 @@ namespace snd_user
 		Surround6CH = 4
 	};
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void PS5State(PS5StateStream& s); // PS5: save states
+#endif
 	void MIXInit();
 	void MIXInitInputControl(snd_core::AXVPB* voice, uint16 input, uint32 mode);
 	void MIXInitDeviceControl(snd_core::AXVPB* voice, uint32 device, uint32 deviceSubIndex, MixControl* control, uint32 mode);

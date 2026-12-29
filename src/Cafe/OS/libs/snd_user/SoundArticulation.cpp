@@ -8,6 +8,7 @@
 #include "Cafe/OS/libs/snd_core/ax.h"
 #include "Cafe/OS/libs/snd_core/ax_internal.h"
 #include "Cafe/OS/libs/snd_user/snd_user.h"
+#include "Cafe/SaveState/StateStream.h"
 
 using namespace snd_core;
 
@@ -859,3 +860,13 @@ void PS5SoundArticulation_Unmap()
 	s_sounds = nullptr;
 	s_staticData.Deallocate();
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void PS5SoundArticulation_State(PS5StateStream& s)
+{
+	using namespace snd_user::art;
+	s.Pointer(s_sounds);
+	s.Pod(s_distanceScale);
+	s.Pod(s_dopplerScale);
+}
+#endif

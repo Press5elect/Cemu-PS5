@@ -3,7 +3,7 @@
 // Additional term (GPL-3.0 section 7(b)): keep the attribution "Cemu-PS5 by Press5elect"; see ps5/notices/NOTICE.
 //
 // Cemu-PS5 - the save state test (run-state-test.py): some thirty threads on the three cores that wait for each other in
-// every way coreinit has, count, and check what they get, and a few with files open, for about four seconds. The results at the end depend on nothing
+// every way coreinit has, count, and check what they get, a few with files open and one that listens to every sample of its own sound, for about four seconds. The results at the end depend on nothing
 // but the program: a run that goes on from a save state must end with the same ones as a run without.
 #include "../src/report.h"
 
@@ -22,6 +22,10 @@
 #include <coreinit/threadqueue.h>
 #include <coreinit/time.h>
 #include <nn/save.h>
+#include <coreinit/cache.h>
+#include <sndcore2/core.h>
+#include <sndcore2/device.h>
+#include <sndcore2/voice.h>
 
 #include <malloc.h>
 #include <math.h>
@@ -602,6 +606,109 @@ static int folder_reader(int argc, void* argv)
 	return 0;
 }
 
+// ---- sound: a voice that never stops, whose every sample is known, and one that comes and goes ----
+
+enum { TUNE = 1000, SOUND_FRAMES = 600 }; // samples; 3 ms each
+
+typedef struct
+{
+	int32_t** channels;
+	uint16_t channelCount, samples, devices, channelsOut;
+} FinalMix;
+
+static int16_t s_tune[TUNE] __attribute__((aligned(64)));
+static OSEvent s_soundFrame;
+static volatile uint32_t s_soundFrames, s_auxFrames, s_soundWrong;
+static uint32_t s_tuneAt;
+
+// (no sample is 0, and each four in a row are found once only)
+static int16_t tune(uint32_t at) { return (int16_t)(((at * 7919u + at * at * 31u) % 20011u) - 10005) | 1; }
+
+static void on_final_mix(void* data)
+{
+	const FinalMix* mix = (const FinalMix*)data;
+	const int32_t* left = mix->channels[0];
+	if (s_soundFrames == 0)
+	{
+		// the first frame with the tune in it, and where in the tune it is
+		for (s_tuneAt = 0; s_tuneAt < TUNE; s_tuneAt++)
+		{
+			uint32_t i = 0;
+			while (i < 4 && left[i] == tune((s_tuneAt + i) % TUNE))
+				i++;
+			if (i == 4)
+				break;
+		}
+		if (s_tuneAt == TUNE)
+			return;
+	}
+	for (uint32_t i = 0; i < mix->samples; i++)
+		if (left[i] != tune((s_tuneAt + i) % TUNE) && !s_soundWrong)
+			s_soundWrong = s_soundFrames + 1;
+	s_tuneAt = (s_tuneAt + mix->samples) % TUNE;
+	s_soundFrames++;
+	OSSignalEvent(&s_soundFrame);
+}
+
+static void on_aux(void* data, void* user)
+{
+	if (user == (void*)&s_auxFrames)
+		s_auxFrames++;
+}
+
+static AXVoice* start_voice(int channel)
+{
+	AXVoice* voice = AXAcquireVoice(20 + channel, NULL, NULL);
+	AXVoiceVeData volume = {0x8000, 0};
+	AXVoiceDeviceMixData tv[6];
+	memset(tv, 0, sizeof(tv));
+	tv[channel].bus[0].volume = 0x8000;
+	AXVoiceOffsets offsets = {AX_VOICE_FORMAT_LPCM16, AX_VOICE_LOOP_ENABLED, 0, TUNE - 1, 0, s_tune};
+	AXVoiceBegin(voice);
+	AXSetVoiceType(voice, 0);
+	AXSetVoiceVe(voice, &volume);
+	AXSetVoiceDeviceMix(voice, AX_DEVICE_TYPE_TV, 0, tv);
+	AXSetVoiceSrcType(voice, AX_VOICE_SRC_TYPE_NONE);
+	AXSetVoiceSrcRatio(voice, 1.f);
+	AXSetVoiceOffsets(voice, &offsets);
+	AXSetVoiceState(voice, AX_VOICE_STATE_PLAYING);
+	AXVoiceEnd(voice);
+	return voice;
+}
+
+static int sound_worker(int argc, void* argv)
+{
+	AXInitParams params;
+	memset(&params, 0, sizeof(params));
+	params.renderer = AX_INIT_RENDERER_48KHZ;
+	for (uint32_t i = 0; i < TUNE; i++)
+		s_tune[i] = tune(i);
+	DCFlushRange(s_tune, sizeof(s_tune));
+	OSInitEvent(&s_soundFrame, FALSE, OS_EVENT_MODE_AUTO);
+	AXInitWithParams(&params);
+	AXRegisterDeviceFinalMixCallback(AX_DEVICE_TYPE_TV, on_final_mix);
+	AXRegisterAuxCallback(AX_DEVICE_TYPE_TV, 0, 0, on_aux, (void*)&s_auxFrames);
+	AXVoice* const always = start_voice(0);
+	AXVoice* second = NULL;
+	while (s_soundFrames < SOUND_FRAMES)
+	{
+		OSWaitEvent(&s_soundFrame);
+		if (s_soundFrames % 20 != 0)
+			continue;
+		if (second)
+			AXFreeVoice(second);
+		second = second ? NULL : start_voice(1);
+		expect(!second || second->index != always->index);
+	}
+	expect(s_soundWrong == 0);
+	expect(s_auxFrames >= SOUND_FRAMES);
+	expect(AXIsVoiceRunning(always));
+	add(&self()->result, s_soundFrames >= SOUND_FRAMES);
+	AXRegisterDeviceFinalMixCallback(AX_DEVICE_TYPE_TV, NULL);
+	AXQuit();
+	return 0;
+}
+
 static volatile uint32_t s_working = 1;
 
 static int clock_worker(int argc, void* argv)
@@ -660,6 +767,7 @@ static Worker s_workers[] = {
 	{"file read async", file_reader, 1, CPU(1), 16},
 	{"file write", file_writer, 0, CPU(2), 16},
 	{"folder", folder_reader, 0, ANY, 16},
+	{"sound", sound_worker, 0, CPU(0), 14},
 	{"clock", clock_worker, 0, ANY, 12},
 };
 #define COUNT (sizeof(s_workers) / sizeof(s_workers[0]))

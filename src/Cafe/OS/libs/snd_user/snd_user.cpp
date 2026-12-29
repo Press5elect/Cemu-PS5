@@ -5,6 +5,7 @@
 #include "Cafe/OS/libs/coreinit/coreinit_MEM.h"
 #include "Cafe/HW/Espresso/PPCCallback.h"
 #include "Cafe/OS/RPL/rpl.h"
+#include "Cafe/SaveState/StateStream.h"
 
 using namespace snd_core;
 
@@ -2768,3 +2769,29 @@ namespace snd_user
 		return &s_COSsnduser2Module;
 	}
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void PS5MidiSynth_State(PS5StateStream& s);
+void PS5SoundArticulation_State(PS5StateStream& s);
+void PS5SoundEffectsMore_State(PS5StateStream& s);
+
+// PS5: save states (ps5/docs/research/08-save-states.md): what of the sound effects library is no guest memory
+void snd_user::PS5State(PS5StateStream& s)
+{
+	s.Pod(g_snd_user_data.initialized);
+	s.Pod(g_snd_user_data.device_info);
+	s.Pod(g_snd_user_data.max_voices);
+	s.Pod(g_snd_user_data.mix_channel);
+	s.Pod(s_isSndUser2);
+	for (SoundTableEntry& entry : s_soundTables)
+	{
+		s.Pointer(entry.table);
+		s.Pointer(entry.samples);
+	}
+	s.Pod(s_fxAlloc);
+	s.Pod(s_fxFree);
+	PS5MidiSynth_State(s);
+	PS5SoundArticulation_State(s);
+	PS5SoundEffectsMore_State(s);
+}
+#endif

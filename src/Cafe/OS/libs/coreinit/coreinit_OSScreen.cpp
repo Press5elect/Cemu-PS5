@@ -4,6 +4,7 @@
 
 #include "Cafe/OS/libs/coreinit/coreinit_OSScreen_font.h"
 #include "Cafe/OS/libs/coreinit/coreinit_OSScreen.h"
+#include "Cafe/SaveState/StateStream.h"
 
 namespace coreinit
 {
@@ -25,6 +26,12 @@ namespace coreinit
 	bool OSPS5ScreenInUse() // PS5: save states
 	{
 		return currentScreenBasePtr[0] || currentScreenBasePtr[1];
+	}
+
+	void OSPS5ScreenState(PS5StateStream& s)
+	{
+		for (void*& base : currentScreenBasePtr)
+			s.Pointer(base);
 	}
 #endif
 

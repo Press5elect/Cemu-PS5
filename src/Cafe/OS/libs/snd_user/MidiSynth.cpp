@@ -11,6 +11,7 @@
 #include "Cafe/OS/libs/coreinit/coreinit_Thread.h"
 #include "Cafe/OS/libs/snd_core/ax.h"
 #include "Cafe/HW/Espresso/PPCCallback.h"
+#include "Cafe/SaveState/StateStream.h"
 
 namespace snd_core
 {
@@ -1626,3 +1627,23 @@ void PS5MidiSynth_Register()
 	snd_user::midi::Library<false>::Register();
 	snd_user::midi::Library<true>::Register();
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+template<bool SND2>
+static void MidiPS5State(PS5StateStream& s)
+{
+	using Midi = snd_user::midi::Library<SND2>;
+	s.Pod(Midi::s_data);
+	s.Pod(Midi::s_synthReady);
+	s.Pod(Midi::s_seqReady);
+	s.Pod(Midi::s_voices);
+	s.Pod(Midi::s_synths);
+	s.Pod(Midi::s_sequences);
+}
+
+void PS5MidiSynth_State(PS5StateStream& s)
+{
+	MidiPS5State<false>(s);
+	MidiPS5State<true>(s);
+}
+#endif

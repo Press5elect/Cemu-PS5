@@ -4,6 +4,7 @@
 #include "Cafe/OS/libs/coreinit/coreinit_Memory.h"
 #include "config/ActiveSettings.h"
 #include "Common/CafeStaticVar.h"
+#include "Cafe/SaveState/StateStream.h"
 
 void mic_updateOnAXFrame();
 
@@ -1097,4 +1098,15 @@ namespace snd_core
 		mic_updateOnAXFrame();
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void AXMixPS5State(PS5StateStream& s)
+	{
+		s.Pod(__AXDefaultMixerSelect);
+		s.Pod(__AXTVAuxReturnVolume);
+		s.Pod(__AXMixBufferTV);
+		s.Pod(__AXMixBufferDRC);
+		s.Pod(__AXMasterVolume);
+		s.Pod(__AXDRCMasterVolume);
+	}
+#endif
 }

@@ -6,6 +6,7 @@
 #include "Cafe/OS/libs/coreinit/coreinit_Thread.h"
 #include "Cafe/OS/libs/coreinit/coreinit_MessageQueue.h"
 #include "Common/CafeStaticVar.h"
+#include "Cafe/SaveState/StateStream.h"
 
 namespace snd_core
 {
@@ -1076,4 +1077,21 @@ namespace snd_core
 	{
 		return __AXIstIsProcessingFrame.load();
 	}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void AXIstPS5State(PS5StateStream& s)
+	{
+		s.Pod(__AXDeviceUpsampleStage);
+		s.Pod(__AXFinalMixOutputChannelCount);
+		s.Pod(__AXFrameCallback);
+		s.Pod(__AXAppFrameCallback);
+		s.Pod(__AXDeviceFinalMixCallback);
+		s.Pod(__AXTVUpsamplerSampleHistory);
+		s.Pod(__AXDRC0UpsamplerSampleHistory);
+		s.Pod(__AXDRC1UpsamplerSampleHistory);
+		bool isProcessing = __AXIstIsProcessingFrame;
+		s.Pod(isProcessing);
+		__AXIstIsProcessingFrame = isProcessing;
+	}
+#endif
 }

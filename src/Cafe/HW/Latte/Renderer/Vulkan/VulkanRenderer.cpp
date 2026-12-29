@@ -4735,6 +4735,14 @@ VkCommandBuffer VulkanRenderer::PS5_RecordCopiesAhead()
 }
 #endif
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+const uint8* VulkanRenderer::PS5_FinishAndReadBufferCache()
+{
+	WaitCommandBufferFinished(m_numSubmittedCmdBuffers);
+	return m_ps5BufferCachePtr;
+}
+#endif
+
 void VulkanRenderer::bufferCache_upload(uint8* buffer, sint32 size, uint32 bufferOffset)
 {
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)

@@ -10,6 +10,7 @@
 #include "Cafe/HW/Latte/Renderer/Renderer.h"
 #include "config/ActiveSettings.h"
 #include "util/helpers/ConcurrentQueue.h"
+#include "Cafe/SaveState/StateStream.h"
 
 namespace GX2
 {
@@ -206,6 +207,7 @@ namespace GX2
 
 	void GX2WaitForVsync()
 	{
+		PS5_WAIT(.kind = PS5WaitRecord::Kind::Done, .functions = "GX2WaitForVsync");
 		__OSLockScheduler();
 		g_vsyncThreadQueue.GetPtr()->queueAndWait(coreinit::OSGetCurrentThread());
 		__OSUnlockScheduler();
@@ -215,6 +217,7 @@ namespace GX2
 	{
 		if ((sint32)(_swapEndianU32(LatteGPUState.sharedArea->flipRequestCountBE) == _swapEndianU32(LatteGPUState.sharedArea->flipExecuteCountBE)))
 			return; // dont wait if no flip is requested
+		PS5_WAIT(.kind = PS5WaitRecord::Kind::Done, .functions = "GX2WaitForFlip|GX2SwapScanBuffers"); // (the latter waits for one flip more than it was made to)
 		__OSLockScheduler();
 		g_flipThreadQueue.GetPtr()->queueAndWait(coreinit::OSGetCurrentThread());
 		__OSUnlockScheduler();
@@ -284,4 +287,23 @@ namespace GX2
             it.userData = nullptr;
         }
     }
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+
+	// PS5: save states (ps5/docs/research/08-save-states.md); with the scheduler's lock
+	void GX2EventPS5State(PS5StateStream& s)
+	{
+		for (auto& it : s_eventCallback)
+		{
+			s.Pod(it.callbackFuncPtr);
+			s.Pod(it.userData);
+		}
+		s.Pod(s_callbackThreadLaunched);
+		std::vector<GX2EventQueueEntry> events;
+		for (GX2EventQueueEntry entry; s_eventCbQueue.try_pop(entry);)
+			events.push_back(entry);
+		s.Vector(events);
+		for (const GX2EventQueueEntry& entry : events)
+			s_eventCbQueue.push(entry);
+	}
+#endif
 }

@@ -3,6 +3,8 @@
 #include "HW/Latte/Core/LattePM4.h"
 #include "OS/libs/coreinit/coreinit_Time.h"
 #include "Common/CafeStaticVar.h"
+#include "Cafe/OS/libs/coreinit/coreinit_WaitRecord.h"
+#include "Cafe/SaveState/StateStream.h"
 
 namespace TCL
 {
@@ -57,6 +59,8 @@ namespace TCL
 				uint64 currentTimestamp = retireTimestamp.load();
 				if (currentTimestamp >= waitTs)
 					return 0;
+				// PS5: (a state is only made when the GPU has done all it was given)
+				PS5_WAIT(.kind = PS5WaitRecord::Kind::Done, .hasResult = true, .result = 1, .functions = "GX2WaitTimeStamp|GX2DrawDone");
 				coreinit::OSWaitEvent(s_updateRetirementEvent.GetPtr());
 			}
 		}
@@ -116,6 +120,19 @@ namespace TCL
 
 		tclRingBufferA_writeIndex.store(writeIndex, std::memory_order::release);
 	}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: save states: the ring is empty when one is made, and it starts empty
+	void PS5State(PS5StateStream& s)
+	{
+		s.Pod(s_currentRetireMarker);
+	}
+
+	bool PS5RingIsEmpty()
+	{
+		return tclRingBufferA_readIndex.load() == tclRingBufferA_writeIndex.load();
+	}
+#endif
 
 	#define EVENT_TYPE_TS		5
 
