@@ -27,9 +27,9 @@ The following table distinguishes features that have been used on a PS5 from tho
 
 | Status | Features |
 | --- | --- |
-| **Used on a PS5** | Games loaded from network shares; Community Patches; 4K rendering; downloaded shader caches; 120 Hz output; start-up sounds; the GamePad screen displayed on a phone with touch input; motion aiming; Return to Library. |
-| **PC-tested only or not yet confirmed on PS5** | Real Wii Remotes; microphone input; Remap Buttons and inverted sticks; Game Update; mods and `.cemod` packages; VRR. |
-| **Not available** | Online play; save states (Cemu does not provide save states). |
+| **Used on a PS5** | Games loaded from network shares; Community Patches; 4K rendering; downloaded shader caches; 120 Hz output; start-up sounds; the GamePad screen displayed on a phone with touch input; motion aiming; Return to Library; a real Wii Remote through a USB Bluetooth adapter. |
+| **PC-tested only or not yet confirmed on PS5** | Save states; microphone input; Remap Buttons and inverted sticks; Game Update; mods and `.cemod` packages; VRR. |
+| **Not available** | Online play. |
 
 This list reflects the status described by the project documentation. Features in the second row should not be assumed to work on a PS5 until they have been tested there.
 
@@ -137,7 +137,7 @@ Additional controller options include:
 - **DualSense as a Wii Remote:** rotate the controller to point and shake it to perform shake actions.
 - **Remap Buttons:** press **TRIANGLE** to open the button-remapping page. Buttons are shown together, and each stick can be inverted.
 - **Profiles and accessories:** press **OPTIONS** to configure profiles, a second controller for the same player, rumble and motion controls.
-- **Real Wii Remote pairing:** press **SQUARE** to start pairing. This feature is experimental. It requires a USB Bluetooth adapter that works without a firmware file (for example, an adapter using a CSR8510 chip). Pointer controls also require a separately powered sensor bar.
+- **Real Wii Remote pairing:** press **SQUARE** to start pairing. This feature is experimental. It requires a USB Bluetooth adapter with a CSR8510, Realtek RTL8761B or Realtek RTL8761C chip, and **Search USB Drives** turned on under **Settings > Folders**. The Realtek chips need a firmware file, which Cemu PS5 downloads once, so the console must be online the first time. Pointer controls also require a separately powered sensor bar.
 
 The PS5's built-in Bluetooth can be enabled as an alternative, but it is disabled by default. Cemu PS5 explains the risk before allowing you to enable it.
 
