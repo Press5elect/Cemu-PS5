@@ -435,6 +435,30 @@ namespace ps5::test
 			Status(r);
 		}
 		void SwitchOff(FakeRemote& r) { Drop(r, 0x13); }
+		// The same Remote on a DolphinBar: its reports as they are.
+		void BarOutput(FakeRemote& r, Bytes report, int64_t now)
+		{
+			report.insert(report.begin(), 0xA2);
+			Output(r, report, now);
+		}
+		bool BarInput(FakeRemote& r, int64_t now, Bytes& report)
+		{
+			if (!r.replies.empty())
+			{
+				report = r.replies.front();
+				r.replies.pop_front();
+			}
+			else if (r.continuous && now >= r.nextReport)
+			{
+				r.nextReport = now + 10;
+				report = Report(r);
+				++r.reports;
+			}
+			else
+				return false;
+			report.erase(report.begin());
+			return true;
+		}
 		void Event(uint8_t code, Bytes parameters)
 		{
 			parameters.insert(parameters.begin(), {code, static_cast<uint8_t>(parameters.size())});
@@ -824,6 +848,19 @@ namespace ps5::test
 		std::multimap<int64_t, std::pair<uint8_t, Bytes>> m_later;
 	};
 
+	// Mayflash's DolphinBar: four HID interfaces, there with or without Remotes. A Remote is on it while its handle is not 0.
+	struct FakeBar
+	{
+		FakeController remotes; // as many as there are places; its radio is not used
+		bool endpoint = true;	// reports for a Remote have an endpoint of their own; else they are control requests
+		unsigned toEmpty = 0, refuse = 0; // written to an empty place; how many of the next ones to a Remote are refused
+		FakeBar()
+		{
+			for (uint8_t i = 0; i < 4; ++i)
+				remotes.Add(static_cast<uint8_t>(0x80 + i));
+		}
+	};
+
 	// The controller as a USB device, and the bus it is on. Any thread; the lock is the bus's.
 	class FakeBus final : public ps5::usb::Bus
 	{
@@ -833,6 +870,7 @@ namespace ps5::test
 			std::string path;
 			ps5::usb::Identity id;
 			FakeController* controller = nullptr;
+			FakeBar* bar = nullptr;
 			uint64_t identity = 1;
 			int openError = 0;
 			bool busy = false; // it opens, and another program has its transfers
@@ -859,6 +897,14 @@ namespace ps5::test
 			port->controller = controller;
 			port->identity = ++m_identity;
 			ports.push_back(port);
+			return port;
+		}
+		std::shared_ptr<Port> PlugBar(const char* path, FakeBar& bar)
+		{
+			auto port = Plug(path, 0x057E, 0x0306, nullptr, false);
+			std::scoped_lock lock(mutex);
+			port->bar = &bar;
+			port->id.name = "Mayflash Wiimote PC Adapter";
 			return port;
 		}
 		void Unplug(const std::shared_ptr<Port>& port)
@@ -892,6 +938,8 @@ namespace ps5::test
 					if (error)
 						return {};
 					++port->open;
+					if (port->bar)
+						return std::make_shared<BarHandle>(*this, port);
 					return std::make_shared<Handle>(*this, port);
 				}
 			error = ENXIO;
@@ -899,6 +947,143 @@ namespace ps5::test
 		}
 
 	private:
+		class BarHandle final : public ps5::usb::Device
+		{
+		public:
+			BarHandle(FakeBus& bus, std::shared_ptr<Port> port) : m_bus(bus), m_port(std::move(port)) {}
+			~BarHandle() override
+			{
+				std::scoped_lock lock(m_bus.mutex);
+				--m_port->open;
+			}
+			bool Identify(ps5::usb::Identity& id) override
+			{
+				id = m_port->id;
+				return true;
+			}
+			Bytes Configuration() override
+			{
+				Bytes c{9, 2, 0, 0, 4, 1, 0, 0x80, 50};
+				for (uint8_t i = 0; i < 4; ++i)
+				{
+					const uint8_t out = m_port->bar->endpoint;
+					const uint8_t in = static_cast<uint8_t>(0x81 + i);
+					for (const Bytes& d : {Bytes{9, 4, i, 0, static_cast<uint8_t>(1 + out), 3, 0, 0, 0}, Bytes{9, 0x21, 0x11, 1, 0, 1, 0x22, 0xD9, 0}, Bytes{7, 5, in, 3, 32, 0, 1}})
+						c.insert(c.end(), d.begin(), d.end());
+					if (out)
+						for (const uint8_t b : Bytes{7, 5, static_cast<uint8_t>(1 + i), 3, 32, 0, 1})
+							c.push_back(b);
+				}
+				c[2] = static_cast<uint8_t>(c.size());
+				return c;
+			}
+			int Channels(int count) override
+			{
+				m_channels.resize(static_cast<size_t>(count));
+				return m_port->busy ? EBUSY : 0;
+			}
+			int OpenChannel(int channel, uint8_t endpoint, uint32_t size) override
+			{
+				m_channels[static_cast<size_t>(channel)] = {endpoint, false, Bytes(size)};
+				return 0;
+			}
+			int Submit(int channel, uint32_t length, bool) override
+			{
+				std::scoped_lock lock(m_bus.mutex);
+				if (!m_port->plugged)
+					return ENXIO;
+				Channel& c = m_channels[static_cast<size_t>(channel)];
+				if (c.endpoint & 0x80)
+					c.waits = true;
+				else
+				{
+					const bool ok = Write(c.endpoint - 1, Bytes(c.bytes.begin(), c.bytes.begin() + length));
+					m_ended.push_back({channel, ok, false, ok ? length : 0, ok ? 0 : 4});
+				}
+				return 0;
+			}
+			uint8_t* Data(int channel) override { return m_channels[static_cast<size_t>(channel)].bytes.data(); }
+			void Cancel(int) override {}
+			Next Collect(ps5::usb::Ended& ended) override
+			{
+				std::scoped_lock lock(m_bus.mutex);
+				if (!m_port->plugged)
+					return Next::Gone;
+				Pump();
+				if (m_ended.empty())
+					return Next::None;
+				ended = m_ended.front();
+				m_ended.pop_front();
+				return Next::One;
+			}
+			void Wait(int milliseconds) override
+			{
+				for (int i = 0; i < milliseconds; ++i)
+				{
+					{
+						std::scoped_lock lock(m_bus.mutex);
+						Pump();
+						if (!m_ended.empty() || !m_port->plugged)
+							return;
+					}
+					std::this_thread::sleep_for(std::chrono::milliseconds(1));
+				}
+			}
+			int Control(uint8_t type, uint8_t request, uint16_t value, uint16_t index, const uint8_t* data, uint16_t length) override
+			{
+				std::scoped_lock lock(m_bus.mutex);
+				if (!m_port->plugged)
+					return ENXIO;
+				if (type != 0x21 || request != 9 || !length || value != (0x0200 | data[0]) || index > 3)
+					return EIO;
+				return Write(index, Bytes(data, data + length)) ? 0 : EPIPE;
+			}
+
+		private:
+			struct Channel
+			{
+				uint8_t endpoint = 0;
+				bool waits = false;
+				Bytes bytes;
+			};
+			bool Write(int place, const Bytes& report)
+			{
+				FakeBar& bar = *m_port->bar;
+				FakeRemote& r = *bar.remotes.remotes[static_cast<size_t>(place)];
+				if (!r.handle)
+				{
+					++bar.toEmpty;
+					return false;
+				}
+				if (bar.refuse)
+				{
+					--bar.refuse;
+					return false;
+				}
+				bar.remotes.BarOutput(r, report, Now());
+				return true;
+			}
+			void Pump()
+			{
+				Bytes report;
+				for (size_t i = 0; i < m_channels.size(); ++i)
+				{
+					Channel& c = m_channels[i];
+					if (!c.waits)
+						continue;
+					FakeRemote& r = *m_port->bar->remotes.remotes[static_cast<size_t>(c.endpoint - 0x81)];
+					if (!r.handle || !m_port->bar->remotes.BarInput(r, Now(), report))
+						continue;
+					c.waits = false;
+					std::copy(report.begin(), report.end(), c.bytes.begin());
+					m_ended.push_back({static_cast<int>(i), true, false, static_cast<uint32_t>(report.size()), 0});
+				}
+			}
+			FakeBus& m_bus;
+			std::shared_ptr<Port> m_port;
+			std::vector<Channel> m_channels;
+			std::deque<ps5::usb::Ended> m_ended;
+		};
 		class Handle final : public ps5::usb::Device
 		{
 		public:

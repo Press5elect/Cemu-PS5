@@ -644,6 +644,8 @@ MotionPlus are the real ones (its speaker stays silent, as in Cemu), and nothing
 - **What is needed.** A USB Bluetooth adapter with a CSR8510 chip (USB id `0a12:0001`), or with a Realtek RTL8761B (TP-Link UB500 `2357:0604` and `37ad:0600`,
   and most adapters sold today) or RTL8761C. Search USB Drives (Settings › Folders) has to be on, because a title in its sandbox cannot open USB devices.
   For the pointer, a sensor bar near the TV with power of its own.
+- **Or a DolphinBar** (Mayflash W010; tested on the PC with a made-up one only), in mode 4 (its MODE button, light 4). It pairs the Remotes itself: SYNC on the bar, then SYNC on the Remote. It is a sensor bar too. Cemu keeps no key for it and cannot forget
+  its Remotes. With a Bluetooth adapter plugged in as well, the adapter is used and the bar is only a sensor bar.
 - **Firmware.** A Realtek chip needs a firmware each time it gets power. I do not ship it: the first time such an adapter is plugged in, Cemu downloads its two small
   files (45 KB for the RTL8761B) from linux-firmware, where Realtek publishes them, checks their SHA-256 and keeps them in the folder `bluetooth` of the data folder. After that no
   network is needed. Without a network the page says so, and Cemu tries again every half minute. Other chips that need firmware (MediaTek, Intel, other Realtek ones) are named by their id and not used.
@@ -668,6 +670,8 @@ MotionPlus are the real ones (its speaker stays silent, as in Cemu), and nothing
 
 ![Real Wii Remotes: one connected, one paired](frontend/controllers-real-connected.png)
 
+![Real Wii Remotes: a DolphinBar](frontend/controllers-real-bar.png)
+
 ![Real Wii Remotes: an adapter Cemu has no firmware for](frontend/controllers-real-firmware.png)
 
 ![Real Wii Remotes: an adapter whose firmware could not be downloaded](frontend/controllers-real-firmware-missing.png)
@@ -677,7 +681,7 @@ MotionPlus are the real ones (its speaker stays silent, as in Cemu), and nothing
 ![A player with a real Wii Remote](frontend/controllers-real-player.png)
 
 The code: `input/bluetooth/RemoteHost` is the Bluetooth part (HCI, L2CAP and the two HID channels, no USB in it), `usb/` the USB devices, `input/WiiRemotes`
-and `WiiRemoteRadio` the thread that joins them, `src/input/api/Wiimote/ps5` Cemu's end, `frontend/RealRemotes` the settings file. One thread looks at `/dev` every
+`WiiRemoteRadio` and `WiiRemoteBar` the thread that joins them, `src/input/api/Wiimote/ps5` Cemu's end, `frontend/RealRemotes` the settings file. One thread looks at `/dev` every
 three seconds and sleeps otherwise.
 
 **Triangle** opens Remap Buttons: every button of the emulated controller by Cemu's name (`blow mic`, `show screen`, `1`, `2`,

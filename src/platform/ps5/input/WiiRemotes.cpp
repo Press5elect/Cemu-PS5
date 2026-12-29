@@ -146,7 +146,9 @@ namespace ps5::input
 						Log("wii remotes: %s is in use by another program", node.path.c_str());
 					if (s.error)
 						s.again = now + std::chrono::seconds(10);
-					else if (fresh && IsBluetooth(s.is))
+					else if (fresh && !IsBluetooth(s.is))
+						Log("wii remotes: %s: %04x:%04x, class %02x/%02x/%02x, %s", node.path.c_str(), s.is.vendor, s.is.product, s.is.deviceClass, s.is.subclass, s.is.protocol, s.is.name.c_str());
+					else if (fresh)
 						Log("wii remotes: %s is a Bluetooth controller (%04x:%04x %s)", node.path.c_str(), s.is.vendor, s.is.product, s.is.name.c_str());
 					at = seen.insert_or_assign(node.path, s).first;
 				}
@@ -222,6 +224,34 @@ namespace ps5::input
 				state = RadioState::NoRadio;
 			}
 			state = adapterState;
+			// then a DolphinBar
+			bool bar = false;
+			for (const Node& node : nodes)
+			{
+				const auto at = seen.find(node.path);
+				if (radio.device || node.path == kConsoleRadioNode || at == seen.end())
+					continue;
+				Seen& s = at->second;
+				if (IsBarInAnotherMode(s.is) && state == RadioState::NoRadio)
+					state = RadioState::BarMode;
+				if (!IsBar(s.is))
+					continue;
+				bar = true;
+				state = s.error == EBUSY ? RadioState::Busy : RadioState::Failed;
+				if (s.error || s.unusable)
+					continue;
+				radio.device = bus->Open(node, s.error);
+				if (!radio.device)
+				{
+					error = s.error;
+					state = s.error == EBUSY ? RadioState::Busy : RadioState::Failed;
+					s.again = Clock::now() + std::chrono::seconds(10);
+					continue;
+				}
+				radio.bar = true;
+				radio.path = node.path;
+				radio.name = "DolphinBar";
+			}
 			if (!radio.device && allowed && consoleThere && adapterState != RadioState::Unsure)
 			{
 				const char* other = options.other ? options.other() : nullptr;
@@ -249,10 +279,11 @@ namespace ps5::input
 				{
 					std::scoped_lock again(mutex);
 					info.console = radio.console;
+					info.bar = radio.bar;
 					info.adapter = radio.name;
 					Say(RadioState::Starting);
 				}
-				const RadioEnd end = RunRadio(*this, radio);
+				const RadioEnd end = radio.bar ? RunBar(*this, radio) : RunRadio(*this, radio);
 				radio.device.reset(); // closed before anything else is looked at
 				lock.lock();
 				LeaveAll();
@@ -292,7 +323,9 @@ namespace ps5::input
 				if (state == RadioState::NoAccess)
 					Log("wii remotes: the console's USB devices cannot be looked at (errno %d)", error);
 				else if (state == RadioState::NoRadio)
-					Log("wii remotes: no Bluetooth adapter (%zu USB nodes)", nodes.size());
+					Log("wii remotes: no Bluetooth adapter and no DolphinBar (%zu USB nodes)", nodes.size());
+				else if (state == RadioState::BarMode)
+					Log("wii remotes: a DolphinBar in another mode than its fourth");
 				else if ((state == RadioState::Busy || state == RadioState::Failed) && error)
 					Log("wii remotes: the Bluetooth controller could not be opened (errno %d)%s", error, state == RadioState::Busy ? ": another program has it" : "");
 			}
@@ -300,6 +333,7 @@ namespace ps5::input
 				said = said == 1000 ? -1 : said;
 			lock.lock();
 			info.adapter = adapter;
+			info.bar = bar;
 			info.console = allowed && (state == RadioState::Resting || state == RadioState::Busy);
 			// what a controller failed with says more than that it is not used now
 			const bool failed = info.state == RadioState::NeedsFirmware || info.state == RadioState::Failed || info.state == RadioState::Busy;

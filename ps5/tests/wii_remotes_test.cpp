@@ -918,6 +918,82 @@ namespace
 		}
 	}
 
+	void Bar(bool endpoint)
+	{
+		const std::string kind = endpoint ? "DolphinBar: " : "DolphinBar, control requests: ";
+		FakeBus bus;
+		FakeBar bar;
+		bar.endpoint = endpoint;
+		std::atomic<unsigned> calls{0};
+		WiiRemotes remotes;
+		WiiRemotes::Options options;
+		options.look = 50;
+		remotes.OnRemote([&] { ++calls; });
+		bus.Plug("/dev/ugen0.2", 0x0E8D, 0x3603, nullptr);
+		auto other = bus.Plug("/dev/ugen1.4", 0x0079, 0x1803, nullptr, false);
+		remotes.Start(&bus, options);
+		Check(Wait([&] { return remotes.Info().state == RadioState::BarMode; }, 1000), kind + "in another mode");
+		bus.Unplug(other);
+		auto port = bus.PlugBar("/dev/ugen1.4", bar);
+		Check(Wait([&] { return remotes.Info().state == RadioState::Ready && remotes.Info().bar; }, 1000), kind + "in its fourth");
+		const auto with = [&](const std::function<void()>& what) {
+			std::scoped_lock lock(bus.mutex);
+			what();
+		};
+		remotes.Search(true);
+		Check(Wait([&] { return remotes.Info().search == RemoteHost::Progress::Searching && remotes.Info().searchLeft > 50; }, 1000), kind + "waits for a Remote");
+		std::this_thread::sleep_for(std::chrono::milliseconds(2200));
+		with([&] { Check(bar.toEmpty >= 8 && bar.toEmpty <= 13, kind + "empty places are asked once a second (" + std::to_string(bar.toEmpty) + ")"); });
+		Check(!remotes.Connection(0) && !calls, kind + "and are no Remotes");
+		FakeRemote& second = *bar.remotes.remotes[1];
+		with([&] { second.handle = 1; });
+		Check(Wait([&] { return remotes.Info().connected[1] && calls == 1; }, 2000), kind + "a Remote comes, in its place");
+		Check(remotes.Info().search == RemoteHost::Progress::Connected && remotes.Info().searchPlace == 1 && !remotes.Info().connected[0], kind + "and the page knows");
+		const uint32_t connection = remotes.Connection(1);
+		const uint8_t light[] = {0x11, 0x21}, mode[] = {0x12, 0x05, 0x31};
+		Check(remotes.Send(1, connection, light, 2) && remotes.Send(1, connection, mode, 3), kind + "reports are taken");
+		Check(Wait([&] { std::scoped_lock lock(bus.mutex); return second.leds == 2 && second.rumble && second.reportMode == 0x31; }, 500), kind + "and reach it: its light, its motor");
+		WiiRemotes::Report report{};
+		size_t length = 0, got = 0;
+		const auto from = std::chrono::steady_clock::now();
+		while (got < 150 && std::chrono::steady_clock::now() - from < std::chrono::seconds(4))
+		{
+			remotes.WaitForReport(50);
+			while (remotes.Take(1, connection, report, length) && length)
+				got += length == 6 && report[0] == 0x31;
+		}
+		Check(got >= 150, kind + "its reports come (" + std::to_string(got) + ")");
+		with([&] { Check(second.rumble, kind + "the motor stays on while nothing else is written"); bar.refuse = 2; });
+		const uint8_t quiet[] = {0x10, 0x00};
+		Check(remotes.Send(1, connection, quiet, 2), kind + "the motor off");
+		Check(Wait([&] { std::scoped_lock lock(bus.mutex); return !second.rumble; }, 500) && remotes.Connection(1) == connection, kind + "refused twice, it is written again and the Remote stays");
+		with([&] { second.handle = 0; });
+		Check(Wait([&] { return !remotes.Info().connected[1]; }, 2000), kind + "it is switched off");
+		Check(!remotes.Send(1, connection, quiet, 2), kind + "its connection is over");
+		with([&] { second.replies.clear(); second.continuous = false; second.handle = 2; });
+		Check(Wait([&] { return remotes.Info().connected[1] && remotes.Connection(1) != connection; }, 2000), kind + "it is back by itself");
+		with([&] { for (auto& r : bar.remotes.remotes) r->handle = 3; });
+		Check(Wait([&] { const auto c = remotes.Info().connected; return c[0] && c[1] && c[2] && c[3]; }, 2000), kind + "four");
+		remotes.Pause(1000);
+		with([&] { Check(port->open == 0, kind + "rest mode: it is closed"); });
+		remotes.Resume();
+		Check(Wait([&] { return remotes.Info().connected[3]; }, 2500), kind + "and back after it");
+		bus.Unplug(port);
+		Check(Wait([&] { return remotes.Info().state == RadioState::NoRadio && !remotes.Info().bar && !remotes.Info().connected[3]; }, 1000), kind + "unplugged");
+		with([&] { for (auto& r : bar.remotes.remotes) r->handle = 0; });
+		port = bus.PlugBar("/dev/ugen1.4", bar);
+		Check(Wait([&] { return remotes.Info().state == RadioState::Ready; }, 1000), kind + "plugged in again");
+		FakeController controller;
+		bus.Plug("/dev/ugen1.5", 0x0A12, 0x0001, &controller);
+		Check(Wait([&] { return remotes.Info().adapter == "0a12:0001" && !remotes.Info().bar && remotes.Info().state == RadioState::Ready; }, 2000), kind + "a Bluetooth adapter is taken instead of an empty one");
+		Check(remotes.Stop(1500), kind + "the end");
+		with([&] {
+			Check(port->open == 0 && bar.remotes.violations.empty(), kind + "in order");
+			for (const auto& v : bar.remotes.violations)
+				Check(false, kind + v);
+		});
+	}
+
 	void ConsoleChip()
 	{
 		FakeBus bus;
@@ -1001,6 +1077,8 @@ int main(int argc, char**)
 	Garbage();
 	Threads();
 	OddAdapters();
+	Bar(true);
+	Bar(false);
 	ConsoleChip();
 	std::printf("wii remotes: %d checks, %d failed\n", s_checks, s_failed);
 	return s_failed ? 1 : 0;

@@ -60,7 +60,7 @@ namespace ps5::ui
 	// Real Wii Remotes, for the page about them (ControllersUI): what the radio does, and the four places.
 	struct RealRemotes
 	{
-		enum class Radio : uint8_t { NoAccess, NoAdapter, Unsure, NeedsFirmware, FirmwareComing, FirmwareMissing, Busy, Failed, Starting, Ready, Resting };
+		enum class Radio : uint8_t { NoAccess, NoAdapter, BarMode, Unsure, NeedsFirmware, FirmwareComing, FirmwareMissing, Busy, Failed, Starting, Ready, Resting };
 		enum class Result : uint8_t { None, Searching, Connecting, Connected, NotFound, Refused, Full };
 		struct Place
 		{
@@ -70,6 +70,7 @@ namespace ps5::ui
 		Radio radio = Radio::NoAdapter;
 		bool consoleRadio = false;	 // the setting: the console's own Bluetooth
 		bool sandboxed = false;		 // Search USB Drives is off, or the helper did not run: nothing of USB can be opened
+		bool bar = false;			 // a DolphinBar: it pairs its Remotes itself
 		std::string adapter;		 // "0a12:0001"
 		Result result = Result::None;
 		int secondsLeft = 0;

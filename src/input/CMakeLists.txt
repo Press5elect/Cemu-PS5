@@ -113,6 +113,7 @@ if(CEMU_PS5 OR CEMU_GUEST_TEST_HOST)
 		api/Wiimote/ps5/PS5Wiimote.h
 		../platform/ps5/input/WiiMotionPlus.h
 		../platform/ps5/input/WiiRemoteRadio.cpp
+		../platform/ps5/input/WiiRemoteBar.cpp
 		../platform/ps5/input/WiiRemotes.cpp
 		../platform/ps5/input/WiiRemotes.h
 		../platform/ps5/input/WiiRemotesInternal.h

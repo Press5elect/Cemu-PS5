@@ -4,7 +4,7 @@
 //
 // Cemu-PS5 - real Wii Remotes: four places for them, whoever brings them. Cemu's Wii Remote code (input/api/Wiimote)
 // takes a place's reports and sends its own through here; the radio (WiiRemoteRadio.cpp: a USB Bluetooth adapter, or
-// the console's own chip when the player allows it) fills the places.
+// the console's own chip when the player allows it; or WiiRemoteBar.cpp: a DolphinBar) fills the places.
 //
 // One thread: it looks for a radio every three seconds (a list of /dev, and each new device is opened once and its ids
 // are read from the kernel) and then runs it. Nobody waits for USB but this thread, and Stop does not wait for ever.
@@ -27,6 +27,7 @@ namespace ps5::input
 		Off,		   // not started, or a build without USB
 		NoAccess,	   // the console does not show or open its USB devices (errno)
 		NoRadio,	   // no adapter is plugged in
+		BarMode,	   // a DolphinBar that is a mouse, keyboard or game pad now
 		Unsure,		   // there is a Bluetooth controller, and it could be the console's own under another number: neither is used
 		NeedsFirmware, // an adapter Cemu cannot use
 		FirmwareComing,	 // an adapter whose firmware is being fetched
@@ -43,6 +44,7 @@ namespace ps5::input
 		RadioState state = RadioState::Off;
 		int error = 0;
 		bool console = false; // the console's own chip, not an adapter
+		bool bar = false;	  // a DolphinBar: it pairs its Remotes itself
 		std::string adapter;  // "0a12:0001", for the player who asks for help
 		ps5::bluetooth::RemoteHost::Progress search = ps5::bluetooth::RemoteHost::Progress::None;
 		int searchPlace = -1; // where the Remote that was found is

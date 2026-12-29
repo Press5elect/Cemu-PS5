@@ -18,6 +18,13 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-29 — Mayflash's DolphinBar (PC-tested; not run on the console)
+
+- **Console log of build ab11864c with a DolphinBar plugged in:** "no Bluetooth adapter (5 USB nodes)". Cemu knew Bluetooth adapters only, and did not say which devices it saw, so the log does not show the bar's mode.
+- **Added:** `input/WiiRemoteBar.cpp`. In its fourth mode the bar pairs the Remotes itself and shows them as four HID interfaces of one device, `057e:0306`. As Dolphin's developers found, all four are there without a Remote, and only a write
+  tells: an empty place is asked once a second, and a Remote has to answer. A bar in another mode (`0079:1803`) is named on the page.
+- An adapter is taken first when both are plugged in. The log now names every USB device that is looked at.
+
 ## 2026-12-29 — A Realtek adapter's firmware is loaded at every start (PC-tested; not run on the console)
 
 - **Console log of build ab11864c:** the Remote answered the first 9 commands (52 ms at most) and none of the next 21, while its buttons kept coming. So nothing that is sent to it arrives after its first half second: no motor, no camera, no

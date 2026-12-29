@@ -184,6 +184,7 @@ namespace ps5::frontend
 		const auto info = WiiRemotes::Instance().Info();
 		remotes.sandboxed = !s_leftSandbox;
 		remotes.adapter = info.adapter;
+		remotes.bar = info.bar;
 		{
 			std::scoped_lock lock(s_fileLock);
 			remotes.consoleRadio = s_consoleRadio;
@@ -191,6 +192,7 @@ namespace ps5::frontend
 		switch (info.state)
 		{
 		case RadioState::NoAccess: remotes.radio = Radio::NoAccess; break;
+		case RadioState::BarMode: remotes.radio = Radio::BarMode; break;
 		case RadioState::Unsure: remotes.radio = Radio::Unsure; break;
 		case RadioState::NeedsFirmware: remotes.radio = Radio::NeedsFirmware; break;
 		case RadioState::FirmwareComing: remotes.radio = Radio::FirmwareComing; break;

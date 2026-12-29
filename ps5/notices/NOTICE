@@ -69,7 +69,7 @@ Other authors whose work the port builds on
       Ghostcontrol-PS5-USB-Controller-Patcher
       (https://github.com/StonedModder/Ghostcontrol-PS5-USB-Controller-Patcher);
       wiiuse (https://github.com/wiiuse/wiiuse) and Dolphin (https://github.com/dolphin-emu/dolphin):
-      which way a Remote's axes point.
+      which way a Remote's axes point; Dolphin also: how a DolphinBar shows whether a Remote is on it.
 
     Realtek's Bluetooth chips (src/platform/ps5/input/bluetooth/Realtek.*): how such a chip gets its
     firmware was learned from Linux's drivers/bluetooth/btrtl.c (GPL-2.0-or-later, Copyright (C) 2015

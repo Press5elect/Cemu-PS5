@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Press5elect
 // Additional term (GPL-3.0 section 7(b)): keep the attribution "Cemu-PS5 by Press5elect"; see ps5/notices/NOTICE.
 //
-// Cemu-PS5 - what WiiRemotes.cpp and WiiRemoteRadio.cpp share. Not for others.
+// Cemu-PS5 - what WiiRemotes.cpp, WiiRemoteRadio.cpp and WiiRemoteBar.cpp share. Not for others.
 #pragma once
 
 #include "WiiRemotes.h"
@@ -61,6 +61,7 @@ namespace ps5::input
 		std::shared_ptr<ps5::usb::Device> device;
 		std::string path, name;
 		bool console = false;
+		bool bar = false; // not one: Mayflash's DolphinBar (WiiRemoteBar.cpp)
 		uint8_t interface = 0, events = 0x81, dataIn = 0x82, dataOut = 0x02;
 		uint16_t eventSize = 16;
 	};
@@ -73,6 +74,11 @@ namespace ps5::input
 	bool FindEndpoints(const std::vector<uint8_t>& configuration, const ps5::usb::Identity& id, Radio& radio);
 	// Runs it until it is unplugged, Cemu ends or the player wishes otherwise.
 	RadioEnd RunRadio(WiiRemotes::Shared& shared, Radio& radio);
+
+	// A DolphinBar in the mode for Wii Remotes; one in another mode.
+	bool IsBar(const ps5::usb::Identity& id);
+	bool IsBarInAnotherMode(const ps5::usb::Identity& id);
+	RadioEnd RunBar(WiiRemotes::Shared& shared, Radio& radio);
 
 	// HCI events from the pieces of an interrupt endpoint. A piece shorter than the endpoint's packet is an event's last; a
 	// piece that never comes (another reader took it) must not spoil what follows.

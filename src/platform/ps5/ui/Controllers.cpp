@@ -607,16 +607,28 @@ namespace ps5::ui
 			{
 			case Radio::NoAccess: return "The console does not let Cemu see its USB devices.";
 			case Radio::NoAdapter:
-				return "No USB Bluetooth adapter is plugged in. Adapters with a CSR8510 or a Realtek RTL8761B chip work.";
+				return "No USB Bluetooth adapter or DolphinBar is plugged in. Adapters with a CSR8510 or a Realtek RTL8761B chip work. A DolphinBar has to be in mode 4.";
+			case Radio::BarMode: return "The DolphinBar is in another mode. Press its MODE button until light 4 is on.";
 			case Radio::Unsure:
 				return "Cemu cannot tell this Bluetooth controller (" + r.adapter + ") from the console's own, so it does not use it.";
 			case Radio::NeedsFirmware: return "This Bluetooth adapter (" + r.adapter + ") needs firmware that Cemu does not have. Use one with a CSR8510 or a Realtek RTL8761B chip.";
 			case Radio::FirmwareComing: return "Cemu is downloading the firmware for this Bluetooth adapter (" + r.adapter + "). This happens only once.";
 			case Radio::FirmwareMissing:
 				return "This Bluetooth adapter (" + r.adapter + ") needs firmware, and it could not be downloaded. Connect the console to the internet: Cemu tries again by itself.";
-			case Radio::Busy: return "Another program uses this Bluetooth controller. Close it and try again.";
-			case Radio::Failed: return "The Bluetooth controller (" + r.adapter + ") does not answer. Unplug the adapter and plug it in again.";
+			case Radio::Busy: return r.bar ? "Another program uses the DolphinBar. Close it and try again." : "Another program uses this Bluetooth controller. Close it and try again.";
+			case Radio::Failed:
+				if (r.bar)
+					return "The DolphinBar does not answer. Unplug it and plug it in again.";
+				return "The Bluetooth controller (" + r.adapter + ") does not answer. Unplug the adapter and plug it in again.";
 			default: break;
+			}
+			if (r.bar && r.result != RealRemotes::Result::Connected)
+			{
+				if (r.result == RealRemotes::Result::NotFound)
+					return "No Wii Remote came. Press SYNC on the DolphinBar first, then the red SYNC button under the Remote's battery cover.";
+				if (r.result == RealRemotes::Result::Searching)
+					return "Press SYNC on the DolphinBar, then the red SYNC button under the Remote's battery cover.";
+				return "The DolphinBar is ready. It pairs the Wii Remotes itself, with its SYNC button.";
 			}
 			switch (r.result)
 			{
@@ -681,7 +693,7 @@ namespace ps5::ui
 			return;
 		}
 		const int place = m_remoteFocus - 2;
-		if (!in.Pressed(kSquare) || (!remotes.places[place].paired && !remotes.places[place].connected))
+		if (remotes.bar || !in.Pressed(kSquare) || (!remotes.places[place].paired && !remotes.places[place].connected))
 			return;
 		if (!m_confirm)
 		{
@@ -1143,13 +1155,11 @@ namespace ps5::ui
 		hint(Glyph::DPad, "Navigate");
 		if (m_remotesOpen)
 		{
+			RealRemotes remotes;
+			(void)m_settings->Remotes(remotes);
 			if (m_remoteFocus < 2)
-				{
-				RealRemotes remotes;
-				(void)m_settings->Remotes(remotes);
 				hint(Glyph::Cross, m_remoteFocus == 1 ? "Change" : Searching(remotes) ? "Stop" : "Pair");
-			}
-			else
+			else if (!remotes.bar) // a DolphinBar remembers its Remotes itself
 				hint(Glyph::Square, "Forget");
 			hint(Glyph::Circle, "Back");
 			return;
