@@ -5,6 +5,7 @@
 #include "Cafe/OS/libs/coreinit/coreinit_Misc.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Thread.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Time.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 typedef struct  
 {
@@ -714,3 +715,13 @@ namespace sysapp
 		return &s_COSsysappModule;
 	}
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+namespace sysapp // PS5: save states
+{
+	void PS5State(PS5StateStream& s)
+	{
+		s.Pod(_sysArg_packSize);
+	}
+} // namespace sysapp
+#endif

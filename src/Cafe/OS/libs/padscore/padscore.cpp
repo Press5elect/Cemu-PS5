@@ -6,6 +6,7 @@
 #include "Cafe/OS/libs/coreinit/coreinit_SystemInfo.h"
 #include "WindowSystem.h"
 #include "input/InputManager.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 constinit COSStaticData s_padscoreStaticData;
 
@@ -782,6 +783,21 @@ namespace padscore
 		MPTR handler = PPCInterpreter_makeCallableExportDepr(TickFunction);
 		OSSetPeriodicAlarm(&g_padscore.alarm, start_tick, period_tick, handler);
 	}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void PS5State(PS5StateStream& s) // PS5: save states: what the game set the other controllers to
+	{
+		s.Pointer(g_kpad_ringbuffer);
+		s.Pod(g_kpad_ringbuffer_length);
+		s.Pod(g_wpad_callback_by_kpad);
+		s.Pod(g_wpad_state);
+		s.Pod(g_padscore.kpad_initialized);
+		s.Raw(g_padscore.controller_data, sizeof(g_padscore.controller_data));
+		s.Pod(g_padscore.max_controllers);
+		s.Raw(g_kpadLastRead, sizeof(g_kpadLastRead));
+		s.Pod(g_kpadIsInited);
+	}
+#endif
 
 	class : public COSModule
 	{

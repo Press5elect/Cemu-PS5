@@ -1,4 +1,5 @@
 #include "Cafe/OS/common/OSCommon.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 namespace nn::temp
 {
@@ -37,3 +38,13 @@ namespace nn::temp
 	}
 };
 
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+namespace nn::temp // PS5: save states
+{
+	void PS5State(PS5StateStream& s)
+	{
+		s.Pod(tempIdGenerator);
+	}
+} // namespace nn::temp
+#endif

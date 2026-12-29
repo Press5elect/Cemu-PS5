@@ -12,6 +12,7 @@
 #include "Cafe/IOSU/nn/iosu_nn_service.h"
 #include "Common/socket.h"
 #include "Common/CafeString.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 std::mutex g_friend_notification_mutex;
 std::vector< std::pair<std::string, int> > g_friend_notifications;
@@ -363,6 +364,9 @@ namespace iosu
 			// storage for async IPC requests
 			std::vector<IPCCommandBody*> m_asyncLoginRequests;
 			std::vector<FPDClient*> m_clients;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			std::atomic_uint32_t m_ps5NeverAnswered = 0; // PS5: save states: questions of clients that are gone
+#endif
 
 		  public:
 			FPDService() : iosu::nn::IPCSimpleService("/dev/fpd", s_workArea) {}
@@ -383,7 +387,48 @@ namespace iosu
 				for(auto& it : m_clients)
 					delete it;
 				m_clients.clear();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				m_ps5NeverAnswered = 0;
+#endif
 			}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			// PS5: save states. A game asks for news once and gets no answer until there are some, so that request is part of
+			// a state: everything it points at is the guest's.
+			void PS5State(PS5StateStream& s)
+			{
+				std::unique_lock _l(g_fpd.mtxFriendSession); // (TimerUpdate)
+				PS5ConnectionsState(s, [&s](void* object) {
+					FPDClient* client = (FPDClient*)object;
+					s.Pod(client->hasLoggedIn);
+					s.Pod(client->notificationMask);
+					uint32 count = (uint32)client->notificationRequests.size();
+					s.Pod(count);
+					for (uint32 i = 0; i < count && s.Why().empty(); i++)
+					{
+						if (s.Loading())
+							client->notificationRequests.emplace_back(nullptr, 0, nullptr, nullptr);
+						NotificationAsyncRequest& request = client->notificationRequests[i];
+						s.Pointer(request.cmd);
+						s.Pod(request.maxNumEntries);
+						s.Pointer(request.notificationsOut);
+						s.Pointer(request.countOut);
+					}
+				});
+				uint32 neverAnswered = m_ps5NeverAnswered;
+				s.Pod(neverAnswered);
+				m_ps5NeverAnswered = neverAnswered;
+			}
+
+			uint32 PS5OpenQuestions()
+			{
+				std::unique_lock _l(g_fpd.mtxFriendSession);
+				uint32 count = m_ps5NeverAnswered;
+				for (const FPDClient* client : m_clients)
+					count += (uint32)client->notificationRequests.size();
+				return count;
+			}
+#endif
 
 			void* CreateClientObject() override
 			{
@@ -395,6 +440,10 @@ namespace iosu
 			void DestroyClientObject(void* clientObject) override
 			{
 				FPDClient* client = (FPDClient*)clientObject;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				// PS5: a game closed the service with its question still open. (PS5State also comes here, with the lock.)
+				m_ps5NeverAnswered += (uint32)client->notificationRequests.size();
+#endif
 				std::erase(m_clients, client);
 				delete client;
 			}
@@ -1508,6 +1557,23 @@ namespace iosu
 		};
 
 		FPDService gFPDService;
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		void PS5State(PS5StateStream& s)
+		{
+			gFPDService.PS5State(s);
+		}
+
+		uint32 PS5OpenQuestions()
+		{
+			return gFPDService.PS5OpenQuestions();
+		}
+
+		bool PS5IsOnline()
+		{
+			return g_fpd.sessionStarted;
+		}
+#endif
 
 		class : public ::IOSUModule
 		{

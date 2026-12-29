@@ -1,6 +1,6 @@
 # Save states: what stands in the way, and the plan
 
-2026-12-27, read in Cemu's code, in this port and in RPCS3's savestates. Stage 1 is built and passes on the PC (2026-12-29); nothing of it is in the menus yet.
+2026-12-27, read in Cemu's code, in this port and in RPCS3's savestates. Stages 1 and 2 are built and pass on the PC (2026-12-29); nothing of it is in the menus yet, and none of it has run on the console.
 
 ## Size is not the obstacle
 
@@ -58,7 +58,7 @@ Taken into the plan:
 | Stage | Work | Done when |
 |---|---|---|
 | 1 (done on the PC) | Threads: stop them between two time slices; a thread that waits in a call says how the call is finished without its native stack. Memory, clocks, alarms, modules, function numbers. | A test program with threads, mutexes, events, message queues and alarms is saved on the PC, loaded by a new process, and gives the same results as without the state, in both CPU modes |
-| 2 | Files, sound, controllers, the GPU's registers and queue; a refusal with its reason for the rest | The graphics and sound test programs go on after loading |
+| 2 (done on the PC) | Files, sound, controllers, the GPU's registers and queue; a refusal with its reason for the rest | The graphics and sound test programs go on after loading |
 | 3 | The GPU's own pictures, at the resolution they were drawn in | A picture drawn once before the state is still there after loading, bit for bit |
 | 4 | Slots with a picture and a time in the In-Game Menu, in the Wii U Menu look; size and time on the console; checksums; space checked first | On the console, several games are saved and loaded, also after a restart of the app |
 
@@ -68,10 +68,25 @@ Taken into the plan:
 - **Wait records** (`coreinit_WaitRecord.h`). Each call that can wait says how it is finished without its native stack: made again (a mutex, a semaphore, a
   message), returned from (an event), or finished in steps (a condition's mutex taken again, a sleep's alarm set again). The check at each save: the instruction the thread stands at must be the call the record is for.
 - **No record, no state.** A thread inside other native code gets a millisecond more, again and again for up to 5 s; then the save is refused with the function's name.
-- **The file** (`src/Cafe/SaveState`): five parts, each with a length and a checksum. All of it is checked before anything of the game is touched. Memory in blocks of 64 KiB, empty ones left out. Written beside the old one, then renamed.
-- **Refused, with the reason:** another game, update, build, CPU mode or memory size; other modules loaded than now; open files; a game that has started its picture or sound; a `.cemod` mod. The last three groups are stage 2.
-- **Known limit:** the system libraries' memory must be at the places it had. That holds after a fresh start of Cemu PS5; a second game in one run is not tested yet and may be refused.
+- **The file** (`src/Cafe/SaveState`): six parts (what it fits, the loaded libraries, Cemu's own variables, memory, the libraries' variables, threads), each with a length and a checksum. All of it is checked before anything of the game is touched. Memory in blocks of 64 KiB, empty ones left out. Written beside the old one, then renamed.
+- **Refused, with the reason:** another game, update, build, CPU mode or memory size; a `.cemod` mod.
 - **Test:** `ps5/tests/guest/run-state-test.py` (the suite's `save states`).
+
+## Stage 2 as built
+
+- **Files:** each open file with its place and position, folders with the listing the game got, the save folder. Loading opens all of them first; a file that is gone or has another size refuses the state before the running game is touched.
+- **The system's libraries and services:** each says its own C++ variables, and the same function writes and reads them (`PS5StateStream`). A library the game loaded later is loaded or released to match, at the place it had.
+- **Sound:** the voices, the mixer and what is queued. **Controllers:** what a library remembers of them; the player's own controller settings are not part of a state.
+- **The GPU:** it stops between two pictures with its work finished and read back, then its registers, its queue and its counters are saved. Textures and shaders are made again from the game's memory.
+- **Refused at once, with the reason:** a video being played, network connections, the camera, a figure portal, a game that maps memory itself, a `.cemod` mod. The game that is running must pass this too when a state is loaded.
+- **Refused if it lasts longer than 5 s:** a request to the system without an answer, a texture the game holds open, packing (zlib), a figure or tag on the GamePad.
+- **Refused when loading:** the state's game had loaded modules of its own (not the system's) that are not loaded now.
+- **Not there until stage 3:** a texture the GPU drew once and that is not drawn again. A state made while the game waits for the GPU in the middle of a picture also loses that one picture: it is not shown, the next one is right.
+- **Not tested yet:** loading in a second game of one run.
+- **Tests:** `run-state-test.py` as before, now with files, sound, settings, services and libraries loaded and released; `run-state-picture-test.py`: six scenes of the graphics program, each saved, gone back to and
+  loaded by a new process, must show the same picture 60 to the byte.
+
+## Limits that stay
 
 - A state belongs to a game, its update, its mods and community patches, and the format's version. Another combination is refused.
 - Game saves are not part of a state and are not turned back by one.

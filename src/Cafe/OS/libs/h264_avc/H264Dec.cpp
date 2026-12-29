@@ -4,6 +4,7 @@
 #include "Cafe/OS/libs/h264_avc/H264DecInternal.h"
 #include "util/highresolutiontimer/HighResolutionTimer.h"
 #include "Cafe/CafeSystem.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 #include "h264dec.h"
 
@@ -834,3 +835,14 @@ namespace H264
 		return &s_COSh264Module;
 	}
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+namespace H264 // PS5: save states
+{
+	bool PS5InUse()
+	{
+		std::unique_lock lock(sDecoderSessionsMutex);
+		return !sDecoderSessions.empty();
+	}
+} // namespace H264
+#endif

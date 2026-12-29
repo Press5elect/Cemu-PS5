@@ -15,6 +15,9 @@ namespace iosu
 				return;
 			m_threadInitialized = false;
 			m_requestStop = false;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			m_clientObjects.clear(); // PS5: what the last title left open is gone (StopService)
+#endif
 			m_serviceThread = std::thread(&IPCSimpleService::ServiceThread, this);
 			while (!m_threadInitialized) std::this_thread::sleep_for(std::chrono::milliseconds(10));
 			StartService();
@@ -77,6 +80,9 @@ namespace iosu
 					void* clientObject = GetClientObjectByHandle(cmd->devHandle);
 					if (clientObject)
 						DestroyClientObject(clientObject);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+					m_clientObjects.erase(cmd->devHandle); // PS5: the number stayed, with an object that was gone
+#endif
 					IOS_ResourceReply(cmd, IOS_ERROR_OK);
 					continue;
 				}

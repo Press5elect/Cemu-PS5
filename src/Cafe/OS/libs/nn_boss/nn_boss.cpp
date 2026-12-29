@@ -10,6 +10,7 @@
 #include "Cafe/Filesystem/fsc.h"
 #include "Common/CafeString.h"
 #include "Cafe/IOSU/nn/boss/boss_common.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 namespace nn
 {
@@ -1370,3 +1371,15 @@ namespace nn::boss
 		return &s_COSnnBossModule;
 	}
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+namespace nn::boss // PS5: save states
+{
+	void PS5State(PS5StateStream& s)
+	{
+		s.Pod(g_initCounter);
+		s.Pod(g_isInitialized);
+		s_ipcClient.PS5State(s);
+	}
+} // namespace nn::boss
+#endif

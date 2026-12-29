@@ -13,6 +13,7 @@
 #include "Cafe/HW/Latte/Core/LatteSaveState.h"
 #include "Cafe/HW/MMU/MMU.h"
 #include "Cafe/OS/libs/cemuextend/CemodActive.h"
+#include "Cafe/OS/libs/coreinit/coreinit_Alarm.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Thread.h"
 #include "Cafe/OS/libs/snd_user/snd_user.h"
 #include "Common/CafeStaticVar.h"
@@ -28,6 +29,7 @@ std::vector<uint64> PPCInterpreter_ps5GetHleTable();
 std::vector<HLEIDX> PPCInterpreter_ps5SetHleTable(const std::vector<uint64>& saved);
 void PPCTimer_ps5State(PS5StateStream& s);
 void RPLLoader_ps5Fit(PS5StateStream& s);
+void RPLLoader_ps5TakeLibraries();
 void RPLLoader_ps5State(PS5StateStream& s);
 void OSPS5InitState(PS5StateStream& s);
 void OSPS5SharedDataState(PS5StateStream& s);
@@ -43,6 +45,7 @@ namespace coreinit
 	void OSPS5FSState(PS5StateStream& s);
 	void OSPS5GHSState(PS5StateStream& s);
 	void OSPS5IPCState(PS5StateStream& s);
+	std::string OSPS5DescribeIPC();
 	bool OSPS5IPCPending();
 	void OSPS5LockedCacheState(PS5StateStream& s);
 	void OSPS5MemState(PS5StateStream& s);
@@ -61,6 +64,60 @@ namespace snd_core
 {
 	void PS5State(PS5StateStream& s);
 } // namespace snd_core
+#define PS5_STATE(space)                  \
+	namespace space                       \
+	{                                     \
+		void PS5State(PS5StateStream& s); \
+	}
+#define PS5_IN_USE(space) \
+	namespace space       \
+	{                     \
+		bool PS5InUse();  \
+	}
+PS5_STATE(dmae)
+PS5_STATE(iosu::fpd)
+PS5_STATE(iosu::mcp)
+PS5_STATE(mic)
+PS5_STATE(nfc)
+PS5_STATE(nlibcurl)
+PS5_STATE(nn::act)
+PS5_STATE(nn::boss)
+PS5_STATE(nn::erreula)
+PS5_STATE(nn::fp)
+PS5_STATE(nn::ndm)
+PS5_STATE(nn::nfp)
+PS5_STATE(nn::olv)
+PS5_STATE(nn::sl::quickstart)
+PS5_STATE(nn::temp)
+PS5_STATE(nn::uds)
+PS5_STATE(nsyshid)
+PS5_STATE(nsyskbd)
+PS5_STATE(nsysnet)
+PS5_STATE(ntag)
+PS5_STATE(padscore)
+PS5_STATE(proc_ui)
+PS5_STATE(swkbd)
+PS5_STATE(sysapp)
+PS5_STATE(vpad)
+PS5_STATE(zlib)
+PS5_IN_USE(camera)
+PS5_IN_USE(H264)
+PS5_IN_USE(nfc)
+PS5_IN_USE(nlibcurl)
+PS5_IN_USE(nn::nfp)
+PS5_IN_USE(nsyshid)
+PS5_IN_USE(nsysnet)
+PS5_IN_USE(zlib)
+#undef PS5_STATE
+#undef PS5_IN_USE
+namespace iosu::fpd
+{
+	bool PS5IsOnline();
+} // namespace iosu::fpd
+namespace nn::idbe
+{
+	bool PS5Works();
+} // namespace nn::idbe
 namespace TCL
 {
 	void PS5State(PS5StateStream& s);
@@ -82,6 +139,9 @@ namespace iosu
 
 namespace SaveState
 {
+	void KeyboardsPS5State(PS5StateStream& s);
+	void LibraryCallsPS5State(PS5StateStream& s);
+
 	namespace
 	{
 		constexpr char kMagic[8] = {'C', 'P', 'S', '5', 'S', 'T', 'A', 'T'};
@@ -94,8 +154,9 @@ namespace SaveState
 			Memory = 3,	  // the guest's memory
 			Libraries = 4, // the libraries' variables
 			Threads = 5,  // clock, alarms, threads
+			Loaded = 6,	  // where the memory of the loaded libraries is
 		};
-		constexpr Part kParts[] = {Part::Fit, Part::Hle, Part::Memory, Part::Libraries, Part::Threads};
+		constexpr Part kParts[] = {Part::Fit, Part::Loaded, Part::Hle, Part::Memory, Part::Libraries, Part::Threads};
 
 		struct FileHeader
 		{
@@ -344,12 +405,6 @@ namespace SaveState
 			if (ranges != rangesHere)
 				return s.Fail("the game has another amount of memory in it");
 
-			auto blocks = CafeStaticData::PS5GetBlocks();
-			const auto blocksHere = blocks;
-			s.Vector(blocks);
-			if (blocks != blocksHere)
-				return s.Fail("the system libraries' memory is at other places in it");
-
 			RPLLoader_ps5Fit(s);
 			if (!s.Why().empty())
 				return;
@@ -364,6 +419,19 @@ namespace SaveState
 			iosu::fsa::PS5StateUse(use);
 			coreinit::OSPS5FSMountsUse(use);
 			iosu::kernel::PS5HandlesUse(use);
+		}
+
+		// The same libraries as in the state, with their memory where it was. They hold pointers into it.
+		void LoadedPart(PS5StateStream& s)
+		{
+			auto blocks = CafeStaticData::PS5GetBlocks();
+			s.Vector(blocks);
+			if (!s.Loading())
+				return;
+			coreinit::g_ps5AlarmsFromState = true;
+			RPLLoader_ps5TakeLibraries();
+			coreinit::g_ps5AlarmsFromState = false;
+			CafeStaticData::PS5SetBlocks(blocks);
 		}
 
 		void HlePart(PS5StateStream& s)
@@ -396,6 +464,13 @@ namespace SaveState
 			coreinit::OSPS5IPCState(s);
 			snd_core::PS5State(s);
 			snd_user::PS5State(s);
+			for (const auto library : {vpad::PS5State, padscore::PS5State, proc_ui::PS5State, sysapp::PS5State, dmae::PS5State, zlib::PS5State,
+									   mic::PS5State, nsyskbd::PS5State, swkbd::PS5State, nn::erreula::PS5State, KeyboardsPS5State, LibraryCallsPS5State,
+									   nsyshid::PS5State, nfc::PS5State, ntag::PS5State, nn::nfp::PS5State,
+									   nsysnet::PS5State, nlibcurl::PS5State, iosu::mcp::PS5State, iosu::fpd::PS5State, nn::fp::PS5State,
+									   nn::act::PS5State, nn::boss::PS5State, nn::ndm::PS5State, nn::olv::PS5State, nn::sl::quickstart::PS5State,
+									   nn::temp::PS5State, nn::uds::PS5State})
+				library(s);
 			coreinit::OSPS5ScreenState(s);
 			TCL::PS5State(s);
 			GX2::GX2PS5State(s);
@@ -421,6 +496,14 @@ namespace SaveState
 				return "a .cemod mod is in use";
 			if (coreinit::OSPS5VirtMemoryInUse())
 				return "the game maps memory itself";
+			if (H264::PS5InUse())
+				return "the game plays a video";
+			if (nsysnet::PS5InUse() || nlibcurl::PS5InUse() || iosu::fpd::PS5IsOnline())
+				return "the game is connected to the network";
+			if (camera::PS5InUse())
+				return "the game uses the camera";
+			if (nsyshid::PS5InUse())
+				return "a figure portal is connected";
 			return {};
 		}
 
@@ -456,6 +539,12 @@ namespace SaveState
 					return "a request to the system is not answered yet";
 				if (GX2::GX2TilingAperturePS5InUse())
 					return "the game has a texture open";
+				if (zlib::PS5InUse())
+					return "the game is packing something";
+				if (nn::nfp::PS5InUse() || nfc::PS5InUse())
+					return "a figure or a tag is on the GamePad";
+				if (nn::idbe::PS5Works())
+					return "a request to the system is not answered yet";
 				return coreinit::OSPS5UndescribedWait();
 			}
 
@@ -554,7 +643,7 @@ namespace SaveState
 			Stopped stopped(patienceMs);
 			if (!stopped.Why().empty())
 			{
-				cemuLog_log(LogType::Force, "Save state: none made: {}", stopped.Why());
+				cemuLog_log(LogType::Force, "Save state: none made: {} (after {} ms, {} tries; requests: {})", stopped.Why(), MsSince(start), stopped.Tries(), coreinit::OSPS5DescribeIPC());
 				return stopped.Why();
 			}
 			stoppedAfter = MsSince(start);
@@ -566,6 +655,7 @@ namespace SaveState
 				parts[part] = std::move(s.Data());
 			};
 			collect(Part::Fit, FitPart);
+			collect(Part::Loaded, LoadedPart);
 			collect(Part::Hle, HlePart);
 			parts[Part::Memory] = CollectMemory();
 			collect(Part::Libraries, LibrariesPart);
@@ -690,6 +780,7 @@ namespace SaveState
 				cemu_assert(false); // its checksum was right: this build wrote what it cannot read
 			}
 		};
+		apply(Part::Loaded, LoadedPart);
 		apply(Part::Hle, HlePart);
 		WriteMemory(memory);
 		apply(Part::Libraries, LibrariesPart);

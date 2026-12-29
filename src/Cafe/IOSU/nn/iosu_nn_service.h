@@ -4,6 +4,7 @@
 #include "Cafe/IOSU/iosu_types_common.h"
 #include "Cafe/OS/libs/nn_common.h"
 #include "Common/CafeStaticVar.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 namespace iosu
 {
@@ -40,6 +41,31 @@ namespace iosu
 			void Stop();
 
 			void SetTimerUpdate(uint32 milliseconds);
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			// PS5: save states: the service's connections. No request is on its way then, so its thread waits for one.
+			// `client` writes or reads what the service keeps for one of them.
+			void PS5ConnectionsState(PS5StateStream& s, const std::function<void(void*)>& client)
+			{
+				s.Pod(m_nextHandle);
+				std::vector<IOSDevHandle> handles;
+				for (const auto& [handle, object] : m_clientObjects)
+					handles.push_back(handle);
+				s.Vector(handles);
+				if (s.Loading())
+				{
+					for (const auto& [handle, object] : m_clientObjects)
+						DestroyClientObject(object);
+					m_clientObjects.clear();
+				}
+				for (const IOSDevHandle handle : handles)
+				{
+					if (s.Loading())
+						m_clientObjects[handle] = CreateClientObject();
+					client(m_clientObjects[handle]);
+				}
+			}
+#endif
 
 		  private:
 			void ServiceThread();

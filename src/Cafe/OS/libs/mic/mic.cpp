@@ -2,6 +2,7 @@
 #include "input/InputManager.h"
 #include "audio/IAudioInputAPI.h"
 #include "config/CemuConfig.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 enum class MIC_RESULT
 {
@@ -107,6 +108,9 @@ void mic_feedSamples(uint32 drcIndex, sint16* sampleData, sint32 numSamples)
 	MICStatus.drc[0].writeIndex = writeIndex;
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+static void mic_ps5OpenInput();
+#endif
 void micExport_MICInit(PPCInterpreter_t* hCPU)
 {
 	debug_printf("MICInit(%d,%d,0x%08x,0x%08x)\n", hCPU->gpr[3], hCPU->gpr[4], hCPU->gpr[5], hCPU->gpr[6]);
@@ -143,6 +147,13 @@ void micExport_MICInit(PPCInterpreter_t* hCPU)
 	memory_writeU32(hCPU->gpr[6], 0); // no error
 	osLib_returnFromFunction(hCPU, (drcIndex==0)?MIC_HANDLE_DRC0:MIC_HANDLE_DRC1); // success
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	mic_ps5OpenInput(); // PS5: on its own, for save states
+}
+
+static void mic_ps5OpenInput()
+{
+#endif
 	auto& config = GetConfig();
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	const auto audio_api = IAudioInputAPI::PS5AudioIn; // PS5: the DualSense's microphone
@@ -511,3 +522,35 @@ namespace mic
 	}
 
 };
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+namespace mic // PS5: save states
+{
+	void PS5State(PS5StateStream& s)
+	{
+		for (auto& drc : MICStatus.drc)
+		{
+			s.Pod(drc.isInited);
+			s.Pod(drc.isOpen);
+			s.Pointer(drc.ringbufferSampleData);
+			s.Pod(drc.ringbufferSize);
+			s.Pod(drc.readIndex);
+			s.Pod(drc.writeIndex);
+			s.Pod(drc.echoCancellation);
+			s.Pod(drc.autoSelection);
+			s.Pod(drc.gainDB);
+		}
+		if (!s.Loading())
+			return;
+		if (MICStatus.drc[0].isInited)
+			mic_ps5OpenInput();
+		std::shared_lock lock(g_audioInputMutex);
+		if (!g_inputAudio)
+			return;
+		if (MICStatus.drc[0].isOpen)
+			g_inputAudio->Play();
+		else
+			g_inputAudio->Stop();
+	}
+} // namespace mic
+#endif

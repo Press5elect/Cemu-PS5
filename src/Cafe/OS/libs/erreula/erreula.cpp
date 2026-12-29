@@ -3,6 +3,7 @@
 #include "Cafe/HW/Latte/Renderer/Renderer.h"
 #include "util/helpers/helpers.h"
 #include "WindowSystem.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 #include <imgui.h>
 #include "imgui/imgui_extension.h"
@@ -548,6 +549,23 @@ namespace erreula
 		ImGui::PopFont();
 		ImGui::GetStyle().Alpha = originalAlpha;
 	}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void PS5State(PS5StateStream& s) // PS5: save states
+	{
+		s.Pod(g_errEula.regionType);
+		s.Pod(g_errEula.langType);
+		s.Raw(&g_errEula.fsClient, sizeof(g_errEula.fsClient));
+		bool hasInstance = g_errEula.errEulaInstance != nullptr;
+		s.Pod(hasInstance);
+		if (s.Loading())
+			g_errEula.errEulaInstance = hasInstance ? std::make_unique<ErrEulaInstance>() : nullptr;
+		if (hasInstance)
+			s.Raw(g_errEula.errEulaInstance.get(), sizeof(ErrEulaInstance));
+		s.Raw(&g_errEula.currentDialog, sizeof(g_errEula.currentDialog));
+		s.Pod(g_errEula.homeNixSignVisible);
+	}
+#endif
 
 	class : public COSModule
 	{

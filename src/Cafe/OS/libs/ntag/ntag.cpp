@@ -4,6 +4,7 @@
 #include "Cafe/OS/libs/nfc/nfc.h"
 #include "Cafe/OS/libs/coreinit/coreinit_IPC.h"
 #include "Cafe/IOSU/ccr_nfc/iosu_ccr_nfc.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 namespace ntag
 {
@@ -629,6 +630,20 @@ namespace ntag
 
 		return NTAG_RESULT_INVALID;
 	}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void PS5State(PS5StateStream& s) // PS5: save states
+	{
+		s.Raw(gWriteData, sizeof(gWriteData));
+		s.Pod(ccrNfcOpened);
+		s.Pod(gCcrNfcHandle);
+		s.Raw(&gFormatSettings, sizeof(gFormatSettings));
+		s.Pod(gDetectCallbacks);
+		s.Pod(gAbortCallbacks);
+		s.Pod(gReadCallbacks);
+		s.Pod(gWriteCallbacks);
+	}
+#endif
 
 	class : public COSModule
 	{

@@ -12,6 +12,8 @@
 #include "Cafe/OS/RPL/rpl.h"
 #include "Common/CafeString.h"
 #include "proc_ui.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
+#include "Cafe/OS/libs/coreinit/coreinit_WaitRecord.h" // PS5
 
 // proc_ui is a utility wrapper to help apps with the transition between foreground and background
 // some games (like Xenoblades Chronicles X) bypass proc_ui.rpl and listen to OSGetSystemMessageQueue() directly
@@ -205,7 +207,15 @@ namespace proc_ui
 		cemu_assert_debug(coreIndex == OSGetCoreId());
 		while (true)
 		{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			{
+				hCPU->gpr[3] = coreIndex; // PS5: save states: begun again, the thread finds its core here
+				PS5_WAIT(.kind = PS5WaitRecord::Kind::Again, .callable = ProcUICoreThread);
+				OSWaitEvent(&s_eventCoreThreadsNewCommandReady);
+			}
+#else
 			OSWaitEvent(&s_eventCoreThreadsNewCommandReady);
+#endif
 			ProcUIInternalCallbackEntry* cbChain = nullptr;
 			cemuLog_logDebug(LogType::Force, "ProcUI: Core {} got command {}", coreIndex, (uint32)s_commandForCoreThread.load());
 			auto cmd = s_commandForCoreThread.load();
@@ -847,6 +857,25 @@ namespace proc_ui
 	{
 
 	}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void PS5State(PS5StateStream& s) // PS5: save states
+	{
+		const auto raw = [&s](auto&... values) { (s.Raw(&values, sizeof(values)), ...); };
+		bool isInitialized = s_isInitialized;
+		ProcUICoreThreadCommand command = s_commandForCoreThread;
+		raw(isInitialized, command);
+		s_isInitialized = isInitialized;
+		s_commandForCoreThread = command;
+		raw(s_isInForeground, s_isInShutdown, s_isForegroundProcess, s_previouslyWasBlocking, s_currentProcUIStatus);
+		raw(s_saveCallback, s_saveCallbackEx, s_saveCallbackExUserParam, s_systemMessageQueuePtr);
+		raw(s_coreThreadStackSize, s_coreThreadsCreated, s_coreThreadStackPerCore, s_backgroundThreadStack);
+		raw(s_memoryPoolHeapPtr, s_memAllocPtr, s_memFreePtr, s_drawDoneReleaseCalled, s_bucketStorageBasePtr, s_mem1StorageBasePtr);
+		raw(s_callbacksType0_AcquireForeground, s_callbacksType1_ReleaseForeground, s_callbacksType2_Exit);
+		raw(s_callbacksType3_NetIoStart, s_callbacksType4_NetIoStop, s_callbacksType5_HomeButtonDenied);
+		raw(s_backgroundCallbackList, s_driverIsActive, s_driverArgUkn1, s_driverArgUkn2, s_driverInBackground, g_lastMsg);
+	}
+#endif
 
 	class : public COSModule
 	{

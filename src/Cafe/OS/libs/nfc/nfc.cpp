@@ -3,6 +3,7 @@
 #include "Cafe/OS/libs/nfc/nfc.h"
 #include "Cafe/OS/libs/nn_nfp/nn_nfp.h"
 #include "Common/FileStream.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 #include "TagV0.h"
 #include "ndef.h"
@@ -640,6 +641,49 @@ namespace nfc
 
 		return NFC_RESULT_SUCCESS;
 	}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: save states: with no tag on the GamePad (PS5InUse), and nothing going on with one
+	void PS5State(PS5StateStream& s)
+	{
+		for (NFCContext& context : gNFCContexts)
+		{
+			s.Pod(context.isInitialized);
+			s.Pod(context.state);
+			s.Pod(context.mode);
+			s.Pod(context.nfcStatus);
+			const auto now = std::chrono::system_clock::now();
+			const bool isSet = context.discoveryTimeout.time_since_epoch().count() != 0;
+			sint64 left = isSet ? std::chrono::duration_cast<std::chrono::milliseconds>(context.discoveryTimeout - now).count() : INT64_MIN;
+			s.Pod(left);
+			s.Pod(context.filter);
+			s.Pod(context.tagDetectCallback);
+			s.Pointer(context.tagDetectContext);
+			s.Pod(context.abortCallback);
+			s.Pointer(context.abortContext);
+			s.Pod(context.rawCallback);
+			s.Pointer(context.rawContext);
+			s.Pod(context.readCallback);
+			s.Pointer(context.readContext);
+			s.Pod(context.writeCallback);
+			s.Pointer(context.writeContext);
+			s.Pod(context.getTagInfoCallback);
+			if (!s.Loading())
+				continue;
+			context.discoveryTimeout = {};
+			if (left != INT64_MIN)
+				context.discoveryTimeout = now + std::chrono::milliseconds(left);
+			context.hasTag = false;
+			context.tag.reset();
+			context.tagPath.clear();
+		}
+	}
+
+	bool PS5InUse()
+	{
+		return std::ranges::any_of(gNFCContexts, [](const NFCContext& context) { return context.hasTag || context.state > NFC_STATE_IDLE; });
+	}
+#endif
 
 	class : public COSModule
 	{

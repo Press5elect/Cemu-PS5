@@ -4,12 +4,20 @@
 #include "Cafe/HW/Espresso/Interpreter/PPCInterpreterInternal.h"
 #include "Cafe/HW/MMU/MMU.h"
 #include "Cafe/OS/RPL/rpl.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 namespace coreinit
 {
 	static_assert(sizeof(OSCoroutine) == 0x180);
 
 	static uint32 s_PPCAddrOSSwitchCoroutineAfterOSLoadCoroutine = 0;
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void OSPS5CoroutineState(PS5StateStream& s) // PS5: save states
+	{
+		s.Pod(s_PPCAddrOSSwitchCoroutineAfterOSLoadCoroutine);
+	}
+#endif
 
 	void coreinitExport_OSInitCoroutine(PPCInterpreter_t* hCPU)
 	{

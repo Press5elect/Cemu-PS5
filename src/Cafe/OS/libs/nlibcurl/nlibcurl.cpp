@@ -2,6 +2,7 @@
 #include "Cafe/OS/common/OSUtil.h"
 #include "Cafe/HW/Espresso/PPCCallback.h"
 #include "nlibcurl.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 #include "openssl/bn.h"
 #include "openssl/x509.h"
@@ -1458,3 +1459,18 @@ namespace nlibcurl
 	}
 
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+namespace nlibcurl // PS5: save states
+{
+	void PS5State(PS5StateStream& s)
+	{
+		s.Raw(&g_nlibcurl, sizeof(g_nlibcurl));
+	}
+
+	bool PS5InUse()
+	{
+		return !s_curlHandles.empty() || !s_multiHandles.empty();
+	}
+} // namespace nlibcurl
+#endif

@@ -82,8 +82,16 @@ struct RPLRegionMappingTable
 void RPLLoader_UnloadModule(RPLDependency* rplDependency, bool skipPPCCalls);
 void RPLLoader_RemoveDependency(std::string_view name);
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: any core gives out the addresses of functions, and more than one may at once
+static std::recursive_mutex s_ps5TrampolineLock;
+#endif
+
 uint8* RPLLoader_AllocateTrampolineCodeSpace(RPLModule* rplLoaderContext, sint32 size)
 {	
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	std::lock_guard lock(s_ps5TrampolineLock);
+#endif
 	if (rplLoaderContext)
 	{
 		// allocation owned by rpl
@@ -756,6 +764,9 @@ void _calculateMappedImportNameHash(const char* rplName, const char* funcName, u
 
 uint32 RPLLoader_MakePPCCallable(void(*ppcCallableExport)(PPCInterpreter_t* hCPU))
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	std::lock_guard lock(s_ps5TrampolineLock);
+#endif
 	auto it = g_map_callableExports.find(ppcCallableExport);
 	if (it != g_map_callableExports.end())
 		return it->second;
@@ -770,6 +781,9 @@ uint32 RPLLoader_MakePPCCallable(void(*ppcCallableExport)(PPCInterpreter_t* hCPU
 
 uint32 rpl_mapHLEImport(RPLModule* rplLoaderContext, const char* rplName, const char* funcName, bool functionMustExist)
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	std::lock_guard lock(s_ps5TrampolineLock);
+#endif
 	// calculate import name hash
 	uint64 mappedImportHash1;
 	uint64 mappedImportHash2;
@@ -2711,8 +2725,56 @@ static std::vector<std::pair<uint64, uint32>> RPLLoader_ps5CallableExports()
 	return functions;
 }
 
+// A library or module the title depends on, as a state has it.
+struct PS5LibraryInState
+{
+	enum Kind : uint8
+	{
+		None,	// asked for, and there is none
+		System, // one of Cemu's
+		Module, // code of its own, in the guest's memory
+	};
+	std::string name;
+	uint8 kind{};
+	bool loadAttempted{}, entrypointCalled{};
+
+	PS5LibraryInState() = default;
+	explicit PS5LibraryInState(const RPLDependency& dependency)
+		: name(dependency.moduleName), kind(dependency.rplLoaderContext ? Module : dependency.rplHLEModule ? System : None),
+		  loadAttempted(dependency.loadAttempted), entrypointCalled(dependency.hleEntrypointCalled) {}
+};
+static std::vector<PS5LibraryInState> s_ps5LibrariesInState; // from RPLLoader_ps5Fit to RPLLoader_ps5TakeLibraries
+
 void RPLLoader_ps5Fit(PS5StateStream& s)
 {
+	// a game also loads libraries while it runs, so the system's may be others than the state's
+	std::vector<PS5LibraryInState> libraries;
+	for (const RPLDependency* dependency : s_rplDependencyList)
+		libraries.emplace_back(*dependency);
+	uint32 count = (uint32)libraries.size();
+	s.Pod(count);
+	if (count > 0x7FFF)
+		return s.Fail("a list of libraries in it is damaged");
+	libraries.resize(count);
+	for (PS5LibraryInState& library : libraries)
+	{
+		s.String(library.name);
+		s.Pod(library.kind);
+		s.Pod(library.loadAttempted);
+		s.Pod(library.entrypointCalled);
+	}
+	if (!s.Why().empty())
+		return;
+	for (const PS5LibraryInState& library : libraries)
+	{
+		const auto here = std::ranges::find(s_rplDependencyList, library.name, &RPLDependency::moduleName);
+		if (library.kind == PS5LibraryInState::Module && here == s_rplDependencyList.end())
+			continue; // seen below
+		const uint8 kindHere = here != s_rplDependencyList.end() ? PS5LibraryInState(**here).kind : RPLLoader_GetHLECafeOSModule(library.name) ? PS5LibraryInState::System : PS5LibraryInState::None;
+		if (library.kind != kindHere && (library.kind != PS5LibraryInState::None || here != s_rplDependencyList.end()))
+			return s.Fail(fmt::format("the game had {} loaded in another way in it", library.name));
+	}
+	// the game's own modules, and where they are
 	std::vector<uint32> here{rplLoader_sdataAddr, rplLoader_sdata2Addr, (uint32)rplLoader_applicationHasMemoryControl};
 	std::string names;
 	for (const RPLModule* module : s_rplModuleList)
@@ -2721,24 +2783,14 @@ void RPLLoader_ps5Fit(PS5StateStream& s)
 		for (const uint32 value : {module->regionMappingBase_text.GetMPTR(), (uint32)module->regionMappingBase_data, (uint32)module->regionMappingBase_loaderInfo, (uint32)module->regionSize_text, (uint32)module->regionSize_data})
 			here.push_back(value);
 	}
-	for (const RPLDependency* dependency : s_rplDependencyList)
-		names += fmt::format("{} {} {} {};", dependency->moduleName, dependency->loadAttempted, dependency->hleEntrypointCalled, dependency->rplLoaderContext != nullptr);
 	auto values = here;
 	auto savedNames = names;
 	s.String(savedNames);
 	s.Vector(values);
 	if (savedNames != names)
-		s.Fail("the game has other libraries loaded in it than at its start");
+		s.Fail("the game has other modules of its own loaded in it");
 	else if (values != here)
 		s.Fail("the game's code or data is at another place in it");
-	// host code keeps the addresses of functions it gave to the guest: what this run gave out must be the same
-	const auto functions = RPLLoader_ps5CallableExports();
-	auto savedFunctions = functions;
-	s.Vector(savedFunctions);
-	const std::map<uint64, uint32> saved(savedFunctions.begin(), savedFunctions.end());
-	for (const auto& [function, address] : functions)
-		if (const auto it = saved.find(function); it == saved.end() || it->second != address)
-			return s.Fail("the system's functions are at other places in it");
 	for (const VHeap* heap : {(const VHeap*)&rplLoaderHeap_lowerAreaCodeMem2, (const VHeap*)&rplLoaderHeap_codeArea2})
 	{
 		auto allocations = heap->ps5GetAllocations();
@@ -2746,6 +2798,51 @@ void RPLLoader_ps5Fit(PS5StateStream& s)
 		if (!heap->ps5CanAllocate(allocations))
 			return s.Fail("a memory list in it is damaged");
 	}
+	if (s.Loading() && s.Why().empty())
+		s_ps5LibrariesInState = std::move(libraries);
+}
+
+// Loads the system's libraries that the state has and this run has not, and unloads the others: no guest code runs for
+// that. What they set up in the guest's memory, their handles and their alarms are the state's afterwards.
+void RPLLoader_ps5TakeLibraries()
+{
+	std::vector<RPLDependency*> before = std::move(s_rplDependencyList);
+	s_rplDependencyList.clear();
+	for (const PS5LibraryInState& library : s_ps5LibrariesInState)
+	{
+		const auto it = std::ranges::find(before, library.name, &RPLDependency::moduleName);
+		RPLDependency* dependency;
+		if (it != before.end())
+		{
+			dependency = *it;
+			before.erase(it);
+		}
+		else
+		{
+			dependency = new RPLDependency();
+			dependency->moduleName = library.name;
+			dependency->isCafeOSModule = RPLLoader_IsKnownCafeOSModule(library.name);
+			if (library.kind == PS5LibraryInState::System)
+				dependency->rplHLEModule = RPLLoader_GetHLECafeOSModule(library.name);
+		}
+		s_rplDependencyList.push_back(dependency);
+		if (COSModule* module = dependency->rplHLEModule)
+		{
+			if (library.loadAttempted && !dependency->loadAttempted)
+				module->RPLMapped();
+			if (library.entrypointCalled && !dependency->hleEntrypointCalled)
+				module->rpl_entry(dependency->coreinitHandle, coreinit::RplEntryReason::Loaded);
+		}
+		dependency->loadAttempted = library.loadAttempted;
+		dependency->hleEntrypointCalled = library.entrypointCalled;
+	}
+	for (RPLDependency* dependency : before)
+	{
+		if (dependency->rplHLEModule && dependency->loadAttempted)
+			dependency->rplHLEModule->RPLUnmapped();
+		delete dependency;
+	}
+	s_ps5LibrariesInState.clear();
 }
 
 // ... and what it brings

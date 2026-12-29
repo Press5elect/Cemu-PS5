@@ -124,6 +124,27 @@ std::vector<std::pair<uint64, uint32>> CafeStaticData::PS5GetBlocks()
 	std::ranges::sort(blocks);
 	return blocks;
 }
+
+// The same libraries are loaded; the state had their memory at these places.
+void CafeStaticData::PS5SetBlocks(const std::vector<std::pair<uint64, uint32>>& blocks)
+{
+	std::unique_lock _l(s_cafeStaticDataMutex);
+	size_t moved = 0;
+	for (CafeStaticData* block : s_iosuStaticDataBlocks)
+	{
+		if (block->m_mode != Mode::COS)
+			continue;
+		const uint64 id = (uint64)((uintptr_t)block - (uintptr_t)&s_cafeStaticDataMutex);
+		const auto it = std::ranges::find(blocks, id, &std::pair<uint64, uint32>::first);
+		cemu_assert(it != blocks.end());
+		uint8* const to = MEMPTR<uint8>(it->second).GetPtr();
+		for (auto& var : *block->m_vars)
+			var->m_memory = to + (static_cast<uint8*>(var->m_memory.GetPtr()) - static_cast<uint8*>(block->m_allocation));
+		block->m_allocation = to;
+		moved++;
+	}
+	cemu_assert(moved == blocks.size());
+}
 #endif
 
 CafeStaticData::~CafeStaticData()

@@ -18,6 +18,16 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-29 — Save states, stage 2 (PC-tested; not run on the console, and nothing in the menus yet)
+
+- **What works:** a state also holds open files, sound, the system's libraries and services, and the GPU's registers and queue. The graphics program goes on in a new process and shows the same picture, to the byte. What is refused:
+  `research/08-save-states.md`, "Stage 2 as built".
+- **Fixed for every game,** all found by saving and going back over and over, and all three in Cemu itself:
+  - **The loader had no lock.** Threads on different cores that loaded a library or looked a function up at once could get one address for two functions, or crash. Now one at a time. The state test looks the same 48 functions up
+    from three cores: 2 of 6 runs were wrong without the lock, none of 47 with it.
+  - **The system's request buffers** were given back by one host thread while a core took one: a buffer could be lost or given out twice.
+  - **`FSFlushFile` and `FSRewindDir`** were written but not registered: a game that called them got nothing.
+
 ## 2026-12-29 — Save states, stage 1 (PC-tested; not run on the console, and nothing in the menus yet)
 
 - **What works:** a program's threads, memory, clock and alarms are saved, and a new process goes on from there with the same results. What it does, refuses and leaves for later: `research/08-save-states.md`, "Stage 1 as built".

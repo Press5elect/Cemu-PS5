@@ -232,9 +232,10 @@ Five parts of `run-host-tests.sh` cover M7 without the console:
 - The `pause` and `gfx` sections pause the CPU and graphics test programs for 1.5 s mid-run. The CPU program
   still matches the PC's results (87 of 87), and the graphics program's picture 60 is still the reference's.
 
-- `save states` saves a program of 34 threads that wait in every way coreinit has, over and over, in each CPU mode and on both builds; each state goes on
+- `save states` saves a program of 46 threads that wait in every way coreinit has, read and write files, play sound and load libraries, over and over, in each CPU mode and on both builds; each state goes on
   in a new process and must end with the results of a run without one. It also goes back to a state in the same run, saves a state again before any
   thread has run, and gives files that must be refused (cut, damaged, another build, another CPU mode).
+- `save states of a program that draws` does the same with six scenes of the graphics program: while states are made, back to a state in the same run, and from each state in a new process, picture 60 is the same to the byte (one later where the state was made in the middle of a picture).
 
 What the PC cannot show is left to §5.9: the console's audio clock, its AudioOut, the DualSense's real
 values and the PS button's menu.

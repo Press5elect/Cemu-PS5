@@ -2,8 +2,9 @@
 // Copyright (C) 2026 Press5elect
 // Additional term (GPL-3.0 section 7(b)): keep the attribution "Cemu-PS5 by Press5elect"; see ps5/notices/NOTICE.
 //
-// Cemu-PS5 - save states (ps5/docs/research/08-save-states.md). What is done: a title's memory, threads, clock,
-// alarms and coreinit. Picture, sound, open files and controllers are not: a title that uses them is refused, with a reason.
+// Cemu-PS5 - save states (ps5/docs/research/08-save-states.md). A state has a title's memory, threads,
+// clock, open files, sound, controllers and the GPU's registers and queue. Pictures only the GPU has drawn are not in it yet.
+// A title that uses what a state cannot have (a video, the network, the camera...) is refused, with the reason.
 #pragma once
 
 namespace SaveState

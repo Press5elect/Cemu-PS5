@@ -2,6 +2,7 @@
 //
 // Copyright (C) 2026 Press5elect
 #include "Cafe/OS/common/OSCommon.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 #include "Cafe/OS/libs/nn_sl/nn_sl_PS5.h"
@@ -3682,4 +3683,17 @@ void PS5QuickStart_Register()
 {
 }
 
+#endif
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+namespace nn::sl::quickstart // PS5: save states
+{
+	void PS5State(PS5StateStream& s)
+	{
+		s.Pod(s_allocate);
+		s.Pod(s_free);
+		s.Pod(s_isInitialized);
+		s.Pod(s_isInitializedForEcoProcess);
+	}
+} // namespace nn::sl::quickstart
 #endif

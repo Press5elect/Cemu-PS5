@@ -5,6 +5,7 @@
 #include "Cafe/OS/libs/coreinit/coreinit_Thread.h"
 #include "Common/FileStream.h"
 #include "Cafe/CafeSystem.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 std::recursive_mutex g_nfpMutex;
 
@@ -1066,3 +1067,26 @@ namespace nn::nfp
 		return &s_COSnnNfpModule;
 	}
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+namespace nn::nfp // PS5: save states
+{
+	void PS5State(PS5StateStream& s) // with no figure on the GamePad (PS5InUse)
+	{
+		s.Pod(nfp_data.nfpIsInitialized);
+		s.Pod(nfp_data.activateEvent);
+		s.Pod(nfp_data.deactivateEvent);
+		s.Pod(nfp_data.isDetecting);
+		s.Pod(nfp_data.isMounted);
+		s.Pod(nfp_data.isReadOnly);
+		s.Pod(nfp_data.hasOpenApplicationArea);
+		if (s.Loading())
+			nfp_data.hasActiveAmiibo = false;
+	}
+
+	bool PS5InUse()
+	{
+		return nfp_data.hasActiveAmiibo;
+	}
+} // namespace nn::nfp
+#endif

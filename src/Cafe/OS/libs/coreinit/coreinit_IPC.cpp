@@ -10,6 +10,13 @@
 #include "Cafe/SaveState/StateStream.h" // PS5: save states
 #endif
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+namespace iosu::fpd
+{
+	uint32 PS5OpenQuestions();
+} // namespace iosu::fpd
+#endif
+
 namespace coreinit
 {
 	static constexpr inline size_t IPC_NUM_RESOURCE_BUFFERS = 0x30;
@@ -140,13 +147,24 @@ namespace coreinit
 			ipcDriver.fifoFreeBuffers.Push(ipcDriver.resBufferDescriptor + i);
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: a core takes free buffers while a service's host thread gives one back after an asynchronous request, or a
+	// thread that has moved to another core does. Without a lock buffers are lost, or given out twice.
+	static FSpinlock s_ps5FreeBuffersLock[Espresso::CORE_COUNT];
+#endif
+
 	IPCResourceBufferDescriptor* IPCDriver_AllocateResource(IPCDriver* ipcDriver, IOSDevHandle devHandle, IPCCommandId cmdId, OSMessageQueue* asyncMessageQueue, MEMPTR<void> asyncResultFunc, MEMPTR<void> asyncResultUserParam)
 	{
 		cemu_assert_debug(ipcDriver->coreIndex == OSGetCoreId());
 		IPCResourceBufferDescriptor* descriptor = nullptr;
 		while (true) 
 		{
-			descriptor = ipcDriver->fifoFreeBuffers.Pop();
+			{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				std::lock_guard lock(s_ps5FreeBuffersLock[ipcDriver->coreIndex]);
+#endif
+				descriptor = ipcDriver->fifoFreeBuffers.Pop();
+			}
 			if (!descriptor)
 			{
 				cemuLog_log(LogType::Force, "IPCDriver: Exceeded free resources");
@@ -177,6 +195,9 @@ namespace coreinit
 
 	void IPCDriver_ReleaseResource(IPCDriver* ipcDriver, IPCResourceBufferDescriptor* requestDescriptor)
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		std::lock_guard lock(s_ps5FreeBuffersLock[ipcDriver->coreIndex]);
+#endif
 		requestDescriptor->IsAllocated = 0;
 		ipcDriver->fifoFreeBuffers.Push(requestDescriptor);
 	}
@@ -230,16 +251,30 @@ namespace coreinit
 	static std::atomic_bool s_ipcShutdown{false};
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-	// PS5: save states: a request the system still works on is the host's
+	// PS5: save states: a request the system still works on is the host's (fpd's open questions are in a state)
 	bool OSPS5IPCPending()
 	{
+		const uint32 openQuestions = iosu::fpd::PS5OpenQuestions(); // (before the lock: fpd answers with its own held)
 		std::lock_guard lock(s_ipcKernelLock);
 		if (s_pendingOpenClose != 0 || s_activeReplyDeliveries != 0)
 			return true;
+		uint32 open = 0;
 		for (uint32 core = 0; core < (uint32)Espresso::CORE_COUNT; core++)
-			if (IPCDriver_GetByCore(core).fifoFreeBuffers.numQueuedEntries != (sint32)IPC_NUM_RESOURCE_BUFFERS)
-				return true;
-		return false;
+			open += (uint32)IPC_NUM_RESOURCE_BUFFERS - (uint32)IPCDriver_GetByCore(core).fifoFreeBuffers.numQueuedEntries;
+		return open != openQuestions;
+	}
+
+	std::string OSPS5DescribeIPC() // for the log
+	{
+		const uint32 openQuestions = iosu::fpd::PS5OpenQuestions();
+		std::lock_guard lock(s_ipcKernelLock);
+		std::string text = fmt::format("{} opened or closed, {} answered, {} without an answer yet;", s_pendingOpenClose, s_activeReplyDeliveries, openQuestions);
+		for (uint32 core = 0; core < (uint32)Espresso::CORE_COUNT; core++)
+		{
+			IPCDriver& driver = IPCDriver_GetByCore(core);
+			text += fmt::format(" core {}: {} free", core, (uint32)driver.fifoFreeBuffers.numQueuedEntries);
+		}
+		return text;
 	}
 
 	void OSPS5IPCState(PS5StateStream& s)

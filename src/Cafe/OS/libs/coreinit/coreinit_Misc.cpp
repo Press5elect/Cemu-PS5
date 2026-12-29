@@ -827,8 +827,11 @@ namespace coreinit
 	bool s_transitionToForeground = false;
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 
+	void OSPS5CoroutineState(PS5StateStream& s);
+
 	void OSPS5MiscState(PS5StateStream& s) // PS5: save states
 	{
+		OSPS5CoroutineState(s);
 		s.Pod(g_homeButtonMenuEnabled);
 		s.Pod(s_sdkVersion);
 		s.Pod(s_transitionToBackground);

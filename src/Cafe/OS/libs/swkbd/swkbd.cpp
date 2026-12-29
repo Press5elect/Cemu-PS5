@@ -2,6 +2,7 @@
 #include "Cafe/OS/libs/coreinit/coreinit_FS.h"
 #include "Cafe/OS/libs/gx2/GX2.h"
 #include "Cafe/HW/Latte/Renderer/Renderer.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 #include <imgui.h>
 #include "imgui/imgui_extension.h"
@@ -980,3 +981,26 @@ namespace swkbd
 		return &s_COSswkbdModule;
 	}
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+namespace swkbd // PS5: save states
+{
+	void PS5State(PS5StateStream& s) // (the keyboard on the screen is drawn from swkbdInternalState, which is guest memory)
+	{
+		s.Pod(isNeedCalcSubThreadFont);
+		s.Pod(isNeedCalcSubThreadPredict);
+		std::unique_lock lock(g_swkbdPS5.soundMutex);
+		s.Pod(g_swkbdPS5.created);
+		s.Pod(g_swkbdPS5.region);
+		s.Pod(g_swkbdPS5.language);
+		s.Pod(g_swkbdPS5.controller);
+		s.Pod(g_swkbdPS5.mode);
+		s.Pod(g_swkbdPS5.layout);
+		s.Pod(g_swkbdPS5.cursor);
+		s.Pod(g_swkbdPS5.selectFrom);
+		s.Pod(g_swkbdPS5.soundObject);
+		s.Pod(g_swkbdPS5.controllerObject);
+		s.Vector(g_swkbdPS5.sounds);
+	}
+} // namespace swkbd
+#endif

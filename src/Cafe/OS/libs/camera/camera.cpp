@@ -6,6 +6,7 @@
 #include "Cafe/OS/libs/coreinit/coreinit_Time.h"
 #include "Cafe/HW/Espresso/PPCCallback.h"
 #include "Common/CafeStaticVar.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 namespace camera
 {
@@ -289,3 +290,14 @@ namespace camera
 	}
 }
 
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+namespace camera // PS5: save states
+{
+	bool PS5InUse()
+	{
+		std::unique_lock lock(g_mutex_camera);
+		return std::ranges::any_of(g_table_cameraHandles, [](const CameraInstance* camera) { return camera != nullptr; });
+	}
+} // namespace camera
+#endif

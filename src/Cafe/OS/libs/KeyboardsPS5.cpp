@@ -3,6 +3,7 @@
 //
 // Copyright (C) 2026 Press5elect
 #include "Cafe/OS/common/OSCommon.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 namespace ps5keyboards
 {
@@ -505,3 +506,14 @@ void PS5Keyboards_Register()
 	cafeExportRegisterFunc(DrmNothingToDraw, "drmapp", "DrawTV__3RplFv", LogType::Placeholder);
 	cafeExportRegisterFunc(DrmNothingToDraw, "drmapp", "DrawDRC__3RplFv", LogType::Placeholder);
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+namespace SaveState // PS5: save states
+{
+	void KeyboardsPS5State(PS5StateStream& s)
+	{
+		s.Pod(ps5keyboards::s_drmState);
+		s.Pod(ps5keyboards::s_drmRunning);
+	}
+} // namespace SaveState
+#endif

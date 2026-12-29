@@ -249,8 +249,16 @@ namespace coreinit
 		alarm->next = nullptr;
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	bool g_ps5AlarmsFromState = false;
+#endif
+
 	bool OSCancelAlarm(OSAlarm_t* alarm)
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (g_ps5AlarmsFromState)
+			return false;
+#endif
 		__OSLockScheduler();
 		bool alarmWasActive = false;
 		auto itr = g_activeAlarms.find(alarm);
@@ -377,6 +385,10 @@ namespace coreinit
 
 	bool OSSetPeriodicAlarm(OSAlarm_t* alarm, uint64 nextFire, uint64 period, MPTR handlerFunc)
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (g_ps5AlarmsFromState)
+			return true;
+#endif
 		__OSLockScheduler();
 		__OSInitiateAlarm(alarm, nextFire, period, handlerFunc, true, nullptr);
 		__OSUnlockScheduler();

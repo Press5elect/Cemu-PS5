@@ -1,5 +1,6 @@
 #include "Cafe/OS/common/OSCommon.h"
 #include "Cafe/OS/libs/coreinit/coreinit_MEM.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 typedef struct  
 {
@@ -44,3 +45,13 @@ namespace nn::uds
 		return &s_COSnnUdsModule;
 	}
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+namespace nn::uds // PS5: save states
+{
+	void PS5State(PS5StateStream& s)
+	{
+		s.Pointer(udsWorkspace);
+	}
+} // namespace nn::uds
+#endif

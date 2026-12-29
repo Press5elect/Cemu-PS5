@@ -6,6 +6,7 @@
 #include "openssl/sha.h"
 #include "Cemu/napi/napi.h"
 #include "config/ActiveSettings.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 namespace nn
 {
@@ -202,3 +203,13 @@ namespace nn
 
 	}
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+namespace nn::idbe // PS5: save states
+{
+	bool PS5Works() // an icon is on its way, on a thread of the host
+	{
+		return s_activeTaskCount != 0;
+	}
+} // namespace nn::idbe
+#endif

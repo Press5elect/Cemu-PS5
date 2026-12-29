@@ -555,6 +555,8 @@ if [ -x "${DEVKITPRO:-/opt/devkitpro}/devkitPPC/bin/powerpc-eabi-gcc" ] && [ -f 
         echo "gfx pause: FAILED ($work/gfx-pause/run.log)"
         failed=1
     fi
+    run "save states of a program that draws" env VK_ICD_FILENAMES="$lavapipe" python3 "$root/ps5/tests/guest/run-state-picture-test.py" "$work/state-pictures" \
+        --rpx "$work/titles-guest/cemu-gfx-test.rpx" --host "$root/build/pc-core/guest-test-host/cemu-guest-host"
     # the system libraries' calls, against what they gave when they were compared with the console's (guest/libs)
     run "libraries" python3 -B "$root/ps5/tests/guest/libs/run-library-test.py" "$work/libraries" --host "$root/build/pc-core/guest-test-host/cemu-guest-host"
     # Full sync at GX2DrawDone() off: the readback comes after GX2DrawDone, but it comes, and the picture is the reference's

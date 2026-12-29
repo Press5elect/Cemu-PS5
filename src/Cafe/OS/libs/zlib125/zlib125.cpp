@@ -1,6 +1,7 @@
 #include "Cafe/OS/common/OSCommon.h"
 #include "zlib125.h"
 #include "zlib.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 typedef struct {
 	/* +0x00 */ MEMPTR<uint8>		next_in;     /* next input byte */
@@ -114,6 +115,166 @@ void zlib125_setupUpdateZStream(z_stream* input, z_stream_ppc2* output)
 
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: save states: what an open stream keeps is in the guest's memory, but zlib's pointers in it are the host's. For one
+// that unpacks they are written down as guest addresses, and made anew when a state is loaded; many games keep such a stream
+// for as long as they run. With one that packs open there is no state: games open those for a moment.
+namespace zlib
+{
+	static std::mutex s_ps5Lock;
+	static std::set<MPTR> s_ps5Unpacking, s_ps5Packing; // the streams' internal states
+
+	// zlib's inflate_state (inflate.h, which it does not install)
+	struct PS5InflateState
+	{
+		z_stream* stream;
+		int mode, last, wrap, havedict, flags;
+		unsigned dmax;
+		unsigned long check, total;
+		void* head;
+		unsigned wbits, wsize, whave, wnext;
+		uint8* window;
+		unsigned long hold;
+		unsigned bits, length, offset, extra;
+		const uint32* lencode; // (its entries have four bytes)
+		const uint32* distcode;
+		unsigned lenbits, distbits, ncode, nlen, ndist, have;
+		uint32* next;
+		unsigned short lens[320], work[288];
+		uint32 codes[852 + 592];
+		int sane, back;
+		unsigned was;
+	};
+	static_assert(ZLIB_VERNUM >= 0x12c0 && ZLIB_VERNUM <= 0x132f, "compare PS5InflateState with inflate.h");
+
+	enum : uint32 { kNoTable, kOwnTable, kFixedLengths, kFixedDistances };
+
+	// zlib's own tables for blocks with fixed codes
+	static std::pair<const uint32*, const uint32*> PS5FixedTables()
+	{
+		static const auto s_tables = [] {
+			z_stream stream{};
+			uint8 start = 0x03, out; // the last block, with fixed codes, and nothing of what is in it
+			stream.next_in = &start;
+			stream.avail_in = 1;
+			stream.next_out = &out;
+			stream.avail_out = 1;
+			cemu_assert(inflateInit2(&stream, -15) == Z_OK);
+			inflate(&stream, Z_NO_FLUSH);
+			const PS5InflateState* const state = (const PS5InflateState*)stream.state;
+			const std::pair tables{state->lencode, state->distcode};
+			cemu_assert(tables.first && tables.first != state->codes && tables.second && tables.second != state->codes);
+			inflateEnd(&stream);
+			return tables;
+		}();
+		return s_tables;
+	}
+
+	// empty: the game gave the memory away without closing the stream
+	static std::optional<std::pair<uint32, uint32>> PS5TableOf(const PS5InflateState* state, const uint32* table)
+	{
+		if (!table)
+			return std::pair{(uint32)kNoTable, 0u};
+		if (table >= state->codes && table <= std::end(state->codes))
+			return std::pair{(uint32)kOwnTable, (uint32)(table - state->codes)};
+		if (table == PS5FixedTables().first)
+			return std::pair{(uint32)kFixedLengths, 0u};
+		if (table == PS5FixedTables().second)
+			return std::pair{(uint32)kFixedDistances, 0u};
+		return {};
+	}
+
+	static const uint32* PS5Table(const PS5InflateState* state, std::pair<uint32, uint32> table)
+	{
+		switch (table.first)
+		{
+		case kOwnTable:
+			return state->codes + std::min<uint32>(table.second, (uint32)std::size(state->codes));
+		case kFixedLengths:
+			return PS5FixedTables().first;
+		case kFixedDistances:
+			return PS5FixedTables().second;
+		default:
+			return nullptr;
+		}
+	}
+
+	static void PS5Opened(std::set<MPTR>& streams, sint32 result, const z_stream_ppc2* stream)
+	{
+		std::lock_guard lock(s_ps5Lock);
+		s_ps5Unpacking.erase(stream->state.GetMPTR()); // (memory a stream had that was never closed)
+		s_ps5Packing.erase(stream->state.GetMPTR());
+		if (result == Z_OK)
+			streams.insert(stream->state.GetMPTR());
+	}
+
+	static void PS5Closes(std::set<MPTR>& streams, const z_stream_ppc2* stream)
+	{
+		std::lock_guard lock(s_ps5Lock);
+		streams.erase(stream->state.GetMPTR());
+	}
+
+	void PS5State(PS5StateStream& s)
+	{
+		struct Stream
+		{
+			MPTR state, window;
+			std::pair<uint32, uint32> lengths, distances, next;
+		};
+		std::vector<Stream> streams;
+		std::lock_guard lock(s_ps5Lock);
+		for (const MPTR address : s_ps5Unpacking)
+		{
+			if (s.Loading())
+				break;
+			const PS5InflateState* const state = (const PS5InflateState*)memory_getPointerFromVirtualOffset(address);
+			const auto lengths = PS5TableOf(state, state->lencode), distances = PS5TableOf(state, state->distcode), next = PS5TableOf(state, state->next);
+			const uint8* const window = state->window;
+			const bool hasWindow = window > memory_base && window < memory_base + 0x100000000ull;
+			if (state->mode < 16180 || state->mode > 16211 || !lengths || !distances || !next || next->first != kOwnTable || (window && !hasWindow))
+				continue;
+			streams.push_back({address, hasWindow ? memory_getVirtualOffsetFromPointer(state->window) : MPTR_NULL, *lengths, *distances, *next});
+		}
+		uint32 count = (uint32)streams.size();
+		s.Pod(count);
+		if (s.Loading())
+		{
+			s_ps5Unpacking.clear();
+			s_ps5Packing.clear();
+		}
+		for (uint32 i = 0; i < count && s.Why().empty(); i++)
+		{
+			Stream stream = s.Loading() ? Stream{} : streams[i];
+			s.Pod(stream.state);
+			s.Pod(stream.window);
+			s.Pod(stream.lengths);
+			s.Pod(stream.distances);
+			s.Pod(stream.next);
+			if (!s.Loading() || !s.Why().empty())
+				continue;
+			PS5InflateState* const state = (PS5InflateState*)memory_getPointerFromVirtualOffset(stream.state);
+			state->window = stream.window ? memory_getPointerFromVirtualOffset(stream.window) : nullptr;
+			state->lencode = PS5Table(state, stream.lengths);
+			state->distcode = PS5Table(state, stream.distances);
+			state->next = const_cast<uint32*>(PS5Table(state, stream.next));
+			s_ps5Unpacking.insert(stream.state);
+		}
+	}
+
+	bool PS5InUse()
+	{
+		std::lock_guard lock(s_ps5Lock);
+		return std::ranges::any_of(s_ps5Packing, [](const MPTR address) {
+			// zlib's deflate_state begins with its stream and what it is doing
+			struct Start { void* stream; int status; };
+			const int status = ((const Start*)memory_getPointerFromVirtualOffset(address))->status;
+			static constexpr int kAll[] = {42, 57, 69, 73, 91, 103, 113, 666};
+			return std::ranges::find(kAll, status) != std::end(kAll);
+		});
+	}
+} // namespace zlib
+#endif
+
 void zlib125Export_inflateInit_(PPCInterpreter_t* hCPU)
 {
 	ppcDefineParamStructPtr(zstream, z_stream_ppc2, 0);
@@ -131,6 +292,9 @@ void zlib125Export_inflateInit_(PPCInterpreter_t* hCPU)
 	sint32 r = inflateInit_(&hzs, version, sizeof(z_stream));
 
 	zlib125_setupUpdateZStream(&hzs, zstream);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	zlib::PS5Opened(zlib::s_ps5Unpacking, r, zstream);
+#endif
 
 	osLib_returnFromFunction(hCPU, r);
 }
@@ -153,6 +317,9 @@ void zlib125Export_inflateInit2_(PPCInterpreter_t* hCPU)
 	sint32 r = inflateInit2_(&hzs, windowBits, version, sizeof(z_stream));
 
 	zlib125_setupUpdateZStream(&hzs, zstream);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	zlib::PS5Opened(zlib::s_ps5Unpacking, r, zstream);
+#endif
 
 	osLib_returnFromFunction(hCPU, r);
 }
@@ -178,6 +345,9 @@ void zlib125Export_inflateEnd(PPCInterpreter_t* hCPU)
 	z_stream hzs;
 	zlib125_setupHostZStream(zstream, &hzs);
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	zlib::PS5Closes(zlib::s_ps5Unpacking, zstream);
+#endif
 	sint32 r = inflateEnd(&hzs);
 
 	zlib125_setupUpdateZStream(&hzs, zstream);
@@ -235,6 +405,9 @@ void zlib125Export_deflateInit_(PPCInterpreter_t* hCPU)
 	sint32 r = deflateInit_(&hzs, level, version, sizeof(z_stream));
 
 	zlib125_setupUpdateZStream(&hzs, zstream);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	zlib::PS5Opened(zlib::s_ps5Packing, r, zstream);
+#endif
 
 	osLib_returnFromFunction(hCPU, r);
 }
@@ -269,6 +442,9 @@ void zlib125Export_deflateInit2_(PPCInterpreter_t* hCPU)
 	sint32 r = deflateInit2_(&hzs, level, method, windowBits, memLevel, strategy, version, sizeof(z_stream));
 
 	zlib125_setupUpdateZStream(&hzs, zstream);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	zlib::PS5Opened(zlib::s_ps5Packing, r, zstream);
+#endif
 
 	osLib_returnFromFunction(hCPU, r);
 }
@@ -309,6 +485,9 @@ void zlib125Export_deflateEnd(PPCInterpreter_t* hCPU)
 	z_stream hzs;
 	zlib125_setupHostZStream(zstream, &hzs);
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	zlib::PS5Closes(zlib::s_ps5Packing, zstream);
+#endif
 	sint32 r = deflateEnd(&hzs);
 
 	zlib125_setupUpdateZStream(&hzs, zstream);

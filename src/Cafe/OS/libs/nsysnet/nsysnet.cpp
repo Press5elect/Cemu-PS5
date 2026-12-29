@@ -4,6 +4,7 @@
 #include "Cafe/IOSU/legacy/iosu_crypto.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Time.h"
 #include "Cafe/OS/libs/coreinit/coreinit_GHS.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 #include "Common/socket.h"
 
@@ -2360,3 +2361,38 @@ namespace nsysnet
 		return &s_COSnsysnetModule;
 	}
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+namespace nsysnet // PS5: save states
+{
+	void PS5State(PS5StateStream& s)
+	{
+		s.Pod(sockLibReady);
+		s.Raw(&_ntoa_tempString, sizeof(_ntoa_tempString));
+		std::lock_guard lock(s_nsslContextMutex);
+		uint32 count = (uint32)g_nsslInternalStates.size();
+		s.Pod(count);
+		if (s.Loading())
+			g_nsslInternalStates.clear();
+		for (uint32 i = 0; i < count && s.Why().empty(); i++)
+		{
+			NSSLInternalState_t& context = s.Loading() ? g_nsslInternalStates.emplace_back() : g_nsslInternalStates[i];
+			s.Pod(context.destroyed);
+			s.Pod(context.sslVersion);
+			s.Pod(context.clientPKI);
+			std::vector<uint32> serverPKIs(context.serverPKIs.begin(), context.serverPKIs.end());
+			s.Vector(serverPKIs);
+			context.serverPKIs = {serverPKIs.begin(), serverPKIs.end()};
+			uint32 customCount = (uint32)context.serverCustomPKIs.size();
+			s.Pod(customCount);
+			for (uint32 k = 0; k < customCount && s.Why().empty(); k++)
+				s.Vector(s.Loading() ? context.serverCustomPKIs.emplace_back() : context.serverCustomPKIs[k]);
+		}
+	}
+
+	bool PS5InUse()
+	{
+		return std::ranges::any_of(virtualSocketTable, [](const virtualSocket_t* socket) { return socket != nullptr; });
+	}
+} // namespace nsysnet
+#endif

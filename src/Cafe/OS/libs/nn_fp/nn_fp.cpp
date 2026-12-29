@@ -8,6 +8,7 @@
 #include "Cafe/OS/libs/nn_common.h"
 #include "util/ChunkedHeap/ChunkedHeap.h"
 #include "Common/CafeString.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 namespace nn
 {
@@ -68,6 +69,21 @@ namespace nn
 				std::unique_lock _l(m_mtx);
 				g_fp.fpBufferHeap->free(ptr);
 			}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			void PS5State(PS5StateStream& s) // PS5: save states: a question for news stays open for as long as the game runs
+			{
+				std::unique_lock _l(m_mtx);
+				bool exists = g_fp.fpBufferHeap != nullptr; // the same in both: it comes with the library
+				s.Pod(exists);
+				if (!exists)
+					return;
+				auto allocations = g_fp.fpBufferHeap->ps5GetAllocations();
+				s.Vector(allocations);
+				if (s.Loading())
+					g_fp.fpBufferHeap->ps5SetAllocations(allocations);
+			}
+#endif
 
 		  private:
 			std::mutex m_mtx;
@@ -760,6 +776,20 @@ namespace nn
 			ipcCtx->AddInput(&requestIdBuf, sizeof(uint64be));
 			return ipcCtx->SubmitAsync(std::move(ipcCtx), funcPtr, customParam);
 		}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		void PS5State(PS5StateStream& s) // PS5: save states
+		{
+			s.Pod(g_fp.initCounter);
+			s.Pod(g_fp.isAdminMode);
+			s.Pod(g_fp.isLoggedIn);
+			s.Pod(g_fp.fpdHandle);
+			s.Pod(g_fp.getNotificationCalled);
+			s.Raw(&g_fp.notificationHandler, sizeof(g_fp.notificationHandler));
+			s.Raw(&g_fp.notificationHandlerParam, sizeof(g_fp.notificationHandlerParam));
+			FPIpcBufferAllocator.PS5State(s);
+		}
+#endif
 
 		class : public COSModule
 		{

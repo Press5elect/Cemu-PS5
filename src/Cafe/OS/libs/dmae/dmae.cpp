@@ -1,6 +1,7 @@
 #include "Cafe/OS/common/OSCommon.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Time.h"
 #include "Cafe/HW/Latte/Core/LatteBufferCache.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 #define DMAE_ENDIAN_NONE	0
 #define DMAE_ENDIAN_16		1
@@ -146,3 +147,13 @@ namespace dmae
 		return &s_COSDMAEModule;
 	}
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+namespace dmae // PS5: save states
+{
+	void PS5State(PS5StateStream& s)
+	{
+		s.Pod(dmaeRetiredTimestamp);
+	}
+} // namespace dmae
+#endif

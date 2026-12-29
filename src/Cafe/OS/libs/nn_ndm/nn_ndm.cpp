@@ -1,6 +1,7 @@
 #include "nn_ndm.h"
 #include "Cafe/OS/common/OSCommon.h"
 #include "Cafe/OS/libs/nn_common.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 namespace nn
 {
@@ -104,3 +105,14 @@ namespace nn
 		}
 	}
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+namespace nn::ndm // PS5: save states
+{
+	void PS5State(PS5StateStream& s)
+	{
+		s.Raw(s_daemonStatus, sizeof(s_daemonStatus));
+		s.Pod(s_initializeRefCount);
+	}
+} // namespace nn::ndm
+#endif

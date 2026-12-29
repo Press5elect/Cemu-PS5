@@ -492,8 +492,8 @@ namespace iosu
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 		// PS5: a save state: the title's handles to the system services. Read from one they are only looked at here;
-		// PS5HandlesUse puts them in place. Of the services only the file system keeps something for each handle that a state
-		// brings along (iosu_fsa.cpp); those named here keep nothing; for any other, the title must have the same handles now.
+		// PS5HandlesUse puts them in place. What the file system, mcp and fpd keep for each handle a state
+		// brings along; the others named here keep nothing; for any other, the title must have the same handles now.
 		static std::vector<std::pair<uint32, IPCActiveDeviceHandle>> s_ps5NewHandles;
 
 		void PS5HandlesState(PS5StateStream& s)
@@ -502,7 +502,7 @@ namespace iosu
 			s_ps5NewHandles.clear();
 			std::multiset<std::pair<std::string, IOSDevHandle>> here, inState;
 			const auto note = [](auto& list, const IPCActiveDeviceHandle& handle) {
-				static constexpr std::array<std::string_view, 5> kFree{"/dev/fsa", "/dev/act", "/dev/acp_main", "/dev/boss", "/dev/odm"};
+				static constexpr std::array<std::string_view, 7> kFree{"/dev/fsa", "/dev/act", "/dev/acp_main", "/dev/boss", "/dev/odm", "/dev/fpd", "/dev/mcp"};
 				if (std::ranges::find(kFree, handle.path) == kFree.end())
 					list.emplace(handle.path, handle.dispatchTargetHandle);
 			};

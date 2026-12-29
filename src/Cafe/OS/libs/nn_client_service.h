@@ -1,6 +1,8 @@
 #pragma once
 #include "Cafe/OS/libs/coreinit/coreinit_IPC.h"
+#include "Cafe/OS/libs/coreinit/coreinit_Alarm.h"
 #include <boost/container/static_vector.hpp>
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 class IPCServiceClient
 {
@@ -217,7 +219,12 @@ public:
 
     void Shutdown()
     {
-        if (m_clientHandle != 0 && coreinit::OSIsSchedulerActive())
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+        const bool close = !coreinit::g_ps5AlarmsFromState; // PS5: the open handles are the state's already
+#else
+        constexpr bool close = true;
+#endif
+        if (close && m_clientHandle != 0 && coreinit::OSIsSchedulerActive())
             coreinit::IOS_Close(m_clientHandle);
         m_clientHandle = 0;
     	m_devicePath.clear();
@@ -236,6 +243,21 @@ public:
     	cemu_assert(m_clientHandle != 0);
 		return m_clientHandle;
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: save states: no request is on its way then
+	void PS5State(PS5StateStream& s)
+	{
+		s.String(m_devicePath);
+		s.Pod(m_clientHandle);
+		s.Pointer(m_buffer);
+		s.Pod(m_bufferSize);
+		uint32 count = (uint32)m_commandBuffersFree.size();
+		s.Pod(count);
+		m_commandBuffersFree.resize(count);
+		for (IPCBuffer*& buffer : m_commandBuffersFree)
+			s.Pointer(buffer);
+	}
+#endif
 private:
     struct IPCBuffer
     {

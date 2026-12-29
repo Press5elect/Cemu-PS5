@@ -2,6 +2,7 @@
 #include "CafeSystem.h"
 #include "Cafe/OS/libs/nn_act/nn_act.h"
 #include <time.h>
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 namespace nn
 {
@@ -311,3 +312,18 @@ namespace nn
 		}
 	}
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+namespace nn::olv // PS5: save states
+{
+	void PS5State(PS5StateStream& s)
+	{
+		s.Pod(g_ReportTypes);
+		s.Pod(g_IsOnlineMode);
+		s.Pod(g_IsInitialized);
+		s.Pod(g_IsOfflineDBMode);
+		s.Pod(g_ParamPack);
+		s.Pod(g_DiscoveryResults);
+	}
+} // namespace nn::olv
+#endif

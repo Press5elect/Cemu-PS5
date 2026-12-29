@@ -7,6 +7,7 @@
 #include "Cafe/OS/libs/coreinit/coreinit_Alarm.h"
 #include "input/InputManager.h"
 #include "WindowSystem.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 #include "Cafe/OS/libs/cemuextend/CemodActive.h" // PS5: .cemod mods
 #include "Cafe/OS/libs/cemuextend/Cex2Host.h"
@@ -1255,6 +1256,23 @@ namespace vpad
 		vpadLcdMode[channel] = VPAD_LCD_MODE_ON;
 		vpadTPCalibrationParam[channel] = {92, 254, (1280.0f / 3883.0f), (720.0f / 3694.0f)};
 	}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void PS5State(PS5StateStream& s) // PS5: save states: what the game set the GamePad to
+	{
+		s.Raw(g_vpadGyroDirOverwrite, sizeof(g_vpadGyroDirOverwrite));
+		s.Raw(g_vpadGyroZeroDriftMode, sizeof(g_vpadGyroZeroDriftMode));
+		s.Raw(g_vpadGyroDirRevise, sizeof(g_vpadGyroDirRevise));
+		s.Raw(g_vpadAccParam, sizeof(g_vpadAccParam));
+		s.Raw(g_vpadPlayMode, sizeof(g_vpadPlayMode));
+		s.Raw(vpadStickClamp, sizeof(vpadStickClamp));
+		s.Raw(vpadCrossStickEmulationParams, sizeof(vpadCrossStickEmulationParams));
+		s.Raw(vpadButtonProcMode, sizeof(vpadButtonProcMode));
+		s.Raw(vpadLcdMode, sizeof(vpadLcdMode));
+		s.Raw(vpadTPCalibrationParam, sizeof(vpadTPCalibrationParam));
+		s.Raw(g_vpad.controller_data, sizeof(g_vpad.controller_data));
+	}
+#endif
 
 	class : public COSModule
 	{

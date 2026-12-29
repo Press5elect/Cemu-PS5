@@ -6,6 +6,7 @@
 #include "Cafe/CafeSystem.h"
 #include "config/CemuConfig.h"
 #include "nsyskbd.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 // the host keyboard is channel 0 and printable keys use the host Unicode character. Special keys and KBDTranslateHidCode use the US layout
 namespace nsyskbd
@@ -1134,3 +1135,51 @@ namespace nsyskbd
 		return &s_COSnsyskbdModule;
 	}
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+namespace nsyskbd // PS5: save states
+{
+	static void PS5ChannelState(PS5StateStream& s, KBDChannel& channel)
+	{
+		s.Pod(channel.index);
+		s.Pod(channel.status);
+		s.Pod(channel.country);
+		s.Pod(channel.lockProcessing);
+		s.Pod(channel.modState);
+		s.Pod(channel.modCounters);
+		s.Pod(channel.repeatDelay);
+		s.Pod(channel.repeatRate);
+		s.Pod(channel.repeatHidCode);
+		s.Pod(channel.repeatUnicode);
+		s.Pod(channel.repeatTime);
+		s.Pod(channel.keysDown);
+		s.Pod(channel.keyUnicode);
+		std::vector<KBDKeyEvent> queue(channel.queue.begin(), channel.queue.end());
+		s.Vector(queue);
+		channel.queue.assign(queue.begin(), queue.end());
+		s.Vector(channel.pendingEvents);
+		s.Pod(channel.accessSticky);
+		s.Pod(channel.modCountersMore);
+		s.Pod(channel.lastReport);
+		s.Pod(channel.hasReports);
+		s.Pod(channel.leds);
+	}
+
+	void PS5State(PS5StateStream& s)
+	{
+		std::unique_lock lock(s_mutex);
+		for (KBDChannel& channel : s_channels)
+			PS5ChannelState(s, channel);
+		for (KBDChannel& channel : s_softChannels)
+			PS5ChannelState(s, channel);
+		s.Pod(s_kbdSetup);
+		s.Pod(s_attachCallback);
+		s.Pod(s_detachCallback);
+		s.Pod(s_keyCallback);
+		s.Pod(s_softMode);
+		s.Pod(s_softKeyCallback);
+		s.Pod(s_softAlarmSet);
+		s.Vector(s_ledCallbacks);
+	}
+} // namespace nsyskbd
+#endif

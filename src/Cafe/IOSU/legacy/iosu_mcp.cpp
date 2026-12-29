@@ -1,6 +1,7 @@
 #include "iosu_ioctl.h"
 #include "iosu_mcp.h"
 #include "Cafe/OS/libs/nn_common.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 #include "config/CemuConfig.h"
 #include "Cafe/TitleList/GameInfo.h"
@@ -251,6 +252,18 @@ namespace iosu
 				}
 			}
 		}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		void PS5State(PS5StateStream& s) // PS5: save states: the title's connections; no request is on its way then
+		{
+			for (MCPClient& client : sMCPClientArray)
+			{
+				s.Pod(client.isAllocated);
+				if (client.isAllocated)
+					s.String(client.workingDirectory);
+			}
+		}
+#endif
 
 		void Init()
 		{

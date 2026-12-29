@@ -3,13 +3,15 @@
 // Additional term (GPL-3.0 section 7(b)): keep the attribution "Cemu-PS5 by Press5elect"; see ps5/notices/NOTICE.
 //
 // Cemu-PS5 - the save state test (run-state-test.py): some thirty threads on the three cores that wait for each other in
-// every way coreinit has, count, and check what they get, a few with files open and one that listens to every sample of its own sound, for about four seconds. The results at the end depend on nothing
-// but the program: a run that goes on from a save state must end with the same ones as a run without.
+// every way coreinit has, count, and check what they get, for about four seconds; a few have files open, one listens to every
+// sample of its own sound, and the last ones hold other libraries to what they were told. The results at the end depend on
+// nothing but the program: a run that goes on from a save state must end with the same ones as a run without.
 #include "../src/report.h"
 
 #include <coreinit/alarm.h>
 #include <coreinit/condition.h>
 #include <coreinit/core.h>
+#include <coreinit/dynload.h>
 #include <coreinit/event.h>
 #include <coreinit/fastcondition.h>
 #include <coreinit/fastmutex.h>
@@ -21,11 +23,14 @@
 #include <coreinit/thread.h>
 #include <coreinit/threadqueue.h>
 #include <coreinit/time.h>
+#include <nfc/nfc.h>
 #include <nn/save.h>
+#include <proc_ui/procui.h>
 #include <coreinit/cache.h>
 #include <sndcore2/core.h>
 #include <sndcore2/device.h>
 #include <sndcore2/voice.h>
+#include <vpad/input.h>
 
 #include <malloc.h>
 #include <math.h>
@@ -709,6 +714,249 @@ static int sound_worker(int argc, void* argv)
 	return 0;
 }
 
+// ---- the other libraries: each is told something and must still know it after a state ----
+
+static void* find(const char* library, const char* name)
+{
+	OSDynLoad_Module module;
+	void* function = NULL;
+	expect(OSDynLoad_Acquire(library, &module) == OS_DYNLOAD_OK);
+	expect(OSDynLoad_FindExport(module, OS_DYNLOAD_EXPORT_FUNC, name, &function) == OS_DYNLOAD_OK && function);
+	return function;
+}
+
+// ProcUI has a thread of its own on each core, which wait for as long as a program runs. A message to the program has each of
+// them call what is registered for its core, and the end of ProcUI ends them.
+static volatile uint32_t s_denied[3], s_deniedWrong;
+
+static uint32_t on_denied(void* core)
+{
+	if (OSGetCoreId() != (uint32_t)core)
+		s_deniedWrong = 1;
+	s_denied[(uint32_t)core]++;
+	return 0;
+}
+
+static uint32_t on_save(void* user) { return 0; }
+
+static int process_worker(int argc, void* argv)
+{
+	uint32_t (*const register_core)(ProcUICallbackType, ProcUICallback, void*, int32_t, uint32_t) = find("proc_ui", "ProcUIRegisterCallbackCore");
+	for (int round = 0; round < 2; round++)
+	{
+		const uint32_t before = s_denied[0];
+		ProcUIInitEx(on_save, NULL);
+		for (uint32_t core = 0; core < 3; core++)
+			register_core(PROCUI_CALLBACK_HOME_BUTTON_DENIED, on_denied, (void*)core, 100, core);
+		for (uint32_t i = 1; i <= 60; i++)
+		{
+			OSMessage message = {NULL, {0xCCC0FFEEu, 0, 0}}; // "the HOME button was denied"
+			expect(OSSendMessage(OSGetSystemMessageQueue(), &message, OS_MESSAGE_FLAGS_NONE));
+			expect(ProcUIProcessMessages(TRUE) == PROCUI_STATUS_IN_FOREGROUND);
+			expect(s_denied[0] == before + i && s_denied[1] == before + i && s_denied[2] == before + i);
+			expect(ProcUIIsRunning() && ProcUIInForeground() && !ProcUIInShutdown());
+			pause_us(28000);
+		}
+		ProcUIShutdown();
+		expect(!ProcUIIsRunning());
+	}
+	expect(!s_deniedWrong);
+	add(&self()->result, s_denied[0]);
+	return 0;
+}
+
+// zlib keeps pointers in the program's memory: two streams that are never quite done, one with zlib's own tables
+typedef struct
+{
+	const uint8_t* in;
+	uint32_t inLeft, inTotal;
+	uint8_t* out;
+	uint32_t outLeft, outTotal;
+	const char* message;
+	void *state, *alloc, *release, *opaque;
+	int32_t type;
+	uint32_t check, reserved;
+} Unpacker;
+
+enum { TEXT = 60000 };
+
+static int unpack_worker(int argc, void* argv)
+{
+	int32_t (*const pack)(uint8_t*, uint32_t*, const uint8_t*, uint32_t) = find("zlib125", "compress");
+	int32_t (*const begin)(Unpacker*, const char*, int32_t) = find("zlib125", "inflateInit_");
+	int32_t (*const go_on)(Unpacker*, int32_t) = find("zlib125", "inflate");
+	int32_t (*const end)(Unpacker*) = find("zlib125", "inflateEnd");
+	uint8_t *plain[2], *packed[2];
+	uint32_t size[2] = {TEXT, 90}, packedSize[2], unpacked[2] = {0, 0}, times[2] = {0, 0};
+	Unpacker unpacker[2];
+	for (int k = 0; k < 2; k++)
+	{
+		plain[k] = malloc(size[k]);
+		uint32_t random = 12345;
+		for (uint32_t i = 0; i < size[k]; i++)
+		{
+			random = random * 1103515245u + 12345u;
+			plain[k][i] = i > 300 && (random >> 28) > 3 ? plain[k][i - 1 - (random >> 20) % 300] : (uint8_t)(random >> 16) & (k ? 0x3f : 0xff);
+		}
+		packedSize[k] = size[k] + 1000;
+		packed[k] = malloc(packedSize[k]);
+		expect(pack(packed[k], &packedSize[k], plain[k], size[k]) == 0);
+		memset(&unpacker[k], 0, sizeof(Unpacker));
+		expect(begin(&unpacker[k], "1.2.5", sizeof(Unpacker)) == 0);
+		unpacker[k].in = packed[k];
+	}
+	for (uint32_t i = 0; i < 1400; i++)
+	{
+		for (int k = 0; k < 2; k++)
+		{
+			Unpacker* u = &unpacker[k];
+			uint8_t part[200];
+			u->out = part;
+			u->outLeft = k ? 1 + i % 5 : 1 + i % sizeof(part);
+			const uint32_t left = packed[k] + packedSize[k] - u->in;
+			u->inLeft = k ? 1 + i % 3 : 1 + i % 150;
+			if (u->inLeft > left)
+				u->inLeft = left;
+			const int32_t result = go_on(u, 0);
+			const uint32_t got = u->out - part;
+			if (result != 0 && result != 1 && result != -5) // more, the end, or nothing to do
+			{
+				expect(0);
+				gt_line("unpack: stream %d, step %u: %d, at %u of %u, %u of %u", k, (unsigned)i, (int)result, (unsigned)(u->in - packed[k]), (unsigned)packedSize[k], (unsigned)unpacked[k], (unsigned)size[k]);
+			}
+			expect(unpacked[k] + got <= size[k] && memcmp(part, plain[k] + unpacked[k], got) == 0);
+			unpacked[k] += got;
+			if (result != 1)
+				continue;
+			expect(unpacked[k] == size[k]);
+			times[k]++;
+			unpacked[k] = 0;
+			expect(end(u) == 0 && begin(u, "1.2.5", sizeof(Unpacker)) == 0);
+			u->in = packed[k];
+		}
+		pause_us(2000);
+	}
+	add(&self()->result, times[0]);
+	add(&self()->result, times[1]);
+	for (int k = 0; k < 2; k++)
+	{
+		expect(times[k] > 0);
+		expect(end(&unpacker[k]) == 0);
+		free(plain[k]);
+		free(packed[k]);
+	}
+	return 0;
+}
+
+// the GamePad's settings, the tag reader, and the friends' service, which is asked for news once and has none until there are some
+static void on_news(uint32_t type, uint32_t who, void* user) {}
+
+static int settings_worker(int argc, void* argv)
+{
+	int32_t (*const friends)(void) = find("nn_fp", "Initialize__Q2_2nn2fpFv");
+	uint32_t (*const has_friends)(void) = find("nn_fp", "IsInitialized__Q2_2nn2fpFv");
+	int32_t (*const no_friends)(void) = find("nn_fp", "Finalize__Q2_2nn2fpFv");
+	int32_t (*const listen)(uint32_t, void*, void*) = find("nn_fp", "SetNotificationHandler__Q2_2nn2fpFUiPFQ3_2nn2fp16NotificationTypeUiPv_vPv");
+	VPADSetAccParam(VPAD_CHAN_0, 0.25f, 0.75f);
+	VPADSetLStickClampThreshold(VPAD_CHAN_0, 0x300, 0x120);
+	expect(NFCInit(VPAD_CHAN_0) == 0);
+	expect(friends() >= 0);
+	const int32_t listens = listen(0xffffffffu, on_news, NULL);
+	if (listens < 0)
+	{
+		expect(0);
+		gt_line("settings: step -1: no news: %08x", (unsigned)listens);
+	}
+	for (int i = 0; i < 340; i++)
+	{
+		float radius = 0, sensitivity = 0;
+		int32_t largest = 0, smallest = 0;
+		VPADGetAccParam(VPAD_CHAN_0, &radius, &sensitivity);
+		VPADGetLStickClampThreshold(VPAD_CHAN_0, &largest, &smallest);
+		if (radius != 0.25f || sensitivity != 0.75f || largest != 0x300 || smallest != 0x120)
+		{
+			expect(0);
+			gt_line("settings: step %d: %f %f %x %x", i, radius, sensitivity, (unsigned)largest, (unsigned)smallest);
+		}
+		expect(NFCIsInit(VPAD_CHAN_0));
+		NFCProc(VPAD_CHAN_0);
+		expect(has_friends());
+		pause_us(10000);
+	}
+	expect(no_friends() >= 0 && !has_friends());
+	expect(NFCShutdown(VPAD_CHAN_0) == 0);
+	return 0;
+}
+
+// A game may also load libraries for a while only. So a state has others in it than the program at its start, and than a
+// program that goes back to it.
+static int libraries_worker(int argc, void* argv)
+{
+	static const char* const functions[][2] = {
+		{"nn_boss", "IsInitialized__Q2_2nn4bossFv"}, {"padscore", "KPADGetMplsWorkSize"}, {"nsyskbd", "KBDGetModState"}, {"camera", "CAMGetMemReq"}, {"erreula", "ErrEulaDestroy__3RplFv"}, {"nsyshid", "HIDDecodeError"}};
+	enum { LIBRARIES = sizeof(functions) / sizeof(functions[0]), LOADED = 3 };
+	OSDynLoad_Module modules[LOADED] = {0}, again;
+	void* before[LIBRARIES] = {0};
+	for (int i = 0; i < 180; i++)
+	{
+		OSDynLoad_Module* module = &modules[i % LOADED];
+		if (*module)
+			OSDynLoad_Release(*module);
+		const int library = i * 5 % LIBRARIES;
+		void* function = NULL;
+		expect(OSDynLoad_Acquire(functions[library][0], module) == OS_DYNLOAD_OK);
+		expect(OSDynLoad_FindExport(*module, OS_DYNLOAD_EXPORT_FUNC, functions[library][1], &function) == OS_DYNLOAD_OK && function);
+		expect(!before[library] || before[library] == function);
+		before[library] = function;
+		if (library == 0)
+			expect(((uint32_t (*)(void))function)() == 0);
+		pause_us(17000);
+		expect(OSDynLoad_IsModuleLoaded(functions[library][0], &again) == OS_DYNLOAD_OK && again == *module);
+	}
+	for (int i = 0; i < LOADED; i++)
+		OSDynLoad_Release(modules[i]);
+	add(&self()->result, 180);
+	return 0;
+}
+
+// Three cores look the same functions up at once, each from another one on: each function has one address, and no two the same.
+#define LOOKUPS 48
+static const char* const s_lookups[LOOKUPS] = {
+	"OSGetTime", "OSGetSystemTime", "OSGetTick", "OSGetSystemTick", "OSTicksToCalendarTime", "OSCalendarTimeToTicks", "OSInitEvent", "OSInitEventEx", "OSSignalEvent", "OSResetEvent",
+	"OSWaitEvent", "OSInitMutex", "OSInitMutexEx", "OSLockMutex", "OSTryLockMutex", "OSUnlockMutex", "OSInitCond", "OSInitCondEx", "OSWaitCond", "OSSignalCond",
+	"OSInitSemaphore", "OSInitSemaphoreEx", "OSWaitSemaphore", "OSTryWaitSemaphore", "OSSignalSemaphore", "OSGetSemaphoreCount", "OSInitMessageQueue", "OSInitMessageQueueEx", "OSSendMessage", "OSReceiveMessage",
+	"OSPeekMessage", "OSCreateAlarm", "OSCreateAlarmEx", "OSSetAlarm", "OSSetPeriodicAlarm", "OSCancelAlarm", "OSGetCurrentThread", "OSResumeThread", "OSSuspendThread", "OSSetThreadPriority",
+	"OSGetThreadPriority", "OSSetThreadAffinity", "OSGetThreadAffinity", "OSSetThreadName", "OSGetThreadName", "OSJoinThread", "OSYieldThread", "OSIsThreadTerminated"};
+static void* s_lookedUp[3][LOOKUPS];
+static OSRendezvous s_lookupStart, s_lookupEnd;
+
+static int lookup_worker(int core, void* argv)
+{
+	OSDynLoad_Module module, library;
+	expect(OSDynLoad_Acquire("coreinit", &module) == OS_DYNLOAD_OK);
+	OSWaitRendezvous(&s_lookupStart, 7);
+	for (int i = 0; i < LOOKUPS; i++)
+	{
+		const int n = (i + core) % LOOKUPS;
+		expect(OSDynLoad_FindExport(module, OS_DYNLOAD_EXPORT_FUNC, s_lookups[n], &s_lookedUp[core][n]) == OS_DYNLOAD_OK);
+		static const char* const libraries[] = {"nn_ac", "nn_aoc", "nn_ec"};
+		if (i % 4 == 0)
+		{
+			expect(OSDynLoad_Acquire(libraries[(i / 4 + core) % 3], &library) == OS_DYNLOAD_OK);
+			OSDynLoad_Release(library);
+		}
+	}
+	OSWaitRendezvous(&s_lookupEnd, 7);
+	for (int i = 0; i < LOOKUPS; i++)
+	{
+		expect(s_lookedUp[core][i] && s_lookedUp[core][i] == s_lookedUp[0][i]);
+		for (int k = 0; k < i; k++)
+			expect(s_lookedUp[core][k] != s_lookedUp[core][i]);
+	}
+	add(&self()->result, LOOKUPS);
+	return 0;
+}
+
 static volatile uint32_t s_working = 1;
 
 static int clock_worker(int argc, void* argv)
@@ -768,6 +1016,13 @@ static Worker s_workers[] = {
 	{"file write", file_writer, 0, CPU(2), 16},
 	{"folder", folder_reader, 0, ANY, 16},
 	{"sound", sound_worker, 0, CPU(0), 14},
+	{"process", process_worker, 0, CPU(2), 15},
+	{"unpack", unpack_worker, 0, CPU(1), 17},
+	{"settings", settings_worker, 0, ANY, 16},
+	{"lookup 0", lookup_worker, 0, CPU(0), 11},
+	{"lookup 1", lookup_worker, 1, CPU(1), 11},
+	{"lookup 2", lookup_worker, 2, CPU(2), 11},
+	{"libraries", libraries_worker, 0, CPU(1), 15},
 	{"clock", clock_worker, 0, ANY, 12},
 };
 #define COUNT (sizeof(s_workers) / sizeof(s_workers[0]))
@@ -792,6 +1047,8 @@ int main(int argc, char** argv)
 	OSInitEvent(&s_singleDone, FALSE, OS_EVENT_MODE_AUTO);
 	OSInitMessageQueue(&s_queue, s_messages, 4);
 	OSInitThreadQueue(&s_threadQueue);
+	OSInitRendezvous(&s_lookupStart);
+	OSInitRendezvous(&s_lookupEnd);
 	OSInitRendezvous(&s_rendezvous[0]);
 	OSInitRendezvous(&s_rendezvous[1]);
 	OSInitRendezvous(&s_rendezvous[2]);

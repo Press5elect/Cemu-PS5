@@ -4,6 +4,7 @@
 #include "Cafe/OS/libs/coreinit/coreinit_Thread.h"
 #include "Backend.h"
 #include "Whitelist.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 
 namespace nsyshid
@@ -1029,3 +1030,27 @@ namespace nsyshid
 	}
 
 } // namespace nsyshid
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+namespace nsyshid // PS5: save states
+{
+	void PS5State(PS5StateStream& s)
+	{
+		std::lock_guard lock(hidMutex);
+		std::vector<uint32> clients;
+		for (HIDClient_t* client : HIDClientList)
+			clients.push_back(MEMPTR<HIDClient_t>(client).GetMPTR());
+		s.Vector(clients);
+		HIDClientList.clear();
+		for (const uint32 client : clients)
+			HIDClientList.push_back(MEMPTR<HIDClient_t>(client).GetPtr());
+		s.Pod(_lastGeneratedHidHandle);
+	}
+
+	bool PS5InUse() // a portal or a figure base is there: it answers from the host
+	{
+		std::lock_guard lock(hidMutex);
+		return !deviceList.empty();
+	}
+} // namespace nsyshid
+#endif

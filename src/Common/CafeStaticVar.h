@@ -25,6 +25,7 @@ public:
 	static bool HasAnyAllocations();
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	static std::vector<std::pair<uint64, uint32>> PS5GetBlocks(); // PS5: save states
+	static void PS5SetBlocks(const std::vector<std::pair<uint64, uint32>>& blocks);
 #endif
 private:
 	friend class CafeStaticVarBase;

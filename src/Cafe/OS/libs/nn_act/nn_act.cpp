@@ -6,6 +6,7 @@
 #include "Cafe/OS/libs/nn_common.h"
 #include "Cafe/CafeSystem.h"
 #include "Common/CafeString.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 sint32 numAccounts = 1;
 
@@ -776,3 +777,14 @@ namespace nn::act
 
 
 
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+namespace nn::act // PS5: save states
+{
+	void PS5State(PS5StateStream& s)
+	{
+		s.Pod(g_initializeCount);
+		s.Pod(g_isParentalControlCheckEnabled);
+	}
+} // namespace nn::act
+#endif

@@ -7,6 +7,7 @@
 #include "Cafe/HW/Latte/Core/LatteBufferCache.h"
 #include "Cafe/OS/libs/gx2/GX2_Shader.h"
 #include "Cafe/OS/libs/nn_olv/nn_olv_PostTypes.h"
+#include "Cafe/SaveState/StateStream.h" // PS5
 
 namespace ps5calls
 {
@@ -363,3 +364,15 @@ void PS5LibraryCalls_Register()
 	RegisterSound<false>();
 	RegisterSound<true>();
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+namespace SaveState // PS5: save states
+{
+	void LibraryCallsPS5State(PS5StateStream& s)
+	{
+		uint32 mode = ps5calls::s_drcVsMode;
+		s.Pod(mode);
+		ps5calls::s_drcVsMode = mode;
+	}
+} // namespace SaveState
+#endif
