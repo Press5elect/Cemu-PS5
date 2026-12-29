@@ -97,7 +97,7 @@ namespace LatteSaveState
 		uint32 inits = gpu.gx2InitCalled;
 		s.Pod(inits);
 		std::atomic_thread_fence(std::memory_order_seq_cst);
-		std::atomic_ref(gpu.gx2InitCalled).store(inits);
+		stdx::atomic_ref<uint32>(gpu.gx2InitCalled).store(inits);
 	}
 } // namespace LatteSaveState
 #endif
