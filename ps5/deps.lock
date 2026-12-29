@@ -120,18 +120,18 @@ CURL_SHA256=fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174
 #   headers Crux2's code used are gone from include/smb2).
 LIBSMB2_URL=https://github.com/sahlberg/libsmb2.git
 LIBSMB2_BRANCH=master
-LIBSMB2_COMMIT=994bc153788935882a3079ca2dfc355312d37aba   # master 2026-12-24 (after libsmb2-7.0.0)
+LIBSMB2_COMMIT=0c773fceb7371c59c3cbbf84183ce0aa15f02e37   # master 2026-12-24 (after libsmb2-7.0.0)
 #   libnfs master (after libnfs-8.1.0): NFS 3 and 4 with AUTH_SYS. LGPL-2.1-or-later (the library),
 #   BSD-2-Clause (its XDR/RPC parts).
 LIBNFS_URL=https://github.com/sahlberg/libnfs.git
 LIBNFS_BRANCH=master
-LIBNFS_COMMIT=b66a9253162914893ec83d61fb39f30f01a82fb5    # master 2026-12-22 (after libnfs-8.1.0)
+LIBNFS_COMMIT=f81044ae3ea54535f9efd703a70941c6c18d6ded    # master 2026-12-26 (after libnfs-8.1.0)
 
 # ---------------------------------------------------------------- interface assets
 # M PLUS 1 (SIL OFL 1.1), the interface's font. No releases upstream: its head (checked
 # 2026-12-23). make-fonts.sh cuts Regular, Medium and Bold to the characters the interface uses.
 MPLUS_URL=https://github.com/coz-m/MPLUS_FONTS.git
-MPLUS_COMMIT=34b54fff61c86537aa4bcc176225e92d5825b00b
+MPLUS_COMMIT=8db1ad86ad017f9ec84cd6331f45674286c734de
 
 # ---------------------------------------------------------------- the guest test's toolchain (test only)
 # ps5/tests/guest/build.sh builds the test RPX with these. Installed outside the repository (default

@@ -18,6 +18,12 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-29 — v1.0.0 prepared, the first release
+
+- **Version:** `ps5/VERSION` 1.0.0. The number 0.0.1 was only ever used for test builds, so the changelog starts with v1.0.0. Every release from here on gets its own number and its own changelog entry.
+- **Pins:** libsmb2 0c773fceb737 (a server that goes away no longer raises SIGPIPE; replies that came before the connection's end are read; leaks in error replies; AES-128-GCM is offered first), libnfs f81044ae3ea5
+  (names with a `/` from a server are refused; a leak), M PLUS 1 8db1ad86ad01. Everything else was the newest already, but for zlib, held at the RADV archive's. These two libraries have not run on the console yet.
+
 ## 2026-12-29 — The Remote's + and - on Home, and Circle held closes Cemu PS5 (PC-tested; not run on the console)
 
 - **Seen on the console (the owner's video):** with the Wii Remote's hand on a game, + and - turned Home's page and it came back. While the pages slide, the games of the old page pass under the hand; it chose one, and Home went to that
