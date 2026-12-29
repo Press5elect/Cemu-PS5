@@ -88,7 +88,15 @@ namespace ps5::ui
 		{
 		case Page::GamePaths: m_gamePaths = m_services->GamePaths(); break;
 		case Page::GraphicPackFolders: m_packFolders = m_services->GraphicPackFolders(); break;
-		case Page::DataFolder: ReloadData(); break;
+		case Page::DataFolder:
+		case Page::StateFolder:
+			m_dataStates = page == Page::StateFolder;
+			ReloadData();
+			break;
+		case Page::NfcFolder:
+			m_mlc = m_services->NfcFolder();
+			m_mlcDefault = m_services->DefaultNfcFolder();
+			break;
 		case Page::Mlc:
 			m_mlc = m_services->MlcPath();
 			m_mlcDefault = m_services->DefaultMlcPath();
@@ -338,11 +346,13 @@ namespace ps5::ui
 			switch (view.page)
 			{
 			case Page::GamePaths: return static_cast<int>(m_gamePaths.size()) + 1; // + "Add a folder"
+			case Page::NfcFolder:
 			case Page::Mlc: return 2;                                              // choose, restore default
 			case Page::Shares: return static_cast<int>(m_shares.size()) + 3;       // + add, the default account's user and password
 			case Page::ShareForm: return kShareFormRows;                           // fields + Test Share, Save
 			case Page::SystemFiles: return static_cast<int>(m_systemFiles.size());
 			case Page::GraphicPackFolders: return static_cast<int>(m_packFolders.size()) + 1; // + "Add a folder"
+			case Page::StateFolder:
 			case Page::DataFolder: return DataRows();
 			case Page::Account: return AccountRows();
 			}
@@ -361,7 +371,7 @@ namespace ps5::ui
 
 	void FoldersUI::InputPage(const NavFrame& in, View& view)
 	{
-		if (view.page == Page::DataFolder)
+		if (view.page == Page::DataFolder || view.page == Page::StateFolder)
 		{
 			InputData(in, view);
 			return;
@@ -448,6 +458,17 @@ namespace ps5::ui
 						SetMessage(error);
 					m_mlc = m_services->MlcPath();
 				}
+			}
+		}
+		else if (view.page == Page::NfcFolder)
+		{
+			if (in.Pressed(kCross) && view.focus == 0)
+				PushBrowser("", true, "Choose the NFC Tag Folder");
+			else if (in.Pressed(kCross))
+			{
+				m_services->SetNfcFolder("");
+				m_mlc = m_services->NfcFolder();
+				SetMessage("The NFC tag folder is the default again.");
 			}
 		}
 		else if (view.page == Page::Shares)
@@ -626,7 +647,7 @@ namespace ps5::ui
 						asker = it->page;
 						break;
 					}
-				if (asker == Page::DataFolder)
+				if (asker == Page::DataFolder || asker == Page::StateFolder)
 				{
 					const std::string folder = m_browsePath;
 					m_stack.pop_back();
@@ -643,6 +664,12 @@ namespace ps5::ui
 					}
 					m_mlc = m_services->MlcPath();
 					SetMessage("MLC folder set.");
+				}
+				else if (asker == Page::NfcFolder)
+				{
+					m_services->SetNfcFolder(m_browsePath);
+					m_mlc = m_services->NfcFolder();
+					SetMessage("NFC tag folder set.");
 				}
 				else if (asker == Page::GraphicPackFolders)
 				{
@@ -842,6 +869,8 @@ namespace ps5::ui
 			case FoldersUI::Page::SystemFiles: return "System Files";
 			case FoldersUI::Page::GraphicPackFolders: return "Community Patch Folders";
 			case FoldersUI::Page::DataFolder: return "Data Folder";
+			case FoldersUI::Page::StateFolder: return "Save State Folder";
+			case FoldersUI::Page::NfcFolder: return "NFC Tag Folder";
 			case FoldersUI::Page::Account: return "Account settings"; // Cemu's words (GeneralSettings2.cpp)
 			}
 			return "";
@@ -886,7 +915,7 @@ namespace ps5::ui
 	{
 		(void)fonts;
 		(void)dt;
-		if (view.page == Page::DataFolder)
+		if (view.page == Page::DataFolder || view.page == Page::StateFolder)
 		{
 			DrawData(ctx, theme, view);
 			return;
@@ -907,7 +936,7 @@ namespace ps5::ui
 			view.scroll = view.focus - visible + 1;
 
 		// a list longer than the page: the rows scrolled away are not drawn over the title or the button hints
-		const bool list = view.page != Page::Mlc && view.page != Page::ShareForm;
+		const bool list = view.page != Page::Mlc && view.page != Page::NfcFolder && view.page != Page::ShareForm;
 		if (list)
 			dl->PushClipRect(theme.P(0.f, kFirstRow - 9.f), theme.P(1920.f, kFirstRow + visible * kRowH), true);
 		if (view.page == Page::GamePaths)
@@ -932,7 +961,7 @@ namespace ps5::ui
 			const Rect r = DrawListRow(ctx, theme, addRow, view.focus, view.scroll);
 			RowText(ctx, theme, r, "Add a Community Patch Folder...", "");
 		}
-		else if (view.page == Page::Mlc)
+		else if (view.page == Page::Mlc || view.page == Page::NfcFolder)
 		{
 			kit::Text(dl, ctx.F(Weight::Regular, theme.m.fontBody), theme.S(theme.m.fontBody), theme.P(kListX, kTopY + 54.f),
 					  p.textSecondary, ("Current: " + (m_mlc.empty() ? m_mlcDefault : m_mlc)).c_str());
@@ -1114,7 +1143,7 @@ namespace ps5::ui
 		if (m_stack.empty())
 			return;
 		const View& view = m_stack.back();
-		if (view.kind == View::Kind::Page && view.page == Page::DataFolder)
+		if (view.kind == View::Kind::Page && (view.page == Page::DataFolder || view.page == Page::StateFolder))
 		{
 			HintsData(ctx, theme);
 			return;
@@ -1161,6 +1190,7 @@ namespace ps5::ui
 					cross = view.focus == static_cast<int>(m_shares.size()) ? "Add" : "Change";
 					break;
 				case Page::ShareForm: cross = view.focus < kShareFormFields ? "Change" : view.focus == kShareFormFields ? "Test" : "Save"; break;
+				case Page::NfcFolder:
 				case Page::Mlc: cross = view.focus == 0 ? "Choose" : "Restore"; break;
 				default: break;
 				}

@@ -26,6 +26,8 @@ namespace ps5::ui
 			Image picture;
 		};
 		virtual std::vector<Item> List(uint64_t titleId) = 0; // kStateSlots of them
+		virtual bool Reading() { return false; }	  // List had to ask a network share: once this is false, List has them
+		virtual std::string Missing() { return {}; } // the folder for save states when it is not there now, else ""
 		virtual std::string Space(uint64_t titleId) = 0;	  // all of them together; "" for none
 		virtual std::string Delete(uint64_t titleId, int slot) = 0; // "" done, else why not
 	};
@@ -46,12 +48,13 @@ namespace ps5::ui
 
 	private:
 		void Reload();
+		void FocusFirst();
 		bool Usable() const;
 
 		IStates* m_states = nullptr;
-		bool m_open = false, m_asked = false;
+		bool m_open = false, m_asked = false, m_reading = false;
 		uint64_t m_titleId = 0;
-		std::string m_gameName, m_space, m_message;
+		std::string m_gameName, m_missing, m_space, m_message;
 		std::vector<IStates::Item> m_items;
 		std::vector<StateSlot> m_slots;
 		std::vector<Texture> m_textures;

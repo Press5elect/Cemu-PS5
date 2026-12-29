@@ -437,6 +437,9 @@ namespace ps5::ui
 			 nullptr, 0, 0, TextOrigin::CemuExact, "src/gui/wxgui/GeneralSettings2.cpp:1083", false, nullptr, nullptr, nullptr, false, true},
 			{SettingId::Count, "In-Game Menu", "InGameMenu", "controls", "Controls", "Changes what each player holds, its rumble and whether it uses motion.",
 			 nullptr, 0, 0, TextOrigin::Written, "", false},
+			// (the label is Cemu's menu entry, without its &)
+			{SettingId::Count, "In-Game Menu", "InGameMenu", "nfc", "Scan NFC tag/amiibo from file", "Shows your own amiibo and NFC tag files, to hold one to the GamePad when the game asks for a figure.",
+			 nullptr, 0, 0, TextOrigin::CemuExact, "src/gui/wxgui/MainWindow.cpp:2458", false, nullptr, nullptr, nullptr, false, true},
 			{SettingId::Count, "In-Game Menu", "InGameMenu", "savelog", "Save Boot Log",
 			 "Saves the boot log to cemu-boot.log in the title folder, with every line logged so far.", nullptr, 0, 0, TextOrigin::Written, "", false},
 			{SettingId::Count, "In-Game Menu", "InGameMenu", "capture", "Capture Frame",

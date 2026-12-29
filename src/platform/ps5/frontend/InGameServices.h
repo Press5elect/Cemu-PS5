@@ -13,6 +13,7 @@
 
 #include "frontend/GameSettingsServices.h"
 #include "frontend/InputSetup.h"
+#include "frontend/NfcTags.h"
 #include "frontend/StateSlots.h"
 #include "ui/GraphicPacks.h"
 #include "ui/InGameMenu.h"
@@ -60,14 +61,20 @@ namespace ps5::frontend
 		const std::vector<ps5::ui::StateSlot>& States() override { return m_states.Slots(); }
 		void StartState(ps5::ui::StateAction action, int slot) override { m_states.Start(action, slot); }
 		bool StateDone(std::string& says, ps5::ui::StateEnd& end) override { return m_states.Done(says, end); }
-		std::string StatesSpace() override { return StateSlots::Space(m_titleId); }
+		std::string StatesSpace() override { return m_states.Space(); }
+		bool StatesReading() override { return m_states.Reading(); }
 		void WaitForState() { m_states.Wait(); }
+		int TakeFocus() override { return m_tags.TakeFocus(); }
+		bool TakeTouch() override { return m_tags.TakeTouch(); }
+		bool Back(ps5::ui::MenuPage page) override { return page == ps5::ui::MenuPage::NfcTags && m_tags.Up(); }
+		std::string TouchTag() { return m_tags.Touch(); }
 		std::string Layout() override;
 		void SetLayout(const std::string& line) override;
 
 	private:
 		uint64_t m_titleId = 0;
 		StateSlots m_states;
+		NfcTags m_tags;
 		InGameFacts m_facts;
 		void ChangeSetting(ps5::ui::SettingId id, int step);
 		const ps5::ui::GameSettingRow* GameRow(int row) const;

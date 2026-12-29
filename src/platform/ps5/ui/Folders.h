@@ -209,6 +209,20 @@ namespace ps5::ui
 		virtual void DataFolderForNow() = 0;
 		virtual DataFolderStatus PollDataFolder() = 0;
 
+		// The Save State Folder. StatePlaces: where it can be, the first (path "") with Cemu's data. ChooseStateFolder begins to
+		// move the save states there (false and `error`: it cannot); PollStateFolder, each frame, says how far that is.
+		virtual std::vector<DataPlace> StatePlaces() = 0;
+		virtual std::string StateFolder() = 0; // the folder in use
+		virtual std::string MissingStateFolder() = 0; // or, when its drive or share is not there now, else ""
+		virtual bool ChooseStateFolder(const std::string& path, std::string& error) = 0;
+		virtual DataFolderStatus PollStateFolder() = 0;
+		virtual void CancelStateFolder() = 0;
+
+		// The folder with the player's NFC tag files; "" restores the default.
+		virtual std::string NfcFolder() = 0;
+		virtual std::string DefaultNfcFolder() = 0;
+		virtual void SetNfcFolder(const std::string& path) = 0;
+
 		// The network shares (network.cfg) and the default account.
 		virtual std::vector<ShareRow> Shares() = 0;
 		virtual ShareAccount DefaultAccount() = 0;
@@ -274,6 +288,8 @@ namespace ps5::ui
 			SystemFiles,
 			GraphicPackFolders,
 			DataFolder, // ui/DataFolderPage.cpp
+			StateFolder, // the same file: it looks and moves like the data folder
+			NfcFolder,
 			Account,	// Settings > General > Active account, ui/AccountPage.cpp
 		};
 
@@ -383,6 +399,7 @@ namespace ps5::ui
 		float m_confirmTime = 0.f;
 
 		// the data folder's page
+		bool m_dataStates = false; // the page is the Save State Folder's
 		bool m_dataAsked = false; // opened by the start: it is answered, not left
 		DataFolderNow m_dataNow;
 		std::vector<DataPlace> m_dataPlaces;
@@ -391,6 +408,7 @@ namespace ps5::ui
 		int m_dataFocus = 0; // the question's rows
 		int DataRows() const;
 		void ReloadData();
+		DataFolderStatus PollData();
 		void ChooseData(const std::string& path);
 		void InputData(const NavFrame& in, View& view);
 		void DrawData(Ctx& ctx, Theme& theme, View& view);

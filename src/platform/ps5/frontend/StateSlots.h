@@ -3,7 +3,7 @@
 // Additional term (GPL-3.0 section 7(b)): keep the attribution "Cemu-PS5 by Press5elect"; see ps5/notices/NOTICE.
 //
 // Cemu-PS5 - a game's save states (Cafe/SaveState) in slots, for the In-Game Menu: saveStates/<title ID>/slot<N>.state
-// in Cemu's user data, each with a small picture of the game. Making and loading one takes some seconds, so it is
+// in the folder for them (StateFolder.h), each with a small picture of the game. Making and loading one takes some seconds, so it is
 // done on a thread of its own while the menu stays. A state that was made with other Community Patches needs the game
 // started with them: Done says so, and GameSession.cpp starts it from the state. Boot-log lines start with "states:".
 #pragma once
@@ -34,21 +34,30 @@ namespace ps5::frontend
 		const std::vector<ps5::ui::StateSlot>& Slots(); // read once, then kept
 		void Start(ps5::ui::StateAction action, int slot);
 		bool Done(std::string& says, ps5::ui::StateEnd& end); // true once, when what was started is over
+		bool Reading() const { return m_reader.joinable() && !m_readOver.load(); } // they are on a share: Slots() has them after it
+		const std::string& Space();	// what the game's states take together, "" for none
 		void Wait();								// before the title is shut down for another reason than the menu's
 
 		static std::string File(uint64_t titleId, int slot);
-		static std::string Space(uint64_t titleId); // what a game's states take together, "" for none
+		static std::string SpaceOf(uint64_t titleId); // Space, looked up
 
 	private:
-		ps5::ui::StateSlot Look(int slot) const;
+		static ps5::ui::StateSlot Look(uint64_t titleId, int slot);
+		void Read();
 
 		uint64_t m_titleId;
 		TakePicture m_picture;
 		bool m_read = false;
 		std::vector<ps5::ui::StateSlot> m_slots;
+		std::string m_space;
+		std::vector<ps5::ui::StateSlot> m_found; // the reader's, until m_readOver
+		std::string m_foundSpace;
+		std::thread m_reader;
+		std::atomic<bool> m_readOver{false};
 		std::thread m_thread;
 		std::atomic<bool> m_over{false};
 		ps5::ui::StateAction m_action{};
+		ps5::ui::StateSlot m_changed; // the slot after it: the thread's, until m_over
 		int m_slot = -1; // being worked on; -1: nothing is
 		std::string m_why; // the thread's, until m_over
 		bool m_startAgain = false; // the same

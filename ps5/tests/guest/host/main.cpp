@@ -245,6 +245,7 @@ namespace
 		std::string update;			// --update: Game Update for a title of --games (launcher_updates.cpp)
 		bool saveCloseTest = false; // --save-close-test, with --rpx
 		bool coversTest = false; // --covers-test, with --games
+		std::string statesFolderTest; // --states-folder-test
 		bool savesTest = false; // --saves-test, with --games
 		unsigned play = 0;			// --play: the title of --games for this many seconds (play.cpp)
 		std::string net;			// --net: a network share mounted for --games
@@ -566,6 +567,8 @@ namespace
 				o.savesTest = true;
 				continue;
 			}
+			if (a == "--states-folder-test" && next(o.statesFolderTest))
+				continue;
 			if (a == "--update" && next(o.update))
 				continue;
 			if (a == "--live" && next(o.live))
@@ -636,7 +639,7 @@ namespace
 		if (!o.firstRun.empty() && o.firstRun != "copy-fault" && o.firstRun != "renderer-fault" && o.firstRun != "starts-title" && o.firstRun.rfind("stop-after:", 0) != 0 &&
 			o.firstRun.rfind("damaged-rpx:", 0) != 0)
 			return false;
-		if (o.inputTest)
+		if (o.inputTest || !o.statesFolderTest.empty())
 			return true;
 		return o.titleTest || o.savesTest || o.coversTest ? !o.games.empty() : !o.rpx.empty();
 	}
@@ -2297,6 +2300,7 @@ namespace
 
 int UpdateTest(const std::string& what); // launcher_updates.cpp
 int SavesTest(); // launcher_saves.cpp
+int StatesFolderTest(const std::string& other); // launcher_states.cpp
 int CoversTest(); // launcher_covers.cpp
 int SaveCloseTest(const std::string& program);
 
@@ -2359,6 +2363,8 @@ int main(int argc, char** argv)
 		return CoversTest();
 	if (o.savesTest)
 		return SavesTest();
+	if (!o.statesFolderTest.empty())
+		return StatesFolderTest(o.statesFolderTest);
 	if (o.saveCloseTest)
 		return SaveCloseTest(o.rpx);
 	if (!o.live.empty())

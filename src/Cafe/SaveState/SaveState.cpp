@@ -4,6 +4,7 @@
 //
 // Cemu-PS5 - save states: the file, the memory, and the order in which everything else is written and read.
 #include "Cafe/SaveState/SaveState.h"
+#include "Cafe/SaveState/StateFiles.h"
 #include "Cafe/SaveState/StateMemory.h"
 #include "Cafe/SaveState/StateStream.h"
 
@@ -22,8 +23,6 @@
 #include "Common/FileStream.h"
 #include "util/crypto/crc32.h"
 
-#include <fcntl.h>
-#include <unistd.h>
 #include <zstd.h>
 
 // each library's own part (declared here: nobody else calls them)
@@ -496,22 +495,24 @@ namespace SaveState
 		// every state in a folder; false: one of them cannot be read, so what it needs is not known
 		bool ForEachState(const fs::path& folder, const std::function<void(const fs::path&, const Info&)>& with)
 		{
-			std::error_code ec;
+			std::vector<files::Entry> entries;
+			if (!files::List(folder, entries))
+				return false;
 			bool all = true;
-			for (const auto& entry : fs::directory_iterator(folder, ec))
+			for (const files::Entry& entry : entries)
 			{
-				const std::string extension = _pathToUtf8(entry.path().extension());
-				if (!entry.is_regular_file(ec) || extension == ".pack" || extension == ".new")
+				if (entry.folder || entry.name.ends_with(".pack") || entry.name.ends_with(".new"))
 					continue;
-				const auto info = Describe(entry.path());
+				const fs::path path = folder / _utf8ToPath(entry.name);
+				const auto info = Describe(path);
 				if (!info)
 					continue; // no state
 				if (!info->known)
 					all = false;
 				else
-					with(entry.path(), *info);
+					with(path, *info);
 			}
-			return all && !ec;
+			return all;
 		}
 
 		// The packs that no state names any more
@@ -523,17 +524,14 @@ namespace SaveState
 						named.insert(pack.number);
 				}))
 				return;
-			std::vector<fs::path> gone;
-			std::error_code ec;
-			for (const auto& entry : fs::directory_iterator(folder, ec))
+			std::vector<files::Entry> entries;
+			files::List(folder, entries);
+			for (const files::Entry& entry : entries)
 			{
-				const std::string name = _pathToUtf8(entry.path().filename());
 				uint32 number = 0;
-				if (std::sscanf(name.c_str(), "shared%u.pack", &number) == 1 && (name.ends_with(".new") || !named.contains(number)))
-					gone.push_back(entry.path());
+				if (std::sscanf(entry.name.c_str(), "shared%u.pack", &number) == 1 && (entry.name.ends_with(".new") || !named.contains(number)))
+					files::Remove(folder / _utf8ToPath(entry.name));
 			}
-			for (const fs::path& path : gone)
-				fs::remove(path, ec);
 		}
 
 		uint64 MsSince(std::chrono::steady_clock::time_point start)
@@ -614,40 +612,30 @@ namespace SaveState
 			cemuLog_log(LogType::Force, "Save state: none made: {}", words);
 			return words;
 		};
-		std::error_code ec;
-		fs::create_directories(folder, ec);
+		if (!files::MakeFolders(folder))
+			return fail("the folder for save states cannot be written to");
 		// the old state stays until the new one is complete, so there must be room for both
 		constexpr uint64 kLeaveFree = 64 * 1024 * 1024;
 		if (uint64 free = 0; storage.free && storage.free(folder, free) && free < total + memory.NewBytes() + kLeaveFree)
 			return fail(fmt::format("there is not enough free space: it needs {} MB, and {} MB are free", (total + memory.NewBytes() + kLeaveFree) / 1000000 + 1, free / 1000000));
-		fs::path temporary = path;
-		temporary += ".new";
-		const std::string temporaryPath = _pathToUtf8(temporary);
 		const auto writeStart = std::chrono::steady_clock::now();
 		if (!memory.Write(storage)) // the pack first: a state never names one that is not there
 			return fail("the file could not be written");
-		uint64 offset = 0;
-		bool written = false;
-		if (const int file = open(temporaryPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666); file >= 0)
+		FileHeader header{};
+		memcpy(header.magic, kMagic, sizeof(kMagic));
+		header.version = kVersion;
+		header.parts = std::size(kParts);
+		std::vector<PartHeader> partHeaders;
+		for (const Part part : kParts)
+			partHeaders.push_back({part, crc32_calc(parts[part].data(), parts[part].size()), parts[part].size()});
+		std::vector<std::span<const uint8>> pieces{{reinterpret_cast<const uint8*>(&header), sizeof(header)}};
+		for (const PartHeader& part : partHeaders)
 		{
-			FileHeader header{};
-			memcpy(header.magic, kMagic, sizeof(kMagic));
-			header.version = kVersion;
-			header.parts = std::size(kParts);
-			written = WriteAll(storage, temporaryPath, file, offset, &header, sizeof(header));
-			for (const Part part : kParts)
-			{
-				const std::vector<uint8>& data = parts[part];
-				const PartHeader partHeader{part, crc32_calc(data.data(), data.size()), data.size()};
-				written = written && WriteAll(storage, temporaryPath, file, offset, &partHeader, sizeof(partHeader)) && WriteAll(storage, temporaryPath, file, offset, data.data(), data.size());
-			}
-			written = (close(file) == 0) && written;
+			pieces.emplace_back(reinterpret_cast<const uint8*>(&part), sizeof(part));
+			pieces.emplace_back(parts[part.part]);
 		}
-		written = written && fs::file_size(temporary, ec) == total && !ec;
-		written = written && PutInPlace(storage, temporary, path);
-		if (!written)
+		if (!files::Write(storage, path, pieces))
 		{
-			fs::remove(temporary, ec);
 			Tidy(folder);
 			return fail("the file could not be written");
 		}
@@ -787,8 +775,7 @@ namespace SaveState
 	std::string Delete(const fs::path& path)
 	{
 		std::lock_guard lock(s_lock);
-		std::error_code ec;
-		if (!fs::remove(path, ec) || ec)
+		if (!files::Remove(path))
 			return "the file could not be deleted";
 		Tidy(path.parent_path());
 		return {};
@@ -797,10 +784,10 @@ namespace SaveState
 	uint64 SpaceOf(const fs::path& folder)
 	{
 		uint64 space = 0;
-		std::error_code ec;
-		for (const auto& entry : fs::directory_iterator(folder, ec))
-			if (const uint64 size = entry.file_size(ec); !ec)
-				space += size;
+		std::vector<files::Entry> entries;
+		files::List(folder, entries);
+		for (const files::Entry& entry : entries)
+			space += entry.folder ? 0 : entry.size;
 		return space;
 	}
 

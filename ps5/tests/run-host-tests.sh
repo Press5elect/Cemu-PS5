@@ -450,6 +450,8 @@ if [ -x "${DEVKITPRO:-/opt/devkitpro}/devkitPPC/bin/powerpc-eabi-gcc" ]; then
     run covers "$root/build/pc-core/guest-test-host/cemu-guest-host" --covers-test --games "$work/titles/titles/games" --work "$work/covers"
     rm -rf "$work/save-close"
     run "save and close" "$root/build/pc-core/guest-test-host/cemu-guest-host" --save-close-test --rpx "$work/titles-guest/cemu-save-test.rpx" --work "$work/save-close"
+    rm -rf "$work/states-folder" "/dev/shm/cemu-states-folder"
+    run "states folder" "$root/build/pc-core/guest-test-host/cemu-guest-host" --states-folder-test /dev/shm/cemu-states-folder --work "$work/states-folder"
     run "saves service" "$root/build/pc-core/guest-test-host/cemu-guest-host" --saves-test --games "$work/titles/titles/games" --work "$work/saves-service"
     run "game update" python3 "$here/titles/run-update-test.py" "$work/updates-titles" --host "$root/build/pc-core/guest-test-host/cemu-guest-host" \
         --rpx "$work/titles-guest/cemu-guest-test.rpx"

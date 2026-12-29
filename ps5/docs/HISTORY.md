@@ -18,6 +18,14 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-29 — Save states from Home, a folder for them, and amiibo from files (PC-tested; not run on the console)
+
+- **Seen on the console (the owner's log):** a save state started from Home was refused: "the game has another amount of memory in it". The game asks for part of its memory (the overlay arena) only while it runs, so at its first step it was
+  not there. The state brings it now, and `/dev/ccr_nfc`, which games open later too. The state test has a thread that does both: 15 of its 59 checks fail on the old code, none on the new.
+- **New: Save State Folder** (Settings > Folders): with Cemu's data, on the console, an M.2, extended or USB drive, or a network share. The states are copied, the setting follows, and only then the old copies go; on one drive they are renamed.
+  A drive or share that is not there is said, and nothing is written elsewhere. States on a share are read on a thread. Tested with SMB, NFS 3 and NFS 4 servers.
+- **New: Scan NFC tag/amiibo from file** (In-Game Menu, More), Cemu's own function with a page to pick the file, and Settings > Folders > NFC Tag Folder. A game's write replaces the file as a whole, so it works on shares and USB drives too.
+
 ## 2026-12-29 — v1.0.0 prepared, the first release
 
 - **Version:** `ps5/VERSION` 1.0.0. The number 0.0.1 was only ever used for test builds, so the changelog starts with v1.0.0. Every release from here on gets its own number and its own changelog entry.

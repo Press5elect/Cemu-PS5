@@ -37,6 +37,12 @@ namespace ps5::frontend
 	// graphicPacks/ (GraphicPack2.cpp's PS5 hunk). Set saves settings.xml when the list changed.
 	std::vector<std::string> GraphicPackFolders();
 	bool SetGraphicPackFolders(const std::vector<std::string>& folders);
+	// Settings > Folders: the player's own folder for the save states (frontend/StateFolder.h) and the one with the NFC tags'
+	// files (frontend/NfcTags.h); "" for those in Cemu's data. Set saves settings.xml.
+	std::string SaveStateFolder();
+	bool SetSaveStateFolder(const std::string& folder);
+	std::string NfcTagFolder();
+	bool SetNfcTagFolder(const std::string& folder);
 	// The In-Game Menu's layout (Triangle in the menu, ui/QuickLayout.h): one line, "" for the menu as it
 	// comes. Set saves settings.xml when the line changed.
 	ps5::ui::IHomeOrder& HomeOrderStore(); // Home as the player arranged it

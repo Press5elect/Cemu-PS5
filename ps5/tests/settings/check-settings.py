@@ -111,7 +111,7 @@ def check_exact(row, problems):
         problems.append(f"{name}: source {row['source']} not readable")
         return
     quoted = json.dumps(row["label"])  # the label as a C string literal would carry it
-    if quoted not in line:
+    if quoted not in line and quoted not in line.replace('"&', '"'):  # (a menu entry's shortcut mark)
         problems.append(f"{name}: label {row['label']!r} is not Cemu's at {row['source']}: {line.strip()}")
     # its choices and its description (Cemu's tooltip) are Cemu's too, in the same file; a device's
     # name may come from the audio API's file (choice_source), a slider's step from Cemu's format

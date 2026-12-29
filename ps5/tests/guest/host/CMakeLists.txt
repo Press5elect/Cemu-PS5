@@ -50,6 +50,7 @@ add_executable(cemu-guest-host
 	launcher_covers.cpp # frontend/CemuLibrary.cpp
 	"${_ps5}/frontend/CoverCache.cpp"
 	launcher_saves.cpp # frontend/SaveServices.cpp
+	launcher_states.cpp # frontend/StateFolder.cpp, frontend/NfcTags.cpp, storage/StateMove.cpp
 	launcher_updates.cpp # frontend/UpdateServices.cpp
 	"${_ps5}/updates/Package.cpp"
 	"${_ps5}/saves/SaveWatch.cpp"

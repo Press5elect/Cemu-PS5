@@ -5,6 +5,7 @@
 #include "Cafe/OS/libs/coreinit/coreinit_Thread.h"
 #include "Common/FileStream.h"
 #include "Cafe/CafeSystem.h"
+#include "Cafe/SaveState/StateFiles.h" // PS5
 #include "Cafe/SaveState/StateStream.h" // PS5
 
 std::recursive_mutex g_nfpMutex;
@@ -864,6 +865,16 @@ bool nnNfp_writeCurrentAmiibo()
 	nfp_data.amiiboInternal.writeCounterLow = writeCounter & 0xFF;
 	nfp_data.amiiboInternal.writeCounterHigh = (writeCounter >> 8) & 0xFF;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the file may be on a network share or a USB drive; it is replaced as a whole
+	AmiiboRawNFCData ps5Data;
+	amiiboEncrypt(&ps5Data);
+	const bool ps5Written = SaveState::files::WriteStart(nfp_data.amiiboPath, {reinterpret_cast<const uint8*>(&ps5Data), sizeof(ps5Data)});
+	if (!ps5Written)
+		cemuLog_log(LogType::Force, "nn_nfp: the figure's file could not be written");
+	nnNfpUnlock();
+	return ps5Written;
+#else
 	// open file for writing
 	FileStream* fs = FileStream::openFile2(nfp_data.amiiboPath, true);
 	if (!fs)
@@ -880,6 +891,7 @@ bool nnNfp_writeCurrentAmiibo()
 
 	nnNfpUnlock();
 	return true;
+#endif
 }
 
 void nnNfp_update()

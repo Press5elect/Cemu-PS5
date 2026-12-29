@@ -12,6 +12,7 @@
 #include "frontend/AccountServices.h"
 #include "frontend/CemuLibrary.h" // AccountsLock
 #include "frontend/KeysText.h"
+#include "frontend/StateFolder.h"
 #include "frontend/SystemFileCopy.h"
 #include "storage/MiiFiles.h"
 #include "sys/Sandbox.h"
@@ -241,6 +242,17 @@ namespace ps5::frontend
 		SetGraphicPackFolders(folders);
 		ReloadGraphicPacks("a Graphic Pack Folder was removed");
 	}
+
+	std::vector<ps5::ui::DataPlace> FolderServices::StatePlaces() { return ps5::frontend::StatePlaces(); }
+	std::string FolderServices::StateFolder() { return StateRoot(); }
+	std::string FolderServices::MissingStateFolder() { return ps5::frontend::MissingStateFolder(); }
+	bool FolderServices::ChooseStateFolder(const std::string& path, std::string& error) { return ps5::frontend::ChooseStateFolder(path, error); }
+	ps5::ui::DataFolderStatus FolderServices::PollStateFolder() { return ps5::frontend::PollStateFolder(); }
+	void FolderServices::CancelStateFolder() { ps5::frontend::CancelStateFolder(); }
+
+	std::string FolderServices::NfcFolder() { return NfcTagFolder(); }
+	std::string FolderServices::DefaultNfcFolder() { return _pathToUtf8(ActiveSettings::GetUserDataPath("nfc")); }
+	void FolderServices::SetNfcFolder(const std::string& path) { SetNfcTagFolder(path); }
 
 	std::string FolderServices::MlcPath()
 	{

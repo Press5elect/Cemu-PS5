@@ -81,6 +81,7 @@ namespace
 		// Menu's layout (<QuickMenu>: its entries' names in their order, "" for the menu as it comes).
 		std::vector<std::string> packFolders;
 		std::string quickMenu;
+		std::string saveStateFolder, nfcTagFolder; // "" for the folders in Cemu's data
 		std::string homeOrder; // <HomeOrder>: ui/HomeOrder.h
 		ps5::frontend::PhonePadConfig phonePad;
 		bool accountAsked = false;
@@ -117,6 +118,8 @@ namespace
 			}
 			quickMenu = launcher.get("QuickMenu", "");
 			homeOrder = launcher.get("HomeOrder", "");
+			saveStateFolder = launcher.get("SaveStateFolder", "");
+			nfcTagFolder = launcher.get("NfcTagFolder", "");
 			phonePad.on = launcher.get<sint32>("PhoneGamePad", 0) == 1;
 			phonePad.key = launcher.get("PhoneGamePadKey", "");
 			accountAsked = launcher.get<sint32>("AccountAsked", 0) == 1;
@@ -154,6 +157,8 @@ namespace
 						folders.set("Entry", path.c_str());
 					section.set("QuickMenu", quickMenu.c_str());
 					section.set("HomeOrder", homeOrder.c_str());
+					section.set("SaveStateFolder", saveStateFolder.c_str());
+					section.set("NfcTagFolder", nfcTagFolder.c_str());
 					section.set<sint32>("PhoneGamePad", phonePad.on ? 1 : 0);
 					section.set("PhoneGamePadKey", phonePad.key.c_str());
 					section.set<sint32>("AccountAsked", accountAsked ? 1 : 0);
@@ -258,6 +263,28 @@ namespace ps5::frontend
 		}
 		return s_config.Save();
 	}
+
+	static std::string Folder(std::string LauncherConfigData::* which)
+	{
+		auto lock = s_config.Lock();
+		return s_config.Data().*which;
+	}
+
+	static bool SetFolder(std::string LauncherConfigData::* which, const std::string& folder)
+	{
+		{
+			auto lock = s_config.Lock();
+			if (s_config.Data().*which == folder)
+				return true;
+			s_config.Data().*which = folder;
+		}
+		return s_config.Save();
+	}
+
+	std::string SaveStateFolder() { return Folder(&LauncherConfigData::saveStateFolder); }
+	bool SetSaveStateFolder(const std::string& folder) { return SetFolder(&LauncherConfigData::saveStateFolder, folder); }
+	std::string NfcTagFolder() { return Folder(&LauncherConfigData::nfcTagFolder); }
+	bool SetNfcTagFolder(const std::string& folder) { return SetFolder(&LauncherConfigData::nfcTagFolder, folder); }
 
 	std::string QuickMenuLayout()
 	{

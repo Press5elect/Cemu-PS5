@@ -3,6 +3,7 @@
 #include "Cafe/OS/libs/nfc/nfc.h"
 #include "Cafe/OS/libs/nn_nfp/nn_nfp.h"
 #include "Common/FileStream.h"
+#include "Cafe/SaveState/StateFiles.h" // PS5
 #include "Cafe/SaveState/StateStream.h" // PS5
 
 #include "TagV0.h"
@@ -227,6 +228,11 @@ namespace nfc
 				// Update tag NDEF data
 				ctx->tag->SetNDEFData(ctx->writeMessage.ToBytes());
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				// PS5: the file may be on a network share or a USB drive; it is replaced as a whole
+				const auto ps5Bytes = ctx->tag->ToBytes();
+				result = SaveState::files::WriteStart(ctx->tagPath, {reinterpret_cast<const uint8*>(ps5Bytes.data()), ps5Bytes.size()}) ? NFC_RESULT_SUCCESS : NFC_MAKE_RESULT(NFC_RESULT_BASE_WRITE, 0x22);
+#else
 				// open file for writing
 				FileStream* fs = FileStream::openFile2(ctx->tagPath, true);
 				if (!fs)
@@ -241,6 +247,7 @@ namespace nfc
 
 					result = NFC_RESULT_SUCCESS;
 				}
+#endif
 			}
 			else
 			{

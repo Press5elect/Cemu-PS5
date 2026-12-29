@@ -985,6 +985,19 @@
   {
     "category": "In-Game Menu",
     "section": "InGameMenu",
+    "key": "nfc",
+    "label": "Scan NFC tag/amiibo from file",
+    "description": "Shows your own amiibo and NFC tag files, to hold one to the GamePad when the game asks for a figure.",
+    "origin": "exact",
+    "source": "src/gui/wxgui/MainWindow.cpp:2458",
+    "default": 0,
+    "next_start": false,
+    "choices": [],
+    "description_origin": "written"
+  },
+  {
+    "category": "In-Game Menu",
+    "section": "InGameMenu",
     "key": "savelog",
     "label": "Save Boot Log",
     "description": "Saves the boot log to cemu-boot.log in the title folder, with every line logged so far.",

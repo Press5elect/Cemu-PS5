@@ -9,6 +9,7 @@
 #include "frontend/CemuLibrary.h" // AccountsLock
 #include "frontend/GraphicPackServices.h"
 #include "frontend/ModServices.h"
+#include "frontend/StateFolder.h"
 #include "frontend/ShaderCacheServices.h"
 #include "frontend/UpdateServices.h"
 #include "frontend/Init.h"
@@ -85,6 +86,7 @@ namespace ps5::frontend
 			s_missing.clear();
 			const fs::path folder = _utf8ToPath(to);
 			ActiveSettings::PS5SetDataFolder(folder, folder / "cache");
+			DataFolderChanged();
 			auto& config = GetConfig();
 			bool changed = false;
 			if (moved)

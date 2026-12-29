@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <utility>
 #include <cstring>
 
 namespace ps5::ui
@@ -65,6 +66,8 @@ namespace ps5::ui
 				return MenuPage::Audio;
 			if (id == "controls")
 				return MenuPage::Controls;
+			if (id == "nfc")
+				return MenuPage::NfcTags;
 			return MenuPage::None;
 		}
 
@@ -264,7 +267,9 @@ namespace ps5::ui
 		Copy(v.stateSpace, m_services->StatesSpace().c_str());
 		const StateSlot& slot = v.state[v.stateFocus];
 		const char* help = "";
-		if (v.stateBusy)
+		if (m_services->StatesReading())
+			help = "Reading the save states\xE2\x80\xA6";
+		else if (v.stateBusy)
 			help = v.stateAction == StateAction::Load ? "Loading\xE2\x80\xA6" : v.stateAction == StateAction::Save ? "Saving\xE2\x80\xA6 Do not turn off the console." : "Deleting\xE2\x80\xA6";
 		else if (v.stateAsked)
 			help = v.stateAction == StateAction::Load && slot.restarts ? "It was made with other Community Patches: the game restarts with them. What you have done since then is lost. Press " UI_SQUARE " again to load it."
@@ -303,6 +308,8 @@ namespace ps5::ui
 			ClosePage();
 			return;
 		}
+		if (m_services->StatesReading())
+			return RefreshStates();
 		const int from = v.stateFocus;
 		v.stateFocus = MoveStateFocus(in, from);
 		const StateSlot& slot = v.state[v.stateFocus];
@@ -417,7 +424,13 @@ namespace ps5::ui
 		}
 		if (in.Pressed(kCircle))
 		{
-			ClosePage();
+			if (!m_services || !m_services->Back(v.page))
+			{
+				ClosePage();
+				return InGameChoice::None;
+			}
+			v.rowFocus = std::max(0, m_services->TakeFocus());
+			RefreshPage();
 			return InGameChoice::None;
 		}
 		auto move = [&](int dir) {
@@ -455,6 +468,15 @@ namespace ps5::ui
 				const std::string said = m_services->Change(v.page, v.rowFocus, dir);
 				if (!said.empty())
 					ShowMessage(said.c_str());
+				if (m_services->TakeTouch())
+				{
+					ClosePage();
+					v.open = false;
+					m_held = 0.f;
+					return InGameChoice::TouchTag;
+				}
+				if (const int focus = m_services->TakeFocus(); focus >= 0)
+					v.rowFocus = focus;
 			}
 		}
 		RefreshPage();
@@ -603,6 +625,8 @@ namespace ps5::ui
 			StatesInput(in);
 			return InGameChoice::None;
 		}
+		if (const bool reading = m_services && m_services->StatesReading(); std::exchange(m_reading, reading) && !reading && v.zone < 2)
+			Refresh(); // the tile's count
 		if (v.zone == 2)
 		{
 			m_looked += dt;

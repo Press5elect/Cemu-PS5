@@ -138,10 +138,33 @@ namespace ps5::preview
 				rows.push_back(Row(K::Heading, "Player 4"));
 				rows.push_back(Row(K::Choice, "Controller", ps5::ui::held::Name(held[3])));
 				break;
+			case MenuPage::NfcTags:
+				if (nfcFolder.empty())
+					for (const char* name : {"Animals", "Racers"})
+						rows.push_back(Row(K::Action, name, "Folder"));
+				for (const char* name : {"Blue Bird", "Green Turtle", "Red Fox"})
+					rows.push_back(Row(K::Action, name, ""));
+				break;
 			case MenuPage::SaveStates:
 			case MenuPage::None: break;
 			}
 		}
+		// the NFC page: two folders with the same three files
+		std::string nfcFolder, nfcTag;
+		int nfcFocus = -1;
+		bool nfcTouch = false;
+		int TakeFocus() override { return std::exchange(nfcFocus, -1); }
+		bool TakeTouch() override { return std::exchange(nfcTouch, false); }
+		bool Back(ps5::ui::MenuPage page) override
+		{
+			if (page != ps5::ui::MenuPage::NfcTags || nfcFolder.empty())
+				return false;
+			nfcFocus = nfcFolder == "Racers";
+			nfcFolder.clear();
+			return true;
+		}
+		bool statesReading = false;
+		bool StatesReading() override { return statesReading; }
 		std::string Help(ps5::ui::MenuPage page, int row) override
 		{
 			if (page == ps5::ui::MenuPage::GraphicPacks && row >= 0 && row < static_cast<int>(m_packRows.size()))
@@ -159,6 +182,8 @@ namespace ps5::preview
 				const auto& r = m_gameRows[static_cast<size_t>(row)];
 				return r.help + (r.help.ends_with('.') ? " " : ". ") + (AtOnce(r) ? "It is used at once." : ps5::ui::kPackRestartRequired);
 			}
+			if (page == ps5::ui::MenuPage::NfcTags)
+				return row < 2 && nfcFolder.empty() ? "Opens the folder." : "Choose it when the game asks for a figure: the menu closes, and the figure is held to the GamePad for a moment. A game may save to its file.";
 			if (page == ps5::ui::MenuPage::Audio)
 				return "Sets the volume of the TV's sound. The change is heard when the game resumes.";
 			return "";
@@ -222,6 +247,18 @@ namespace ps5::preview
 					held[0] = (held[0] + step + ps5::ui::held::kKinds) % ps5::ui::held::kKinds;
 				if (row == 2)
 					rumble = std::clamp(rumble + step * 10, 0, 100);
+				return "";
+			case ps5::ui::MenuPage::NfcTags:
+				if (nfcFolder.empty() && row < 2)
+				{
+					nfcFolder = row ? "Racers" : "Animals";
+					nfcFocus = 0;
+				}
+				else
+				{
+					nfcTag = nfcFolder + "/" + std::to_string(nfcFolder.empty() ? row - 2 : row);
+					nfcTouch = true;
+				}
 				return "";
 			case ps5::ui::MenuPage::SaveStates:
 			case ps5::ui::MenuPage::None: break;

@@ -10,6 +10,8 @@ Updates > What's New reads it: keep the `## vX.Y.Z (date)` headings and the `- A
 - Added: the DualSense as the Wii U GamePad with touch, motion and microphone, and a phone as its screen.
 - Added: real Wii Remotes through a USB Bluetooth adapter (CSR8510 or Realtek RTL8761B) or a DolphinBar in mode 4.
 - Added: save states (experimental): a game goes on where you left it, from the In-Game Menu or from Home.
+  They can be kept with Cemu's data, on the console, an M.2 or USB drive, or a network share.
+- Added: amiibo and other NFC tags from your own files, held to the GamePad from the In-Game Menu.
 - Added: Community Patches, shader caches and game updates, downloaded from the menus.
 - Added: saves that can be copied to another account, exported, imported and deleted. A game is not paused or
   closed while it saves.

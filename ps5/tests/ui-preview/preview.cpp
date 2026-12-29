@@ -949,7 +949,7 @@ static bool PlayShots(const Harness& base)
 		settle();
 		step(0, "ingame-menu.png"); // the header, the six tiles, NOW and More
 		check(menu.Open() && menu.Snapshot().zone == 0 && menu.Snapshot().tile == 0, "Options opens the menu on Resume");
-		check(menu.Snapshot().more == 8, "More shows its eight entries as it comes");
+		check(menu.Snapshot().more == 9, "More shows its nine entries as it comes");
 		{
 			// Save States: three slots with a picture, one of them from another version
 			const auto fill = [&](int slot, const char* when, bool usable) {
@@ -1073,6 +1073,25 @@ static bool PlayShots(const Harness& base)
 		check(services.held[0] == ps5::ui::held::Pro, "right changes it while the game is paused");
 		step(kLeft);
 		step(kCircle);
+		step(kDown); // Scan NFC tag/amiibo from file
+		step(0, "ingame-menu-nfc-entry.png");
+		step(kCross);
+		check(menu.Snapshot().page == MenuPage::NfcTags && menu.Snapshot().rows == 5, "Scan NFC tag/amiibo from file lists the player's files");
+		step(0, "ingame-menu-nfc.png");
+		step(kDown);
+		step(kCross);
+		check(menu.Snapshot().rows == 3 && menu.Snapshot().rowFocus == 0 && services.nfcFolder == "Racers", "Cross opens a folder");
+		step(kCircle);
+		check(menu.Snapshot().page == MenuPage::NfcTags && menu.Snapshot().rowFocus == 1, "Circle goes up to the folder it came from");
+		step(kCross);
+		step(kDown);
+		check(step(kCross) == InGameChoice::TouchTag && !menu.Open() && services.nfcTag == "Racers/1", "Cross on a file closes the menu, and the figure is held to the GamePad");
+		step(kOptions);
+		settle();
+		for (int i = 0; i < 6 && menu.Snapshot().zone != 1; ++i)
+			step(kDown);
+		for (int i = 0; i < 12 && std::string(menu.Snapshot().entry[menu.Snapshot().moreFocus].id) != "nfc"; ++i)
+			step(menu.Snapshot().moreFocus ? kUp : kDown);
 		step(kDown); // Edit game profile
 		step(kCross);
 		step(kDown);
@@ -1131,18 +1150,19 @@ static bool PlayShots(const Harness& base)
 		check(std::string(menu.Snapshot().entry[menu.Snapshot().moreFocus].id) == "capture", "Capture Frame is under Save Boot Log");
 		step(kDown); // Restart Game: a change waits for it
 		step(0, "ingame-menu-more.png");
-		check(menu.Snapshot().entry[7].accent, "Restart Game is marked while a change waits for a restart");
+		check(menu.Snapshot().entry[8].accent, "Restart Game is marked while a change waits for a restart");
 		check(step(kCross) == InGameChoice::RestartGame, "Restart Game is chosen with Cross");
 		step(kTriangle); // choosing what More shows
 		step(0, "ingame-menu-edit.png");
 		check(menu.Snapshot().zone == 3, "Triangle chooses what More shows");
 		step(kDown);
+		step(kDown);
 		step(kCross); // Edit game profile: not shown
 		step(kDown);
 		step(kRight); // Screen Layout one place down
 		step(kTriangle);
-		check(services.layout == "controls,overlay,layout,audio,savelog,capture,restart", "the layout is kept: profile hidden, Screen Layout moved down");
-		check(menu.Snapshot().more == 7, "More shows the seven entries chosen");
+		check(services.layout == "controls,nfc,overlay,layout,audio,savelog,capture,restart", "the layout is kept: profile hidden, Screen Layout moved down");
+		check(menu.Snapshot().more == 8, "More shows the eight entries chosen");
 		step(0, "ingame-menu-more-chosen.png");
 		while (menu.Snapshot().zone != 0)
 			step(kUp);
@@ -1283,8 +1303,8 @@ static bool PlayShots(const Harness& base)
 					if (GamePointer().Over())
 						(remote.Snapshot().zone == 0 ? tiles : more).insert(remote.Snapshot().zone == 0 ? remote.Snapshot().tile : remote.Snapshot().moreFocus);
 				}
-			// More has six of its eight on the screen: past its edge it goes on
-			for (float y = 560.f; y < 900.f && remote.Snapshot().moreFocus < 7; y += 4.f)
+			// More has six of its nine on the screen: past its edge it goes on
+			for (float y = 560.f; y < 900.f && remote.Snapshot().moreFocus < 8; y += 4.f)
 				for (int i = 0; i < 3 || (GamePointer().Over() == kDown && i < 40); ++i)
 				{
 					at(1200.f, y, 0);
@@ -1296,7 +1316,7 @@ static bool PlayShots(const Harness& base)
 				at(1200.f, y, 0);
 				more.insert(remote.Snapshot().moreFocus);
 			}
-			check(tiles.size() == 6 && more.size() == 8, "every tile and every entry of More can be pointed at");
+			check(tiles.size() == 6 && more.size() == 9, "every tile and every entry of More can be pointed at");
 			for (int y = 40; y < 1060 && !(remote.Snapshot().zone == 0 && remote.Snapshot().tile == 1 && GamePointer().Over()); y += 20)
 				for (int x = 40; x < 1900 && !(remote.Snapshot().zone == 0 && remote.Snapshot().tile == 1 && GamePointer().Over()); x += 60)
 					at(static_cast<float>(x), static_cast<float>(y), 0);
@@ -2259,6 +2279,25 @@ static int Shots(Harness& h)
 		h.Press(kCross);
 		h.Shot("states-none.png");
 		h.Press(kCircle);
+		h.states.missing = "/mnt/usb0/Cemu";
+		h.Press(kSquare);
+		h.Press(kDown, 2);
+		h.Press(kCross);
+		h.Shot("states-missing.png");
+		h.states.missing.clear();
+		h.Press(kCircle);
+		h.states.there.push_back({4, "2026-12-29, 18:05", true, 60});
+		h.states.reading = true;
+		h.Press(kSquare);
+		h.Press(kDown, 2);
+		h.Press(kCross);
+		h.Shot("states-reading.png");
+		h.Press(kCross);
+		h.states.reading = false;
+		h.Step(0);
+		h.Shot("states-read.png");
+		h.states.there.clear();
+		h.Press(kCircle);
 		h.Press(kRight);
 	}
 	h.Press(kLeft); // back to the games
@@ -2829,7 +2868,42 @@ static int Shots(Harness& h)
 	h.Press(kSquare);
 	folderCheck(h.folders.GraphicPackFolders().empty(), "Square removes a Community Patch Folder");
 	h.Press(kCircle); // close Graphic Pack Folders → the Folders rows
-	h.Press(kDown, 3); // Data Folder
+	h.Press(kDown, 3); // Save State Folder
+	h.Shot("settings-folders-states.png");
+	h.Press(kCross);
+	h.Shot("folders-states.png");
+	h.Press(kDown, 2); // M.2 Storage
+	h.Press(kCross);
+	h.folders.holdStates = true;
+	for (int i = 0; i < 8; ++i)
+		h.Step(0);
+	h.Shot("folders-states-moving.png");
+	folderCheck(h.folders.stateFolder.empty() && h.folders.dataMoves == 0, "Save State Folder: the folder in use changes once they are there");
+	h.folders.holdStates = false;
+	for (int i = 0; i < 30; ++i)
+		h.Step(0);
+	h.Shot("folders-states-done.png");
+	folderCheck(h.folders.stateFolder == "/mnt/ext1/Cemu" && h.folders.stateMoves == 1, "Save State Folder: Cross moves the save states to the place");
+	h.Press(kCross);
+	h.folders.stateGone = "/mnt/ext1/Cemu";
+	h.Press(kCircle);
+	h.Press(kCross);
+	h.Shot("folders-states-gone.png");
+	h.folders.stateGone.clear();
+	h.Press(kCircle);
+	h.Press(kDown); // NFC Tag Folder
+	h.Shot("settings-folders-nfc.png");
+	h.Press(kCross);
+	h.Shot("folders-nfc.png");
+	h.Press(kCross);
+	h.Press(kDown);
+	h.Press(kCross);
+	h.Press(kSquare);
+	h.Press(kCross);
+	folderCheck(h.folders.nfcFolder == "/mnt/usb0", "NFC Tag Folder: a folder is chosen");
+	h.Shot("folders-nfc-after.png");
+	h.Press(kCircle);
+	h.Press(kDown); // Data Folder
 	h.Shot("settings-folders-data.png");
 	h.Press(kCross);
 	h.Shot("folders-data.png"); // the folder in use, the places with their free space, "Another Folder..."

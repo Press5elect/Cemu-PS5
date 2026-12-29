@@ -99,6 +99,70 @@ namespace ps5::preview
 			return true;
 		}
 
+		// The save states' folder: moved in 20 polls
+		std::string stateFolder; // "" with Cemu's data
+		std::string stateGone;
+		bool holdStates = false;
+		int stateMoves = 0, statePolls = 0;
+		std::string m_stateTarget;
+		ps5::ui::DataFolderStatus m_stateStatus;
+		std::string StateRootOf(const std::string& folder) { return (folder.empty() ? data.path : folder) + "/saveStates"; }
+		std::vector<ps5::ui::DataPlace> StatePlaces() override
+		{
+			using K = ps5::ui::FolderPlace;
+			std::vector<ps5::ui::DataPlace> places{{"With Cemu's Data", "", "412 GB free", stateFolder.empty(), K::Console}};
+			for (auto& place : DataPlaces())
+				if (place.path != data.path)
+				{
+					place.current = place.path == stateFolder;
+					places.push_back(place);
+				}
+			places.push_back({"NAS (share)", "/smb/NAS/Cemu", "", stateFolder == "/smb/NAS/Cemu", K::Share});
+			return places;
+		}
+		std::string StateFolder() override { return StateRootOf(stateFolder); }
+		std::string MissingStateFolder() override { return stateGone; }
+		bool ChooseStateFolder(const std::string& path, std::string& error) override
+		{
+			if (path == stateFolder)
+			{
+				error = "The save states are kept there already.";
+				return false;
+			}
+			m_stateTarget = path;
+			statePolls = 0;
+			m_stateStatus = {};
+			m_stateStatus.stage = ps5::ui::DataFolderStage::Checking;
+			return true;
+		}
+		ps5::ui::DataFolderStatus PollStateFolder() override
+		{
+			using Stage = ps5::ui::DataFolderStage;
+			m_stateStatus.target = StateRootOf(m_stateTarget);
+			if (m_stateStatus.stage == Stage::Checking || m_stateStatus.stage == Stage::Moving)
+			{
+				m_stateStatus.stage = Stage::Moving;
+				m_stateStatus.total = 1ull << 30;
+				m_stateStatus.bytes = m_stateStatus.total * static_cast<uint64_t>(statePolls = holdStates ? 12 : statePolls + 1) / 20;
+				m_stateStatus.file = "0005000010100000/shared1.pack";
+				if (statePolls == 20)
+				{
+					stateFolder = m_stateTarget;
+					stateGone.clear();
+					++stateMoves;
+					m_stateStatus = {};
+					m_stateStatus.stage = Stage::Done;
+					m_stateStatus.message = "The save states are kept in " + StateRootOf(stateFolder) + ".";
+				}
+			}
+			return m_stateStatus;
+		}
+		void CancelStateFolder() override { m_stateStatus = {}; }
+		std::string nfcFolder;
+		std::string NfcFolder() override { return nfcFolder; }
+		std::string DefaultNfcFolder() override { return "/data/cemu/nfc"; }
+		void SetNfcFolder(const std::string& path) override { nfcFolder = path; }
+
 		// The data folder: measured in 3 polls, moved in 40, the old copy deleted in 10 (unless held).
 		ps5::ui::DataFolderNow data{"/data/cemu", "412 GB free", true, ""};
 		uint64_t dataHave = 3ull << 30, dataThere = 0;

@@ -12,9 +12,6 @@
 
 namespace SaveState
 {
-	bool WriteAll(const Storage& storage, const std::string& path, int file, uint64& offset, const void* data, uint64 size);
-	bool PutInPlace(const Storage& storage, const fs::path& from, const fs::path& to);
-
 	std::vector<std::pair<uint32, uint32>> MemoryRanges(); // address and size of what a state has of the memory
 
 	class MemorySaver

@@ -56,6 +56,16 @@ namespace ps5::frontend
 		void DataFolderForNow() override;
 		ps5::ui::DataFolderStatus PollDataFolder() override;
 
+		std::vector<ps5::ui::DataPlace> StatePlaces() override;
+		std::string StateFolder() override;
+		std::string MissingStateFolder() override;
+		bool ChooseStateFolder(const std::string& path, std::string& error) override;
+		ps5::ui::DataFolderStatus PollStateFolder() override;
+		void CancelStateFolder() override;
+		std::string NfcFolder() override;
+		std::string DefaultNfcFolder() override;
+		void SetNfcFolder(const std::string& path) override;
+
 		std::vector<ps5::ui::ShareRow> Shares() override;
 		ps5::ui::ShareAccount DefaultAccount() override;
 		void SetDefaultAccount(const ps5::ui::ShareAccount& account) override;

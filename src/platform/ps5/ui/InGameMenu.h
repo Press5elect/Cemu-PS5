@@ -54,6 +54,7 @@ namespace ps5::ui
 		SaveBootLog,  // the boot log written out (the menu stays open)
 		RestartGame,  // the game ended and started again
 		StateLoaded,  // the menu closes, and the game goes on from the save state
+		TouchTag,	  // the menu closes, and the chosen tag's file is held to the GamePad
 		StartState,	  // the game ended and started from the slot in focus, with the Community Patches the state has
 	};
 
@@ -69,6 +70,7 @@ namespace ps5::ui
 		Audio,
 		Controls,
 		SaveStates, // slots, not rows
+		NfcTags,	// a figure's file for the GamePad's NFC reader
 	};
 
 	// A save state's slot (frontend/StateSlots.h).
@@ -146,6 +148,11 @@ namespace ps5::ui
 		// What the page's QR code holds (Phone GamePad); "" for none.
 		virtual std::string Code(MenuPage) { return {}; }
 		virtual void ResetPage(MenuPage page) = 0;
+		// After a change: the row the focus goes to (-1: it stays), and whether the menu closes with TouchTag (once).
+		virtual int TakeFocus() { return -1; }
+		virtual bool TakeTouch() { return false; }
+		// Circle on a page: true when it went up inside the page.
+		virtual bool Back(MenuPage) { return false; }
 		// The page closes: what changed is saved, once.
 		virtual void Leave(MenuPage page) = 0;
 		// Save States: the slots; what is done with one, apart from this thread; and whether that is over (true
@@ -153,6 +160,7 @@ namespace ps5::ui
 		virtual const std::vector<StateSlot>& States() = 0;
 		virtual void StartState(StateAction action, int slot) = 0;
 		virtual bool StateDone(std::string& says, StateEnd& end) = 0;
+		virtual bool StatesReading() { return false; } // from a network share: the slots are empty until it is over
 		virtual std::string StatesSpace() = 0; // what the game's states take together, "" for none
 		// More's layout (quicklayout::Parse / Serialise), kept in the launcher's config.
 		virtual std::string Layout() = 0;
@@ -165,7 +173,7 @@ namespace ps5::ui
 		static constexpr int kTiles = 6;
 		static constexpr int kMoreMax = 9;
 		static constexpr int kFactsMax = 8;
-		static constexpr int kRowsMax = 40;
+		static constexpr int kRowsMax = 200;
 
 		// What is drawn: a copy, so the GPU thread never reads the state while the main thread changes it.
 		struct View
@@ -259,6 +267,7 @@ namespace ps5::ui
 		bool m_holdUsed = false; // the hold that opened the menu: its release does nothing
 		std::vector<std::string> m_layout; // More's entries shown, in order
 		quicklayout::Edit m_edit;
+		bool m_reading = false; // the slots, when the menu last looked
 		float m_looked = 0.f; // Phone GamePad's page: since its rows were last built (a phone comes and goes)
 		bool m_resetAsked = false; // Game Settings: Square was pressed once
 		std::vector<MenuRow> m_scratch;

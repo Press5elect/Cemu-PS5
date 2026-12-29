@@ -3,6 +3,7 @@
 // Additional term (GPL-3.0 section 7(b)): keep the attribution "Cemu-PS5 by Press5elect"; see ps5/notices/NOTICE.
 //
 // Cemu-PS5 - the guest's memory in save states. See StateMemory.h.
+#include "Cafe/SaveState/StateFiles.h"
 #include "Cafe/SaveState/StateMemory.h"
 
 #include "Cafe/HW/Espresso/Recompiler/PPCRecompiler.h"
@@ -10,9 +11,7 @@
 #include "Common/FileStream.h"
 #include "util/crypto/crc32.h"
 
-#include <fcntl.h>
 #include <openssl/evp.h>
-#include <unistd.h>
 #include <zstd.h>
 
 namespace SaveState
@@ -193,29 +192,6 @@ namespace SaveState
 		}
 	} // namespace
 
-	bool WriteAll(const Storage& storage, const std::string& path, int file, uint64& offset, const void* data, uint64 size)
-	{
-		for (const uint8* bytes = static_cast<const uint8*>(data); size != 0;)
-		{
-			const size_t step = std::min<uint64>(size, 16 * 1024 * 1024);
-			if (!(storage.write ? storage.write(path.c_str(), file, offset, bytes, step) : pwrite(file, bytes, step, static_cast<off_t>(offset)) == static_cast<ssize_t>(step)))
-				return false;
-			offset += step;
-			bytes += step;
-			size -= step;
-		}
-		return true;
-	}
-
-	bool PutInPlace(const Storage& storage, const fs::path& from, const fs::path& to)
-	{
-		if (storage.replace)
-			return storage.replace(from, to);
-		std::error_code ec;
-		fs::rename(from, to, ec);
-		return !ec;
-	}
-
 	std::vector<std::pair<uint32, uint32>> MemoryRanges()
 	{
 		std::vector<std::pair<uint32, uint32>> ranges;
@@ -393,9 +369,10 @@ namespace SaveState
 		});
 
 		uint32 number = 1;
-		std::error_code ec;
-		for (const auto& entry : fs::directory_iterator(d->folder, ec))
-			if (unsigned other = 0; std::sscanf(_pathToUtf8(entry.path().filename()).c_str(), "shared%u.pack", &other) == 1)
+		std::vector<files::Entry> entries;
+		files::List(d->folder, entries);
+		for (const files::Entry& entry : entries)
+			if (unsigned other = 0; std::sscanf(entry.name.c_str(), "shared%u.pack", &other) == 1)
 				number = std::max(number, other + 1);
 		uint64 at = sizeof(PackHeader) + d->made.parts.size() * sizeof(PackPart) + d->made.groups.size() * sizeof(PackGroup);
 		for (PackGroup& group : d->made.groups)
@@ -420,9 +397,6 @@ namespace SaveState
 	{
 		if (d->newBytes == 0)
 			return true;
-		fs::path temporary = d->made.path;
-		temporary += ".new";
-		const std::string path = _pathToUtf8(temporary);
 		PackHeader header{};
 		memcpy(header.magic, kMagic, sizeof(kMagic));
 		header.version = kVersion;
@@ -430,34 +404,12 @@ namespace SaveState
 		header.groups = d->made.groups.size();
 		header.crc = d->made.name.crc;
 		header.size = d->newBytes;
-		uint64 offset = 0;
-		bool written = false;
-		if (const int file = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666); file >= 0)
-		{
-			// in large steps: each is a request of its own to the write helper
-			std::vector<uint8> step;
-			const auto add = [&](const void* data, size_t size) {
-				const uint8* const bytes = static_cast<const uint8*>(data);
-				step.insert(step.end(), bytes, bytes + size);
-				if (step.size() < 8 * 1024 * 1024)
-					return true;
-				const bool right = WriteAll(storage, path, file, offset, step.data(), step.size());
-				step.clear();
-				return right;
-			};
-			written = add(&header, sizeof(header)) && add(d->made.parts.data(), d->made.parts.size() * sizeof(PackPart)) && add(d->made.groups.data(), d->made.groups.size() * sizeof(PackGroup));
-			for (std::vector<uint8>& data : d->data)
-			{
-				written = written && add(data.data(), data.size());
-				std::vector<uint8>().swap(data);
-			}
-			written = written && WriteAll(storage, path, file, offset, step.data(), step.size());
-			written = (close(file) == 0) && written;
-		}
-		std::error_code ec;
-		written = written && fs::file_size(temporary, ec) == d->newBytes && !ec && PutInPlace(storage, temporary, d->made.path);
-		if (!written)
-			fs::remove(temporary, ec);
+		std::vector<std::span<const uint8>> pieces{{reinterpret_cast<const uint8*>(&header), sizeof(header)},
+												   {reinterpret_cast<const uint8*>(d->made.parts.data()), d->made.parts.size() * sizeof(PackPart)},
+												   {reinterpret_cast<const uint8*>(d->made.groups.data()), d->made.groups.size() * sizeof(PackGroup)}};
+		pieces.insert(pieces.end(), d->data.begin(), d->data.end());
+		const bool written = files::Write(storage, d->made.path, pieces);
+		std::vector<std::vector<uint8>>().swap(d->data);
 		return written;
 	}
 

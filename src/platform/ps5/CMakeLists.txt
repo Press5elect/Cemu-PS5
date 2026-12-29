@@ -130,6 +130,10 @@ add_library(CemuPS5 STATIC
 	frontend/GraphicPackServices.cpp
 	frontend/InGameServices.cpp
 	frontend/InGameServices.h
+	frontend/NfcTags.cpp
+	frontend/NfcTags.h
+	frontend/StateFolder.cpp
+	frontend/StateFolder.h
 	frontend/StateSlots.cpp
 	frontend/StateSlots.h
 	frontend/GraphicPackServices.h
@@ -207,6 +211,8 @@ add_library(CemuPS5 STATIC
 	storage/DataFolder.cpp
 	storage/DataFolder.h
 	storage/SaveFile.cpp
+	storage/StateMove.cpp
+	storage/StateMove.h
 	storage/SaveFile.h
 	storage/WriteHelper.cpp
 	storage/WriteHelper.h

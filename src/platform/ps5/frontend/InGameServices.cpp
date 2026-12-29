@@ -276,6 +276,7 @@ namespace ps5::frontend
 			}
 			break;
 		}
+		case MenuPage::NfcTags: m_tags.Rows(rows); break;
 		case MenuPage::SaveStates: // slots, not rows
 		case MenuPage::None: break;
 		}
@@ -283,6 +284,8 @@ namespace ps5::frontend
 
 	std::string InGameServices::Help(MenuPage page, int row)
 	{
+		if (page == MenuPage::NfcTags)
+			return m_tags.Help(row);
 		if (page == MenuPage::GraphicPacks)
 		{
 			if (row < 0 || row >= static_cast<int>(m_packRows.size()))
@@ -329,6 +332,11 @@ namespace ps5::frontend
 
 	std::string InGameServices::Change(MenuPage page, int row, int dir)
 	{
+		if (page == MenuPage::NfcTags)
+		{
+			m_tags.Choose(row);
+			return {};
+		}
 		if (page == MenuPage::GraphicPacks)
 		{
 			if (row < 0 || row >= static_cast<int>(m_packRows.size()))
@@ -508,6 +516,7 @@ namespace ps5::frontend
 			}
 			break;
 		case MenuPage::Phone: // saved as it is changed
+		case MenuPage::NfcTags:
 		case MenuPage::SaveStates:
 		case MenuPage::None: break;
 		}

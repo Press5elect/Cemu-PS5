@@ -592,6 +592,17 @@ step the state takes its place. If the state is damaged, a message says so and t
 
 ![Save States of a game that does not run](frontend/save-states.png)
 
+**Save State Folder** (Settings › Folders; `frontend/StateFolder`, `storage/StateMove`) is where the states are kept: with Cemu's data as it comes, or in a folder of their own on the console, the M.2 drive, a USB drive or a network share. Choosing a
+place moves them: all are copied first, then the new folder is the one in use, then the old copies are deleted; on one drive they are renamed. A game that has states in the new folder already keeps both, each where it was. A USB drive is found again on
+another port. When the drive or share is not there, the pages say so and nothing is saved elsewhere. States on a share are read on a thread, so the page does not wait for it.
+
+![Save State Folder](frontend/folders-states.png)
+
+**Scan NFC tag/amiibo from file** (More; Cemu's words) lists the player's own tag files (`.bin`, `.dat`, `.nfc`) from Settings › Folders › NFC Tag Folder, `nfc/` in Cemu's data as it comes, folders first. Cross on a file closes the menu, and as the game goes on
+the figure is held to the GamePad for a moment (Cemu: 1.5 s), so it is chosen when the game asks for one. If the game does not, a message says so. What a game writes to a figure is saved in its file. While a figure is on the GamePad no save state is made.
+
+![Scan NFC tag/amiibo from file](frontend/ingame-menu-nfc.png)
+
 ![Return to Library](frontend/ingame-menu-return.png)
 
 ![Back in the library, the game focused](frontend/home-back.png)

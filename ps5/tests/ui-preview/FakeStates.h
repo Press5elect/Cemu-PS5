@@ -16,6 +16,8 @@ namespace ps5::preview
 	public:
 		std::vector<Item> List(uint64_t) override
 		{
+			if (reading)
+				return {};
 			std::vector<Item> items(ps5::ui::kStateSlots);
 			for (const auto& [slot, when, usable, red] : there)
 			{
@@ -38,6 +40,11 @@ namespace ps5::preview
 			std::erase_if(there, [slot](const There& each) { return each.slot == slot; });
 			return {};
 		}
+
+		bool reading = false; // from a share
+		std::string missing;
+		bool Reading() override { return reading; }
+		std::string Missing() override { return missing; }
 
 		struct There
 		{

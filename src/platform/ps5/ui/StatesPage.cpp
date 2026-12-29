@@ -22,7 +22,13 @@ namespace ps5::ui
 		m_gameName = gameName;
 		m_message.clear();
 		m_start = -1;
+		m_focus = 0;
 		Reload();
+		FocusFirst();
+	}
+
+	void StatesUI::FocusFirst()
+	{
 		const auto first = std::ranges::find_if(m_slots, [](const StateSlot& slot) { return slot.used; });
 		m_focus = first == m_slots.end() ? 0 : static_cast<int>(first - m_slots.begin());
 	}
@@ -35,6 +41,8 @@ namespace ps5::ui
 		m_slots.clear();
 		for (const IStates::Item& item : m_items)
 			m_slots.push_back(item.slot);
+		m_reading = m_states->Reading();
+		m_missing = m_states->Missing();
 		m_space = m_states->Space(m_titleId);
 	}
 
@@ -56,6 +64,14 @@ namespace ps5::ui
 		if (in.Pressed(kCircle))
 		{
 			m_open = false;
+			return;
+		}
+		if (m_reading)
+		{
+			if (m_states->Reading())
+				return;
+			Reload();
+			FocusFirst();
 			return;
 		}
 		const int from = m_focus;
@@ -125,9 +141,12 @@ namespace ps5::ui
 		DrawStateSlots(ctx, up, m_slots.data(), m_focus, m_gameName, m_space, [&](const Rect& r, int i) { ctx.Point(r, &m_focus, i); });
 		const StateSlot& slot = m_slots[static_cast<size_t>(m_focus)];
 		const bool any = std::ranges::any_of(m_slots, [](const StateSlot& each) { return each.used; });
+		const std::string missing = "The folder for save states is not there: " + m_missing + ". Connect its drive or network share, or choose another place in Settings \xE2\x80\xBA Folders.";
 		const char* help = !m_message.empty() ? m_message.c_str()
 						   : m_asked		  ? "Press " UI_TRIANGLE " again to delete this save state."
 						   : slot.used && !slot.usable ? "Another version of Cemu PS5 made this save state. It cannot be loaded."
+						   : m_reading ? "Reading the save states\xE2\x80\xA6"
+						   : !m_missing.empty() ? missing.c_str()
 						   : any ? "The game starts where it was saved, with the Community Patches it was saved with."
 								 : "This game has no save states yet. Make one while you play: In-Game Menu > Save States.";
 		kit::TextWrapped(ctx.dl, ctx.F(Weight::Regular, 26.f), ctx.S(26.f), ctx.P(294.f, 858.f + up), ctx.S(1332.f), m_asked ? theme.colours.accentText : theme.colours.textSecondary, help);

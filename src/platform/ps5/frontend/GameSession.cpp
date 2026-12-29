@@ -1000,6 +1000,11 @@ namespace ps5::frontend
 			}
 			if (choice == ps5::ui::InGameChoice::StateLoaded)
 				setPaused(false, "a save state was loaded");
+			if (choice == ps5::ui::InGameChoice::TouchTag)
+			{
+				setPaused(false, "an NFC tag");
+				showNotice(services.TouchTag());
+			}
 			if (choice == ps5::ui::InGameChoice::CaptureFrame)
 			{
 				// The game goes on, and the first frame it starts from here is recorded (vulkan/DrawCapture.cpp)

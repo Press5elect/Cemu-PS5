@@ -158,6 +158,19 @@ namespace ps5::ui
 					std::string mlc = s.env.folders ? s.env.folders->MlcPath() : std::string();
 					std::snprintf(r->value, sizeof(r->value), "%s", mlc.empty() ? "Default" : "Custom");
 				}
+				if ((r = add("Save State Folder", "Opens where your save states are kept: with Cemu's data, on the console, the M.2 drive, a USB drive or a network share. Choose another place and the save states are moved there.")))
+				{
+					r->folderPage = static_cast<int>(FoldersUI::Page::StateFolder);
+					const std::string path = s.env.folders ? s.env.folders->StateFolder() : std::string();
+					const std::string data = s.env.folders ? s.env.folders->DataFolder().path : std::string();
+					std::snprintf(r->value, sizeof(r->value), "%s", path == data + "/saveStates" ? "With Cemu's Data" : path.rfind("/smb/", 0) == 0 ? "Network Share" : path.rfind("/mnt/usb", 0) == 0 ? "USB Drive"
+																			  : path.rfind("/mnt/ext1", 0) == 0 ? "M.2 Storage" : "Console Storage");
+				}
+				if ((r = add("NFC Tag Folder", "Opens the folder with your own amiibo and NFC tag files. A folder can be on the console, a USB drive or a network share. While you play, choose one with Scan NFC tag/amiibo from file in the In-Game Menu.")))
+				{
+					r->folderPage = static_cast<int>(FoldersUI::Page::NfcFolder);
+					std::snprintf(r->value, sizeof(r->value), "%s", !s.env.folders || s.env.folders->NfcFolder().empty() ? "Default" : "Custom");
+				}
 				if ((r = add("Data Folder", "Opens the folder Cemu keeps its data in: the MLC with your saves, the shader caches, the community patches and the screenshots. Choose another place and the data is moved there.")))
 				{
 					r->folderPage = static_cast<int>(FoldersUI::Page::DataFolder);

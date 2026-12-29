@@ -28,7 +28,7 @@ The following table distinguishes features that have been used on a PS5 from tho
 | Status | Features |
 | --- | --- |
 | **Used on a PS5** | Games loaded from network shares; Community Patches; 4K rendering; downloaded shader caches; 120 Hz output; start-up sounds; the GamePad screen displayed on a phone with touch input; motion aiming; Return to Library; a real Wii Remote through a USB Bluetooth adapter. |
-| **PC-tested only or not yet confirmed on PS5** | Save states; microphone input; Remap Buttons and inverted sticks; Game Update; mods and `.cemod` packages; VRR. |
+| **PC-tested only or not yet confirmed on PS5** | Save states; amiibo from files; microphone input; Remap Buttons and inverted sticks; Game Update; mods and `.cemod` packages; VRR. |
 | **Not available** | Online play. |
 
 This list reflects the status described by the project documentation. Features in the second row should not be assumed to work on a PS5 until they have been tested there.

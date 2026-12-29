@@ -7,13 +7,12 @@
 #include "frontend/StateSlots.h"
 
 #include "diag/bootlog.h"
-#include "frontend/ModServices.h" // ConsoleFiles
+#include "frontend/StateFolder.h"
 #include "ui/Library.h"
 
 #include "Cafe/CafeSystem.h"
 #include "Cafe/HW/Latte/Renderer/Renderer.h"
 #include "Cafe/SaveState/SaveState.h"
-#include "config/ActiveSettings.h"
 #include "util/helpers/helpers.h" // _pathToUtf8
 
 #include <algorithm>
@@ -70,11 +69,51 @@ namespace ps5::frontend
 			return slot;
 		}
 
-		// The launcher's page
+		// The launcher's page. States on a network share are read on a thread: List has nothing until Reading is over.
 		class LauncherStates final : public ps5::ui::IStates
 		{
 		public:
+			~LauncherStates() override
+			{
+				if (m_thread.joinable())
+					m_thread.join();
+			}
 			std::vector<Item> List(uint64_t titleId) override
+			{
+				if (!StatesSlow())
+				{
+					m_space = StateSlots::SpaceOf(titleId);
+					return Read(titleId);
+				}
+				if (m_thread.joinable())
+				{
+					const bool these = m_over.load() && m_titleId == titleId;
+					m_thread.join(); // another game's: the page was left before they were read
+					if (these)
+						return std::move(m_items);
+				}
+				m_titleId = titleId;
+				m_over = false;
+				m_space.clear();
+				m_thread = std::thread([this, titleId] {
+					m_items = Read(titleId);
+					m_space = StateSlots::SpaceOf(titleId);
+					m_over = true;
+				});
+				return {};
+			}
+			bool Reading() override { return m_thread.joinable() && !m_over.load(); }
+			std::string Missing() override { return MissingStateFolder(); }
+			std::string Space(uint64_t) override { return Reading() ? std::string() : m_space; }
+			std::string Delete(uint64_t titleId, int slot) override
+			{
+				const std::string why = SaveState::Delete(_utf8ToPath(StateSlots::File(titleId, slot)));
+				ps5::bootlog::Line("states: %016llx, slot %d deleted%s%s", static_cast<unsigned long long>(titleId), slot + 1, why.empty() ? "" : ": NO, ", why.c_str());
+				return why;
+			}
+
+		private:
+			static std::vector<Item> Read(uint64_t titleId)
 			{
 				std::vector<Item> items(ps5::ui::kStateSlots);
 				for (int i = 0; i < ps5::ui::kStateSlots; ++i)
@@ -96,13 +135,12 @@ namespace ps5::frontend
 				}
 				return items;
 			}
-			std::string Space(uint64_t titleId) override { return StateSlots::Space(titleId); }
-			std::string Delete(uint64_t titleId, int slot) override
-			{
-				const std::string why = SaveState::Delete(_utf8ToPath(StateSlots::File(titleId, slot)));
-				ps5::bootlog::Line("states: %016llx, slot %d deleted%s%s", static_cast<unsigned long long>(titleId), slot + 1, why.empty() ? "" : ": NO, ", why.c_str());
-				return why;
-			}
+
+			uint64_t m_titleId = 0;
+			std::vector<Item> m_items; // the thread's, until m_over
+			std::string m_space;	   // the same
+			std::thread m_thread;
+			std::atomic<bool> m_over{false};
 		};
 	}
 
@@ -164,6 +202,8 @@ namespace ps5::frontend
 	{
 		if (m_thread.joinable())
 			m_thread.join();
+		if (m_reader.joinable())
+			m_reader.join();
 	}
 
 	StateSlots::~StateSlots()
@@ -176,10 +216,10 @@ namespace ps5::frontend
 
 	std::string StateSlots::File(uint64_t titleId, int slot)
 	{
-		return _pathToUtf8(ActiveSettings::GetUserDataPath("saveStates/{:016x}/slot{}.state", titleId, slot + 1));
+		return fmt::format("{}/{:016x}/slot{}.state", StateRoot(), titleId, slot + 1);
 	}
 
-	std::string StateSlots::Space(uint64_t titleId)
+	std::string StateSlots::SpaceOf(uint64_t titleId)
 	{
 		const uint64 bytes = SaveState::SpaceOf(_utf8ToPath(File(titleId, 0)).parent_path());
 		char text[24] = "";
@@ -188,9 +228,9 @@ namespace ps5::frontend
 		return text;
 	}
 
-	StateSlot StateSlots::Look(int slot) const
+	StateSlot StateSlots::Look(uint64_t titleId, int slot)
 	{
-		const auto info = SaveState::Describe(_utf8ToPath(File(m_titleId, slot)));
+		const auto info = SaveState::Describe(_utf8ToPath(File(titleId, slot)));
 		if (!info)
 			return {};
 		StateSlot found = SlotOf(*info);
@@ -203,20 +243,44 @@ namespace ps5::frontend
 		return found;
 	}
 
+	void StateSlots::Read()
+	{
+		m_found.clear();
+		for (int i = 0; i < ps5::ui::kStateSlots; ++i)
+			m_found.push_back(Look(m_titleId, i));
+		m_foundSpace = SpaceOf(m_titleId);
+		m_readOver = true;
+	}
+
 	const std::vector<StateSlot>& StateSlots::Slots()
 	{
 		if (!m_read)
 		{
 			m_read = true;
-			for (int i = 0; i < ps5::ui::kStateSlots; ++i)
-				m_slots.push_back(Look(i));
+			m_slots.resize(ps5::ui::kStateSlots);
+			m_reader = std::thread([this] { Read(); });
+			if (!StatesSlow())
+				m_reader.join();
+		}
+		if (m_readOver.exchange(false))
+		{
+			if (m_reader.joinable())
+				m_reader.join();
+			m_slots = std::move(m_found);
+			m_space = std::move(m_foundSpace);
 		}
 		return m_slots;
 	}
 
+	const std::string& StateSlots::Space()
+	{
+		(void)Slots();
+		return m_space;
+	}
+
 	void StateSlots::Start(StateAction action, int slot)
 	{
-		if (m_slot >= 0 || slot < 0 || slot >= ps5::ui::kStateSlots)
+		if (m_slot >= 0 || Reading() || slot < 0 || slot >= ps5::ui::kStateSlots)
 			return;
 		(void)Slots();
 		m_action = action;
@@ -249,17 +313,15 @@ namespace ps5::frontend
 				for (size_t i = 0; i < picture.rgba.size(); ++i)
 					if (i % 4 != 3)
 						info.picture.push_back(picture.rgba[i]);
-				const ps5::mods::Files files = ConsoleFiles();
-				SaveState::Storage storage;
-				storage.write = files.write;
-				storage.replace = [&files](const fs::path& from, const fs::path& to) { return files.replace(_pathToUtf8(from), _pathToUtf8(to)); };
-				storage.free = [&files](const fs::path& folder, uint64& bytes) {
-					uint64_t free = 0;
-					const bool known = files.free(_pathToUtf8(folder), free);
-					bytes = free;
-					return known;
-				};
-				m_why = SaveState::Save(path, 5000, std::move(info), storage);
+				if (const std::string missing = MissingStateFolder(); !missing.empty())
+					m_why = "the folder for save states is not there: " + missing;
+				else
+					m_why = SaveState::Save(path, 5000, std::move(info), ConsoleStorage());
+			}
+			if (action != StateAction::Load)
+			{
+				m_changed = Look(m_titleId, m_slot);
+				m_foundSpace = SpaceOf(m_titleId);
 			}
 			m_over.store(true);
 		});
@@ -279,7 +341,8 @@ namespace ps5::frontend
 				if (const auto old = s_pictures.find(m_slots[m_slot].picture); old != s_pictures.end())
 					old->second.wanted = false;
 			}
-			m_slots[m_slot] = Look(m_slot);
+			m_slots[m_slot] = m_changed;
+			m_space = std::move(m_foundSpace);
 		}
 		if (m_why.empty())
 			says = slot + (m_startAgain ? " was made with other Community Patches: the game starts again with them." : m_action == StateAction::Save ? " saved." : m_action == StateAction::Load ? " loaded." : " deleted.");

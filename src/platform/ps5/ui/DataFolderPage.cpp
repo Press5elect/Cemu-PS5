@@ -86,10 +86,19 @@ namespace ps5::ui
 		return true;
 	}
 
+	DataFolderStatus FoldersUI::PollData()
+	{
+		return m_dataStates ? m_services->PollStateFolder() : m_services->PollDataFolder();
+	}
+
 	void FoldersUI::ReloadData()
 	{
-		m_dataNow = m_services->DataFolder();
-		m_dataPlaces = m_services->DataPlaces();
+		m_dataNow = {};
+		if (m_dataStates)
+			m_dataNow.path = m_services->StateFolder(); // (one that is not there is said in the page's text)
+		else
+			m_dataNow = m_services->DataFolder();
+		m_dataPlaces = m_dataStates ? m_services->StatePlaces() : m_services->DataPlaces();
 		m_data = {};
 		m_dataError.clear();
 		m_dataFocus = 0;
@@ -105,8 +114,8 @@ namespace ps5::ui
 	{
 		m_dataError.clear();
 		m_dataFocus = 0;
-		if (m_services->CheckDataFolder(path, m_dataError))
-			m_data = m_services->PollDataFolder();
+		if (m_dataStates ? m_services->ChooseStateFolder(path, m_dataError) : m_services->CheckDataFolder(path, m_dataError))
+			m_data = PollData();
 		else if (m_dataError.empty())
 			m_dataError = "This folder cannot be used now.";
 	}
@@ -114,7 +123,7 @@ namespace ps5::ui
 	void FoldersUI::InputData(const NavFrame& in, View& view)
 	{
 		if (m_data.stage != DataFolderStage::Idle && !Ended(m_data.stage))
-			m_data = m_services->PollDataFolder();
+			m_data = PollData();
 		if (Ended(m_data.stage))
 		{
 			if (!in.Pressed(kCross) && !in.Pressed(kCircle))
@@ -135,7 +144,7 @@ namespace ps5::ui
 					m_services->MoveDataFolder();
 				else
 					m_services->UseDataFolder();
-				m_data = m_services->PollDataFolder();
+				m_data = PollData();
 			}
 			else if (in.Pressed(kCircle))
 			{
@@ -147,7 +156,7 @@ namespace ps5::ui
 		if (Busy(m_data.stage))
 		{
 			if (in.Pressed(kCircle) && m_data.stage == DataFolderStage::Moving)
-				m_services->CancelDataFolder();
+				m_dataStates ? m_services->CancelStateFolder() : m_services->CancelDataFolder();
 			return;
 		}
 
@@ -169,7 +178,7 @@ namespace ps5::ui
 			if (row == 0)
 			{
 				if (m_services->RetryDataFolder())
-					m_data = m_services->PollDataFolder();
+					m_data = PollData();
 				else
 					m_dataError = m_dataNow.missing + " is still not there.";
 				return;
@@ -190,7 +199,7 @@ namespace ps5::ui
 		else
 		{
 			m_dataError.clear();
-			PushBrowser("", true, "Choose the Data Folder");
+			PushBrowser("", true, m_dataStates ? "Choose the Save State Folder" : "Choose the Data Folder");
 		}
 	}
 
@@ -222,7 +231,7 @@ namespace ps5::ui
 		if (Busy(m_data.stage))
 		{
 			const bool removing = m_data.stage == DataFolderStage::Removing, moving = m_data.stage == DataFolderStage::Moving;
-			title(removing ? "Deleting the Old Copy" : moving ? "Moving the Data" : "One Moment");
+			title(removing ? "Deleting the Old Copy" : moving ? (m_dataStates ? "Moving the Save States" : "Moving the Data") : "One Moment");
 			intro(removing ? "Everything is in " + m_data.target + " now. Do not turn the console off or pull a drive out yet."
 				  : moving ? "To " + m_data.target + ". Do not turn the console off or pull a drive out."
 						   : "Looking at " + m_data.target + ".",
@@ -242,7 +251,7 @@ namespace ps5::ui
 		}
 		if (Ended(m_data.stage))
 		{
-			title(m_data.stage == DataFolderStage::Done ? "Data Folder" : "The Data Folder Did Not Change");
+			title(m_data.stage == DataFolderStage::Done ? (m_dataStates ? "Save State Folder" : "Data Folder") : m_dataStates ? "The Save State Folder Did Not Change" : "The Data Folder Did Not Change");
 			intro(m_data.message, p.text);
 			return;
 		}
@@ -252,6 +261,14 @@ namespace ps5::ui
 			title("The Data Folder Is Not There");
 			intro(m_dataNow.missing + " holds your saves and shader caches. Is its drive connected, and Search USB Drives on? Connect it and choose Try Again, "
 									  "go on without it for now, or choose another folder.",
+				  p.textSecondary);
+		}
+		else if (m_dataStates)
+		{
+			title("Save State Folder");
+			const std::string gone = m_services->MissingStateFolder();
+			intro(gone.empty() ? "Now: " + m_dataNow.path + ". Choose another place and your save states are moved there."
+							   : gone + " is not there now. Connect its drive or network share. Or choose another place: the save states that are there stay there.",
 				  p.textSecondary);
 		}
 		else if (first)
@@ -276,8 +293,8 @@ namespace ps5::ui
 			rows.push_back({"Continue Without It", "Uses " + m_dataNow.path + " until the next start", "", Icon::Folder});
 		}
 		for (const DataPlace& place : m_dataPlaces)
-			rows.push_back({place.label, place.path + (place.free.empty() ? "" : "   " + place.free), place.current && !first ? "In use" : "", Icon::Folder});
-		rows.push_back({"Another Folder...", "On the console, a USB drive or the M.2 drive", "", Icon::Folder});
+			rows.push_back({place.label, (place.path.empty() ? m_services->DataFolder().path : place.path) + (place.free.empty() ? "" : "   " + place.free), place.current && !first ? "In use" : "", Icon::Folder});
+		rows.push_back({"Another Folder...", m_dataStates ? "On the console, a USB drive, the M.2 drive or a network share" : "On the console, a USB drive or the M.2 drive", "", Icon::Folder});
 		const int count = static_cast<int>(rows.size());
 		const int visible = static_cast<int>((kBottomY - 50.f - kRowsY) / kRowH);
 		view.focus = std::clamp(view.focus, 0, count - 1);
