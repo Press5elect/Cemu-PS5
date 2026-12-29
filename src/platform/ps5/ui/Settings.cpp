@@ -412,7 +412,7 @@ namespace ps5::ui
 			{SettingId::Count, "In-Game Menu", "InGameMenu", "resume", "Resume", "Returns to the game. The game is paused while this menu is open.",
 			 nullptr, 0, 0, TextOrigin::Written, "", false},
 			{SettingId::Count, "In-Game Menu", "InGameMenu", "states", "Save States",
-			 "Saves the game as it is right now, or goes on from where it was saved this way. The game's own saves are not changed.", nullptr, 0, 0,
+			 "Saves the game at any moment, or goes on from a saved moment. The game's own saves are not changed.", nullptr, 0, 0,
 			 TextOrigin::Written, "", false},
 			{SettingId::Count, "In-Game Menu", "InGameMenu", "screen", "Screen",
 			 "Switches the TV between the TV's screen and the GamePad's screen, as Cemu's toggle screen hotkey does. When both are shown, they "

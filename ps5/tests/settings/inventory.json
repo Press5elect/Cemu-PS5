@@ -866,7 +866,7 @@
     "section": "InGameMenu",
     "key": "states",
     "label": "Save States",
-    "description": "Saves the game as it is right now, or goes on from where it was saved this way. The game's own saves are not changed.",
+    "description": "Saves the game at any moment, or goes on from a saved moment. The game's own saves are not changed.",
     "origin": "written",
     "source": "",
     "default": 0,
