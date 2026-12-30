@@ -4,7 +4,8 @@
 //
 // Cemu-PS5 - draws with a geometry shader that runs as compute, recorded and submitted to a GPU that does
 // nothing (Mesa's drm shim). check-index-wait.py reads the command stream the driver prints (RADV_DEBUG=dumpibs):
-//   index_wait_test direct|list|restart|indirect VERT.spv GEOM.spv FRAG.spv
+//   index_wait_test direct|list|restart|indirect VERT.spv GEOM.spv FRAG.spv [store|stored]
+// store: only makes the pipeline, for the driver's shader cache; stored: the pipeline must come from there.
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,8 +44,9 @@ static VkDeviceMemory memory(VkMemoryRequirements need)
 
 int main(int argc, char** argv)
 {
-	if (argc != 5)
+	if (argc != 5 && argc != 6)
 		return 2;
+	const int store = argc == 6 && !strcmp(argv[5], "store"), stored = argc == 6 && !strcmp(argv[5], "stored");
 	const char* kind = argv[1];
 	const int restart = !strcmp(kind, "restart"), indirect = !strcmp(kind, "indirect"), list = !strcmp(kind, "list");
 
@@ -58,7 +60,8 @@ int main(int argc, char** argv)
 		return 1;
 	const float prio = 1.f;
 	const VkDeviceQueueCreateInfo qci = {.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueCount = 1, .pQueuePriorities = &prio};
-	const VkPhysicalDeviceVulkan13Features f13 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, .dynamicRendering = VK_TRUE};
+	const VkPhysicalDeviceVulkan13Features f13 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, .dynamicRendering = VK_TRUE,
+												  .pipelineCreationCacheControl = VK_TRUE};
 	const VkDeviceCreateInfo dci = {.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .pNext = &f13, .queueCreateInfoCount = 1,
 									.pQueueCreateInfos = &qci, .pEnabledFeatures = &(VkPhysicalDeviceFeatures){.geometryShader = VK_TRUE}};
 	VK(vkCreateDevice(phys, &dci, NULL, &dev));
@@ -107,11 +110,19 @@ int main(int argc, char** argv)
 	const VkPipelineColorBlendAttachmentState blendAll = {.colorWriteMask = 0xf};
 	const VkPipelineColorBlendStateCreateInfo blend = {.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, .attachmentCount = 1, .pAttachments = &blendAll};
 	const VkPipelineRenderingCreateInfo rendering = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, .colorAttachmentCount = 1, .pColorAttachmentFormats = &format};
-	const VkGraphicsPipelineCreateInfo gi = {.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &rendering, .stageCount = 3, .pStages = stages,
+	const VkGraphicsPipelineCreateInfo gi = {.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &rendering,
+											 .flags = stored ? VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT : 0, .stageCount = 3, .pStages = stages,
 											 .pVertexInputState = &vertex, .pInputAssemblyState = &assembly, .pViewportState = &viewports, .pRasterizationState = &raster,
 											 .pMultisampleState = &samples, .pColorBlendState = &blend, .layout = layout};
 	VkPipeline pipeline;
 	VK(vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gi, NULL, &pipeline));
+	if (store)
+	{
+		vkDestroyPipeline(dev, pipeline, NULL);
+		vkDestroyDevice(dev, NULL); // the cache's file is complete after that
+		vkDestroyInstance(inst, NULL);
+		return 0;
+	}
 
 	VkCommandPool pool;
 	VK(vkCreateCommandPool(dev, &(VkCommandPoolCreateInfo){.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO}, NULL, &pool));

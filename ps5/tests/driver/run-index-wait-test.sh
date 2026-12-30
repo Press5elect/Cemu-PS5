@@ -4,7 +4,8 @@
 # Additional term (GPL-3.0 section 7(b)): keep the attribution "Cemu-PS5 by Press5elect"; see ps5/notices/NOTICE.
 #
 # Cemu-PS5 - what stands between the compute passes of a geometry shader and the draw of their indices, read from the
-# driver's own command stream: run-index-wait-test.sh WORK [MESA_REVISION]
+# driver's own command stream; and that such a pipeline comes back from the driver's shader cache, in a process of its own,
+# and draws with the same commands: run-index-wait-test.sh WORK [MESA_REVISION]
 # Builds ../PS5_Mesa (PS5_MESA_DIR) for this machine, on a GPU that does nothing (Mesa's drm shim, a Navi 21 told that it has no
 # legacy geometry shaders, as the console's), about four minutes the first time. Takes CLC_BIN, build-radv.sh's folder of
 # mesa_clc and vtn_bindgen2, and a libdrm new enough for Mesa (PKG_CONFIG_PATH).
@@ -64,12 +65,22 @@ for stage in vert geom frag; do
 done
 gcc -std=gnu11 -g -Wall -I"$mesa/include" "$here/index_wait_test.c" -o "$work/index_wait_test" -l:libvulkan.so.1
 printf '{"file_format_version":"1.0.1","ICD":{"api_version":"1.4.354","library_path":"%s"}}' "$work/b/src/amd/vulkan/libvulkan_radeon.so" > "$work/icd.json"
-dumps=()
-for kind in direct list restart indirect; do
+# program NAME KIND DEBUG [store|stored]: its output is NAME.txt
+program() {
     LD_PRELOAD=$work/b/src/amd/drm-shim/libamdgpu_noop_drm_shim.so AMDGPU_GPU_ID=navi21 VK_ICD_FILENAMES=$work/icd.json VK_DRIVER_FILES=$work/icd.json \
-        RADV_PS5_GS_COMPUTE=1 RADV_DEBUG=nocache,dumpibs timeout 60 \
-        "$work/index_wait_test" "$kind" "$work/vert.spv" "$work/geom.spv" "$work/frag.spv" > "$work/$kind.txt" 2>&1 ||
-        { echo "index wait: $kind: the test program FAILED"; tail -3 "$work/$kind.txt"; exit 1; }
-    dumps+=("$work/$kind.txt")
+        RADV_PS5_GS_COMPUTE=1 RADV_DEBUG=$3 MESA_SHADER_CACHE_DIR=$work/cache timeout 60 \
+        "$work/index_wait_test" "$2" "$work/vert.spv" "$work/geom.spv" "$work/frag.spv" "${@:4}" > "$work/$1.txt" 2>&1 ||
+        { echo "index wait: $1: the test program FAILED"; tail -3 "$work/$1.txt"; exit 1; }
+}
+dumps=()
+rm -rf "$work/cache"
+mkdir "$work/cache"
+for kind in direct list restart indirect; do
+    program "$kind" "$kind" nocache,dumpibs
+    program "$kind-store" "$kind" "" store
+    program "$kind-stored" "$kind" dumpibs stored
+    cmp <(grep -v "^radv" "$work/$kind.txt") <(grep -v "^radv" "$work/$kind-stored.txt") ||
+        { echo "index wait: $kind: FAILED: a stored pipeline draws with other commands than a new one"; exit 1; }
+    dumps+=("$work/$kind.txt" "$work/$kind-stored.txt")
 done
 python3 -B "$here/check-index-wait.py" "${dumps[@]}"

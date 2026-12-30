@@ -76,6 +76,8 @@ memory committed 2 MiB or more at a time in blocks of 2 MiB, which can have larg
   thread that draws a quarter of what it did. `ps5/tests/guest/driver-recording.py check` finds the same command streams.
 - `0039`, my own: with two threads at the queue, the number of the last finished submission could jump far ahead, and no wait for the GPU
   waited any more. `ps5/tests/driver/run-queue-poll-test.sh` runs the driver's function beside a submitting thread.
+- `0040`, my own: a pipeline whose geometry shader runs as compute is in the driver's shader cache like any other. `run-index-wait-test.sh` makes one,
+  takes it from the cache in a new process where compiling is forbidden, and compares the command streams. The compiled code is the same, so the cache key stays.
 
 Each folder's `EXPECTED_TREE` is the tree the series gives. Everything compares trees, never
 commit ids: the series give the same trees on every machine. `ps5/tools/build-radv.sh`

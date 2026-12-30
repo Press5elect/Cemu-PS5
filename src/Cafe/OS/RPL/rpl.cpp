@@ -87,6 +87,21 @@ void RPLLoader_RemoveDependency(std::string_view name);
 static std::recursive_mutex s_ps5TrampolineLock;
 #endif
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: a module of the game's, as a save state has it (RPLLoader_ps5Fit)
+struct PS5ModuleInState
+{
+	std::string name;
+	uint32 fileCrc{};
+	bool isLinked{}, entrypointCalled{};
+	uint32 text{}, data{}, loaderInfo{};
+	uint32 textSize{}, dataSize{}, loaderInfoSize{};
+	uint32 ppcName{}, funcAlloc{}, funcFree{};
+	std::vector<uint8> file; // read for the state that is loaded, when this run has not the module or has it elsewhere
+};
+static const PS5ModuleInState* s_ps5ModuleFromState = nullptr; // the one that is being loaded: it goes where it was
+#endif
+
 uint8* RPLLoader_AllocateTrampolineCodeSpace(RPLModule* rplLoaderContext, sint32 size)
 {	
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
@@ -555,10 +570,21 @@ bool RPLLoader_LoadSections(sint32 aProcId, RPLModule* rplLoaderContext)
 	uint32 regionLoaderinfoSize = regionMappingTable.region[RPL_MAPPING_REGION_LOADERINFO].endAddress - regionMappingTable.region[RPL_MAPPING_REGION_LOADERINFO].baseAddress;
 	uint32 regionTextSize = regionMappingTable.region[RPL_MAPPING_REGION_TEXT].endAddress - regionMappingTable.region[RPL_MAPPING_REGION_TEXT].baseAddress;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (s_ps5ModuleFromState)
+	{
+		rplLoaderContext->regionMappingBase_data = s_ps5ModuleFromState->data;
+		rplLoaderContext->regionMappingBase_loaderInfo = s_ps5ModuleFromState->loaderInfo;
+		rplLoaderContext->regionMappingBase_text = MEMPTR<void>(s_ps5ModuleFromState->text);
+	}
+	else
+	{
+#endif
 	rplLoaderContext->regionMappingBase_data = RPLLoader_AllocateDataSpace(rplLoaderContext, regionDataSize, 0x1000);
 	rplLoaderContext->regionMappingBase_loaderInfo = RPLLoader_AllocateDataSpace(rplLoaderContext, regionLoaderinfoSize, 0x1000);
 	rplLoaderContext->regionMappingBase_text = rplLoaderHeap_codeArea2.alloc(regionTextSize + 0x1000, 0x1000);
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	}
 	if (rplLoaderContext->externalModule && ((regionDataSize && !rplLoaderContext->regionMappingBase_data) ||
 		(regionLoaderinfoSize && !rplLoaderContext->regionMappingBase_loaderInfo) || !rplLoaderContext->regionMappingBase_text))
 	{
@@ -570,7 +596,11 @@ bool RPLLoader_LoadSections(sint32 aProcId, RPLModule* rplLoaderContext)
 	PPCRecompiler_allocateRange(rplLoaderContext->regionMappingBase_text.GetMPTR(), regionTextSize + 0x1000);
 
 	// workaround for DKC Tropical Freeze
-	if (rplLoaderContext->moduleName == "rs10_production")
+	if (rplLoaderContext->moduleName == "rs10_production"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		&& !s_ps5ModuleFromState
+#endif
+	)
 	{
 		// allocate additional 12MB of unused data to get below a size of 0x3E200000 for the main ExpHeap
 		// otherwise the game will assume it's running on a Devkit unit with 2GB of RAM and subtract 1GB from available space
@@ -1702,6 +1732,8 @@ RPLModule* RPLLoader_LoadFromMemory(uint8* rplData, sint32 size, std::string_vie
 	}
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	rpl->externalLifetimeId = RPLLoader_AllocateLifetimeId();
+	if (!rpl->IsRPX())
+		rpl->fileCrc = crc32_calc(rplData, size);
 	if (externalOptions)
 	{
 		rpl->externalModule = true;
@@ -1837,7 +1869,7 @@ RPLModule* RPLLoader_LoadFromMemory(uint8* rplData, sint32 size, std::string_vie
 
 	// track dependencies
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-	if (!rpl->externalModule)
+	if (!rpl->externalModule && !s_ps5ModuleFromState)
 #endif
 	RPLLoader_incrementModuleDependencyRefs(rpl);
 
@@ -2743,7 +2775,50 @@ struct PS5LibraryInState
 		: name(dependency.moduleName), kind(dependency.rplLoaderContext ? Module : dependency.rplHLEModule ? System : None),
 		  loadAttempted(dependency.loadAttempted), entrypointCalled(dependency.hleEntrypointCalled) {}
 };
-static std::vector<PS5LibraryInState> s_ps5LibrariesInState; // from RPLLoader_ps5Fit to RPLLoader_ps5TakeLibraries
+// from RPLLoader_ps5Fit to RPLLoader_ps5TakeLibraries
+static std::vector<PS5LibraryInState> s_ps5LibrariesInState;
+static std::vector<PS5ModuleInState> s_ps5ModulesInState;
+
+static PS5ModuleInState RPLLoader_ps5Describe(const RPLModule& module)
+{
+	PS5ModuleInState d;
+	d.name = module.moduleName;
+	d.fileCrc = module.fileCrc;
+	d.isLinked = module.isLinked;
+	d.entrypointCalled = module.entrypointCalled;
+	d.text = module.regionMappingBase_text.GetMPTR();
+	d.data = module.regionMappingBase_data;
+	d.loaderInfo = module.regionMappingBase_loaderInfo;
+	d.textSize = module.regionSize_text;
+	d.dataSize = module.regionSize_data;
+	d.loaderInfoSize = module.regionSize_loaderInfo;
+	d.ppcName = module.ppcName.GetMPTR();
+	d.funcAlloc = module.funcAlloc.value();
+	d.funcFree = module.funcFree.value();
+	return d;
+}
+
+// The same file at the same place: the memory of the state is right for this module as it is.
+static bool RPLLoader_ps5IsSame(const PS5ModuleInState& a, const RPLModule& module)
+{
+	const PS5ModuleInState b = RPLLoader_ps5Describe(module);
+	return std::tie(a.name, a.fileCrc, a.text, a.data, a.loaderInfo, a.textSize, a.dataSize, a.loaderInfoSize) ==
+		   std::tie(b.name, b.fileCrc, b.text, b.data, b.loaderInfo, b.textSize, b.dataSize, b.loaderInfoSize);
+}
+
+// as RPLLoader_LoadDependency finds it
+static std::vector<uint8> RPLLoader_ps5ReadModule(const std::string& name)
+{
+	const std::string fileName = name + ".rpl";
+	if (ActiveSettings::LoadSharedLibrariesEnabled())
+		if (auto file = FileStream::LoadIntoMemory(ActiveSettings::GetUserDataPath("cafeLibs/{}", fileName)))
+			return std::move(*file);
+	uint32 size = 0;
+	uint8* const data = fsc_extractFile(("/internal/current_title/code/" + fileName).c_str(), &size);
+	std::vector<uint8> file(data, data + (data ? size : 0));
+	free(data);
+	return file;
+}
 
 void RPLLoader_ps5Fit(PS5StateStream& s)
 {
@@ -2774,23 +2849,43 @@ void RPLLoader_ps5Fit(PS5StateStream& s)
 		if (library.kind != kindHere && (library.kind != PS5LibraryInState::None || here != s_rplDependencyList.end()))
 			return s.Fail(fmt::format("the game had {} loaded in another way in it", library.name));
 	}
-	// the game's own modules, and where they are
-	std::vector<uint32> here{rplLoader_sdataAddr, rplLoader_sdata2Addr, (uint32)rplLoader_applicationHasMemoryControl};
-	std::string names;
+	// The game's own modules. Many load some while they run, so one that starts from a state has not all of the state's, and
+	// may have others: RPLLoader_ps5TakeLibraries sees to that, with the files that are read here. The program itself is there.
+	std::vector<PS5ModuleInState> modules;
 	for (const RPLModule* module : s_rplModuleList)
+		modules.push_back(RPLLoader_ps5Describe(*module));
+	count = (uint32)modules.size();
+	s.Pod(count);
+	if (count > 0x7FFF)
+		return s.Fail("a list of modules in it is damaged");
+	modules.resize(count);
+	for (PS5ModuleInState& module : modules)
 	{
-		names += fmt::format("{} {} {};", module->moduleName, module->isLinked, module->entrypointCalled);
-		for (const uint32 value : {module->regionMappingBase_text.GetMPTR(), (uint32)module->regionMappingBase_data, (uint32)module->regionMappingBase_loaderInfo, (uint32)module->regionSize_text, (uint32)module->regionSize_data})
-			here.push_back(value);
+		s.String(module.name);
+		s.Pod(module.isLinked);
+		s.Pod(module.entrypointCalled);
+		for (uint32* value : {&module.fileCrc, &module.text, &module.data, &module.loaderInfo, &module.textSize, &module.dataSize, &module.loaderInfoSize, &module.ppcName, &module.funcAlloc, &module.funcFree})
+			s.Pod(*value);
+		if (!module.isLinked)
+			return s.Fail("the game is loading a module");
 	}
-	auto values = here;
-	auto savedNames = names;
-	s.String(savedNames);
-	s.Vector(values);
-	if (savedNames != names)
-		s.Fail("the game has other modules of its own loaded in it");
-	else if (values != here)
-		s.Fail("the game's code or data is at another place in it");
+	if (!s.Why().empty())
+		return;
+	if (s.Loading())
+	{
+		if (!rplLoader_mainModule || std::ranges::none_of(modules, [](const PS5ModuleInState& module) { return RPLLoader_ps5IsSame(module, *rplLoader_mainModule); }))
+			return s.Fail("the game's code or data is at another place in it");
+		for (PS5ModuleInState& module : modules)
+		{
+			if (std::ranges::any_of(s_rplModuleList, [&](const RPLModule* here) { return RPLLoader_ps5IsSame(module, *here); }))
+				continue;
+			module.file = RPLLoader_ps5ReadModule(module.name);
+			if (module.file.empty())
+				return s.Fail(fmt::format("the game had {}.rpl loaded in it, which is not there", module.name));
+			if (crc32_calc(module.file.data(), module.file.size()) != module.fileCrc)
+				return s.Fail(fmt::format("the game had another {}.rpl loaded in it", module.name));
+		}
+	}
 	for (const VHeap* heap : {(const VHeap*)&rplLoaderHeap_lowerAreaCodeMem2, (const VHeap*)&rplLoaderHeap_codeArea2})
 	{
 		auto allocations = heap->ps5GetAllocations();
@@ -2799,13 +2894,56 @@ void RPLLoader_ps5Fit(PS5StateStream& s)
 			return s.Fail("a memory list in it is damaged");
 	}
 	if (s.Loading() && s.Why().empty())
+	{
 		s_ps5LibrariesInState = std::move(libraries);
+		s_ps5ModulesInState = std::move(modules);
+	}
 }
 
-// Loads the system's libraries that the state has and this run has not, and unloads the others: no guest code runs for
+// The same for the game's own modules. Each goes where it was in the state, whose memory then has its code, linked and as it
+// was changed, and its data: only what Cemu knows of the module is made from its file.
+static void RPLLoader_ps5TakeModules()
+{
+	for (RPLModule* const module : std::vector<RPLModule*>(s_rplModuleList))
+	{
+		if (std::ranges::any_of(s_ps5ModulesInState, [&](const PS5ModuleInState& other) { return RPLLoader_ps5IsSame(other, *module); }))
+			continue;
+		GraphicPack2::NotifyModuleUnloaded(module);
+		RPLLoader_FreeModule(module, false);
+	}
+	std::vector<RPLModule*> order;
+	for (PS5ModuleInState& wanted : s_ps5ModulesInState)
+	{
+		RPLModule* module = RPLLoader_FindModuleByName(wanted.name);
+		if (!module)
+		{
+			s_ps5ModuleFromState = &wanted;
+			module = RPLLoader_LoadFromMemory(wanted.file.data(), (sint32)wanted.file.size(), wanted.name + ".rpl");
+			s_ps5ModuleFromState = nullptr;
+			cemu_assert(module && RPLLoader_ps5IsSame(wanted, *module)); // this file was loaded before, by this build
+			module->RPLRawData = {};
+			RPLLoader_LoadDebugSymbols(module);
+			GraphicPack2::NotifyModuleLoaded(module);
+			g_debuggerDispatcher.NotifyModuleLoaded(module);
+			std::vector<uint8>().swap(wanted.file);
+		}
+		module->isLinked = wanted.isLinked;
+		module->entrypointCalled = wanted.entrypointCalled;
+		module->ppcName = MEMPTR<char>(wanted.ppcName);
+		module->funcAlloc = wanted.funcAlloc;
+		module->funcFree = wanted.funcFree;
+		order.push_back(module);
+	}
+	std::lock_guard lock(g_rplLoaderMutex);
+	s_rplModuleList = std::move(order);
+	s_ps5ModulesInState.clear();
+}
+
+// Loads the libraries and modules that the state has and this run has not, and unloads the others: no guest code runs for
 // that. What they set up in the guest's memory, their handles and their alarms are the state's afterwards.
 void RPLLoader_ps5TakeLibraries()
 {
+	RPLLoader_ps5TakeModules();
 	std::vector<RPLDependency*> before = std::move(s_rplDependencyList);
 	s_rplDependencyList.clear();
 	for (const PS5LibraryInState& library : s_ps5LibrariesInState)
@@ -2825,6 +2963,8 @@ void RPLLoader_ps5TakeLibraries()
 			if (library.kind == PS5LibraryInState::System)
 				dependency->rplHLEModule = RPLLoader_GetHLECafeOSModule(library.name);
 		}
+		if (library.kind == PS5LibraryInState::Module)
+			dependency->rplLoaderContext = RPLLoader_FindModuleByName(library.name);
 		s_rplDependencyList.push_back(dependency);
 		if (COSModule* module = dependency->rplHLEModule)
 		{
@@ -2865,6 +3005,9 @@ void RPLLoader_ps5State(PS5StateStream& s)
 		for (const auto& [offset, address] : functions)
 			g_map_callableExports.emplace(PPCInterpreter_ps5FunctionFromOffset(offset), address);
 	}
+	s.Pod(rplLoader_sdataAddr);
+	s.Pod(rplLoader_sdata2Addr);
+	s.Pod(rplLoader_applicationHasMemoryControl);
 	s.Pod(rplLoader_maxCodeAddress);
 	s.Pod(rplLoader_currentTLSModuleIndex);
 	s.Pod(rplLoader_currentHandleCounter);

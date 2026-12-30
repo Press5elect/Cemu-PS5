@@ -235,6 +235,7 @@ struct RPLModule
 	uint64 externalLifetimeId{};
 	uint64 externalOwner{};
 	uint32 externalGeneration{};
+	uint32 fileCrc{}; // save states: of the file it is from (0: the main executable)
 	uint32 mappedSda1Base{};
 	uint32 mappedSda2Base{};
 	std::string externalLinkError;

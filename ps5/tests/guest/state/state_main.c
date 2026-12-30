@@ -963,6 +963,41 @@ static int libraries_worker(int argc, void* argv)
 	return 0;
 }
 
+// And modules of its own (state-lib): now the one, now the other, now both or none, each with memory it changes. A state has
+// their code and data where they were, and a program that starts from it has not loaded any.
+static int modules_worker(int argc, void* argv)
+{
+	static const char* const names[2] = {"statelib1", "statelib2"};
+	OSDynLoad_Module modules[2] = {0};
+	uint32_t (*next[2])(uint32_t) = {0};
+	for (int i = 0; i < 90; i++)
+	{
+		const int which = i % 2, wanted = i % 7 < 4;
+		if (modules[which] && !wanted)
+		{
+			OSDynLoad_Release(modules[which]);
+			modules[which] = 0;
+			next[which] = NULL;
+		}
+		else if (!modules[which] && wanted)
+		{
+			expect(OSDynLoad_Acquire(names[which], &modules[which]) == OS_DYNLOAD_OK);
+			expect(OSDynLoad_FindExport(modules[which], OS_DYNLOAD_EXPORT_FUNC, "statelib_next", (void**)&next[which]) == OS_DYNLOAD_OK && next[which]);
+		}
+		for (int n = 0; n < 4; n++)
+		{
+			for (int m = 0; m < 2; m++)
+				if (next[m])
+					add(&self()->result, next[m](i + n));
+			pause_us(8000);
+		}
+	}
+	for (int m = 0; m < 2; m++)
+		if (modules[m])
+			OSDynLoad_Release(modules[m]);
+	return 0;
+}
+
 // Three cores look the same functions up at once, each from another one on: each function has one address, and no two the same.
 #define LOOKUPS 48
 static const char* const s_lookups[LOOKUPS] = {
@@ -1067,6 +1102,7 @@ static Worker s_workers[] = {
 	{"lookup 1", lookup_worker, 1, CPU(1), 11},
 	{"lookup 2", lookup_worker, 2, CPU(2), 11},
 	{"libraries", libraries_worker, 0, CPU(1), 15},
+	{"modules", modules_worker, 0, CPU(2), 15},
 	{"overlay", overlay_worker, 0, CPU(0), 16},
 	{"clock", clock_worker, 0, ANY, 12},
 };

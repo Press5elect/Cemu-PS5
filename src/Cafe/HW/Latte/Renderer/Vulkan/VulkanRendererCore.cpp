@@ -317,6 +317,11 @@ bool VulkanRenderer::IsAsyncPipelineAllowed(uint32 numIndices)
 		if (dim == Latte::E_DIM::DIM_CUBEMAP || dim == Latte::E_DIM::DIM_2D_ARRAY || dim == Latte::E_DIM::DIM_3D)
 			return PS5_MustWait(ps5::cachestats::Must::LayeredTarget);
 	}
+	// A pass over the whole target, with a depth buffer bound that it does not test (or as the console's rectangles, which
+	// are for nothing else): what it makes may be drawn once and shown from then on. Upstream has this for one game (above).
+	if (numIndices <= 6 && (!LatteGPUState.contextNew.DB_DEPTH_CONTROL.get_Z_ENABLE() ||
+							LatteGPUState.contextNew.VGT_PRIMITIVE_TYPE.get_PRIMITIVE_MODE() == Latte::LATTE_VGT_PRIMITIVE_TYPE::E_PRIMITIVE_TYPE::RECTS))
+		return PS5_MustWait(ps5::cachestats::Must::Quad);
 #endif
 
 	if (currentFBO->hasDepthBuffer())

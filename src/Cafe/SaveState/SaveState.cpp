@@ -149,7 +149,7 @@ namespace SaveState
 	namespace
 	{
 		constexpr char kMagic[8] = {'C', 'P', 'S', '5', 'S', 'T', 'A', 'T'};
-		constexpr uint32 kVersion = 2; // any change of what a part holds
+		constexpr uint32 kVersion = 3; // any change of what a part holds
 
 		enum class Part : uint32
 		{
@@ -759,7 +759,7 @@ namespace SaveState
 		info.size = file->GetSize();
 		if (header.version == 1) // it has all of its memory in it
 			info.known = true;
-		if (header.version != kVersion || file->readData(&part, sizeof(part)) != sizeof(part) || part.part != Part::Info || part.size > 64 * 1024 * 1024)
+		if (header.version < 2 || header.version > kVersion || file->readData(&part, sizeof(part)) != sizeof(part) || part.part != Part::Info || part.size > 64 * 1024 * 1024)
 			return info; // from another version: it is there, and cannot be loaded
 		std::vector<uint8> data(part.size);
 		if (file->readData(data.data(), static_cast<sint32>(data.size())) != data.size() || crc32_calc(data.data(), data.size()) != part.crc)

@@ -18,6 +18,17 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-30 — Pipelines that were compiled at every start, and save states of games that load modules (PC-tested; not run on the console)
+
+- **Seen on the console (the owner's log):** a game compiled the same 91 pipelines at each start (3 s of work) and up to 26 of them once more while it was played; 87 draws were skipped for them, and parts of its picture were black.
+- **The cause (`PS5_Mesa/0040`):** the console's GPU has no hardware path for most geometry shaders, so the driver runs them as compute, and it never put such a pipeline into its shader cache. That is every game with geometry shaders,
+  and Cemu's own for the Wii U's rectangles (full-screen passes). They are cached now; the first start with this build still compiles them once. The rest of the shader cache stays as it is.
+- **Changed:** with Async shader compile, a pass over a whole target that tests no depth is waited for and not skipped, in every game: what it draws may be drawn only once. Upstream has the rule for one game. Whether this was the
+  black part of that picture is not proven: no capture shows it.
+- **Seen on the console (the same log):** a state started from Home was refused: "the game has other modules of its own loaded in it". The game loads `erreula.rpl` while it runs, so at its first step it was not there. The state's modules
+  are loaded to where they were now, and others released; a module's file that is missing or another one is named. The state test has two modules of its own that a thread loads and releases.
+- States of builds before this one cannot be loaded (their format changed).
+
 ## 2026-12-30 — A texture format Cemu's Vulkan renderer lacked, and each controller's icon at a game's start (PC-tested; not run on the console)
 
 - **Seen on the console (the owner's Capture Frame):** a character pure black below a straight line. Eight draws multiply the light by contact shadows read from a 128x1 table in `R16_G16_SNORM`, a format Cemu's Vulkan renderer did not know

@@ -59,6 +59,13 @@ program cemu-state-test "$here/state" "$here/src/report.c"
 "$cc" "${cflags[@]}" -c "$here/settings-lib/settingslib.c" -o "$out/settingslib.o"
 "$cc" "${machdep[@]}" -specs="$WUT_ROOT/share/wut.specs" -specs="$WUT_ROOT/share/rpl.specs" -Wl,--entry=rpl_entry "$out/settingslib.o" -L"$WUT_ROOT/lib" -lwut -o "$out/settingslib.elf"
 "$elf2rpl" --rpl "$out/settingslib.elf" "$out/settingslib.rpl"
+# the two modules the save state program loads while it runs (run-state-test.py puts them into cafeLibs)
+"$DEVKITPRO/tools/bin/rplexportgen" "$here/state-lib/exports.def" "$out/statelib-exports.s"
+for number in 1 2; do
+    "$cc" "${cflags[@]}" -DNUMBER=$number -specs="$WUT_ROOT/share/wut.specs" -specs="$WUT_ROOT/share/rpl.specs" -Wl,--entry=rpl_entry \
+        "$here/state-lib/statelib.c" "$out/statelib-exports.s" -L"$WUT_ROOT/lib" -lwut -o "$out/statelib$number.elf"
+    "$elf2rpl" --rpl "$out/statelib$number.elf" "$out/statelib$number.rpl"
+done
 # the .cemod test: a game, and a mod of each kind for it (run-cemod-test.py makes the packages)
 program cemu-cemod-test "$here/cemod-game"
 nm=${cc%gcc}nm

@@ -39,13 +39,18 @@ def main():
     options.work.mkdir(parents=True)
     failures, waits, checks = [], set(), 0
 
-    def run(host, mode, name, *arguments, save=None, keep=False, change=None):
+    def run(host, mode, name, *arguments, save=None, keep=False, change=None, modules=None):
         """the program's exit code, results, output and log; save: the run whose save folder it starts with"""
         work = options.work / f"{host.parent.parent.name}-{mode}-{name}"
         if save:
             shutil.copytree(options.work / f"{host.parent.parent.name}-{mode}-{save}" / SAVES, work / SAVES)
             if change:
                 change(next((work / SAVES).rglob("a0.bin")))
+        libs = work / "cafeLibs" # the modules the program loads while it runs
+        libs.mkdir(parents=True)
+        for number in "12":
+            source = str(int(number) % 2 + 1) if modules == "others" else number
+            shutil.copy(options.rpx.parent / f"statelib{source}.rpl", libs / f"statelib{number}.rpl")
         out = work.with_suffix(".txt")
         command = [host.resolve(), "--rpx", options.rpx.resolve(), "--mode", mode, "--work", work.resolve(), "--out", out.resolve(), "--timeout", "60",
                    *map(str, arguments)]
@@ -142,6 +147,13 @@ def main():
         for name, change in (("file gone", lambda file: file.unlink()), ("file changed", lambda file: file.write_bytes(b"short"))):
             refused[name, "a0.bin"] = pool.submit(run, host, "multicore", "bad-" + name.replace(" ", "-"), "--state-load", first_state, "--state-refused",
                                                   save="saving", change=change)
+        # a module it had loaded is another one now: any state with one will do, and most have
+        with_modules = [n for n in range(1, options.states + 1) if b"statelib1" in (beside / f"state.{n}").read_bytes()]
+        check("a state with a module of the program's", with_modules)
+        for number in with_modules[:1]:
+            other = pool.submit(run, host, "multicore", "bad-module", "--state-load", beside / f"state.{number}", "--state-refused", modules="others")
+            ok, _, output, _ = other.result()
+            check("refused: another module", ok and START in output and re.search(r"state: not loaded: the game had another statelib\d\.rpl loaded in it", output), output[-600:])
         for (name, why), future in refused.items():
             ok, results, output, _ = future.result()
             check(f"refused: {name}", ok and START in output and results == expected and re.search(rf"state: not loaded: .*{why}", output), output[-600:])
