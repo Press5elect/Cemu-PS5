@@ -10,6 +10,9 @@ void PPCRecompiler_optimizePSQLoadAndStore(struct ppcImlGenContext_t* ppcImlGenC
 
 void IMLOptimizer_StandardOptimizationPass(ppcImlGenContext_t& ppcImlGenContext);
 void IMLOptimizer_OptimizeSinglePrecisionStores(ppcImlGenContext_t& ppcImlGenContext);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void IMLOptimizer_ps5AfterRegisterAllocation(ppcImlGenContext_t& ppcImlGenContext);
+#endif
 
 // debug
 void IMLDebug_DisassembleInstruction(const IMLInstruction& inst, std::string& disassemblyLineOut);

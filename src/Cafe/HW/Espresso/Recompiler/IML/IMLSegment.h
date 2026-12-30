@@ -156,6 +156,7 @@ struct IMLSegment
 	uint32 enterPPCAddress{}; // used if isEnterable is true
 	// register allocator info
 	PPCSegmentRegisterAllocatorInfo_t raInfo{};
+	uint64 ps5LiveRegisters{}; // PS5: a bit for each register of the CPU that a later segment reads (IMLOptimizer_ps5AfterRegisterAllocation)
 	// segment state API
 	void SetEnterable(uint32 enterAddress);
 	void SetLinkBranchNotTaken(IMLSegment* imlSegmentDst);

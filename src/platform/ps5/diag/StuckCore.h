@@ -19,7 +19,9 @@ namespace ps5::stuck
 	inline constexpr int kCores = 3;
 
 	// The time slices a core has ended, or its stops at the menu's pause (coreinit_Thread.cpp).
-	inline std::atomic<uint64_t> g_slices[kCores];
+	// Each in a cache line of its own: a core writes its count at every time slice.
+	struct alignas(128) SliceCount : std::atomic<uint64_t> {};
+	inline SliceCount g_slices[kCores];
 	inline void SliceEnded(int core) { g_slices[core].fetch_add(1, std::memory_order_relaxed); }
 
 	// The core threads have started or have ended (the scheduler's own calls).

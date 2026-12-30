@@ -91,7 +91,13 @@ namespace coreinit
 namespace coreinit
 {
 	// scheduler state
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: every core reads this at the end of each time slice, and it was in a cache line with whatever the linker put next to it
+	struct alignas(128) PS5OwnLineFlag : std::atomic<bool> { using std::atomic<bool>::atomic; };
+	PS5OwnLineFlag sSchedulerActive;
+#else
 	std::atomic<bool> sSchedulerActive;
+#endif
 	std::vector<std::thread> sSchedulerThreads;
 	std::mutex sSchedulerStateMtx;
 
@@ -104,13 +110,23 @@ namespace coreinit
 	struct alignas(128) PS5OwnLineCounter : CounterSemaphore {};
 	PS5OwnLineCounter g_coreRunQueueThreadCount[3];
 
-	struct alignas(128) PS5OwnLineFlag : std::atomic<bool> { using std::atomic<bool>::atomic; };
 	PS5OwnLineFlag s_ps5CoresPaused{false}; // the quick menu's pause (__OSPS5PauseGate)
 #else
 	CounterSemaphore g_coreRunQueueThreadCount[3];
 #endif
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: read at every time slice too, and never written while a title runs
+	struct alignas(128) PS5OwnLineBool
+	{
+		bool value{};
+		operator bool() const { return value; }
+		PS5OwnLineBool& operator=(bool v) { value = v; return *this; }
+	};
+	PS5OwnLineBool g_isMulticoreMode;
+#else
 	bool g_isMulticoreMode;
+#endif
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	// PS5: work of the host that a guest thread does between two of its time slices (.cemod mods: their own end)
@@ -1323,7 +1339,18 @@ namespace coreinit
 		thread->wakeUpCount = thread->wakeUpCount + 1;
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: each core writes its own at every time slice. Side by side they took one cache line from core to core
+	struct alignas(128) PS5OwnLineSeed
+	{
+		uint32 value{};
+		operator uint32() const { return value; }
+		PS5OwnLineSeed& operator=(uint32 v) { value = v; return *this; }
+	};
+	PS5OwnLineSeed s_lehmer_lcg[PPC_CORE_COUNT];
+#else
 	uint32 s_lehmer_lcg[PPC_CORE_COUNT] = { 0 };
+#endif
 
 	void __OSThreadStartTimeslice(OSThread_t* thread, PPCInterpreter_t* hCPU)
 	{

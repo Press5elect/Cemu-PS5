@@ -134,6 +134,7 @@ void PPCRecompilerX64Gen_rememberRelocatableOffset(x64GenContext_t* x64GenContex
 void PPCRecompilerX64Gen_redirectRelativeJump(x64GenContext_t* x64GenContext, sint32 jumpInstructionOffset, sint32 destinationOffset)
 {
 	uint8* instructionData = x64GenContext->emitter->GetBufferPtr() + jumpInstructionOffset;
+	x64GenContext->m_localJumps.emplace_back(jumpInstructionOffset, destinationOffset);
 	if (instructionData[0] == 0x0F && (instructionData[1] >= 0x80 && instructionData[1] <= 0x8F))
 	{
 		// far conditional jump
@@ -146,7 +147,7 @@ void PPCRecompilerX64Gen_redirectRelativeJump(x64GenContext_t* x64GenContext, si
 		cemu_assert_debug(distance >= -128 && distance <= 127);
 		*(uint8*)(instructionData + 1) = (uint8)distance;
 	}
-	else if (instructionData[0] == 0xE9)
+	else if (instructionData[0] == 0xE9 || instructionData[0] == 0xE8)
 	{
 		*(uint32*)(instructionData + 1) = (destinationOffset - (jumpInstructionOffset + 5));
 	}
@@ -201,19 +202,16 @@ void* ATTR_MS_ABI PPCRecompiler_virtualHLE(PPCInterpreter_t* hCPU, uint32 hleFun
 // have to come in pairs for it. So a call is a CALL to a few instructions behind the function's code, which take the return address off
 // the stack again and jump to the function. A return puts the address the table has on the stack and takes it from there with RET: where
 // it goes never depends on what the CALL left, only the guess does.
+// The return address is taken off with POP: the processor (Zen 2) hands a value from a store on to a later load of the same [RSP+n] at
+// once, but it loses track of what is where when anything else than PUSH, POP, CALL and RET changes RSP. The guest's registers are there.
 static void PPCRecompilerX64Gen_emitCall(x64GenContext_t* x64GenContext, std::function<void(x64GenContext_t*)> emitJump)
 {
 	const uint32 callOffset = x64GenContext->emitter->GetWriteIndex();
 	x64Gen_writeU8(x64GenContext, 0xE8); // CALL rel32
 	x64Gen_writeU32(x64GenContext, 0);
 	x64GenContext->m_coldCode.emplace_back([callOffset, emitJump = std::move(emitJump)](x64GenContext_t* x64GenContext) {
-		*(uint32*)(x64GenContext->emitter->GetBufferPtr() + callOffset + 1) = x64GenContext->emitter->GetWriteIndex() - (callOffset + 5);
-		// LEA RSP, [RSP+8]
-		x64Gen_writeU8(x64GenContext, 0x48);
-		x64Gen_writeU8(x64GenContext, 0x8D);
-		x64Gen_writeU8(x64GenContext, 0x64);
-		x64Gen_writeU8(x64GenContext, 0x24);
-		x64Gen_writeU8(x64GenContext, 0x08);
+		PPCRecompilerX64Gen_redirectRelativeJump(x64GenContext, callOffset, x64GenContext->emitter->GetWriteIndex());
+		x64Gen_pop_reg64(x64GenContext, REG_RESV_TEMP);
 		emitJump(x64GenContext);
 	});
 }
@@ -1175,16 +1173,159 @@ static PS5CompareRow PPCRecompilerX64Gen_ps5FindCompareRow(x64GenContext_t* x64G
 	return row;
 }
 
-static void PPCRecompilerX64Gen_ps5CompareRow(PPCRecFunction_t* PPCRecFunction, ppcImlGenContext_t* ppcImlGenContext, x64GenContext_t* x64GenContext, IMLInstruction* first, const PS5CompareRow& row)
+static bool PPCRecompilerX64Gen_ps5IsCompare(const IMLInstruction& ins)
 {
+	return ins.type == IMLType::COMPARE || ins.type == IMLType::COMPARE_S32 || ins.type == IMLType::FPR_COMPARE;
+}
+
+// A compare of the game sets less, greater and equal of a condition field (a floating-point one also unordered), a byte each in memory. Of
+// these exactly one is 1, so the field has only a few values and can be stored at once instead of a bit at a time
+struct PS5ConditionStore
+{
+	sint32 field = -1; // none
+	bool isUnsigned = false;
+};
+
+// Finds the stores and takes them out of the segment, and with them the compares whose result nothing else needs
+static PS5ConditionStore PPCRecompilerX64Gen_ps5TakeConditionStore(x64GenContext_t* x64GenContext, const PS5CompareRow& row, bool isFloat)
+{
+	constexpr sint32 kFurthest = 64; // instruction
+	const auto conditionOf = [](const IMLInstruction& ins) {
+		return ins.type == IMLType::COMPARE ? ins.op_compare.cond : ins.type == IMLType::COMPARE_S32 ? ins.op_compare_s32.cond : ins.op_fpr_compare.cond;
+	};
+	const auto conditionBit = [&](const IMLInstruction& ins) -> sint32 {
+		switch (conditionOf(ins))
+		{
+		case IMLCondition::SIGNED_LT:
+		case IMLCondition::UNSIGNED_LT:
+		case IMLCondition::UNORDERED_LT:
+			return 0;
+		case IMLCondition::SIGNED_GT:
+		case IMLCondition::UNSIGNED_GT:
+		case IMLCondition::UNORDERED_GT:
+			return 1;
+		case IMLCondition::EQ:
+		case IMLCondition::UNORDERED_EQ:
+			return 2;
+		case IMLCondition::UNORDERED_U:
+			return 3;
+		default:
+			return -1;
+		}
+	};
+	const auto accesses = [](const IMLInstruction& ins) {
+		std::pair<uint32, uint32> bits{}; // general registers read and written
+		IMLUsedRegisters usage;
+		ins.CheckRegisterUsage(&usage);
+		usage.ForEachAccessedGPR([&](IMLReg reg, bool isWritten) {
+			if (reg.GetBaseFormat() == IMLRegFormat::I64)
+				(isWritten ? bits.second : bits.first) |= 1u << reg.GetRegID();
+		});
+		return bits;
+	};
+	PS5ConditionStore store;
+	std::array<sint32, 4> storeOfBit{-1, -1, -1, -1};
+	std::array<sint32, 4> compareOfBit{-1, -1, -1, -1};
+	std::array<sint32, 16> compareOfRegister; // whose result the register holds
+	compareOfRegister.fill(-1);
+	bool hasSigned = false;
+	bool isFourthStored = isFloat; // for the others it is overwritten here and has to get its own value behind this
+	const uint32 needed = isFloat ? 4 : 3;
+	uint32 found = 0;
+	for (sint32 i = 0; i < kFurthest && !(found == needed && isFourthStored); i++)
+	{
+		const IMLInstruction* const ins = x64GenContext->GetNextInstruction(i);
+		if (!ins || ins->IsSuffixInstruction() || ins->type == IMLType::CALL_IMM || ins->type == IMLType::ATOMIC_CMP_STORE ||
+			(ins->type == IMLType::MACRO && ins->operation != IMLOperation::MACRO_COUNT_CYCLES))
+			break; // these can look at the guest's state, or it is left to another segment
+		if ((ins->type == IMLType::NAME_R || ins->type == IMLType::R_NAME) && ins->op_r_name.name >= PPCREC_NAME_CR && ins->op_r_name.name <= PPCREC_NAME_CR_LAST)
+		{
+			const sint32 field = (ins->op_r_name.name - PPCREC_NAME_CR) / 4;
+			const sint32 bit = (ins->op_r_name.name - PPCREC_NAME_CR) % 4;
+			const sint32 compare = ins->type == IMLType::NAME_R ? compareOfRegister[ins->op_r_name.regR.GetRegID()] : -1;
+			const bool isOurs = compare >= 0 && conditionBit(*x64GenContext->GetNextInstruction(compare)) == bit;
+			if (store.field < 0 && isOurs)
+				store.field = field;
+			else if (store.field < 0)
+				return {}; // it could be the field that is found later
+			if (field == store.field)
+			{
+				if (isOurs && storeOfBit[bit] < 0)
+				{
+					storeOfBit[bit] = i;
+					compareOfBit[bit] = compare;
+					found++;
+				}
+				else if (bit == 3 && !isFloat && ins->type == IMLType::NAME_R)
+					isFourthStored = true;
+				else
+					return {}; // read back, or written with something else
+			}
+		}
+		const uint32 written = accesses(*ins).second;
+		for (uint32 reg = 0; reg < 16; reg++)
+			if (written >> reg & 1)
+				compareOfRegister[reg] = -1;
+		if (i < row.count && PPCRecompilerX64Gen_ps5IsCompare(*ins))
+		{
+			compareOfRegister[PPCRecompilerX64Gen_ps5CompareResult(*ins)] = i;
+			const IMLCondition cond = conditionOf(*ins);
+			store.isUnsigned |= cond == IMLCondition::UNSIGNED_LT || cond == IMLCondition::UNSIGNED_GT;
+			hasSigned |= cond == IMLCondition::SIGNED_LT || cond == IMLCondition::SIGNED_GT;
+		}
+	}
+	if (found != needed || !isFourthStored || (store.isUnsigned && hasSigned))
+		return {};
+	for (uint32 bit = 0; bit < needed; bit++)
+		x64GenContext->GetNextInstruction(storeOfBit[bit])->make_no_op();
+	for (uint32 bit = 0; bit < needed; bit++)
+	{
+		IMLInstruction* const compare = x64GenContext->GetNextInstruction(compareOfBit[bit]);
+		const uint32 reg = PPCRecompilerX64Gen_ps5CompareResult(*compare);
+		bool isRead = false;
+		for (sint32 i = compareOfBit[bit] + 1;; i++)
+		{
+			const IMLInstruction* const ins = x64GenContext->GetNextInstruction(i);
+			if (!ins)
+			{
+				isRead = x64GenContext->currentSegment->ps5LiveRegisters >> reg & 1;
+				break;
+			}
+			const auto [read, written] = accesses(*ins);
+			isRead = read >> reg & 1;
+			if (isRead || (written >> reg & 1))
+				break;
+		}
+		if (!isRead)
+			compare->make_no_op();
+	}
+	return store;
+}
+
+static void PPCRecompilerX64Gen_ps5CompareRow(PPCRecFunction_t* PPCRecFunction, ppcImlGenContext_t* ppcImlGenContext, x64GenContext_t* x64GenContext, IMLInstruction* firstCompare, const PS5CompareRow& row)
+{
+	const IMLInstruction copyOfFirst = *firstCompare; // it may be taken out
+	const IMLInstruction* const first = &copyOfFirst;
 	auto* const emitter = x64GenContext->emitter;
 	const bool isFloat = first->type == IMLType::FPR_COMPARE;
+	const PS5ConditionStore together = PPCRecompilerX64Gen_ps5TakeConditionStore(x64GenContext, row, isFloat);
+	uint32 results = 0;
+	bool hasFloatResult = false;
+	for (sint32 i = 0; i < row.count; i++)
+	{
+		const IMLInstruction& ins = *x64GenContext->GetNextInstruction(i);
+		if (!PPCRecompilerX64Gen_ps5IsCompare(ins))
+			continue;
+		results |= 1u << PPCRecompilerX64Gen_ps5CompareResult(ins);
+		hasFloatResult |= isFloat;
+	}
 	for (uint32 reg = 0; reg < 16; reg++)
-		if (row.results >> reg & 1)
+		if (results >> reg & 1)
 			emitter->XOR_dd((x86Assembler64::GPR32)reg, (x86Assembler64::GPR32)reg);
 	if (isFloat)
 	{
-		emitter->XOR_dd((x86Assembler64::GPR32)REG_RESV_TEMP, (x86Assembler64::GPR32)REG_RESV_TEMP);
+		if (together.field < 0)
+			emitter->XOR_dd((x86Assembler64::GPR32)REG_RESV_TEMP, (x86Assembler64::GPR32)REG_RESV_TEMP);
 		x64Gen_ucomisd_xmmReg_xmmReg(x64GenContext, _regF64(first->op_fpr_compare.regA), _regF64(first->op_fpr_compare.regB));
 	}
 	else if (first->type == IMLType::COMPARE)
@@ -1195,9 +1336,32 @@ static void PPCRecompilerX64Gen_ps5CompareRow(PPCRecFunction_t* PPCRecFunction, 
 		emitter->CMP_di8(_reg32(first->op_compare_s32.regA), (sint8)imm);
 	else
 		emitter->CMP_di32(_reg32(first->op_compare_s32.regA), imm);
+	if (together.field >= 0)
+	{
+		// one of the values below, for "equal" unless another condition holds. None of these changes the flags
+		const auto takeIf = [&](X86Cond cond, uint32 bit) {
+			// CMOVcc R14D, [R15+offset]
+			x64Gen_writeU8(x64GenContext, 0x45);
+			x64Gen_writeU8(x64GenContext, 0x0F);
+			x64Gen_writeU8(x64GenContext, 0x40 | (uint8)cond);
+			x64Gen_writeU8(x64GenContext, 0xB7);
+			x64Gen_writeU32(x64GenContext, (uint32)(offsetof(PPCRecompilerInstanceData_t, _ps5ConditionFields) + sizeof(uint32) * bit));
+		};
+		static_assert(REG_RESV_TEMP == X86_REG_R14 && REG_RESV_RECDATA == X86_REG_R15);
+		emitter->MOV_di32((x86Assembler64::GPR32)REG_RESV_TEMP, 1u << 16);
+		takeIf(isFloat || together.isUnsigned ? X86_CONDITION_B : X86_CONDITION_L, 0);
+		takeIf(isFloat || together.isUnsigned ? X86_CONDITION_NBE : X86_CONDITION_NLE, 1);
+		if (isFloat)
+			takeIf(X86_CONDITION_PE, 3); // last: it comes with the flags of "below" and "equal"
+		x64Emit_mov_mem32_reg64(x64GenContext, REG_RESV_HCPU, HCPU_OFFSET(cr) + 4 * together.field, REG_RESV_TEMP);
+		if (hasFloatResult)
+			emitter->MOV_di32((x86Assembler64::GPR32)REG_RESV_TEMP, 0);
+	}
 	for (sint32 i = 0; i < row.count; i++)
 	{
 		IMLInstruction* const ins = x64GenContext->GetNextInstruction(i);
+		if (ins->type == IMLType::NO_OP)
+			continue;
 		if (ins->type == IMLType::NAME_R)
 			PPCRecompilerX64Gen_imlInstruction_name_r(PPCRecFunction, ppcImlGenContext, x64GenContext, ins);
 		else if (ins->type == IMLType::R_NAME)
@@ -1724,6 +1888,74 @@ static IMLVector<IMLSegment*> PPCRecompilerX64Gen_orderSegments(ppcImlGenContext
 	return order;
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: the distance of a jump to another segment is not known yet when its code is made, so there is room for a long one. Most are near: they
+// get the short form and all code behind them moves up. Returns the size of the code that is left; relocateOffsetTable2 holds the rest
+static size_t PPCRecompilerX64Gen_ps5ShortenJumps(x64GenContext_t* x64GenContext, ppcImlGenContext_t* ppcImlGenContext)
+{
+	struct Cut
+	{
+		uint32 offset; // of the jump
+		uint32 length; // of its long form
+		uint32 removedBefore; // bytes, by the cuts in front of this one
+		IMLSegment* target;
+	};
+	uint8* const code = x64GenContext->emitter->GetBufferPtr();
+	const size_t size = x64GenContext->emitter->GetBuffer().size_bytes();
+	IMLVector<Cut> cuts;
+	IMLVector<x64RelocEntry_t> remaining;
+	uint32 removed = 0;
+	for (const auto& reloc : x64GenContext->relocateOffsetTable2)
+	{
+		IMLSegment* const target = (IMLSegment*)reloc.extraInfo;
+		const uint32 length = code[reloc.offset] == 0xE9 ? 5 : 6;
+		const sint32 distance = (sint32)target->x64Offset - (sint32)reloc.offset; // without a later cut in between, which only brings them closer
+		if (distance > 0 ? distance - (sint32)length > 127 : distance - 2 < -128)
+		{
+			remaining.push_back(reloc);
+			continue;
+		}
+		cemu_assert(cuts.empty() || cuts.back().offset < reloc.offset);
+		cuts.push_back({(uint32)reloc.offset, length, removed, target});
+		removed += length - 2;
+	}
+	if (cuts.empty())
+		return size;
+	const auto moved = [&](uint32 offset) -> uint32 {
+		const auto it = std::upper_bound(cuts.begin(), cuts.end(), offset, [](uint32 value, const Cut& cut) { return value < cut.offset + cut.length; });
+		return offset - (it == cuts.end() ? removed : it->removedBefore);
+	};
+	for (IMLSegment* segment : ppcImlGenContext->segmentList2)
+		segment->x64Offset = moved(segment->x64Offset);
+	uint32 to = 0;
+	uint32 from = 0;
+	const auto keepUntil = [&](uint32 end) {
+		memmove(code + to, code + from, end - from);
+		to += end - from;
+		from = end;
+	};
+	for (const Cut& cut : cuts)
+	{
+		keepUntil(cut.offset);
+		const sint32 distance = (sint32)cut.target->x64Offset - (sint32)(to + 2);
+		cemu_assert(distance >= -128 && distance <= 127);
+		code[to] = cut.length == 5 ? 0xEB : 0x70 | (code[from + 1] & 0xF);
+		code[to + 1] = (uint8)distance;
+		to += 2;
+		from += cut.length;
+	}
+	keepUntil((uint32)size);
+	const IMLVector<std::pair<sint32, sint32>> localJumps = std::move(x64GenContext->m_localJumps);
+	x64GenContext->m_localJumps.clear();
+	for (const auto& [jump, destination] : localJumps)
+		PPCRecompilerX64Gen_redirectRelativeJump(x64GenContext, moved(jump), moved(destination));
+	for (auto& reloc : remaining)
+		reloc.offset = moved(reloc.offset);
+	x64GenContext->relocateOffsetTable2 = std::move(remaining);
+	return to;
+}
+#endif
+
 bool PPCRecompiler_generateX64Code(PPCRecFunction_t* PPCRecFunction, ppcImlGenContext_t* ppcImlGenContext)
 {
 	x64GenContext_t x64GenContext{};
@@ -1919,8 +2151,13 @@ bool PPCRecompiler_generateX64Code(PPCRecFunction_t* PPCRecFunction, ppcImlGenCo
 	}
 	for (auto& emitColdCode : x64GenContext.m_coldCode)
 		emitColdCode(&x64GenContext);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	const size_t codeSize = PPCRecompilerX64Gen_ps5ShortenJumps(&x64GenContext, ppcImlGenContext);
+#else
+	const size_t codeSize = x64GenContext.emitter->GetBuffer().size_bytes();
+#endif
 	// allocate executable memory
-	uint8* executableMemory = PPCRecompilerX86_allocateExecutableMemory(x64GenContext.emitter->GetBuffer().size_bytes());
+	uint8* executableMemory = PPCRecompilerX86_allocateExecutableMemory(codeSize);
 	size_t baseAddress = (size_t)executableMemory;
 	// fix relocs
 	for(auto& relocIt : x64GenContext.relocateOffsetTable2)
@@ -1966,7 +2203,7 @@ bool PPCRecompiler_generateX64Code(PPCRecFunction_t* PPCRecFunction, ppcImlGenCo
 	}
 
 	// copy code to executable memory
-	std::span<uint8> codeBuffer = x64GenContext.emitter->GetBuffer();
+	std::span<uint8> codeBuffer = x64GenContext.emitter->GetBuffer().first(codeSize);
 	memcpy(executableMemory, codeBuffer.data(), codeBuffer.size_bytes());
 	// set code
 	PPCRecFunction->x86Code = executableMemory;

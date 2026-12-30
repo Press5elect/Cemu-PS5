@@ -489,7 +489,13 @@ namespace coreinit
 		fastMutex->contendedLink.prev = nullptr;
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: every core's fast mutexes take this lock; nothing else is in its cache line
+	struct alignas(128) PS5OwnLineLock : FSpinlock {};
+	PS5OwnLineLock g_fastMutexSpinlock;
+#else
 	FSpinlock g_fastMutexSpinlock;
+#endif
 
 	void _OSFastMutex_AcquireContention(OSFastMutex* fastMutex)
 	{

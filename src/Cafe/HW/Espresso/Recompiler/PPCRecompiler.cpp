@@ -416,6 +416,10 @@ bool PPCRecompiler_ApplyIMLPasses(ppcImlGenContext_t& ppcImlGenContext)
 		return false;
 	}
 
+#if defined(ARCH_X86_64) && (defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST))
+	IMLOptimizer_ps5AfterRegisterAllocation(ppcImlGenContext);
+#endif
+
 	return true;
 }
 
@@ -1110,6 +1114,8 @@ void PPCRecompiler_initPlatform()
 	ppcRecompilerInstanceData->_x64XMM_mxCsr_ftzOn = 0x1F80 | 0x8000;
 	ppcRecompilerInstanceData->_x64XMM_mxCsr_ftzOff = 0x1F80;
 	ppcRecompilerInstanceData->_x64_pextSingleMask = 0xC7FFFFFFE0000000ULL; // sign, exponent bit 62, then bits 58-29
+	for (uint32 i = 0; i < 4; i++)
+		ppcRecompilerInstanceData->_ps5ConditionFields[i] = 1u << (i * 8);
 }
 #else
 void PPCRecompiler_initPlatform()

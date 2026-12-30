@@ -18,6 +18,19 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-30 — Fewer instructions for the same guest code, and shared cache lines in the scheduler (PC-tested; not run on the console)
+
+- **Why:** in the owner's last long log of a game at 3840x2160 that does not hold 60, its heaviest place runs at 58 fps with the GPU 66 to 68% busy and one emulated core 99 to 100% busy, about 90% of that in the game's own recompiled code
+  without a single function that stands out. What is left is to make the recompiled code itself cheaper.
+- **Changed (recompiler, x86-64):** constants built by two instructions are one; values the translator only keeps for itself are no longer stored; copies between CPU registers that nothing needs are gone; the bits of a condition field are stored
+  together instead of one by one; jumps within a function use their short form.
+- **Measured on the PC:** the same functions of a real game's program, translated by the build before and by this one: 293423 to 267168 instructions in a sample of 12516 functions (-8.9%), and 22.1 to 21.0 MB of code (-5.1%). That is the
+  size of the code, not a frame rate: the speed tests of calls, objects, matrices and copies do not differ by more than their own noise on the PC's Xeon. What it gives on the console is not known until it has run there.
+- **Fixed (scheduler):** each emulated core writes a number of its own at every time slice, and it could be in one cache line with the others' and with a flag that every core reads. Where the linker put them decided it. They have lines
+  of their own now, as have the fast mutexes' lock and the scheduler's flags. 40000 calls of OSYieldThread on the PC: 4.4 to 6.5 ms before, 0.9 to 1.4 ms with this change alone. Whether the console's build before had them in one line was not checked.
+- Tests: the CPU test program's 87 results are the same in each CPU mode, with the PS5's calling convention too; loops, libraries, save states and the graphics scenes pass.
+- States of builds before this one cannot be loaded, as with every build.
+
 ## 2026-12-30 — Pipelines that were compiled at every start, and save states of games that load modules (PC-tested; not run on the console)
 
 - **Seen on the console (the owner's log):** a game compiled the same 91 pipelines at each start (3 s of work) and up to 26 of them once more while it was played; 87 draws were skipped for them, and parts of its picture were black.

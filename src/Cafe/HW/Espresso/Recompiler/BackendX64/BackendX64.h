@@ -39,6 +39,9 @@ struct x64GenContext_t
 	// relocate offsets
 	IMLVector<x64RelocEntry_t> relocateOffsetTable2;
 
+	// jumps and calls within the function that already have their distance: from, to
+	IMLVector<std::pair<sint32, sint32>> m_localJumps;
+
 	// cold code emitted after the main code
 	IMLVector<std::function<void(x64GenContext_t*)>> m_coldCode;
 };

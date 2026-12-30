@@ -688,8 +688,55 @@ void IMLOptimizerX86_SubstituteCJumpForEflagsJump(IMLOptimizerRegIOAnalysis& reg
 
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: an address is made of two halves (lis and addi or ori). Both are known here, so the second instruction can make the whole value,
+// and the first is dead code if nothing else reads it
+static void IMLOptimizer_ps5FoldConstants(IMLSegment& seg)
+{
+	boost::container::small_vector<std::pair<IMLRegID, uint32>, 16> constants;
+	const auto find = [&](IMLReg reg) { return std::find_if(constants.begin(), constants.end(), [&](const auto& it) { return it.first == reg.GetRegID(); }); };
+	for (IMLInstruction& ins : seg.imlList)
+	{
+		if (ins.type == IMLType::R_R_S32)
+		{
+			if (const auto it = find(ins.op_r_r_s32.regA); it != constants.end())
+			{
+				const uint32 imm = (uint32)ins.op_r_r_s32.immS32;
+				std::optional<uint32> value;
+				if (ins.operation == IMLOperation::OP_ADD)
+					value = it->second + imm;
+				else if (ins.operation == IMLOperation::OP_SUB)
+					value = it->second - imm;
+				else if (ins.operation == IMLOperation::OP_AND)
+					value = it->second & imm;
+				else if (ins.operation == IMLOperation::OP_OR)
+					value = it->second | imm;
+				else if (ins.operation == IMLOperation::OP_XOR)
+					value = it->second ^ imm;
+				if (value)
+				{
+					const IMLReg result = ins.op_r_r_s32.regR;
+					ins.make_r_s32(IMLOperation::OP_ASSIGN, result, (sint32)*value);
+				}
+			}
+		}
+		IMLUsedRegisters usage;
+		ins.CheckRegisterUsage(&usage);
+		usage.ForEachWrittenGPR([&](IMLReg reg) {
+			if (const auto it = find(reg); it != constants.end())
+				constants.erase(it);
+		});
+		if (ins.type == IMLType::R_S32 && ins.operation == IMLOperation::OP_ASSIGN && ins.op_r_immS32.regR.GetRegFormat() == IMLRegFormat::I32)
+			constants.emplace_back(ins.op_r_immS32.regR.GetRegID(), (uint32)ins.op_r_immS32.immS32);
+	}
+}
+#endif
+
 void IMLOptimizer_StandardOptimizationPassForSegment(IMLOptimizerRegIOAnalysis& regIoAnalysis, IMLSegment& seg)
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	IMLOptimizer_ps5FoldConstants(seg);
+#endif
 	IMLOptimizer_RemoveDeadCodeFromSegment(regIoAnalysis, seg);
 
 #ifdef ARCH_X86_64
@@ -868,3 +915,243 @@ void IMLOptimizer_OptimizeSinglePrecisionStores(ppcImlGenContext_t& ppcImlGenCon
 		}
 	}
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: what only shows once each value has its register of the CPU and the loads and stores of the guest's registers are in place
+
+static uint64 IMLPs5RegisterBit(IMLReg reg)
+{
+	cemu_assert_debug(reg.GetRegID() < 64);
+	return 1ull << reg.GetRegID();
+}
+
+static std::pair<uint64, uint64> IMLPs5ReadAndWritten(const IMLInstruction& ins)
+{
+	std::pair<uint64, uint64> bits{};
+	IMLUsedRegisters usage;
+	ins.CheckRegisterUsage(&usage);
+	usage.ForEachAccessedGPR([&](IMLReg reg, bool isWritten) { (isWritten ? bits.second : bits.first) |= IMLPs5RegisterBit(reg); });
+	return bits;
+}
+
+static bool IMLPs5IsCopy(const IMLInstruction& ins)
+{
+	return (ins.type == IMLType::R_R && ins.operation == IMLOperation::OP_ASSIGN && ins.op_r_r.regR.GetRegFormat() == IMLRegFormat::I32 && ins.op_r_r.regA.GetRegFormat() == IMLRegFormat::I32) ||
+		(ins.type == IMLType::FPR_R_R && ins.operation == IMLOperation::OP_FPR_ASSIGN);
+}
+
+// its code changes no register of the CPU but the ones it reports
+static bool IMLPs5IsPlain(const IMLInstruction& ins)
+{
+	switch (ins.type)
+	{
+	case IMLType::NO_OP:
+	case IMLType::R_NAME:
+	case IMLType::NAME_R:
+	case IMLType::COMPARE:
+	case IMLType::COMPARE_S32:
+	case IMLType::LOAD:
+	case IMLType::STORE:
+	case IMLType::FPR_LOAD:
+	case IMLType::FPR_STORE:
+	case IMLType::FPR_R_R_R:
+	case IMLType::FPR_COMPARE:
+		return true;
+	case IMLType::FPR_R_R:
+	case IMLType::R_S32:
+	case IMLType::R_R:
+		return ins.operation != IMLOperation::OP_X86_CMP;
+	case IMLType::R_R_S32:
+	case IMLType::R_R_R:
+		return ins.operation == IMLOperation::OP_ADD || ins.operation == IMLOperation::OP_SUB || ins.operation == IMLOperation::OP_AND ||
+			ins.operation == IMLOperation::OP_OR || ins.operation == IMLOperation::OP_XOR;
+	case IMLType::MACRO:
+		return ins.operation == IMLOperation::MACRO_COUNT_CYCLES;
+	default:
+		return false;
+	}
+}
+
+// the register that gets the result, of an instruction that can as well put it in another one
+static IMLReg* IMLPs5MovableResult(IMLInstruction& ins)
+{
+	switch (ins.type)
+	{
+	case IMLType::R_NAME:
+		return &ins.op_r_name.regR;
+	case IMLType::LOAD:
+	case IMLType::FPR_LOAD:
+		return &ins.op_storeLoad.registerData;
+	case IMLType::R_S32:
+		return ins.operation == IMLOperation::OP_ASSIGN ? &ins.op_r_immS32.regR : nullptr;
+	case IMLType::R_R_S32:
+		return &ins.op_r_r_s32.regR;
+	case IMLType::R_R:
+		return ins.operation == IMLOperation::OP_ASSIGN ? &ins.op_r_r.regR : nullptr;
+	case IMLType::FPR_R_R:
+		return ins.operation == IMLOperation::OP_FPR_ASSIGN ? &ins.op_fpr_r_r.regR : nullptr;
+	default:
+		return nullptr;
+	}
+}
+
+static void IMLPs5RemoveCopies(IMLSegment& seg)
+{
+	auto& list = seg.imlList;
+	const sint32 count = (sint32)list.size();
+	// what is read later, behind each instruction
+	IMLVector<uint64> liveBehind(count);
+	const auto updateLive = [&](sint32 from, sint32 to) {
+		for (sint32 i = from; i >= to; i--)
+		{
+			liveBehind[i] = seg.ps5LiveRegisters;
+			if (i + 1 < count)
+			{
+				const auto [read, written] = IMLPs5ReadAndWritten(list[i + 1]);
+				liveBehind[i] = (liveBehind[i + 1] & ~written) | read;
+			}
+		}
+	};
+	updateLive(count - 1, 0);
+	for (sint32 i = 0; i < count; i++)
+	{
+		if (!IMLPs5IsCopy(list[i]))
+			continue;
+		const IMLReg target = list[i].type == IMLType::R_R ? list[i].op_r_r.regR : list[i].op_fpr_r_r.regR;
+		const IMLReg source = list[i].type == IMLType::R_R ? list[i].op_r_r.regA : list[i].op_fpr_r_r.regA;
+		const uint64 targetBit = IMLPs5RegisterBit(target);
+		const uint64 sourceBit = IMLPs5RegisterBit(source);
+		if (targetBit == sourceBit)
+		{
+			list[i].make_no_op();
+			continue;
+		}
+		// the source is not needed any more: what made it can put it in the target at once
+		if (!(liveBehind[i] & sourceBit))
+		{
+			sint32 origin = i - 1;
+			for (; origin >= 0 && i - origin < 12; origin--)
+			{
+				const auto [read, written] = IMLPs5ReadAndWritten(list[origin]);
+				if (written & sourceBit)
+					break;
+				if (!IMLPs5IsPlain(list[origin]) || ((read | written) & (targetBit | sourceBit)))
+				{
+					origin = -1;
+					break;
+				}
+			}
+			if (origin >= 0 && i - origin < 12)
+			{
+				if (IMLReg* const result = IMLPs5MovableResult(list[origin]); result && !(liveBehind[origin] & targetBit))
+				{
+					result->SetRegID(target.GetRegID());
+					list[i].make_no_op();
+					updateLive(i, origin);
+					continue;
+				}
+			}
+		}
+		// what stores the target can store the source, as long as that keeps its value. Without a reader the copy is not needed
+		sint32 last = i;
+		bool isNeeded = true;
+		for (sint32 k = i + 1; k < count; k++)
+		{
+			const auto [read, written] = IMLPs5ReadAndWritten(list[k]);
+			if (read & targetBit)
+			{
+				if (list[k].type != IMLType::NAME_R)
+					break;
+				last = k;
+			}
+			if (!(liveBehind[k] & targetBit) || (written & targetBit))
+			{
+				isNeeded = false;
+				break;
+			}
+			if (!IMLPs5IsPlain(list[k]) || (written & sourceBit))
+				break;
+		}
+		if (isNeeded)
+			continue;
+		for (sint32 k = i + 1; k <= last; k++)
+		{
+			if (list[k].type == IMLType::NAME_R && IMLPs5RegisterBit(list[k].op_r_name.regR) == targetBit)
+				list[k].op_r_name.regR.SetRegID(source.GetRegID());
+		}
+		list[i].make_no_op();
+		updateLive(last, i > 0 ? i - 1 : 0);
+	}
+}
+
+void IMLOptimizer_ps5AfterRegisterAllocation(ppcImlGenContext_t& ppcImlGenContext)
+{
+	const auto& segments = ppcImlGenContext.segmentList2;
+	// The temporaries are for the inside of one instruction of the game: nobody else looks at them. The register allocator treats them like
+	// the guest's registers and stores them
+	const auto isTemporary = [](IMLName name) {
+		return (name >= PPCREC_NAME_TEMPORARY && name < PPCREC_NAME_TEMPORARY + 4) || (name >= PPCREC_NAME_TEMPORARY_FPR0 && name < PPCREC_NAME_TEMPORARY_FPR0 + 8);
+	};
+	boost::container::small_vector<IMLName, 8> loadedTemporaries;
+	for (const IMLSegment* seg : segments)
+		for (const IMLInstruction& ins : seg->imlList)
+			if (ins.type == IMLType::R_NAME && isTemporary(ins.op_r_name.name))
+				loadedTemporaries.push_back(ins.op_r_name.name);
+	for (IMLSegment* seg : segments)
+		for (IMLInstruction& ins : seg->imlList)
+			if (ins.type == IMLType::NAME_R && isTemporary(ins.op_r_name.name) && std::find(loadedTemporaries.begin(), loadedTemporaries.end(), ins.op_r_name.name) == loadedTemporaries.end())
+				ins.make_no_op();
+
+	// which registers of the CPU each segment hands on. All of the guest's state is in memory where the function is left
+	ppcImlGenContext.UpdateSegmentIndices();
+	IMLVector<std::pair<uint64, uint64>> usage(segments.size()); // read before they are written, and written
+	const auto updateUsage = [&](size_t index) {
+		uint64 needed = 0;
+		uint64 allWritten = 0;
+		const auto& list = segments[index]->imlList;
+		for (size_t i = list.size(); i-- > 0;)
+		{
+			const auto [read, written] = IMLPs5ReadAndWritten(list[i]);
+			needed = (needed & ~written) | read;
+			allWritten |= written;
+		}
+		usage[index] = {needed, allWritten};
+	};
+	for (size_t i = 0; i < segments.size(); i++)
+	{
+		updateUsage(i);
+		segments[i]->ps5LiveRegisters = 0;
+	}
+	const auto neededBy = [&](const IMLSegment* seg) { return seg ? usage[seg->momentaryIndex].first | (seg->ps5LiveRegisters & ~usage[seg->momentaryIndex].second) : 0ull; };
+	for (bool isChanged = true; isChanged;)
+	{
+		isChanged = false;
+		for (size_t i = segments.size(); i-- > 0;)
+		{
+			const uint64 live = neededBy(segments[i]->nextSegmentBranchTaken) | neededBy(segments[i]->nextSegmentBranchNotTaken);
+			isChanged |= live != segments[i]->ps5LiveRegisters;
+			segments[i]->ps5LiveRegisters = live;
+		}
+	}
+	for (IMLSegment* seg : segments)
+	{
+		if (seg->imlList.empty())
+			continue;
+		IMLPs5RemoveCopies(*seg);
+		// values nothing reads any more. A compare stays: the jump behind it may need its flags
+		uint64 live = seg->ps5LiveRegisters;
+		for (size_t i = seg->imlList.size(); i-- > 0;)
+		{
+			IMLInstruction& ins = seg->imlList[i];
+			const auto [read, written] = IMLPs5ReadAndWritten(ins);
+			if (!(live & written) && (IMLPs5IsCopy(ins) || ins.type == IMLType::R_NAME || (ins.type == IMLType::R_S32 && ins.operation == IMLOperation::OP_ASSIGN)))
+			{
+				ins.make_no_op();
+				continue;
+			}
+			live = (live & ~written) | read;
+		}
+		std::erase_if(seg->imlList, [](const IMLInstruction& ins) { return ins.type == IMLType::NO_OP; });
+	}
+}
+#endif

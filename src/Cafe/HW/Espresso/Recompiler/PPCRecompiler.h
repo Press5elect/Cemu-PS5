@@ -150,6 +150,8 @@ typedef struct
 	uint32 _x64XMM_mxCsr_ftzOff;
 	// PEXT mask
 	uint64 _x64_pextSingleMask;
+	// PS5: a condition field as it is in memory, with less, greater, equal or unordered set
+	uint32 _ps5ConditionFields[4];
 }PPCRecompilerInstanceData_t;
 
 extern PPCRecompilerInstanceData_t* ppcRecompilerInstanceData;
