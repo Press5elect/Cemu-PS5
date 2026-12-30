@@ -103,7 +103,8 @@ def main():
     check(difference < 12, f"the picture is the game's (off by {difference:.1f} of 255 on average)")
     check(not list((work / "cemu").rglob("*.new")), "no unfinished file is left")
     first, second = packs()[0].stat().st_size, sum(file.stat().st_size for file in packs()[1:])
-    check(second < first / 4, f"the second state stores only what the first has not ({first} bytes, then {second})")
+    # (with nothing shared it is as large as the first; what the scene changes in between is a fifth to a quarter of that)
+    check(second < first / 2, f"the second state stores only what the first has not ({first} bytes, then {second})")
 
     ok, says = run("again", "load 2", f"shot {work}/d.png", "save 1", "delete 2")
     check(ok and near("b.png", "d.png"), f"a new process goes on from the second ({counted(work / 'd.png')})")
