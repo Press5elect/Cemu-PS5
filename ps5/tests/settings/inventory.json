@@ -839,7 +839,7 @@
     "section": "Launcher",
     "key": "usb_drives",
     "label": "Search USB Drives",
-    "description": "When enabled, Cemu asks the console to let it read USB drives at startup and scans a folder named cemu, cemu-ps5, wiiu, wii u or games at the top of each drive for games, alongside your game paths. Turn it off if a USB drive makes Cemu or the console unstable.",
+    "description": "When enabled, Cemu scans a folder named cemu, cemu-ps5, wiiu, wii u or games at the top of each USB drive for games, alongside your game paths. Turn it off if your games are not on a USB drive.",
     "origin": "written",
     "source": "",
     "default": 1,

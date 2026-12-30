@@ -23,6 +23,7 @@ namespace ps5::sys
 	namespace
 	{
 		std::vector<Drive> s_drives;
+		bool s_searchUsb = false; // the USB drives are searched for games
 
 		bool Exists(const std::string& path)
 		{
@@ -116,6 +117,7 @@ namespace ps5::sys
 	{
 		SandboxResult result;
 		s_drives.clear();
+		s_searchUsb = false;
 
 		const std::string settingsPath = std::string(configDir) + "/settings.xml";
 		result.usbWanted = ReadUsbSetting(settingsPath);
@@ -129,11 +131,7 @@ namespace ps5::sys
 			result.statusText = "not tried: a safety file (usb-off.txt or elevation-off.txt) forbids it";
 			return result;
 		}
-		if (!result.usbWanted)
-		{
-			result.statusText = "not tried: Search USB Drives is off";
-			return result;
-		}
+		s_searchUsb = result.usbWanted;
 
 		const std::string helper = std::string(helperDir) + "/sandbox-elevator.elf";
 		result.elevationTried = true;
@@ -223,6 +221,8 @@ namespace ps5::sys
 	std::vector<std::string> UsbGameFolders(std::vector<std::string>* lines)
 	{
 		std::vector<std::string> folders;
+		if (!s_searchUsb)
+			return folders;
 		for (const Drive& drive : s_drives)
 		{
 			if (!drive.removable)

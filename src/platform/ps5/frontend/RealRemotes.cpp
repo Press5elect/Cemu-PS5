@@ -152,7 +152,7 @@ namespace ps5::frontend
 		options.other = OtherProgram;
 		options.firmware = BluetoothFirmware;
 		if (!s_leftSandbox)
-			ps5::bootlog::Line("wii remotes: not looked for: the title is in its sandbox, where no USB device can be opened (Settings > Folders > Search USB Drives)");
+			ps5::bootlog::Line("wii remotes: not looked for: the title is in its sandbox, where no USB device can be opened (the lines \"sandbox:\" say why)");
 		else
 			WiiRemotes::Instance().Start(ps5::usb::SystemBus(), std::move(options));
 	}

@@ -496,12 +496,11 @@ on by default as in Cemu, still skips it until it is turned off.
 ![Restore asks first](frontend/folders-system-files-restore.png)
 
 **Search USB Drives** (`<Launcher><usb_drives>`, default Enabled) is the one Folders setting from the
-inventory: when it is on, the console is asked to let Cemu read USB drives at startup (the sandbox is left
-through the elevation helper, see ARCHITECTURE) and a folder at the top of each drive is scanned
+inventory: when it is on, a folder at the top of each drive is scanned
 for games alongside the game paths. As in Crux2, only a folder named `cemu`, `cemu-ps5`, `wiiu`, `wii u` or
 `games` (any case) is scanned, never the whole drive; the boot log names each folder found (`init:`). The
 console's internal and M.2 storage (`/mnt/ext0`, `/mnt/ext1`) are not searched: a folder there is added in
-Game Paths. It is turned off if a USB drive makes Cemu or the console unstable.
+Game Paths. Off, a folder on a USB drive can still be chosen, and shares, downloads and USB devices work as with it on.
 
 ## Settings decided for the owner's open questions
 
@@ -653,7 +652,7 @@ Remote then goes through Cemu's own Wiimote code, so its motion, its pointer, it
 MotionPlus are the real ones (its speaker stays silent, as in Cemu), and nothing of a DualSense's motion is mixed in.
 
 - **What is needed.** A USB Bluetooth adapter with a CSR8510 chip (USB id `0a12:0001`), or with a Realtek RTL8761B (TP-Link UB500 `2357:0604` and `37ad:0600`,
-  and most adapters sold today) or RTL8761C. Search USB Drives (Settings › Folders) has to be on, because a title in its sandbox cannot open USB devices.
+  and most adapters sold today) or RTL8761C. The payload loader has to run, because a title in its sandbox cannot open USB devices.
   For the pointer, a sensor bar near the TV with power of its own.
 - **Or a DolphinBar** (Mayflash W010; tested on the PC with a made-up one only), in mode 4 (its MODE button, light 4). It pairs the Remotes itself: SYNC on the bar, then SYNC on the Remote. It is a sensor bar too. Cemu keeps no key for it and cannot forget
   its Remotes. With a Bluetooth adapter plugged in as well, the adapter is used and the bar is only a sensor bar.

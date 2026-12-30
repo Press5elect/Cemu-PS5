@@ -2,11 +2,12 @@
 // Copyright (C) 2026 Press5elect
 // Additional term (GPL-3.0 section 7(b)): keep the attribution "Cemu-PS5 by Press5elect"; see ps5/notices/NOTICE.
 //
-// Cemu-PS5 - leaving the sandbox, so USB drives (/mnt/usbN, /mnt/extN) can be read. A title sees only
+// Cemu-PS5 - leaving the sandbox, always: the network shares' file and the downloads need it as much as the
+// drives (/mnt/usbN, /mnt/extN) and USB devices do. A title sees only
 // its own /app0 and /download0 until it asks the payload loader to widen its file system (ps5/elevation).
 // This must run first in main(), on the one thread, before any worker exists (the credential edit is
-// not safe once a thread could be opening a file). The result is kept for the boot log; only its
-// drives are offered, and only when "Search USB Drives" is on and no safety file forbids it.
+// not safe once a thread could be opening a file). The result is kept for the boot log.
+// A safety file forbids it. "Search USB Drives" only says whether the drives are searched for games.
 //
 // Afterwards /app0 is gone (the process's root is the console's): the title folder is looked for where
 // the title can be installed, the one holding the eboot.bin that runs first (OGBox's ps5_sandbox.cpp,
@@ -46,8 +47,8 @@ namespace ps5::sys
 	std::string RawSetting(const std::string& settingsPath, const char* name);
 
 	// Run the elevation once. helperDir holds sandbox-elevator.elf (the title folder). The settings
-	// path is read raw for "Search USB Drives" and the safety files looked for beside it.
-	// Does nothing and reports usbWanted=false when USB scanning is off or forbidden.
+	// path is read raw for "Search USB Drives" (its state changes nothing here but what UsbGameFolders
+	// gives); a safety file in dataDir forbids the elevation.
 	SandboxResult LeaveSandbox(const char* helperDir, const char* configDir, const char* dataDir);
 
 	// After a granted elevation: the title folder under the name that reaches it now (the first candidate
@@ -68,7 +69,7 @@ namespace ps5::sys
 	// The folder names a USB drive's top is searched for (compared without regard to case), as Crux2
 	// searches a drive's top for its own names instead of the whole drive (ps5_platform.cpp FindGameFolders).
 	const std::vector<std::string>& UsbGameFolderNames();
-	// The game folders on the USB drives: each removable drive's top-level folders with one of those names.
+	// The game folders on the USB drives (none with Search USB Drives off): each removable drive's top-level folders with one of those names.
 	// `lines` (when given) gets a line per drive for the boot log.
 	std::vector<std::string> UsbGameFolders(std::vector<std::string>* lines = nullptr);
 }

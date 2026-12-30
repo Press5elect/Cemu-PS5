@@ -809,9 +809,13 @@ extern "C" int ps5vfs_load_network_config(const char* config_path)
   if (!fp)
   {
     /* Cemu-PS5: the file the settings write when a share is added (none at a first start). */
-    std::lock_guard lock(s_mounts_mutex);
-    s_config_path = config_path;
-    s_config_mounts.clear();
+    const int why = errno;
+    {
+      std::lock_guard lock(s_mounts_mutex);
+      s_config_path = config_path;
+      s_config_mounts.clear();
+    }
+    errno = why; /* the caller tells a file that is not there from one it may not read */
     return -1;
   }
 

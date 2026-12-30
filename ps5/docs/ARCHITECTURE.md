@@ -575,15 +575,16 @@ system files from any folder (the way Crux2's Settings › Folders does it). Thr
   the scan, so a game folder that points into a share is found. On exFAT (USB) a rename onto an existing
   file can report success and keep the old one, so a replaced file is moved aside first and the new one
   checked in place (`ps5::vfs::ReplaceFile`, `NeedsMoveAside`).
-- **Leaving the sandbox for USB drives (`src/platform/ps5/elevation`, `sys/Sandbox.cpp`; §4.1).** The title
+- **Leaving the sandbox (`src/platform/ps5/elevation`, `sys/Sandbox.cpp`; §4.1).** The title
   sees only its sandbox; the console mounts USB drives under `/mnt`. The elevation helper (Crux2's, with
   OGBox's step callback and root refcount trade) raises the title's capability through `elfldr`
-  (127.0.0.1:9021, protocol v2, 16 tries), run first in `main()` on the one thread before any worker, only
-  when Search USB Drives is on (read raw from `settings.xml`, the config system is not up yet) and the
-  safety files (`/data/cemu/usb-off.txt`, `elevation-off.txt`) allow it. It then finds `/mnt/usb0..7` and
+  (127.0.0.1:9021, protocol v2, 16 tries), run first in `main()` on the one thread before any worker, unless a
+  safety file (`/data/cemu/usb-off.txt`, `elevation-off.txt`) forbids it. Search USB Drives does not decide it: that
+  setting only says whether the drives are searched for games. It then finds `/mnt/usb0..7` and
   `/mnt/ext0/1` and keeps them for `Init.cpp` to add as scan paths. The SDK's own elevation (`ps5platform`
   Lapy) reaches only `/data`, so the helper stays the path for `/mnt` (OPEN-QUESTIONS). Nothing exits the
-  process; a failed elevation just leaves USB unreachable, and shares and console storage still work.
+  process; after a failed elevation USB is unreachable, `network.cfg` (mode 0600, written outside the sandbox by
+  another user) cannot be read, and downloads fail; the boot log says so.
 - **Settings › Folders (`ui/Folders.*`, `frontend/FolderServices.*`; FRONTEND).** The launcher (no Cemu
   headers) reaches Cemu through `IFolderServices`: game paths and the MLC folder (Cemu's config, saved with
   Cemu's own handle; a change rebuilds the scan paths and refreshes), the shares (`ps5_shares`, the layer's

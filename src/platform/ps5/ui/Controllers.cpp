@@ -602,7 +602,7 @@ namespace ps5::ui
 		{
 			using Radio = RealRemotes::Radio;
 			if (r.sandboxed && r.radio != Radio::Ready)
-				return "Cemu cannot use USB devices now. Turn on Settings > Folders > Search USB Drives, then start Cemu again.";
+				return "Cemu cannot use USB devices now. Start the console's payload loader, then start Cemu again.";
 			switch (r.radio)
 			{
 			case Radio::NoAccess: return "The console does not let Cemu see its USB devices.";

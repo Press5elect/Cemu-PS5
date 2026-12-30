@@ -281,7 +281,7 @@ int main(int, char**)
 					   CEMU_PS5_PIN_MESA, CEMU_PS5_RADV_SHA256);
 	ps5::bootlog::Line("compiler: %s", __VERSION__);
 
-	// Leaving the sandbox for USB drives, first of all, on this one thread before any worker exists
+	// Leaving the sandbox, first of all, on this one thread before any worker exists
 	// (the credential edit is not safe once a thread could be opening a file). ps5/elevation, Crux2's
 	// helper with OGBox's reference-count fix; the setting is read raw (the config system has not run).
 	// Debug > Boot Log: Always: the log is on the disk before the helper runs, so a console that goes down there leaves
@@ -299,7 +299,7 @@ int main(int, char**)
 	if (sandbox.unbalanced)
 		ps5::bootlog::Line("sandbox: WARNING: the elevation was granted the old way (ok_unbalanced): each start and exit of the "
 						   "title unbalances the root's references, and enough of them bring the console down. Update the payload "
-						   "loader, or turn Search USB Drives off");
+						   "loader, or put elevation-off.txt in /data/cemu");
 	if (sandbox.elevated)
 	{
 		// /app0 is gone now: the title folder under the name that reaches it, for the boot log, resources/,

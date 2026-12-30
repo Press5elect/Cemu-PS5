@@ -259,7 +259,7 @@ namespace ps5::ui
 		if (missing)
 		{
 			title("The Data Folder Is Not There");
-			intro(m_dataNow.missing + " holds your saves and shader caches. Is its drive connected, and Search USB Drives on? Connect it and choose Try Again, "
+			intro(m_dataNow.missing + " holds your saves and shader caches. Is its drive connected? Connect it and choose Try Again, "
 									  "go on without it for now, or choose another folder.",
 				  p.textSecondary);
 		}

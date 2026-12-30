@@ -69,7 +69,7 @@ namespace ps5::ui
 		};
 		Radio radio = Radio::NoAdapter;
 		bool consoleRadio = false;	 // the setting: the console's own Bluetooth
-		bool sandboxed = false;		 // Search USB Drives is off, or the helper did not run: nothing of USB can be opened
+		bool sandboxed = false;		 // the helper did not run: nothing of USB can be opened
 		bool bar = false;			 // a DolphinBar: it pairs its Remotes itself
 		std::string adapter;		 // "0a12:0001"
 		Result result = Result::None;

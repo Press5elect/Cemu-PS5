@@ -18,6 +18,13 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-30 — No game on a share started with Search USB Drives off (PC-tested; not run on the console)
+
+- **Seen on the console (the owner's log):** every game "did not load (status 2)", and every download ended after 1 ms with curl's "Out of memory". Search USB Drives was off for the first time in any log, so the title stayed in its
+  sandbox as user 1. `network.cfg` is mode 0600 and was written outside the sandbox by user 0: it could not be read, and the log said "none yet". Why curl cannot start in the sandbox is not known: its error comes before any connection.
+- **Fixed:** the sandbox is left whatever that setting says, as in every log of a working start; the setting only says whether the drives are searched for games. The two safety files still forbid it. A shares' file that is there but cannot be
+  read is named with the reason, and a game on a share that cannot be read says so on the screen. New test: `elevation/sandbox_test.cpp`.
+
 ## 2026-12-29 — Save states from Home, a folder for them, and amiibo from files (PC-tested; not run on the console)
 
 - **Seen on the console (the owner's log):** a save state started from Home was refused: "the game has another amount of memory in it". The game asks for part of its memory (the overlay arena) only while it runs, so at its first step it was

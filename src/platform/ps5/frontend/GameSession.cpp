@@ -52,6 +52,7 @@
 #include "input/api/Wiimote/NativeWiimoteController.h"
 #include "Cafe/Account/Account.h"
 #include "Cafe/CafeSystem.h"
+#include "Cafe/TitleList/TitleList.h"
 #include "Cafe/HW/Latte/Core/LatteOverlay.h"
 #include "Cafe/HW/Latte/Core/Latte.h"
 #include "Cafe/HW/Latte/Core/LatteTexture.h"
@@ -485,12 +486,21 @@ namespace ps5::frontend
 							   heap.segments, static_cast<unsigned long long>(heap.in_use_bytes >> 20));
 		}
 
-		const char* PrepareFailure(int status)
+		// The title's folder or file is on a network share (/smb/<name>/...)
+		bool OnNetworkShare(uint64 titleId)
+		{
+			TitleInfo title;
+			return titleId && CafeTitleList::GetFirstByTitleId(titleId, title) && _pathToUtf8(title.GetPath()).rfind("/smb/", 0) == 0;
+		}
+
+		const char* PrepareFailure(int status, uint64 titleId = 0)
 		{
 			switch (static_cast<CafeSystem::PREPARE_STATUS_CODE>(status))
 			{
 			case CafeSystem::PREPARE_STATUS_CODE::INVALID_RPX: return "Its executable could not be loaded.";
 			case CafeSystem::PREPARE_STATUS_CODE::UNABLE_TO_MOUNT:
+				if (OnNetworkShare(titleId))
+					return "Its files could not be read from the network share. Check that the computer or NAS is on, and the share in Settings > Folders > Network Shares.";
 				return "Its files could not be mounted. Check that the game's folder or file is still there, and that keys.txt has its key.";
 			case CafeSystem::PREPARE_STATUS_CODE::PS5_NO_MEMORY: return "There was not enough memory to set up the Wii U's memory for it.";
 			default: return "It could not be prepared.";
@@ -1141,7 +1151,7 @@ namespace ps5::frontend
 		if (!ran.prepared)
 		{
 			result.messageTitle = "The game could not be started";
-			result.message = std::string(title.empty() ? "The game" : title) + ": " + PrepareFailure(ran.prepareStatus) +
+			result.message = std::string(title.empty() ? "The game" : title) + ": " + PrepareFailure(ran.prepareStatus, request.titleId) +
 							 " The details are in cemu-boot.log in the title folder.";
 			ps5::bootlog::WriteOut("the game could not be prepared");
 		}

@@ -239,7 +239,7 @@ namespace
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	// A Custom MLC path this start cannot use - on a network share (it cannot hold the MLC: the shares are
 	// read-only and mounted after the MLC is needed), or a folder that is not there (a USB drive not
-	// connected, Search USB Drives off) - is not made: the default MLC is used for this start and the
+	// connected) - is not made: the default MLC is used for this start and the
 	// setting is kept for the next (LaunchSettings' PS5 hunk). False when the default is used instead.
 	bool CustomMlcUsable()
 	{
@@ -252,7 +252,7 @@ namespace
 		if (ps5::vfs::IsVirtual(path) || custom == "/smb" || custom.rfind("/smb/", 0) == 0)
 			why = "it is on a network share, which cannot hold the MLC";
 		else if (!fs::is_directory(path, ec))
-			why = "the folder is not there (a USB drive that is not connected, or Search USB Drives is off)";
+			why = "the folder is not there (a USB drive that is not connected, or the title is in its sandbox)";
 		if (!why)
 			return true;
 		LaunchSettings::PS5SetMLCPathForThisStart(ActiveSettings::GetDefaultMLCPath());
@@ -405,8 +405,10 @@ namespace ps5::frontend
 			const int mounted = ps5vfs_load_network_config(networkCfg.c_str());
 			if (mounted >= 0)
 				ps5::bootlog::Line("shares: %d from %s; %s", mounted, networkCfg.c_str(), ps5vfs_report().c_str());
-			else
+			else if (const int why = errno; why == ENOENT)
 				ps5::bootlog::Line("shares: none (no %s yet)", networkCfg.c_str());
+			else
+				ps5::bootlog::Line("shares: NONE: %s is there but cannot be read: %s", networkCfg.c_str(), std::strerror(why));
 			// a little read of each share at the start, so a spun-down NAS is awake by the first game
 			ps5vfs_wake_mounts({});
 		}

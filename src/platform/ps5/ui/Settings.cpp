@@ -243,12 +243,11 @@ namespace ps5::ui
 			 "have, which stops Cemu and writes the crash report, with the emulated CPU's state, to the boot log. Holding " UI_L1 " and " UI_R1 " at "
 			 "startup skips it. Only enable when requested by a developer!",
 			 kSwitchChoices, Count(kSwitchChoices), 0, TextOrigin::Written, "", true},
-			// Leaving the sandbox for USB drives, and scanning them for games. Crux2's switch (Settings >
-			// Folders), on by default as in Crux2. It takes effect at the next start (the elevation runs
-			// first, before any thread).
+			// Scanning the USB drives for games. Crux2's switch (Settings > Folders), on by default as in Crux2.
+			// It takes effect at the next start. The sandbox is left either way (sys/Sandbox.h).
 			{SettingId::SearchUsbDrives, "Folders", "Launcher", "usb_drives", "Search USB Drives",
-			 "When enabled, Cemu asks the console to let it read USB drives at startup and scans a folder named cemu, cemu-ps5, "
-			 "wiiu, wii u or games at the top of each drive for games, alongside your game paths. Turn it off if a USB drive makes Cemu or the console unstable.",
+			 "When enabled, Cemu scans a folder named cemu, cemu-ps5, wiiu, wii u or games at the top of each USB drive for games, "
+			 "alongside your game paths. Turn it off if your games are not on a USB drive.",
 			 kSwitchChoices, Count(kSwitchChoices), 1, TextOrigin::Written, "", true},
 		};
 		static_assert(sizeof(kSettings) / sizeof(kSettings[0]) == kSettingCount, "one row per SettingId, in order");
