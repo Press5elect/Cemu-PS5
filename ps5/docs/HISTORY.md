@@ -18,6 +18,14 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-30 — A texture format Cemu's Vulkan renderer lacked, and each controller's icon at a game's start (PC-tested; not run on the console)
+
+- **Seen on the console (the owner's Capture Frame):** a character pure black below a straight line. Eight draws multiply the light by contact shadows read from a 128x1 table in `R16_G16_SNORM`, a format Cemu's Vulkan renderer did not know
+  (its Metal renderer does): the log said "Unsupported color texture format 020f", the image got an undefined format number and read as zero. Of the 51494 pixels those draws' boxes cover, 51407 are exactly black in the capture.
+- **Fixed:** that format and the eleven others with an exact Vulkan twin (the 8, 16 and 32-bit signed and unsigned integer ones, and 10-10-10-2 unsigned integer). A format still unknown gets a defined, cleared image and the same log line.
+- Test: `signed=1` in the graphics test program, in `run-gfx-test.py`. The build before draws it black with validation errors, this one with the right colors and none.
+- **Fixed:** the card shown as a game starts drew the Pro Controller for everything but the GamePad. The Classic Controller and the Wii Remote (pointed, sideways, with the Nunchuck) have their own icons.
+
 ## 2026-12-30 — No game on a share started with Search USB Drives off (PC-tested; not run on the console)
 
 - **Seen on the console (the owner's log):** every game "did not load (status 2)", and every download ended after 1 ms with curl's "Out of memory". Search USB Drives was off for the first time in any log, so the title stayed in its

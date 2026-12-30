@@ -318,4 +318,56 @@ namespace ps5::ui
 		for (const ImVec2 p : {ImVec2(145.f, -26.f), ImVec2(87.f, 32.f), ImVec2(203.f, 32.f), ImVec2(145.f, 90.f)})
 			s.Disc(p.x, p.y, 29.f, marks);
 	}
+
+	void DrawHeldIcon(ImDrawList* dl, HeldArt art, ImVec2 centre, float size, ImU32 colour, ImU32 marks)
+	{
+		// in a square of 100
+		const Sheet s{dl, centre, size / 100.f, 1.f};
+		const auto remote = [&](float x) {
+			s.Round(x - 17.f, -50.f, x + 17.f, 50.f, 8.f, colour);
+			s.Cross(x, -31.f, 10.f, 3.5f, marks);
+			s.Disc(x, -8.f, 7.f, marks);
+			for (const float dot : {-9.f, 0.f, 9.f})
+				s.Disc(x + dot, 8.f, 2.6f, marks);
+			s.Disc(x, 24.f, 4.5f, marks);
+			s.Disc(x, 37.f, 4.5f, marks);
+		};
+		switch (art)
+		{
+		case HeldArt::None: break;
+		case HeldArt::GamePad:
+			s.Round(-50.f, -28.f, 50.f, 28.f, 17.f, colour);
+			s.Round(-26.f, -17.f, 26.f, 17.f, 4.f, marks);
+			for (const float x : {-38.f, 38.f})
+				s.Disc(x, -9.f, 6.f, marks);
+			break;
+		case HeldArt::Pro: DrawControllerIcon(dl, centre, size, colour, marks); break;
+		case HeldArt::Classic:
+			s.Round(-50.f, -24.f, 50.f, 24.f, 20.f, colour);
+			s.Cross(-33.f, -5.f, 11.f, 3.8f, marks);
+			for (const ImVec2 p : {ImVec2(33.f, -14.f), ImVec2(24.f, -5.f), ImVec2(42.f, -5.f), ImVec2(33.f, 4.f)})
+				s.Disc(p.x, p.y, 3.8f, marks);
+			for (const float x : {-13.f, 13.f})
+				s.Disc(x, 11.f, 7.5f, marks);
+			break;
+		case HeldArt::WiiRemote: remote(0.f); break;
+		case HeldArt::WiiRemoteSideways:
+		{
+			// drawn upright, then turned a quarter to the left, as DrawHeldController's
+			const int first = dl->VtxBuffer.Size;
+			remote(0.f);
+			for (int i = first; i < dl->VtxBuffer.Size; ++i)
+			{
+				ImVec2& p = dl->VtxBuffer[i].pos;
+				p = ImVec2(centre.x + (p.y - centre.y), centre.y - (p.x - centre.x));
+			}
+			break;
+		}
+		case HeldArt::WiiRemoteNunchuck:
+			remote(-28.f);
+			s.Round(6.f, -26.f, 46.f, 36.f, 20.f, colour);
+			s.Disc(26.f, -7.f, 11.f, marks);
+			break;
+		}
+	}
 }

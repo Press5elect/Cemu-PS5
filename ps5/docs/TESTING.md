@@ -168,6 +168,9 @@ their colors before, right after and well after the change.
 `strips=1` draws into one color buffer four times, clipped to all of it, nothing, two thirds and one third; `run-gfx-test.py` checks the three
 stripes, and that Cemu made no texture without a height.
 
+`signed=1` draws a texture of two signed 16-bit channels; `run-gfx-test.py` checks both of its colors and that the validation layer
+is silent.
+
 `scene=depth` draws, shows the depth buffer, tests and reads it in one draw and goes on drawing; with `loop=1` one draw also
 writes the depth it reads. Its references, `gfx-depth.png` and `gfx-depth-loop.png`, were made with the build before
 the depth buffers were compressed. `scene=depth` must be silent in Khronos' synchronization validation, and the log must name the one

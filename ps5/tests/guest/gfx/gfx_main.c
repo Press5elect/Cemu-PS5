@@ -66,6 +66,8 @@
 // that gives it more memory; only with such a patch (gfx-pack-memory).
 // "rewrite=1" (with any scene) draws sixteen squares from one uniform block, which the GPU itself changes between the
 // draws: each must have its own place and colour (scene_rewrite below; run-gfx-test.py).
+// "signed=1" (with any scene) draws a texture of two 16-bit signed channels at the top left: (0.5, 1), then (-0.5, 0.25)
+// (signed_* below; run-gfx-test.py).
 // "kept=1" (with any scene) draws in the first picture alone into buffers of several kinds, and shows them in every picture
 // at the top left (kept_* below; run-state-picture-test.py): the memory never has what is in them.
 // The shaders are written in the GPU's own code (latte_asm.h): homebrew has no shader compiler.
@@ -1690,8 +1692,35 @@ static void levels_draw(const Program* sp, uint32_t frame)
 	GX2SetPixelSampler(&s_sampler, 0);
 }
 
+static GX2Texture s_signed;
+
+static void signed_make(void)
+{
+	texture_surface(&s_signed, GX2_SURFACE_DIM_TEXTURE_2D, 64, 1, 1, GX2_SURFACE_FORMAT_SNORM_R16_G16);
+	s_signed.compMap = GX2_COMP_MAP(GX2_SQ_SEL_R, GX2_SQ_SEL_G, GX2_SQ_SEL_0, GX2_SQ_SEL_1);
+	GX2InitTextureRegs(&s_signed);
+	static const uint16_t left[2] = {0x4000, 0x7FFF}, right[2] = {0xC000, 0x2000};
+	for (uint32_t y = 0; y < 64; ++y)
+		for (uint32_t x = 0; x < s_signed.surface.pitch; ++x)
+			for (int c = 0; c < 2; ++c) // little-endian, as the GPU reads it
+				((uint16_t*)s_signed.surface.image)[(y * s_signed.surface.pitch + x) * 2 + c] = __builtin_bswap16(x < 32 ? left[c] : right[c]);
+	to_gpu(s_signed.surface.image, s_signed.surface.imageSize, GX2_INVALIDATE_MODE_CPU_TEXTURE);
+}
+
+static void signed_draw(const Program* sp)
+{
+	static const float whole[4] = {1.f, 1.f, 0.f, 0.f}, white[4] = {1.f, 1.f, 1.f, 1.f};
+	blend(FALSE);
+	use_program(sp);
+	GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quad);
+	GX2SetPixelTexture(&s_signed, 0);
+	sprite(16.f, 16.f, 128.f, 128.f, white, whole);
+	GX2SetPixelTexture(&s_texture, 0);
+}
+
 int main(int argc, char** argv)
 {
+	int hasSigned = 0;
 	int threeD = 0, capture = 0, defaults = 0, depthScene = 0, loop = 0, target = 0, copy = 0, drc = 0, readback = 0, query = 0, touch = 0, readRate = 0, relaunch = 0, volume = 0, passes = 0, leaves = 0, strips = 0, levels = 0, rewrite = 0, answers = 0, kept = 0;
 	uint32_t frames = 180, draws = 0;
 	for (int i = 1; i < argc; i++)
@@ -1722,6 +1751,8 @@ int main(int argc, char** argv)
 			rewrite = 1;
 		else if (strcmp(argv[i], "levels=1") == 0)
 			levels = 1;
+		else if (strcmp(argv[i], "signed=1") == 0)
+			hasSigned = 1;
 		else if (strcmp(argv[i], "kept=1") == 0)
 			kept = 1;
 		else if (strcmp(argv[i], "volume=1") == 0)
@@ -1845,6 +1876,8 @@ int main(int argc, char** argv)
 		make_depth_scene(&sprites, &depth);
 	if (levels)
 		levels_make();
+	if (hasSigned)
+		signed_make();
 	if (draws)
 		make_draws_scene(&sprites, draws);
 	GX2Surface linear;
@@ -1917,6 +1950,8 @@ int main(int argc, char** argv)
 			volume_draw();
 		if (levels)
 			levels_draw(&sprites, frame);
+		if (hasSigned)
+			signed_draw(&sprites);
 		if (kept)
 			kept_show(&sprites);
 		if (rewrite)

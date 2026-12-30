@@ -3349,8 +3349,66 @@ void VulkanRenderer::GetTextureFormatInfoVK(Latte::E_GX2SURFFMT format, bool isD
 			formatInfoOut->decoder = TextureDecoder_NullData64::getInstance();
 			formatInfoOut->isAlternateFormat = true;
 			break;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			// PS5: formats Cemu's other renderers have and this one lacked. A texture in one of them had no texels and read as
+			// zero: a table of contact shadows in R16_G16_SNORM blackened a character. The guest's texels are the host's.
+		case Latte::E_GX2SURFFMT::R16_G16_SNORM:
+			formatInfoOut->vkImageFormat = VK_FORMAT_R16G16_SNORM;
+			formatInfoOut->decoder = TextureDecoder_R16_G16::getInstance();
+			break;
+		case Latte::E_GX2SURFFMT::R16_G16_UINT:
+			formatInfoOut->vkImageFormat = VK_FORMAT_R16G16_UINT;
+			formatInfoOut->decoder = TextureDecoder_R16_G16::getInstance();
+			break;
+		case Latte::E_GX2SURFFMT::R16_G16_SINT:
+			formatInfoOut->vkImageFormat = VK_FORMAT_R16G16_SINT;
+			formatInfoOut->decoder = TextureDecoder_R16_G16::getInstance();
+			break;
+		case Latte::E_GX2SURFFMT::R8_G8_UINT:
+			formatInfoOut->vkImageFormat = VK_FORMAT_R8G8_UINT;
+			formatInfoOut->decoder = TextureDecoder_R8_G8::getInstance();
+			break;
+		case Latte::E_GX2SURFFMT::R8_G8_SINT:
+			formatInfoOut->vkImageFormat = VK_FORMAT_R8G8_SINT;
+			formatInfoOut->decoder = TextureDecoder_R8_G8::getInstance();
+			break;
+		case Latte::E_GX2SURFFMT::R8_SINT:
+			formatInfoOut->vkImageFormat = VK_FORMAT_R8_SINT;
+			formatInfoOut->decoder = TextureDecoder_R8_UINT::getInstance();
+			break;
+		case Latte::E_GX2SURFFMT::R16_SINT:
+			formatInfoOut->vkImageFormat = VK_FORMAT_R16_SINT;
+			formatInfoOut->decoder = TextureDecoder_R16_UINT::getInstance();
+			break;
+		case Latte::E_GX2SURFFMT::R32_SINT:
+			formatInfoOut->vkImageFormat = VK_FORMAT_R32_SINT;
+			formatInfoOut->decoder = TextureDecoder_R32_UINT::getInstance();
+			break;
+		case Latte::E_GX2SURFFMT::R32_G32_SINT:
+			formatInfoOut->vkImageFormat = VK_FORMAT_R32G32_SINT;
+			formatInfoOut->decoder = TextureDecoder_R32_G32_UINT::getInstance();
+			break;
+		case Latte::E_GX2SURFFMT::R16_G16_B16_A16_SINT:
+			formatInfoOut->vkImageFormat = VK_FORMAT_R16G16B16A16_SINT;
+			formatInfoOut->decoder = TextureDecoder_R16_G16_B16_A16_UINT::getInstance();
+			break;
+		case Latte::E_GX2SURFFMT::R32_G32_B32_A32_SINT:
+			formatInfoOut->vkImageFormat = VK_FORMAT_R32G32B32A32_SINT;
+			formatInfoOut->decoder = TextureDecoder_R32_G32_B32_A32_UINT::getInstance();
+			break;
+		case Latte::E_GX2SURFFMT::R10_G10_B10_A2_UINT:
+			formatInfoOut->vkImageFormat = VK_FORMAT_A2B10G10R10_UINT_PACK32;
+			formatInfoOut->decoder = TextureDecoder_R10_G10_B10_A2_UNORM::getInstance();
+			break;
+#endif
 		default:
 			cemuLog_log(LogType::Force, "Unsupported color texture format {:04x}", (uint32)format);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			// PS5: a format Vulkan knows, cleared to zero, where Cemu leaves the caller's own bytes
+			formatInfoOut->vkImageFormat = VK_FORMAT_R8G8B8A8_UNORM;
+			formatInfoOut->decoder = nullptr;
+			formatInfoOut->isAlternateFormat = true;
+#endif
 			cemu_assert_debug(false);
 		}
 	}

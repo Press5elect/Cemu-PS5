@@ -19,4 +19,6 @@ namespace ps5::ui
 	void DrawHeldController(ImDrawList* dl, HeldArt art, ImVec2 centre, float width, float height, bool lit, ImU32 faint);
 	// The Pro Controller's outline in one colour, its sticks and buttons in another: Icon::Gamepad.
 	void DrawControllerIcon(ImDrawList* dl, ImVec2 centre, float width, ImU32 colour, ImU32 marks);
+	// The same for what a player holds, as large as fits a square of `size`.
+	void DrawHeldIcon(ImDrawList* dl, HeldArt art, ImVec2 centre, float size, ImU32 colour, ImU32 marks);
 }

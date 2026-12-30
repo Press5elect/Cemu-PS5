@@ -527,17 +527,7 @@ namespace ps5::ui
 			const GameStartView::Player& player = view.player[i];
 			const float line = y + head + 7.f + (static_cast<float>(i) + 0.5f) * row, room = w - pad * 2.f - icon - 20.f - 30.f - wide(20.f, "Player 8");
 			const ImVec2 at = c.P(left + icon * 0.5f, line);
-			if (player.gamePad)
-			{
-				// the GamePad in one colour: its body, its screen
-				const float s = c.theme->Scale();
-				dl->AddRectFilled(ImVec2(at.x - 23.f * s, at.y - 13.f * s), ImVec2(at.x + 23.f * s, at.y + 13.f * s), Fade(p.accentText, alpha), 8.f * s);
-				dl->AddRectFilled(ImVec2(at.x - 12.f * s, at.y - 8.f * s), ImVec2(at.x + 12.f * s, at.y + 8.f * s), Fade(p.panel, alpha), 2.f * s);
-				for (const float side : {-17.5f, 17.5f})
-					dl->AddCircleFilled(ImVec2(at.x + side * s, at.y - 4.f * s), 2.8f * s, Fade(p.panel, alpha), 16);
-			}
-			else
-				DrawControllerIcon(dl, at, c.S(46.f), Fade(p.accentText, alpha), Fade(p.panel, alpha));
+			DrawHeldIcon(dl, player.held, at, c.S(46.f), Fade(p.accentText, alpha), Fade(p.panel, alpha));
 			const float used = Label(c, left + icon + 20.f, line, 24.f, room, Fade(p.text, alpha), player.controller);
 			if (player.profile[0] && room - used > 30.f)
 				Label(c, left + icon + 20.f + used + 14.f, line, 20.f, room - used - 14.f, Fade(p.accentText, alpha), player.profile);

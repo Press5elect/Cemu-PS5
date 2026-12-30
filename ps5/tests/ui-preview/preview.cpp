@@ -1194,7 +1194,7 @@ static bool PlayShots(const Harness& base)
 			// who plays, as a game starts: one player; two, one with a profile of their own; it comes in
 			GameStartView start;
 			start.name = "Player";
-			start.player[0] = {1, true, "Wii U GamePad", ""};
+			start.player[0] = {1, HeldArt::GamePad, "Wii U GamePad", ""};
 			start.players = 1;
 			float at = 2.f;
 			h.custom = [&](ImDrawList* dl) {
@@ -1203,9 +1203,17 @@ static bool PlayShots(const Harness& base)
 				DrawGameStart(dl, h.gameFont, static_cast<float>(h.width), static_cast<float>(h.height), start, at);
 			};
 			h.Step(0, true, "ingame-start.png");
-			start.player[1] = {2, false, "Wii U Pro Controller", "Racing"};
+			start.player[1] = {2, HeldArt::Pro, "Wii U Pro Controller", "Racing"};
 			start.players = 2;
 			h.Step(0, true, "ingame-start-two.png");
+			// each controller has its own picture
+			start.player[2] = {3, HeldArt::Classic, "Wii U Classic Controller", ""};
+			start.player[3] = {4, HeldArt::WiiRemote, "Wiimote", ""};
+			start.player[4] = {5, HeldArt::WiiRemoteSideways, "Wiimote", ""};
+			start.player[5] = {6, HeldArt::WiiRemoteNunchuck, "Wiimote", ""};
+			start.players = 6;
+			h.Step(0, true, "ingame-start-all.png");
+			start.players = 2;
 			at = 0.1f;
 			h.Step(0, true, "ingame-start-in.png");
 		}

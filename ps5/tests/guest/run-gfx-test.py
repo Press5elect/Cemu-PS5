@@ -61,6 +61,8 @@
 # Then sixty render passes into one colour buffer and textures the CPU gets back (passes_and_readbacks;
 # expected/gfx-passes.png).
 #
+# Then a texture of two signed 16-bit channels (signed_texture).
+#
 # Then the FSR1 upscale filter (needs NumPy): what a larger TV shows against AMD's definition, worked out here.
 #
 # The reference pictures are lavapipe's of the version in expected/lavapipe.txt; the version found here is
@@ -457,6 +459,23 @@ def streamed_levels(host, rpx, work):
         print(f"gfx: streamed textures, picture {picture}: status {status}, colors {found}, "
               f"{len(messages) if HAVE_LAYER else 'no'} validation {'messages' if HAVE_LAYER else 'layer'}: {'passed' if ok else 'FAILED'}")
     return failed
+
+
+def signed_texture(host, rpx, work):
+    """signed=1: a texture of two 16-bit signed channels has its texels (gfx_main.c, signed_*), below zero shown as zero"""
+    work.mkdir(parents=True, exist_ok=True)
+    out, log = work / "signed.ppm", work / "signed.log"
+    out.unlink(missing_ok=True)
+    env = dict(os.environ, **({"VK_INSTANCE_LAYERS": "VK_LAYER_KHRONOS_validation"} if HAVE_LAYER else {}))
+    with open(log, "w") as f:
+        status = subprocess.run([str(host), "--rpx", str(rpx), "--mode", "multicore", "--args", "scene=2d signed=1 frames=30", "--capture", "20", "--capture-out", str(out),
+                                 "--work", str(work / "cemu-signed"), "--timeout", "60"], stdout=f, stderr=subprocess.STDOUT, env=env, timeout=90).returncode
+    found = [load(out).getpixel((x, 80)) for x in (40, 120)] if out.exists() else []
+    text = log.read_text(errors="replace")
+    wrong = [line for line in text.splitlines() if "VUID-" in line or "Unsupported color texture format" in line]
+    ok = status == 0 and len(found) == 2 and not wrong and all(abs(w - f) <= 1 for want, got in zip([(128, 255, 0), (0, 64, 0)], found) for w, f in zip(want, got))
+    print(f"gfx: a texture of two signed 16-bit channels: status {status}, colors {found}: {'passed' if ok else 'FAILED'} ({log})")
+    return 0 if ok else 1
 
 
 def run_stored(host, rpx, work):
@@ -1099,6 +1118,7 @@ def main():
         print(f"gfx: stored pipelines: {text}: {'passed' if ok else 'FAILED'}")
         failed += volume_copies(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-volume")
         failed += streamed_levels(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-levels")
+        failed += signed_texture(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-signed")
         failed += more_memory(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-memory")
         failed += rewritten_blocks(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-uniforms")
         failed += late_answers(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-answers")

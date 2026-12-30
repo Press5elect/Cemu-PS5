@@ -6,6 +6,7 @@
 // DrawInGameMessage and DrawGameKeyboard when the palette is one of theirs.
 #pragma once
 
+#include "ui/ControllerArt.h"
 #include "ui/InGameMenu.h"
 #include "ui/Widgets.h"
 
@@ -40,7 +41,7 @@ namespace ps5::ui
 		struct Player
 		{
 			int number = 1;
-			bool gamePad = false;	   // its picture: the GamePad or a controller
+			HeldArt held = HeldArt::GamePad; // its picture
 			const char* controller = ""; // the emulated controller's name
 			const char* profile = "";	   // "" for none with a name of its own
 		};

@@ -28,6 +28,7 @@
 #include "frontend/RendererLifetime.h"
 #include "phone/PhoneGamePad.h"
 #include "saves/SaveWatch.h"
+#include "ui/ControllerArt.h"
 #include "ui/Fonts.h"
 #include "ui/Icons.h"
 #include "ui/Image.h"
@@ -62,6 +63,7 @@
 #include "config/CemuConfig.h"
 #include "imgui/imgui_extension.h"
 #include "input/InputManager.h"
+#include "input/emulated/WiimoteController.h"
 #include "util/helpers/helpers.h" // _pathToUtf8
 
 #include "imgui.h"
@@ -276,6 +278,25 @@ namespace ps5::frontend
 		// Who plays and with what, once the loading screen has made room for the game's first pictures. Called in OnOverlay.
 		constexpr float kStartAfter = 1.2f;
 		std::atomic<bool> s_reducedMotion{false};
+		ps5::ui::HeldArt HeldBy(const EmulatedControllerPtr& emulated)
+		{
+			using ps5::ui::HeldArt;
+			switch (emulated->type())
+			{
+			case EmulatedController::VPAD: return HeldArt::GamePad;
+			case EmulatedController::Classic: return HeldArt::Classic;
+			case EmulatedController::Wiimote:
+			{
+				const auto wiimote = std::static_pointer_cast<WiimoteController>(emulated);
+				const WPADDeviceType device = wiimote->get_device_type();
+				if (device == kWAPDevFreestyle || device == kWAPDevMPLSFreeStyle)
+					return HeldArt::WiiRemoteNunchuck;
+				return wiimote->ps5_sideways() ? HeldArt::WiiRemoteSideways : HeldArt::WiiRemote;
+			}
+			default: return HeldArt::Pro;
+			}
+		}
+
 		void DrawStart(ImDrawList* dl, ImFont* font, ImVec2 size, const std::string& name, float seconds)
 		{
 			const auto& config = GetConfig();
@@ -302,7 +323,7 @@ namespace ps5::frontend
 				controller[n] = emulated->type_string();
 				if (emulated->has_profile_name())
 					profile[n] = emulated->get_profile_name();
-				view.player[n] = {static_cast<int>(i) + 1, emulated->type() == EmulatedController::VPAD, controller[n].c_str(), profile[n].c_str()};
+				view.player[n] = {static_cast<int>(i) + 1, HeldBy(emulated), controller[n].c_str(), profile[n].c_str()};
 			}
 			ps5::ui::DrawGameStart(dl, font, size.x, size.y, view, seconds);
 		}
