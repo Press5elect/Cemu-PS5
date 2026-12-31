@@ -27,8 +27,8 @@ The following table distinguishes features that have been used on a PS5 from tho
 
 | Status | Features |
 | --- | --- |
-| **Used on a PS5** | Games loaded from network shares; Community Patches; 4K rendering; downloaded shader caches; 120 Hz output; start-up sounds; the GamePad screen displayed on a phone with touch input; motion aiming; Return to Library; a real Wii Remote through a USB Bluetooth adapter. |
-| **PC-tested only or not yet confirmed on PS5** | Save states; amiibo from files; microphone input; Remap Buttons and inverted sticks; Game Update; mods and `.cemod` packages; VRR. |
+| **Used on a PS5** | Games loaded from network shares; Community Patches; 4K rendering; downloaded shader caches; 120 Hz output; start-up sounds; the GamePad screen displayed on a phone with touch input; motion aiming; Return to Library; a real Wii U GamePad through a USB Wi-Fi adapter; real Wii Remotes through a USB Bluetooth adapter or a DolphinBar; save states; Remap Buttons; Game Update; mods. |
+| **PC-tested only or not yet confirmed on PS5** | Amiibo from files; microphone input; inverted sticks; `.cemod` packages; VRR; updating Cemu PS5 from System Updates. |
 | **Not available** | Online play. |
 
 This list reflects the status described by the project documentation. Features in the second row should not be assumed to work on a PS5 until they have been tested there.
@@ -63,7 +63,7 @@ You can add or change game locations under **Settings > Folders > Game Paths**. 
 - A USB drive. Cemu PS5 automatically checks top-level folders named `wiiu`, `wii u`, `games`, `cemu` or `cemu-ps5`.
 - A computer or NAS using an SMB or NFS network share. Use **Settings > Folders > Network Shares** to discover and configure available servers.
 
-**Storage access note:** USB drives, extended storage and M.2 storage require the payload loader (`elfldr`, port `9021`) to be running when Cemu PS5 starts. Other application features remain available without the loader.
+**Storage access note:** USB drives, extended storage and M.2 storage require the payload loader (`elfldr`, port `9021`) to be running when Cemu PS5 starts. So do USB adapters for a real Wii U GamePad or Wii Remotes. Other application features remain available without the loader.
 
 ### 4. Start a game
 
@@ -92,8 +92,8 @@ Most games do not need these system files. Cemu PS5 includes font replacements, 
 | **CROSS** | Start the selected game. |
 | **SQUARE** | Open the selected game's options. |
 | **TRIANGLE** | Show the selected game's details. |
-| **CIRCLE** | Go back. |
-| **DOWN** from the last library row | Open the dock: Library, Account, Community Patches, Controllers, Folders, Settings and About. |
+| **CIRCLE** | Go back. Hold it on Home to close Cemu PS5. |
+| **DOWN** from the last library row | Open the dock: Library, Account settings, System Updates, Controllers, Folders, Settings and About. |
 | **OPTIONS** | Open the quick menu for controllers, Phone GamePad, adding or refreshing games, menu colour and closing the application. |
 
 ### In-game menu
@@ -105,9 +105,9 @@ Press **OPTIONS** during gameplay to pause the game and open the **In-Game Menu*
 
 
 
-The menu lets you switch the TV output between the TV and GamePad screens, display the connection code for Phone GamePad, manage Community Patches and return to the library.
+The menu lets you switch the TV output between the TV and GamePad screens, display the connection code for Phone GamePad, make and load save states, manage Community Patches and return to the library.
 
-The **More** section provides access to the current game's settings, screen layout, on-screen overlay, volume, controllers, boot log and Restart Game. Press **TRIANGLE** to choose which items appear in More.
+The **More** section provides access to the current game's settings, screen layout, on-screen overlay, volume, controllers, amiibo from files, boot log and Restart Game. Press **TRIANGLE** to choose which items appear in More.
 
 ## Controllers
 
@@ -137,11 +137,42 @@ Additional controller options include:
 - **DualSense as a Wii Remote:** rotate the controller to point and shake it to perform shake actions.
 - **Remap Buttons:** press **TRIANGLE** to open the button-remapping page. Buttons are shown together, and each stick can be inverted.
 - **Profiles and accessories:** press **OPTIONS** to configure profiles, a second controller for the same player, rumble and motion controls.
-- **Real Wii Remote pairing:** press **SQUARE** to start pairing. This feature is experimental. It requires a USB Bluetooth adapter with a CSR8510, Realtek RTL8761B or Realtek RTL8761C chip, and **Search USB Drives** turned on under **Settings > Folders**. The Realtek chips need a firmware file, which Cemu PS5 downloads once, so the console must be online the first time. Pointer controls also require a separately powered sensor bar.
-
-The PS5's built-in Bluetooth can be enabled as an alternative, but it is disabled by default. Cemu PS5 explains the risk before allowing you to enable it.
+- **Real Wii Remotes and a real Wii U GamePad:** press **SQUARE** to open their pairing pages. See below.
 
 Some games can use a custom controller configuration. Set this under **Game Settings > Own Controllers**.
+
+### Real Wii U GamePad
+
+A real Wii U GamePad can be used as player 1's controller. It shows the GamePad picture and plays its sound, and its buttons, sticks, touch screen, motion controls and vibration work. This feature is experimental.
+
+You need a USB Wi-Fi adapter with a **Realtek RTL8811AU or RTL8821AU** chip, because the PS5's own Wi-Fi cannot be used for this. The payload loader must be running when Cemu PS5 starts. Cemu PS5 downloads a firmware file for the adapter once, so the console must be online the first time.
+
+To pair it:
+
+1. Open **Controllers**, press **SQUARE**, then **R1**, then **CROSS**.
+2. Press the **SYNC** button on the GamePad.
+3. Enter the four symbols shown on the TV.
+
+After that, the GamePad connects by itself when you turn it on. A GamePad belongs to one console at a time, so it must be paired with your Wii U again before you can use it there.
+
+- **HOME** opens the In-Game Menu. **+** and **−** go to the game.
+- In the menus, the GamePad shows the same picture as the TV. Tap to select, slide to turn pages, and hold a game to move it on Home.
+- The DualSense that was the GamePad becomes a Pro Controller for another player.
+- The picture becomes coarser and slower when the GamePad is far from the adapter.
+- Its microphone, camera and NFC reader are not used.
+
+### Real Wii Remotes
+
+Up to four real Wii Remotes can be used, with their own motion, pointer and vibration, and with a Nunchuk or Classic Controller attached. This feature is experimental. The payload loader must be running when Cemu PS5 starts.
+
+Connect them in one of two ways:
+
+- **USB Bluetooth adapter** with a **CSR8510, Realtek RTL8761B or Realtek RTL8761C** chip. Open **Controllers**, press **SQUARE** and choose to pair a Wii Remote, then press the red **SYNC** button under its battery cover. After that, any button on the Wii Remote connects it. The Realtek chips need a firmware file, which Cemu PS5 downloads once, so the console must be online the first time. The pointer also needs a separately powered sensor bar.
+- **Mayflash DolphinBar** in **mode 4**. Press **SYNC** on the bar, then on the Wii Remote. The bar is also the sensor bar.
+
+A Wii Remote also works in the menus: point to select, **A** to choose, **B** to go back, and **HOME** for the In-Game Menu.
+
+The PS5's built-in Bluetooth can be enabled as an alternative, but it is disabled by default. Cemu PS5 explains the risk before allowing you to enable it.
 
 ### Phone GamePad
 
@@ -164,7 +195,7 @@ The default settings favour accuracy over visual enhancement. Optional image-alt
 | **General** | Menu colour (White, Dark, Blue, Green, Orange, Red, Pink or Purple), clock, motion and CPU mode. |
 | **Graphics** | Display output up to 2160p, 60 or 120 Hz, VRR, TV and GamePad screen arrangement (side by side, vertical or picture-in-picture), FSR1 upscaling and shader compilation behaviour. |
 | **Audio** | TV audio, GamePad audio (including output through the DualSense speaker), microphone input and game start-up sounds. |
-| **Controls** | Controller configuration, Phone GamePad and the In-Game Menu button. |
+| **Controls** | Controller configuration, real Wii Remotes and Wii U GamePad, Phone GamePad and the In-Game Menu button. |
 | **Folders** | Game paths, data location, network shares, USB drives and system files. |
 | **Debug** | Boot logs and diagnostic tools. Change these settings only when troubleshooting or when following specific instructions. |
 
@@ -179,6 +210,16 @@ Community Patches are Cemu's community graphic packs. Depending on the game, the
 Patches are downloaded on first launch and kept up to date. Each game lists the patches available for it. Patches that Cemu enables by default are enabled automatically; other patches can be selected manually.
 
 **For 4K rendering, enable the game's resolution patch.** Changing Display Resolution by itself only scales the rendered image; it does not make the game render at a higher internal resolution.
+
+### Save states
+
+Open **Save States** in the In-Game Menu to save a game at any point and continue from there later. Each game has six slots. To start a game from a state, press **SQUARE** on it and open **Save States**. This feature is experimental.
+
+A state loads only in the version of Cemu PS5 that made it, so keep using the game's own saves as well. States can be large; **Settings > Folders > Save State Folder** lets you keep them on another drive or a network share.
+
+### Amiibo
+
+To use an amiibo from your own tag file, put the file in the `nfc` folder of the data folder, or choose another folder under **Settings > Folders > NFC Tag Folder**. When the game asks for one, open **More > Scan NFC tag/amiibo from file** in the In-Game Menu.
 
 ### Shader caches
 
@@ -199,7 +240,7 @@ The **Game Update** option, available through a game's **SQUARE** menu, download
 ## Where Cemu PS5 stores data
 
 - **Settings and controller configuration:** `/data/cemu/config`
-- **Application data folder:** `/data/cemu` by default, unless you selected another location. This folder contains saves, installed titles (`mlc01`), caches, Community Patches and mods.
+- **Application data folder:** `/data/cemu` by default, unless you selected another location. This folder contains saves, installed titles (`mlc01`), caches, save states, Community Patches and mods.
 
 The application folder at `/data/homebrew/PPSA99250/` is separate from your game data. Replacing the application folder during an update does not replace the data folder.
 
