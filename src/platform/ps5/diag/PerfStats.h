@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <iterator>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -190,6 +191,36 @@ namespace ps5::perf
 		uint64_t m_idle[3] = {};
 	};
 
+	// ---- the GPU thread's own work, where a late picture may have lost its time
+
+	enum class Work
+	{
+		Memory,		 // graphics memory got from the driver
+		Texture,	 // a texture made, with its memory and its first data
+		TextureData, // a texture's data read, decoded and sent
+		Count,
+	};
+	constexpr size_t kWorks = static_cast<size_t>(Work::Count);
+	inline constexpr const char* kWorkNames[kWorks] = {"memory", "new textures", "texture data"};
+	inline std::atomic<uint64_t> g_workNs[kWorks], g_workTimes[kWorks];
+
+	class Working
+	{
+	public:
+		explicit Working(Work kind) : m_kind(static_cast<size_t>(kind)), m_from(NowNs()) {}
+		~Working()
+		{
+			g_workNs[m_kind].fetch_add(NowNs() - m_from, std::memory_order_relaxed);
+			g_workTimes[m_kind].fetch_add(1, std::memory_order_relaxed);
+		}
+		Working(const Working&) = delete;
+		Working& operator=(const Working&) = delete;
+
+	private:
+		size_t m_kind;
+		uint64_t m_from;
+	};
+
 	// ---- the counters
 
 	inline std::atomic<uint64_t> g_submits{0};
@@ -213,6 +244,17 @@ namespace ps5::perf
 	// Pictures later than 1.5 times that, by what took more of their time than it does in the pictures on time:
 	// one of the waits, or (the last) the GPU thread's own work.
 	inline std::atomic<uint32_t> g_late[kWaits + 1];
+	// The late pictures one by one, the first kLatest of a report's time.
+	struct LatePicture
+	{
+		uint64_t at = 0, took = 0, submits = 0;
+		std::array<uint64_t, kWaits> waits{};
+		std::array<uint64_t, kWorks> works{}, times{};
+		std::array<uint64_t, 3> idle{};
+	};
+	constexpr size_t kLatest = 24;
+	inline std::mutex g_latestMutex;
+	inline std::vector<LatePicture> g_latest;
 	inline std::atomic<bool> g_frameGap{true}; // the next picture starts anew (the start, a pause): its time is none
 
 	// The game sent a TV picture (the GPU thread).
@@ -221,6 +263,16 @@ namespace ps5::perf
 		static uint64_t last = 0;
 		static std::array<uint64_t, kWaits> waitedTo{};	 // the waits' totals at the last picture
 		static std::array<double, kWaits + 1> usual{}; // their time in a picture on time, on average
+		static LatePicture before;						// the totals at the last picture
+		LatePicture totals;
+		totals.submits = g_submits.load(std::memory_order_relaxed);
+		for (size_t i = 0; i < kWorks; ++i)
+		{
+			totals.works[i] = g_workNs[i].load(std::memory_order_relaxed);
+			totals.times[i] = g_workTimes[i].load(std::memory_order_relaxed);
+		}
+		for (int i = 0; i < 3; ++i)
+			totals.idle[i] = CoreIdleTotal(i, now);
 		g_pictures.fetch_add(1, std::memory_order_relaxed);
 		if (!g_frameGap.exchange(false, std::memory_order_relaxed) && now >= last)
 		{
@@ -240,6 +292,22 @@ namespace ps5::perf
 					if (spent[i] - usual[i] > spent[cause] - usual[cause])
 						cause = i;
 				g_late[cause].fetch_add(1, std::memory_order_relaxed);
+				LatePicture late;
+				late.at = now;
+				late.took = took;
+				late.submits = totals.submits - before.submits;
+				for (size_t i = 0; i < kWaits; ++i)
+					late.waits[i] = static_cast<uint64_t>(spent[i]);
+				for (size_t i = 0; i < kWorks; ++i)
+				{
+					late.works[i] = totals.works[i] - before.works[i];
+					late.times[i] = totals.times[i] - before.times[i];
+				}
+				for (int i = 0; i < 3; ++i)
+					late.idle[i] = totals.idle[i] - before.idle[i];
+				std::lock_guard lock(g_latestMutex);
+				if (g_latest.size() < kLatest)
+					g_latest.push_back(late);
 			}
 			else
 				for (size_t i = 0; i <= kWaits; ++i)
@@ -247,7 +315,40 @@ namespace ps5::perf
 		}
 		for (size_t i = 0; i < kWaits; ++i)
 			waitedTo[i] = g_waitNs[i].load(std::memory_order_relaxed);
+		before = totals;
 		last = now;
+	}
+
+	// "160.5 ms, 3.2 s before this line: the game's commands 40.1, the display 0.3, own work 120.1 (memory 60.2 in 5, ...); 9 submits; the Wii U's cores busy 40 / 90 / 12%"
+	inline std::string LateText(const LatePicture& late, uint64_t now)
+	{
+		const auto ms = [](uint64_t ns) { return static_cast<double>(ns) / 1e6; };
+		char text[160];
+		std::snprintf(text, sizeof(text), "%.1f ms, %.1f s before this line:", ms(late.took), ms(now - late.at) / 1000.0);
+		std::string line = text;
+		uint64_t waited = 0;
+		for (size_t i = 0; i < kWaits; ++i)
+		{
+			waited += late.waits[i];
+			if (late.waits[i] < 100'000)
+				continue;
+			std::snprintf(text, sizeof(text), " %s %.1f,", kWaitNames[i], ms(late.waits[i]));
+			line += text;
+		}
+		std::snprintf(text, sizeof(text), " own work %.1f", ms(late.took > waited ? late.took - waited : 0));
+		line += text;
+		std::string works;
+		for (size_t i = 0; i < kWorks; ++i)
+			if (late.times[i])
+			{
+				std::snprintf(text, sizeof(text), "%s%s %.1f in %llu", works.empty() ? "" : ", ", kWorkNames[i], ms(late.works[i]), static_cast<unsigned long long>(late.times[i]));
+				works += text;
+			}
+		if (!works.empty())
+			line += " (" + works + ")";
+		const auto busy = [&](int i) { return late.took ? 100.0 - std::min(100.0, 100.0 * static_cast<double>(late.idle[i]) / static_cast<double>(late.took)) : 0.0; };
+		std::snprintf(text, sizeof(text), "; %llu submits; the Wii U's cores busy %.0f / %.0f / %.0f%%", static_cast<unsigned long long>(late.submits), busy(0), busy(1), busy(2));
+		return line + text;
 	}
 
 	// The time (ms) that `share` of the pictures did not exceed.
@@ -555,6 +656,13 @@ namespace ps5::perf
 				}
 			if (!late.empty())
 				m_line("perf: what made the late pictures late: " + late);
+			std::vector<LatePicture> latest;
+			{
+				std::lock_guard lock(g_latestMutex);
+				latest.swap(g_latest);
+			}
+			for (const LatePicture& picture : latest)
+				m_line("perf: late: " + LateText(picture, NowNs()));
 			m_from = m_window = now;
 			m_lowest = m_highest = 0.0;
 			m_windows = 0;
@@ -573,6 +681,8 @@ namespace ps5::perf
 			g_longestFrameNs.store(0, std::memory_order_relaxed);
 			for (auto& late : g_late)
 				late.store(0, std::memory_order_relaxed);
+			std::lock_guard lock(g_latestMutex);
+			g_latest.clear();
 		}
 		void EndSlow(uint64_t at)
 		{

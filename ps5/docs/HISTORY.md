@@ -18,6 +18,17 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-31 — The memory a game's world needs, made ahead of it (PC-tested; not run on the console)
+
+- **Seen on the console (five of the owner's logs):** where a large game's world appears, 6 to 18 pictures are late, the longest 130 to 180 ms, with no shader and no pipeline compiled in that time. In the last long log the driver gets about 900 MiB of
+  memory within 230 ms there, in blocks of 128 and 32 MiB about 10 ms apart, all on the GPU thread. Eight of the 32 MiB ones go back two seconds later, and seven are got again ten seconds after that, in the next dip.
+- **The cost:** the console hands out memory as it was, so the driver clears each block, with `memset` and a flush of the whole range. `RADV_PS5_STREAM_ZERO` (PS5_Mesa 0015) leaves the same zeroes with stores past the caches: 7.3 ms instead of 19.4 for
+  128 MiB on the PC's Xeon (best of 12). It was off; it is on now.
+- **Changed:** a thread makes blocks ahead (`vulkan/MemoryReserve.h`): four of 128 MiB for textures, made again as they are taken, and seven upload buffers of 32 MiB, once. None is made with less than 3 GiB (1.5 GiB) of memory free, and they go back if
+  memory runs out. Upload buffers up to 256 MiB are kept, not given back between two bursts.
+- **New in the log:** each late picture has a line (`perf: late:`) with what it waited for, the GPU thread's own work and how much of that was memory, new textures and their data. About 80 ms of the longest picture are not explained by the memory: these lines are to say what they are.
+- Tests: `memory_reserve_test.cpp` (address and thread sanitizers), `perf_stats_test.cpp`.
+
 ## 2026-12-30 — Fewer instructions for the same guest code, and shared cache lines in the scheduler (PC-tested; not run on the console)
 
 - **Why:** in the owner's last long log of a game at 3840x2160 that does not hold 60, its heaviest place runs at 58 fps with the GPU 66 to 68% busy and one emulated core 99 to 100% busy, about 90% of that in the game's own recompiled code

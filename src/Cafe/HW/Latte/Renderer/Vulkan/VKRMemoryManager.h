@@ -3,6 +3,9 @@
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
 #include "util/ChunkedHeap/ChunkedHeap.h"
 #include "util/helpers/MemoryPool.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "platform/ps5/vulkan/MemoryReserve.h" // PS5: memory made before it is needed
+#endif
 
 enum class VKR_BUFFER_TYPE
 {
@@ -255,6 +258,9 @@ public:
 			m_vertexStrideMetalBuffer(renderer, this, VKR_BUFFER_TYPE::STRIDE, 4u * 1024 * 1024)
 	{
 		m_vkr = renderer;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		PS5_MakeReserve();
+#endif
 	}
 
 	// texture memory management
@@ -326,6 +332,17 @@ public:
 	// environment (the host test's hook, test hosts only) no type is host-cached, as a driver without
 	// host-cached types would report them
 	static VkMemoryPropertyFlags PS5_TypeFlags(const VkPhysicalDeviceMemoryProperties& properties, uint32 type);
+
+	// Texture chunks and upload buffers a thread of its own makes ahead
+	static constexpr uint32 PS5_CHUNK_BYTES = 128u * 1024 * 1024;
+	static constexpr uint32 PS5_STAGING_BYTES = 32u * 1024 * 1024;
+	struct PS5StagingBuffer
+	{
+		VkBuffer buffer = VK_NULL_HANDLE;
+		VkDeviceMemory memory = VK_NULL_HANDLE;
+	};
+	using PS5Reserve = ps5::vulkan::MemoryReserve<VkDeviceMemory, PS5StagingBuffer>;
+	PS5Reserve& PS5_Reserve() const { return *m_ps5Reserve; }
 #endif
 
 	// overlay info
@@ -336,4 +353,8 @@ public:
 		VKRSynchronizedRingAllocator m_stagingBuffer;
 		VKRSynchronizedHeapAllocator m_indexBuffer;
 		VKRSynchronizedRingAllocator m_vertexStrideMetalBuffer;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		void PS5_MakeReserve();
+		std::unique_ptr<PS5Reserve> m_ps5Reserve; // the last member: its thread ends before anything else goes
+#endif
 };

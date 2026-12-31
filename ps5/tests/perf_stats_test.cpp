@@ -116,18 +116,20 @@ int main()
 		report.Report();
 		Check(lines.empty(), "nothing without a picture");
 		const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(4300);
+		size_t late = 0;
 		while (std::chrono::steady_clock::now() < end)
 		{
 			// about 60 a second, then about 20
 			Picture();
 			g_submits += 3;
+			late += std::chrono::steady_clock::now() + std::chrono::milliseconds(2200) >= end ? 1 : 0;
 			Sleep(std::chrono::steady_clock::now() + std::chrono::milliseconds(2200) < end ? 16 : 70);
 			report.Look(59.94, 1);
 		}
 		report.Report();
 		for (const std::string& line : lines)
 			std::printf("    %s\n", line.c_str());
-		Check(lines.size() == 4 && lines[3].find("the late pictures late: the GPU thread's own work ") != std::string::npos && lines[0].rfind("slow: ", 0) == 0 && lines[1].rfind("perf: ", 0) == 0 && lines[2].find("3.0 submits a picture") != std::string::npos,
+		Check(lines.size() == 4 + std::min(late, kLatest) && lines[4].find("perf: late: 7") == 0 && lines[4].find(" own work 7") != std::string::npos && lines[4].find("; 3 submits; ") != std::string::npos && lines[3].find("the late pictures late: the GPU thread's own work ") != std::string::npos && lines[0].rfind("slow: ", 0) == 0 && lines[1].rfind("perf: ", 0) == 0 && lines[2].find("3.0 submits a picture") != std::string::npos,
 			  "a slow stretch says so once, then the perf lines");
 		lines.clear();
 		report.Restart();
@@ -143,10 +145,18 @@ int main()
 				Waiting pipeline(Wait::Pipeline);
 				Sleep(40);
 			}
+			if (i == 25)
+			{
+				Working texture(Work::Texture);
+				Working memory(Work::Memory);
+				Sleep(30);
+			}
 			Picture();
 		}
 		report.Report();
-		Check(!lines.empty() && lines.back().find("the late pictures late: a pipeline ") != std::string::npos, "a late picture's cause is what took longer than usual");
+		const auto has = [&](const char* what) { return std::ranges::count_if(lines, [&](const std::string& line) { return line.find(what) != std::string::npos; }); };
+		Check(has("perf: late: ") == 7 && has(": a pipeline 4") == 6 && has("(memory 3") == 1 && has(" in 1, new textures 3") == 1, "each late picture is said, with the work that was in it");
+		Check(has("the late pictures late: a pipeline ") == 1, "a late picture's cause is what took longer than usual");
 	}
 	{
 		// a title that waits: its cores at 4%, then at work, then waiting for good

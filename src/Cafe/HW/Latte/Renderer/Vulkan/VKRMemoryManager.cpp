@@ -1,6 +1,46 @@
 #include "Cafe/HW/Latte/Renderer/Vulkan/VKRMemoryManager.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanRenderer.h"
 #include <imgui.h>
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "platform/ps5/diag/PerfStats.h"
+#endif
+#if defined(__PROSPERO__)
+#include <ps5platform/memory.h>
+#endif
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void VKRMemoryManager::PS5_MakeReserve()
+{
+	PS5Reserve::Source source;
+	source.makeChunk = [this](uint32 type) -> std::optional<VkDeviceMemory> {
+		VkMemoryAllocateInfo info{};
+		info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+		info.allocationSize = PS5_CHUNK_BYTES;
+		info.memoryTypeIndex = type;
+		VkDeviceMemory memory;
+		if (vkAllocateMemory(m_vkr->GetLogicalDevice(), &info, nullptr, &memory) != VK_SUCCESS)
+			return std::nullopt;
+		return memory;
+	};
+	source.makeBuffer = [this]() -> std::optional<PS5StagingBuffer> {
+		PS5StagingBuffer made;
+		if (!CreateBuffer(PS5_STAGING_BYTES, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, made.buffer, made.memory))
+			return std::nullopt;
+		return made;
+	};
+	source.freeChunk = [this](VkDeviceMemory& memory) { vkFreeMemory(m_vkr->GetLogicalDevice(), memory, nullptr); };
+	source.freeBuffer = [this](PS5StagingBuffer& made) { DeleteBuffer(made.buffer, made.memory); };
+	source.freeBytes = []() -> uint64 {
+#if defined(__PROSPERO__)
+		struct ps5_memory_stats memory{};
+		return ps5_memory_query(&memory) ? memory.free_bytes : 0;
+#else
+		return std::numeric_limits<uint64>::max();
+#endif
+	};
+	m_ps5Reserve = std::make_unique<PS5Reserve>(std::move(source));
+}
+#endif
 
 /* VKRSynchronizedMemoryBuffer */
 
@@ -31,6 +71,20 @@ void VKRSynchronizedRingAllocator::allocateAdditionalUploadBuffer(uint32 sizeReq
 	AllocatorBuffer_t newBuffer{};
 	newBuffer.writeIndex = 0;
 	newBuffer.basePtr = nullptr;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	ps5::perf::Working ps5Working(ps5::perf::Work::Memory);
+	if (m_bufferType == VKR_BUFFER_TYPE::STAGING)
+		m_vkrMemMgr->PS5_Reserve().WantBuffers();
+	std::optional<VKRMemoryManager::PS5StagingBuffer> ps5Made;
+	if (m_bufferType == VKR_BUFFER_TYPE::STAGING && bufferAllocSize == VKRMemoryManager::PS5_STAGING_BYTES)
+		ps5Made = m_vkrMemMgr->PS5_Reserve().TakeBuffer();
+	if (ps5Made)
+	{
+		newBuffer.vk_buffer = ps5Made->buffer;
+		newBuffer.vk_mem = ps5Made->memory;
+	}
+	else
+#endif
 	if (m_bufferType == VKR_BUFFER_TYPE::STAGING)
 		m_vkrMemMgr->CreateBuffer(bufferAllocSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, newBuffer.vk_buffer, newBuffer.vk_mem);
 	else if (m_bufferType == VKR_BUFFER_TYPE::INDEX)
@@ -134,7 +188,12 @@ void VKRSynchronizedRingAllocator::CleanupBuffer(uint64 latestFinishedCommandBuf
 	}
 
 	// check if last buffer is available for deletion
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the upload buffers a burst of new textures needed are kept for the next one (256 MiB at most)
+	if (m_buffers.size() > (m_bufferType == VKR_BUFFER_TYPE::STAGING ? VKRMemoryManager::PS5Reserve::kBuffers + 1 : 1))
+#else
 	if (m_buffers.size() >= 2)
+#endif
 	{
 		auto& lastBuffer = m_buffers.back();
 		if (lastBuffer.cleanupCounter >= 1000)
@@ -274,6 +333,20 @@ uint32 VkTextureChunkedHeap::allocateNewChunk(uint32 chunkIndex, uint32 minimumA
 		return std::find(deviceLocalMemoryTypeIndices.begin(), deviceLocalMemoryTypeIndices.end(), v) != deviceLocalMemoryTypeIndices.end();
 	};
 	hostLocalMemoryTypeIndices.erase(std::remove_if(hostLocalMemoryTypeIndices.begin(), hostLocalMemoryTypeIndices.end(), pred), hostLocalMemoryTypeIndices.end());
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	ps5::perf::Working ps5Working(ps5::perf::Work::Memory);
+	if (!deviceLocalMemoryTypeIndices.empty())
+	{
+		auto& reserve = m_vkrMemoryManager->PS5_Reserve();
+		reserve.WantChunks(deviceLocalMemoryTypeIndices.front());
+		if (allocationSize == VKRMemoryManager::PS5_CHUNK_BYTES)
+			if (const auto made = reserve.TakeChunk(deviceLocalMemoryTypeIndices.front()))
+			{
+				m_list_chunkInfo[chunkIndex].mem = *made;
+				return allocationSize;
+			}
+	}
+#endif
 	// allocate chunk memory
 	for (sint32 t = 0; t < 3; t++)
 	{
@@ -307,6 +380,13 @@ uint32 VkTextureChunkedHeap::allocateNewChunk(uint32 chunkIndex, uint32 minimumA
 			m_list_chunkInfo[chunkIndex].mem = imageMemory;
 			return allocationSize;
 		}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (m_vkrMemoryManager->PS5_Reserve().GiveUp()) // what is held ahead first
+		{
+			t--;
+			continue;
+		}
+#endif
 		// retry with smaller size if possible
 		allocationSize /= 2;
 		if (allocationSize < minimumAllocationSize)

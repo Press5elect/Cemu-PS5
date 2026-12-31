@@ -178,6 +178,10 @@ run "copy limits" "$work/copy_limits_test"
 "$CXX" -std=c++20 -O1 "${common[@]}" -DVK_NO_PROTOTYPES -I "$root/dependencies/Vulkan-Headers/include" -fsanitize=address,undefined \
     -fno-sanitize-recover=all "$here/descriptor_pools_test.cpp" -o "$work/descriptor_pools_test"
 run "descriptor pools" "$work/descriptor_pools_test"
+for sanitizer in address,undefined thread; do
+    "$CXX" -std=c++20 -O1 "${common[@]}" -fsanitize=$sanitizer -fno-sanitize-recover=all "$here/memory_reserve_test.cpp" -pthread -o "$work/memory_reserve_test"
+    run "memory reserve ($sanitizer)" "$work/memory_reserve_test"
+done
 "$CXX" -std=c++20 -O2 "${common[@]}" -fsanitize=address,undefined -fno-sanitize-recover=all "$here/buffer_uses_test.cpp" -o "$work/buffer_uses_test"
 run "buffer uses" "$work/buffer_uses_test"
 # Cemu's own headers: fmt from CEMU_HOST_PREFIX, as the pc-core preset takes it

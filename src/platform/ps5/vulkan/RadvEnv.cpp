@@ -150,6 +150,8 @@ namespace ps5::vulkan
 		setenv("RADV_PS5_STRAY_READS", "1", 1);
 		// Each shader's place in the boot log (PS5_Mesa 0035): the console names a GPU fault by the shader's address alone.
 		setenv("RADV_PS5_SHADER_PLACES", "1", 1);
+		// New memory is cleared with stores past the caches (PS5_Mesa 0015), the same zeroes in a third of the time (HISTORY).
+		setenv("RADV_PS5_STREAM_ZERO", "1", 1);
 		// Passes that draw on where earlier ones drew don't wait (PS5_Mesa 0036; VulkanRenderer::PS5_DrawOnBarrier).
 		setenv("RADV_PS5_DRAW_ON", test.drawsOn ? "1" : "0", 1);
 		const char* radv = std::getenv("RADV_DEBUG");
