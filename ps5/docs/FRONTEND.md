@@ -51,7 +51,7 @@ the main interface.
 | `ui/UpdatePage.*`, `frontend/UpdateServices.*`, `updates/*` | a game's update (`IGameUpdates`), its download and what it is checked against |
 | `ui/ModsPage.*`, `frontend/ModServices.*`, `mods/*` | a game's Mods page (`IMods`), its work and the files given to Cemu, and the mods' folder: the list, the order, folders and ZIP files copied in |
 | `frontend/HttpFetch.*` | a file over HTTPS into memory (libcurl), for both downloads |
-| `frontend/InGameServices.*` | the In-Game Menu's details and pages with Cemu's state (packs, the game's own settings, overlay, volume, controllers) |
+| `frontend/InGameServices.*` | the In-Game Menu's facts and pages with Cemu's state (packs, the game's own settings, overlay, volume, controllers) |
 | `ui/GameSettings.*`, `ui/GameSettingsPage.cpp`, `frontend/GameSettingsServices.*` | a game's own settings: the values, the page, and Cemu's profile and config behind them |
 | `gfxpack/MiniJson.*`, `gfxpack/MiniZip.*`, `gfxpack/PackInstall.*` | the download's JSON answer, the release's ZIP, and its extraction into `graphicPacks/downloadedGraphicPacks` |
 | `src/platform/ps5/frontend/InputSetup.*` | the default controllers at the launcher and at a game's start, and Cemu's InputManager behind Input settings (M7) |
@@ -580,6 +580,10 @@ to Library cannot finish either, and the only way out is the console's power but
 
 ![The In-Game Menu](frontend/ingame-menu.png)
 
+![The In-Game Menu with a real Wii U GamePad](frontend/ingame-menu-gamepad.png)
+
+![More with a real Wii U GamePad](frontend/ingame-menu-gamepad-more.png)
+
 **Save States** (the second tile) has six slots for the game. Cross saves to a slot, Square goes on from it, Triangle deletes it; what would lose something is asked once more. After a save the menu stays and says how it went; after a load
 the game goes on at once. A state made with other Community Patches starts the game again with those, and the menu says so before it does. At the top right is what all the states of the game take together: they share what they have in common. A game's own saves are not touched, and a state fits only the version of Cemu PS5 that made it. What cannot be saved right now (a video, the software keyboard) is said in words. How it works:
 [research/08-save-states.md](research/08-save-states.md).
@@ -866,15 +870,19 @@ the game has sent no GamePad picture yet, the TV's picture stays. The boot log s
 and what each screen got (`screen:` lines, TESTING §5.16).
 
 **The In-Game Menu** is laid out as Crux2's quick menu (Crux2 by Press5elect, which follows OGBox's, OGBox by
-Press5elect). Over the paused game: the game's name, how long it was played this time, and a row of tiles. Nothing
-else is there until Triangle opens More, the other entries; Circle goes back to the tiles. The game stays paused
-while it is open, as in M7.
+Press5elect). At the foot of the paused game: the game's name and how long it was played this time; a row
+of tiles that are always there; NOW, what the game runs with; and More. The game stays paused while it is
+open, as in M7. While a real Wii U GamePad is what the first player uses (the pages show its buttons then), the tiles
+are alone and spread over the screen, three above three, and X opens More in their place; B goes back to them. The first
+DualSense that is used brings the panels back.
 
 - Tiles: **Resume**; **Screen** (the TV's or the GamePad's screen on the TV, as Cemu's toggle screen hotkey);
   **Phone GamePad** (the tile opens and shows the QR code a phone opens the GamePad's screen with; Cross again hides it, Square turns it
   off; the console takes screenshots itself, so Cemu's have no entry); **Community Patches**
   (this game's packs, below); **Return to Library**.
-- More, as it comes (Triangle again chooses and orders its entries): **Game Settings** (this game's own settings: "Game Settings" below), **Screen Layout**
+- NOW: the screen on the TV, the size the game renders at (and the game's own size when a pack changes it),
+  the frame rate before the pause and the pacing, the graphic packs active, Cemu's CPU mode, the title ID.
+- More, as it comes (Triangle chooses and orders its entries): **Game Settings** (this game's own settings: "Game Settings" below), **Screen Layout**
   (both screens on the TV, below; used at once), **Overlay**
   (Cemu's Overlay box: Position, Scale (100% is the size in Cemu's 1280x720 window, at any resolution), FPS, Draw calls per frame, RAM usage, VRAM usage; live; saved to
   `settings.xml` once on leaving the page), **Audio** (Cemu's TV and Gamepad Volume, applied at once as

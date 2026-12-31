@@ -18,6 +18,16 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-31 — The GamePad's picture is at full speed as soon as it is near again, and the tiles alone only on the GamePad (PC-tested; not run on the console)
+
+- **The console's log (c03fd3a8).** After the GamePad had been out of reach it joined again at -72 dBm, and in the 40 s that followed at most 47 pictures a second were sent (16720 frames). The next connection, at -48 dBm on
+  the same adapter, had the full rate. The picture's speed follows losses down to MCS 1 with 30 pictures a second when the signal is weak, and came back up one step at a time, 8 s and more for each, whatever the
+  signal was by then. That this is what was seen follows from the counts; the log had no figures of the picture outside of games.
+- **Now** a signal that has been too good for the step for a second ends it at once (`AirSpeed::Near`). The last step up is tried as before. The figures are in the log when a connection ends, and every minute in the menus.
+- **The In-Game Menu** has its panels again, as before the change below. The tiles alone are the GamePad's: two rows over the whole screen, up and down between them. When the player takes the other controller the
+  menu changes at once, and a finger that caused it chooses nothing.
+- **Tests.** Session (memory, threads; new: far away and near again), host, input 221, settings, what a real GamePad is given around the menu, and the UI preview in both looks. Not run: the full suite.
+
 ## 2026-12-31 — Touch on the pages, an In-Game Menu of tiles, and a GamePad that connects after a failed start (PC-tested; not run on the console)
 
 - **Touch.** A finger on the real GamePad's screen did nothing on the pages: only its buttons and sticks were passed on. Now a tap, a slide, and a finger that rests and carries a game work
