@@ -18,6 +18,20 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-31 — The real GamePad's pictures are no bigger than a Wii U's, and a repair has time to help (PC-tested; not run on the console)
+
+- **The console's log (a87f3c83).** Lights behind walls are gone: confirmed. In a fighting game the GamePad's picture went at 26 a second: 529 IDRs and 2015 requests in a minute, at -54 dBm and at the
+  slowest speed. So it was not the signal, and the slower speed did not help.
+- **Why it began.** Pictures of up to 60 KB were let through. A Wii U's predicted pictures are 18.5 KB at the 99th percentile and 24 KB at most, its IDRs 27 to 44 KB, and a GamePad loses the
+  picture after one of 47 to 57 KB (measured by Cemu-GP). Here a predicted picture has no motion vectors, so a swinging camera makes every one as big as an IDR: 80 KB in the new test film.
+- **Why it did not end.** The GamePad asks in every picture until it shows the IDR, two pictures after it came. The change below took a request 5 ms after an IDR for the loss of that one and sent
+  another: nine a second, and the GamePad started over each time.
+- **Now.** The encoder keeps to a size while it works (`SetMost`): 20 KB, an IDR 40 KB, less at a slower speed. Each macroblock row's QP (28 to 40) follows from what the rows took in the last picture and in
+  this one. One pass, and half the time where pictures were too big (10.1 to 4.5 ms in that film). A picture that is a quarter too big all the same has an empty slot after it. An IDR has
+  100 ms to help before the next one, then 200 and 400. The speed only goes down as far as the signal gives a reason to: one step above -65 dBm.
+- **The log** also has the new pictures, those not ready in time, the biggest one and the QP.
+- **Tests:** the encoder's films within a size, each decoded by ffmpeg to the byte; the session test asks as a GamePad does while it decodes, and when IDRs do not help.
+
 ## 2026-12-31 — Lights no longer shine through walls, and a real GamePad keeps its picture on a weak signal (PC-tested; not run on the console)
 
 - **Lights through walls: the cause.** The change of 2026-12-27 (below) stopped a late answer to an occlusion query from landing in another query's memory. A title that draws a flare for

@@ -332,6 +332,30 @@ namespace
 		}
 		Text(p, 20, 14, 12, 3, f / 10, 255);
 	}
+	void Fight(Rgba& p, int f) // everything moves: the view swings, a crowd, a striped floor, flashes over it, a cut every second and a half
+	{
+		const int cut = f / 45, at = int(90 * std::sin(f / 9.0)) + cut * 311, up = int(8 * std::sin(f / 5.0));
+		for (int y = 0; y < H; ++y)
+			for (int x = 0; x < W; ++x)
+			{
+				const int wx = x + at, wy = y + up;
+				if (wy < 250)
+				{
+					const uint32_t c = Hash(uint32_t((wx + 4096) / 9 * 7919 + wy / 11 + cut));
+					const int fine = int(Hash(uint32_t(wx * 131 + wy * 7)) % 24);
+					Put(p, x, y, int(c & 127) + fine, int(c >> 8 & 127) + fine, int(c >> 16 & 127) + fine);
+				}
+				else
+				{
+					const int depth = wy - 230, tile = ((wx - W / 2) * 40 / depth + 4096) ^ (4000 / depth);
+					const int grain = int(Hash(uint32_t(wx * 7919 + wy)) % 30);
+					Put(p, x, y, 60 + (tile & 8) * 9 + grain, 50 + (tile & 8) * 7 + grain, 40 + (tile & 4) * 9 + grain);
+				}
+			}
+		for (int i = 0; i < 2; ++i)
+			for (int k = 0; k < 60; ++k)
+				Fill(p, 300 + i * 180 + int(24 * std::sin(f / 3.0 + i + k / 8.0)), 130 + k * 5, 70, 5, 200 - k * 2, int(Hash(uint32_t(k + i * 99)) % 200), 60 + i * 120);
+	}
 	void Noise(Rgba& p, int f)
 	{
 		std::mt19937 random(static_cast<uint32_t>(f + 1));
@@ -407,9 +431,12 @@ namespace
 		return sum == 0 ? 99 : 10 * std::log10(255 * 255 / sum);
 	}
 
-	void Film(const char* name, int frames, const PadEncoder::Options& options, int idrEvery, const std::function<void(Rgba&, int)>& draw, int qpStep = 0)
+	void Film(const char* name, int frames, const PadEncoder::Options& options, int idrEvery, const std::function<void(Rgba&, int)>& draw, int qpStep = 0, size_t mostP = 0, size_t mostIdr = 0, int allowed = 0)
 	{
 		PadEncoder encoder(options);
+		encoder.SetMost(mostP, mostIdr);
+		int over = 0, highest = 0;
+		size_t bigP = 0;
 		EncodedPicture out;
 		Rgba rgba(size_t{W} * H * 4);
 		std::vector<uint8_t> stream;
@@ -445,11 +472,14 @@ namespace
 			worstPsnr = std::min(worstPsnr, quality);
 			bytes += out.bytes.size();
 			most = std::max(most, out.bytes.size());
+			over += mostP && out.bytes.size() > (idr ? mostIdr : mostP);
+			bigP = std::max(bigP, idr ? 0 : out.bytes.size());
+			highest = std::max(highest, out.mostQp);
 			idrBytes += idr ? out.bytes.size() : 0;
 			idrs += idr;
 			const Found found = Reader(out.bytes, !idr).Read();
 			illegal += !found.legal || found.inter + found.intra4 + found.intra16 != 1620 || (idr && found.inter);
-			outside += found.mostQp > std::max(options.qp + (frames - 1) * qpStep, 32) || found.leastQp < least;
+			outside += found.mostQp > (mostP ? 40 : std::max(options.qp + (frames - 1) * qpStep, 32)) || found.leastQp < least;
 			uint32_t from = 0;
 			for (int i = 0; i < kChunks; ++i)
 			{
@@ -468,6 +498,10 @@ namespace
 		CHECK(illegal == 0, "%s: %d pictures hold something the GamePad is not known to take", name, illegal);
 		CHECK(outside == 0, "%s: %d pictures with a QP out of range", name, outside);
 		CHECK(cut == 0, "%s: %d chunks end too early", name, cut);
+		if (mostP)
+			std::printf("%-16s %d of %d pictures over %zu/%zu bytes, the biggest predicted one %zu, QP up to %d\n", name, over, frames, mostP, mostIdr, bigP, highest);
+		if (mostP)
+			CHECK(over <= allowed, "%s: %d pictures are too big", name, over);
 
 		const std::string command = "env -u LD_PRELOAD ffmpeg -v error -xerror -apply_cropping 0 -c:v h264 -f h264 -i " + h264 + " -f rawvideo -pix_fmt yuv420p - | cmp - " + shown;
 		CHECK(std::system(command.c_str()) == 0, "%s: ffmpeg shows something else", name);
@@ -536,6 +570,13 @@ int main(int argc, char** argv)
 	Film("noise, QP rises", 7, {.qp = 28}, 0, Noise, 2);
 	Film("menu, still 20", many, {.stillQp = 20}, 0, Menu);
 	Film("world, still 20", 10, {.stillQp = 20}, 0, [](Rgba& p, int f) { World(p, f / 8); });
+	// no bigger than a Wii U's
+	Film("fight, any size", quick ? 6 : 90, {.qp = 28}, 30, Fight);
+	Film("fight", quick ? 6 : 90, {.qp = 28}, 30, Fight, 0, 20000, 40000);
+	Film("world, 20 KB", many, {.qp = 28}, 20, World, 0, 20000, 40000);
+	Film("menu, 20 KB", many, {.qp = 28}, 20, Menu, 0, 20000, 40000);
+	Film("cuts, 20 KB", quick ? 21 : 63, {.qp = 28}, 10, Cuts, 0, 20000, 40000, 63);
+	Film("fight, 9 KB", quick ? 6 : 60, {.qp = 28}, 0, Fight, 0, 9000, 18000, 60);
 	std::filesystem::remove_all(g_where);
 	std::printf("gamepad_encoder_test: %u checks, %u failed\n", g_checks, g_failed);
 	return g_failed ? 1 : 0;

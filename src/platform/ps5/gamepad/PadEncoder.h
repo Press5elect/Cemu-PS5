@@ -44,6 +44,7 @@ namespace ps5::gamepad
 		std::vector<uint8_t> bytes;			// the slice's data alone, without emulation prevention
 		std::array<uint32_t, kChunks> ends{}; // where each chunk ends in it; none is empty
 		struct { uint32_t inter = 0, intra4 = 0, intra16 = 0, sharpened = 0; } blocks;
+		int leastQp = 0, mostQp = 0; // of its rows
 	};
 
 	class PadEncoder
@@ -58,6 +59,9 @@ namespace ps5::gamepad
 		explicit PadEncoder(const Options& options);
 		~PadEncoder();
 		void SetQp(int qp); // from the next picture on
+		// From the next picture on: how many bytes a predicted picture and an IDR may have, 0: any number. The QP rises from one
+		// macroblock row to the next, to 40 at most, where the picture would get bigger. A picture of noise still can.
+		void SetMost(size_t predicted, size_t idr);
 		// To be filled before each Encode.
 		PadPicture& Source();
 		void Encode(bool idr, EncodedPicture& encoded);

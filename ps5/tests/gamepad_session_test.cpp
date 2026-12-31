@@ -673,20 +673,23 @@ namespace
 	{
 		AirSpeed speed;
 		int64_t at = 1000000;
-		CHECK(!speed.Lost(at) && speed.Step() == 0, "one loss is nothing");
-		CHECK(!speed.Lost(at += 5000000) && speed.Step() == 0, "nor another one much later");
-		CHECK(speed.Lost(at += 1000000) && speed.Step() == 1, "two close together");
-		CHECK(!speed.Lost(at += 50000), "from before the change");
+		CHECK(!speed.Lost(at, -80) && speed.Step() == 0, "one loss is nothing");
+		CHECK(!speed.Lost(at += 5000000, -80) && speed.Step() == 0, "nor another one much later");
+		CHECK(speed.Lost(at += 1000000, -80) && speed.Step() == 1, "two close together");
+		CHECK(!speed.Lost(at += 50000, -80), "from before the change");
 		for (int i = 0; i < 20; ++i)
-			speed.Lost(at += 200000);
+			speed.Lost(at += 200000, -80);
 		CHECK(speed.Step() == int(kAirSteps.size()) - 1, "down to the slowest: %d", speed.Step());
 		CHECK(!speed.Calm(at + 7900000) && speed.Calm(at += 8100000) && speed.Step() == 3, "faster after a while");
-		speed.Lost(at += 1000000);
-		CHECK(speed.Lost(at += 1000000) && speed.Step() == 4, "which was too fast");
+		speed.Lost(at += 1000000, -80);
+		CHECK(speed.Lost(at += 1000000, -80) && speed.Step() == 4, "which was too fast");
 		CHECK(!speed.Calm(at + 15900000) && speed.Calm(at += 16100000), "so the next try takes longer");
 		for (int i = 0; i < 3; ++i)
 			CHECK(speed.Calm(at += 16100000), "up again %d", i);
 		CHECK(speed.Step() == 0 && !speed.Calm(at + 100000000), "to the fastest");
+		for (int i = 0; i < 20; ++i)
+			speed.Lost(at += 200000, -54);
+		CHECK(speed.Step() == 1, "a good signal: one step, not %d", speed.Step());
 
 		Pad pad;
 		pad.carries = 2; // MCS 3 and faster are lost
@@ -695,9 +698,9 @@ namespace
 		std::vector<uint8_t> rgba(854 * 480 * 4);
 		std::mt19937 random(3);
 		std::atomic<bool> use{false};
-		std::atomic<bool> stop{false};
+		std::atomic<bool> stop{false}, over{false};
 		std::thread game([&] { // a busy picture: coloured blocks on the move
-			for (int n = 0; !stop; std::this_thread::sleep_for(16ms), ++n)
+			for (int n = 0; !over; std::this_thread::sleep_for(16ms), ++n)
 			{
 				if (use)
 					continue;
@@ -732,22 +735,28 @@ namespace
 		}
 		std::printf("far away: step %d, %zu pictures in 1.5 s (%zu IDRs), the biggest %zu bytes\n", pad.step.load(), whole, idrs, biggest);
 		CHECK(pad.step == 3 && whole > 12 && idrs <= 1, "the picture is there: %zu, %zu IDRs", whole, idrs);
-		CHECK(biggest <= kAirSteps[3].most * 3 / 2, "and small: %zu", biggest);
+		CHECK(biggest <= kAirSteps[3].mostIdr, "and small: %zu", biggest);
 		const Session::Stats stats = pad.session->TakeStats();
 		CHECK(stats.mcs == 2 && stats.slowest == 2 && stats.changes == 3 && stats.signal == -83 && stats.weakest == -83, "the counts: %d %d %d %d %d", stats.mcs, stats.slowest, stats.changes, stats.signal, stats.weakest);
 		pad.carries = 7;
 		CHECK(Until([&] { return pad.step == 0; }, 60000), "near again: step %d", pad.step.load());
-		// an IDR alone is lost: the request that follows it is not taken for an old one
-		pad.Clear();
-		pad.Say(50010, {1, 0, 0, 0});
-		const auto idrsNow = [&] { return std::ranges::count_if(Pictures(pad.Take(50120)), [](const Picture& p) { return p.idr && p.whole; }); };
-		CHECK(Until([&] { return idrsNow() == 1; }, 500), "asked");
-		std::this_thread::sleep_for(6ms);
-		pad.Say(50010, {1, 0, 0, 0});
-		CHECK(Until([&] { return idrsNow() == 2; }, 500), "asked again for the IDR itself");
+		// The GamePad asks in every picture until it shows the IDR, two pictures after it came: that is no reason for another.
+		// One that is lost is answered with another, and those that do not help come further apart.
 		stop = true;
-		game.join();
 		eyes.join();
+		const auto asks = [&](int ms) {
+			pad.Clear();
+			for (const int64_t end = NowUs() + ms * 1000; NowUs() < end; std::this_thread::sleep_for(16ms))
+				pad.Say(50010, {1, 0, 0, 0});
+			std::this_thread::sleep_for(100ms);
+			return std::ranges::count_if(Pictures(pad.Take(50120)), [](const Picture& p) { return p.idr; });
+		};
+		CHECK(asks(90) == 1, "one IDR while it is being shown");
+		std::this_thread::sleep_for(400ms);
+		const auto many = asks(1500);
+		CHECK(many >= 3 && many <= 6, "%d IDRs in a second and a half", int(many));
+		over = true;
+		game.join();
 		pad.session->Withdraw();
 	}
 

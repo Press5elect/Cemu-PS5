@@ -43,7 +43,10 @@ namespace ps5::gamepad
 		virtual void Sound(std::span<const int16_t> interleaved) = 0;
 		virtual void Vibrate(bool on) = 0;
 		struct Stats { uint64_t pictures = 0, idr = 0, asked = 0, audio = 0, input = 0; double encodeMs = 0, encodeWorstMs = 0;
-					   int signal = 0, weakest = 0, mcs = 0, slowest = 0, changes = 0; }; // dBm, 0 when unknown; the picture's speed (AirSpeed.h)
+					   int signal = 0, weakest = 0, mcs = 0, slowest = 0, changes = 0;
+					   uint64_t news = 0, late = 0; // pictures that were new ones; that were not ready in time
+					   size_t biggest = 0;			// of the predicted ones, in bytes
+					   double qp = 0; }; // dBm, 0 when unknown; the picture's speed (AirSpeed.h)
 		virtual Stats TakeStats() = 0;
 	};
 	// tsf: Radio::Tsf. send: Link::Send. air: Link::PictureSpeed. All are called from the session's own thread, never with a lock of its own held,

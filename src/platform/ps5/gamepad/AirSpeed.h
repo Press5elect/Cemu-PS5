@@ -2,10 +2,12 @@
 // Copyright (C) 2026 Press5elect
 // Additional term (GPL-3.0 section 7(b)): keep the attribution "Cemu-PS5 by Press5elect"; see ps5/notices/NOTICE.
 //
-// Cemu-PS5 - how fast the picture goes to the GamePad. The fastest speed needs a strong signal: far away or behind a wall
-// its packets are lost while the GamePad's own, which choose their speed themselves, still come: the buttons work and the
-// picture is gone. So every loss the GamePad tells of counts here: two close together make the next pictures slower and
-// smaller, and a while without any makes them faster again.
+// Cemu-PS5 - how fast the picture goes to the GamePad, and how big it may be. A Wii U's pictures are 20 KB at most but for
+// a few, its IDRs 27 to 44 KB (Cemu-GP's measurements); a GamePad loses the picture after one of 47 KB. The fastest speed
+// needs a good signal: far away its packets are lost while the GamePad's own, which choose their speed themselves, still
+// come. So with a weak signal every loss the GamePad tells of counts here: two close together make the next pictures slower
+// and smaller, and a while without any makes them faster again. With a good signal a slower speed only keeps the air busy
+// for longer: one step is all there is.
 #pragma once
 
 #include "gamepad/Radio.h"
@@ -21,16 +23,17 @@ namespace ps5::gamepad
 	{
 		Rate rate;
 		int mcs;
-		size_t most;	 // a picture's bytes, so that it fits into its time with the repeats a bad signal needs
+		size_t most;	 // a predicted picture's bytes, so that it fits into its time with the repeats a bad signal needs
+	size_t mostIdr;	 // an IDR's, which has two pictures' time
 		uint8_t retries; // of a packet
 		bool everySecond; // 30 pictures a second
 	};
 	inline constexpr std::array<AirStep, 5> kAirSteps = {{
-		{Rate::Mcs6, 6, 60000, 7, false},
-		{Rate::Mcs4, 4, 34000, 8, false},
-		{Rate::Mcs3, 3, 24000, 10, false},
-		{Rate::Mcs2, 2, 18000, 12, false},
-		{Rate::Mcs1, 1, 14000, 12, true},
+		{Rate::Mcs6, 6, 20000, 40000, 7, false},
+		{Rate::Mcs4, 4, 16000, 32000, 8, false},
+		{Rate::Mcs3, 3, 13000, 26000, 10, false},
+		{Rate::Mcs2, 2, 10000, 20000, 12, false},
+		{Rate::Mcs1, 1, 9000, 14000, 12, true},
 	}};
 
 	class AirSpeed
@@ -39,14 +42,19 @@ namespace ps5::gamepad
 		int Step() const { return m_step; }
 		void Reset() { *this = {}; }
 
+		// The slowest step there is a reason for; 0 dBm: not known.
+		static int Slowest(int signal)
+		{
+			return signal == 0 || signal <= -75 ? static_cast<int>(kAirSteps.size()) - 1 : signal <= -70 ? 3 : signal <= -65 ? 2 : 1;
+		}
 		// A picture did not arrive. True: slower from now on.
-		bool Lost(int64_t now)
+		bool Lost(int64_t now, int signal)
 		{
 			if (m_changedAt && now - m_changedAt < kSettle)
 				return false; // it went out before the last change
 			const bool again = m_lostAt && now - m_lostAt < kClose;
 			m_lostAt = m_calmFrom = now;
-			if (!again || m_step + 1 >= static_cast<int>(kAirSteps.size()))
+			if (!again || m_step >= Slowest(signal))
 				return false;
 			if (m_triedAt && now - m_triedAt < kTrial) // the faster one was too fast: not so soon again
 				m_patience = std::min(m_patience * 2, kPatienceMost);

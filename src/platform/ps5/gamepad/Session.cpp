@@ -20,7 +20,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <cmath>
 #include <condition_variable>
 #include <cstring>
 #include <mutex>
@@ -40,8 +39,8 @@ namespace ps5::gamepad
 		constexpr uint16_t kMessagePort = 50010, kVideoPort = 50020, kAudioPort = 50021, kInputPort = 50022, kCommandPort = 50023;
 		constexpr uint16_t kPadPorts = 100; // the GamePad's are higher by this
 
-		// Barista's QP on this very adapter: 32 showed its blocks. When pictures get too big for the air (AirSpeed.h) it goes up for a while.
-		constexpr int kQp = 28, kQpMost = 40;
+		// Barista's QP on this very adapter: 32 showed its blocks. Where pictures get too big (AirSpeed.h) it goes up.
+		constexpr int kQp = 28;
 
 		constexpr size_t kVideoPayload = 1694;
 		constexpr size_t kSoundFrames = 416;
@@ -51,7 +50,10 @@ namespace ps5::gamepad
 		constexpr int64_t kPictureMost = 16000;	   // a picture not sent by then is given up
 		constexpr int64_t kAgain = 500;			   // a full queue is asked again after this
 		constexpr int64_t kSecond = 1000000, kSilence = 3 * kSecond;
-		constexpr int64_t kArrives = 5000;		   // after an IDR's last packet: a request later than this is about the IDR itself
+		// The GamePad asks in every picture until it shows an IDR, and that takes it two pictures. Another one before that and it
+		// starts over, for ever. So a request counts as the IDR's own loss this long after its last packet, and twice as long
+		// after every one that did not help.
+		constexpr int64_t kHelps = 100000, kHelpsMost = 400000, kStill = 250000;
 		constexpr int kAttempts = 10;
 		constexpr int64_t kNever = INT64_MAX;
 
@@ -198,11 +200,15 @@ namespace ps5::gamepad
 						return;
 					m_heardAt = NowUs();
 					m_stats.asked++;
-					// While one is being answered, the others say the same; but an IDR can be lost too.
-					if (m_recovering && (m_idrAhead || m_heardAt < m_idrGone + kArrives))
-						return;
-					m_recovering = m_needIdr = m_idrAhead = true;
-					if (m_speed.Lost(m_heardAt))
+					const bool still = m_heardAt - std::exchange(m_askedAt, m_heardAt) < kStill;
+					if (!still)
+						m_helps = kHelps;
+					if (m_idrAhead || m_heardAt < m_idrGone + m_helps)
+						return; // it says the same again
+					if (still)
+						m_helps = std::min(m_helps * 2, kHelpsMost);
+					m_needIdr = m_idrAhead = true;
+					if (m_speed.Lost(m_heardAt, m_signal))
 						ChangeSpeed();
 					return;
 				}
@@ -255,7 +261,7 @@ namespace ps5::gamepad
 				std::lock_guard lock(m_mutex);
 				Stats stats = std::exchange(m_stats, {});
 				if (const uint64_t encoded = std::exchange(m_encoded, 0))
-					stats.encodeMs /= static_cast<double>(encoded);
+					stats.encodeMs /= static_cast<double>(encoded), stats.qp /= static_cast<double>(encoded);
 				stats.signal = m_signal;
 				stats.weakest = std::exchange(m_weakest, m_signal);
 				stats.mcs = kAirSteps[static_cast<size_t>(m_speed.Step())].mcs;
@@ -293,7 +299,7 @@ namespace ps5::gamepad
 				m_answers.clear();
 				m_uvc = {};
 				m_replied = false;
-				m_needIdr = m_idrAhead = m_recovering = true;
+				m_needIdr = m_idrAhead = true;
 				m_havePicture = false;
 				m_speed.Reset();
 				m_step.store(0, std::memory_order_relaxed);
@@ -428,7 +434,6 @@ namespace ps5::gamepad
 				NameThread("GamePadVideo");
 				PadEncoder encoder({.qp = kQp});
 				EncodedPicture made;
-				int qp = kQp;
 				std::unique_lock lock(m_mutex);
 				for (;;)
 				{
@@ -438,7 +443,8 @@ namespace ps5::gamepad
 					m_encode = false;
 					const uint64_t generation = m_generation;
 					const bool idr = std::exchange(m_needIdr, false);
-					if (m_given.rgba)
+					const bool news = m_given.rgba != nullptr;
+					if (news)
 					{
 						Given given = std::exchange(m_given, {});
 						m_taking = true;
@@ -452,26 +458,19 @@ namespace ps5::gamepad
 					lock.unlock();
 					const int64_t from = NowUs();
 					encoder.Source() = m_picture; // the last one again when there is nothing new
-					const size_t most = kAirSteps[static_cast<size_t>(m_step.load(std::memory_order_relaxed))].most;
+					const AirStep& air = kAirSteps[static_cast<size_t>(m_step.load(std::memory_order_relaxed))];
+					encoder.SetMost(air.most, air.mostIdr);
 					encoder.Encode(idr, made);
-					if (idr && made.bytes.size() > most && qp < kQpMost)
-					{
-						// Everything waits for this one, and it is the biggest: once more, so that it fits. 6 more halve it.
-						qp = std::min(kQpMost, qp + 1 + static_cast<int>(6 * std::log2(static_cast<double>(made.bytes.size()) / static_cast<double>(most))));
-						encoder.SetQp(qp);
-						encoder.Encode(true, made);
-					}
 					const double ms = static_cast<double>(NowUs() - from) / 1000;
-					if (made.bytes.size() > most)
-						qp = std::min(qp + 4, kQpMost);
-					else if (made.bytes.size() < most / 2 && qp > kQp)
-						--qp;
-					encoder.SetQp(qp);
 					lock.lock();
 					m_encoding = false;
 					m_encoded++;
 					m_stats.encodeMs += ms;
 					m_stats.encodeWorstMs = std::max(m_stats.encodeWorstMs, ms);
+					m_stats.news += news;
+					if (!idr)
+						m_stats.biggest = std::max(m_stats.biggest, made.bytes.size());
+					m_stats.qp += (made.leastQp + made.mostQp) / 2.0;
 					if (generation != m_generation)
 						continue; // for a GamePad that is gone
 					std::swap(m_made, made);
@@ -641,7 +640,7 @@ namespace ps5::gamepad
 				m_rest = false;
 				m_lost = true;
 				std::lock_guard lock(m_mutex);
-				m_needIdr = m_idrAhead = m_recovering = true;
+				m_needIdr = m_idrAhead = true;
 			}
 			void AskForPicture()
 			{
@@ -691,7 +690,10 @@ namespace ps5::gamepad
 			{
 				std::lock_guard lock(m_mutex);
 				if (!m_havePicture || m_sendGeneration != m_generation)
+				{
+					m_stats.late++;
 					return;
+				}
 				m_havePicture = false;
 				if (m_lost && !m_made.idr)
 					return; // it builds on one that never went out whole
@@ -699,15 +701,13 @@ namespace ps5::gamepad
 				if (m_made.idr)
 				{
 					m_idrAhead = false;
-					m_idrGone = kNever - kArrives; // not yet
+					m_idrGone = kNever - kHelpsMost; // not yet
 				}
-				else if (!m_idrAhead)
-					m_recovering = false; // from here a new request is a new loss
-				// The slot after an IDR stays empty; at the slowest speed every second one does, and when the signal is weak
-				// also the one after a picture that stays too big however coarse it is.
+				// The slot after an IDR stays empty; at the slowest speed every second one does, and
+				// so does the one after a picture that stays too big however coarse it is.
 				const int step = m_step.load(std::memory_order_relaxed);
 				const AirStep& air = kAirSteps[static_cast<size_t>(step)];
-				m_rest = m_made.idr || air.everySecond || (step > 0 && m_made.bytes.size() > air.most);
+				m_rest = m_made.idr || air.everySecond || m_made.bytes.size() > air.most + air.most / 4;
 				m_sending.emplace();
 				std::swap(m_sending->picture, m_made);
 				m_sending->timestamp = m_startTimestamp;
@@ -792,8 +792,8 @@ namespace ps5::gamepad
 			bool m_encode = false, m_encoding = false; // asked for; not finished
 			bool m_havePicture = false;				   // m_made waits for its time
 			bool m_needIdr = true, m_idrAhead = true;  // to be encoded; to be sent
-			bool m_recovering = true;				   // from a request until the first picture after its IDR
 			int64_t m_idrGone = 0;					   // when the last IDR's last packet went
+			int64_t m_helps = kHelps, m_askedAt = 0;   // the wait for it to help; when the GamePad asked last
 			AirSpeed m_speed;
 			int m_signal = 0, m_weakest = 0, m_slowest = kAirSteps[0].mcs;
 			EncodedPicture m_made;

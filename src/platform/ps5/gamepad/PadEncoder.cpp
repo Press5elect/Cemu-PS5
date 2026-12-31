@@ -372,7 +372,7 @@ namespace ps5::gamepad
 
 	struct PadEncoder::State
 	{
-		explicit State(const Options& o) : options(o), still(o.stillQp ? o.stillQp : o.qp), usual(Scales(o.qp)), sharp(Scales(still))
+		explicit State(const Options& o) : options(o), still(o.stillQp ? o.stillQp : o.qp), sharp(Scales(still))
 		{
 			source.Black();
 			before.Black();
@@ -383,7 +383,7 @@ namespace ps5::gamepad
 		Options options;
 		int still;
 		static std::pair<Scale, Scale> Scales(int qp) { return {Scale(qp), Scale(ChromaQp(qp))}; }
-		std::pair<Scale, Scale> usual, sharp;
+		std::pair<Scale, Scale> sharp;
 		PadPicture source, before; // before: the picture encoded last, as it came
 		PadPicture shown, reference;
 		std::array<Block, kBlocks> blocks;
@@ -398,6 +398,49 @@ namespace ps5::gamepad
 		int16_t dcLevels[16], chromaDc[2][4];
 		int lastQp = kSliceQp;
 		bool lastChanged = false;
+
+		// ----- how big the picture gets (SetMost)
+
+		static constexpr int kMostQp = 40;
+		std::array<size_t, 2> mostBytes{};					// of a predicted picture, of an IDR
+		std::array<std::array<double, kDown>, 2> weight{}; // what each row of the last such picture took, as if at QP 0
+		int rowQp = kSliceQp;
+		std::pair<Scale, Scale> rowScales = Scales(kSliceQp);
+
+		// The bytes halve with every six steps of the QP, near enough.
+		static double At(double weight, int qp) { return weight * std::exp2(-qp / 6.0); }
+		void ChooseRowQp(bool idr, size_t used)
+		{
+			int next = options.qp;
+			if (const double most = static_cast<double>(mostBytes[idr]); most > 0)
+			{
+				const auto& last = weight[idr];
+				double before = 0, now = 0, rest = 0;
+				for (int row = 0; row < kDown; ++row)
+				{
+					(row < y ? before : rest) += last[size_t(row)];
+					now += row < y ? current[size_t(row)] : 0;
+				}
+				// The rest is as the last picture's was; when this one is another so far, as much as what it has shown; and the
+				// rows that nothing is known of are as the ones above them.
+				if (y > 0)
+				{
+					const double alike = before > 0 ? std::clamp(now / before, 0.5, 8.0) : 1;
+					rest = std::max(rest * alike, before > 0 && now < before * 2 ? 0 : now / y * (kDown - y));
+				}
+				const double room = std::max(most * 0.9 - static_cast<double>(used), most * 0.02);
+				while (next < kMostQp && At(rest, next) > room)
+					++next;
+				if (y > 0) // no hard edges between rows, except where it must be
+					next = std::max(next, rowQp - 2);
+			}
+			if (next != rowQp)
+			{
+				rowQp = next;
+				rowScales = Scales(next);
+			}
+		}
+		std::array<double, kDown> current{};
 
 		bool Usable(const Block* n) const { return n && n->Intra(); } // constrained intra prediction
 
@@ -889,7 +932,7 @@ namespace ps5::gamepad
 
 		void Choose(bool predicted, int& sharpen)
 		{
-			SetQp(options.qp, usual);
+			SetQp(rowQp, rowScales);
 			b->dc = 0;
 			if (!predicted)
 			{
@@ -1251,10 +1294,20 @@ namespace ps5::gamepad
 			int sharpen = options.stillQp && !idr ? options.stillMost : 0;
 			const int most = sharpen;
 			std::array<size_t, kChunks> needed{};
+			size_t rowFrom = 0;
+			out.leastQp = kMostQp;
+			out.mostQp = 0;
 			for (int n = 0; n < kBlocks; ++n)
 			{
 				x = n % kAcross;
 				y = n / kAcross;
+				if (x == 0)
+				{
+					rowFrom = out.bytes.size();
+					ChooseRowQp(idr, rowFrom);
+					out.leastQp = std::min(out.leastQp, rowQp);
+					out.mostQp = std::max(out.mostQp, rowQp);
+				}
 				b = &blocks[size_t(n)];
 				left = x ? b - 1 : nullptr;
 				above = y ? b - kAcross : nullptr;
@@ -1262,6 +1315,8 @@ namespace ps5::gamepad
 				CodeColour();
 				Write(!idr);
 				writer.Terminate(n == kBlocks - 1);
+				if (x == kAcross - 1)
+					current[size_t(y)] = static_cast<double>(out.bytes.size() - rowFrom) * std::exp2(rowQp / 6.0);
 				if (x == kAcross - 1 && (y + 1) % kRowsInChunk == 0)
 					needed[size_t(y / kRowsInChunk)] = writer.Needed();
 				(b->kind == Kind::Inter ? out.blocks.inter : b->kind == Kind::Intra4 ? out.blocks.intra4 : out.blocks.intra16)++;
@@ -1277,6 +1332,7 @@ namespace ps5::gamepad
 				out.ends[i] = static_cast<uint32_t>(end);
 				from = end;
 			}
+			weight[idr] = current;
 			SmoothAll();
 			std::swap(source, before);
 		}
@@ -1297,8 +1353,8 @@ namespace ps5::gamepad
 		if (value == m->options.qp)
 			return;
 		m->options.qp = value;
-		m->usual = State::Scales(value);
 	}
+	void PadEncoder::SetMost(size_t predicted, size_t idr) { m->mostBytes = {predicted, idr}; }
 	PadPicture& PadEncoder::Source() { return m->source; }
 	void PadEncoder::Encode(bool idr, EncodedPicture& encoded) { m->Encode(idr, encoded); }
 	const PadPicture& PadEncoder::Shown() const { return m->shown; }
