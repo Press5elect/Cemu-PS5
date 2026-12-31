@@ -18,6 +18,17 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-31 — One title's soft shadows no longer have spots and stripes above 720p (PC-tested; not run on the console)
+
+- **Why:** with that title's Resolution patch, the soft shadows where things touch (under boots, in corners) were spots and stripes. The title turns the shadow's samples with a pattern of 4x4
+  pixels and then takes the mean of 4x4 pixels, which removes just that pattern. The patch enlarges the shadow picture, so the pattern grows, and its own shader divides the mean's steps by the
+  same factor: at 3840x2160 it covers a ninth of the pattern.
+- **Fixed:** that shadow picture stays at the title's own size, with the title's own shader (`GraphicPack2::ps5LeaveOutBrokenRules`, which did the same for the glow). The rest is still drawn at
+  the patch's size. The boot log says "the soft shadows stay at the game's own size".
+- **Proof:** two frames captured on the console. The title's shaders, worked out on the PC from the captured depth and constants, give the console's shadow picture (mean difference 0.00004 of 1; the
+  patch's mean within 0.001). What is left of the 4x4 pattern: 0.0012 and 0.0013 with the patch's shader, 0.0002 at the title's own size. Enlarged with the title's own shader it is 0.0003, but
+  with fine lines at edges, so the title's own size it is. The other small pictures of those frames (glow, depth of field) are right.
+
 ## 2026-12-31 — Textures of many layers are loaded at once (PC-tested; not run on the console)
 
 - **Why:** a console log of the first seconds of a game had pictures of 35 to 154 ms whose time went into texture data: 913 to 4408 slices in one picture, 18 to 28 µs each. The GPU

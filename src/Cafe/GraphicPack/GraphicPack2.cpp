@@ -1051,24 +1051,46 @@ void GraphicPack2::LoadShaders()
 }
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-// PS5: rules of a pack that make its picture wrong. Devil's Third's Resolution pack makes the 322x182 pictures
-// the game's glow is blurred in larger, but the blur's steps are a fixed part of the screen: past 720p they
-// skip pixels and the glow falls apart into stripes and squares (the pack's rules.txt says "Bloom looked
-// broken"). Its vertex shader for the same blur moves one step in four of one version's. Without them the glow
-// is drawn at the game's own size, as without the pack, and the rest of the picture still at the pack's.
+// PS5: rules of a pack that make its picture wrong. Devil's Third's Resolution pack enlarges small pictures whose
+// filters only work at their own size. Without those rules they are drawn at the game's own size, as without the
+// pack, and the rest of the picture still at the pack's.
+// - The glow (322x182 in 352x192): the blur's steps are a fixed part of the screen, so past 720p they skip pixels
+//   and the glow falls apart into stripes and squares (the pack's rules.txt says "Bloom looked broken"). The
+//   pack's vertex shader for the same blur moves one step in four of one version's.
+// - The soft shadows where things touch (320x180 in 320x192, two 16-bit floats): the game turns its samples with
+//   a pattern of 4x4 pixels, and then takes the mean of 4x4 pixels, which removes just that pattern. The pack's
+//   pixel shader divides the steps by the scale while the pattern grows with it: at 3840x2160 the mean covers
+//   a ninth of the pattern, and spots and stripes stay in the shadows.
 void GraphicPack2::ps5LeaveOutBrokenRules()
 {
 	if (m_virtualPath != "Devil's Third/Graphics/Resolution")
 		return;
-	const auto rules = std::erase_if(m_texture_rules, [](const TextureRule& rule) {
+	const auto glow = std::erase_if(m_texture_rules, [](const TextureRule& rule) {
 		const auto& f = rule.filter_settings;
 		return (f.width == 322 && f.height == 182) || (f.width == 352 && f.height == 192);
 	});
 	std::erase_if(m_custom_shaders, [](const CustomShader& shader) {
 		return shader.type == GP_SHADER_TYPE::VERTEX && shader.shader_base_hash == 0x161904c2816b059dull;
 	});
-	if (rules)
-		cemuLog_log(LogType::Force, "graphic pack {}: the glow stays at the game's own size ({} rules left out)", GetVirtualPath(), rules);
+	if (glow)
+		cemuLog_log(LogType::Force, "graphic pack {}: the glow stays at the game's own size ({} rules left out)", GetVirtualPath(), glow);
+
+	// one of the shadows' two rules is for another format as well, which stays enlarged
+	constexpr sint32 SHADOW_FORMAT = (sint32)Latte::E_GX2SURFFMT::R16_G16_FLOAT;
+	size_t shadows = 0;
+	std::erase_if(m_texture_rules, [&](TextureRule& rule) {
+		auto& f = rule.filter_settings;
+		if (f.width != 320 || (f.height != 180 && f.height != 192) || std::erase(f.format_whitelist, SHADOW_FORMAT) == 0)
+			return false;
+		shadows++;
+		return f.format_whitelist.empty(); // an empty list would mean every format
+	});
+	if (shadows == 0)
+		return;
+	std::erase_if(m_custom_shaders, [](const CustomShader& shader) {
+		return shader.type == GP_SHADER_TYPE::PIXEL && shader.shader_base_hash == 0x888e5d95da8037e2ull;
+	});
+	cemuLog_log(LogType::Force, "graphic pack {}: the soft shadows stay at the game's own size ({} rules left out)", GetVirtualPath(), shadows);
 }
 #endif
 
