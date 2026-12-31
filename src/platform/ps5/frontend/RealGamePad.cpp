@@ -399,8 +399,8 @@ namespace ps5::frontend
 		if (!talk)
 			return;
 		const Session::Stats s = talk->TakeStats();
-		ps5::bootlog::Line("gamepad: %llu pictures sent (%llu whole ones, %llu asked for by the GamePad), %.2f ms each to encode (worst %.2f); %llu sound packets, %llu input packets",
+		ps5::bootlog::Line("gamepad: %llu pictures sent (%llu whole ones, %llu asked for by the GamePad), %.2f ms each to encode (worst %.2f); %llu sound packets, %llu input packets; signal %d dBm (weakest %d), the picture goes at MCS %d (slowest %d, %d changes)",
 						   static_cast<unsigned long long>(s.pictures), static_cast<unsigned long long>(s.idr), static_cast<unsigned long long>(s.asked), s.encodeMs, s.encodeWorstMs,
-						   static_cast<unsigned long long>(s.audio), static_cast<unsigned long long>(s.input));
+						   static_cast<unsigned long long>(s.audio), static_cast<unsigned long long>(s.input), s.signal, s.weakest, s.mcs, s.slowest, s.changes);
 	}
 }

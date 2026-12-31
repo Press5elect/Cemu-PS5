@@ -321,6 +321,9 @@ namespace GX2
 	{
 		// handle GPU timeout here? But for now we timeout after 60 seconds
 		TCL::TCLWaitTimestamp(TCL::TCLTimestampId::TIMESTAMP_LAST_BUFFER_RETIRED, tsWait, Espresso::TIMER_CLOCK * 60);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		LatteQuery_ps5GameWaited(tsWait);
+#endif
 		return true;
 	}
 

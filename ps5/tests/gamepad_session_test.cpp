@@ -5,6 +5,7 @@
 // Host test of the conversation with a Wii U GamePad (platform/ps5/gamepad/Session.cpp, PadInput.cpp). A made-up GamePad
 // answers as the real one is known to, and looks at every packet: its bytes, its place in the order, and its time on the
 // adapter's (made-up) clock. What the pictures' packets hold goes through ffmpeg in the end. ffmpeg must be in the PATH.
+#include "gamepad/AirSpeed.h"
 #include "gamepad/PadInput.h"
 #include "gamepad/Session.h"
 #include "host_check.h"
@@ -82,6 +83,8 @@ namespace
 		std::atomic<int64_t> clockAhead{int64_t{7} << 32};
 		std::atomic<bool> clock{true}, refuse{false}, gone{false};
 		std::atomic<int> late{0}; // calls after the session's end
+		std::atomic<int> step{0}, carries{7}; // the speed it was told; the fastest (MCS) that arrives
+		std::atomic<bool> lost{false};		  // a picture's packet did not arrive
 		std::unique_ptr<Session> session;
 		std::thread voice;
 		std::atomic<bool> quit{false}, answer{true}, talk{true};
@@ -104,7 +107,14 @@ namespace
 						return false;
 					std::lock_guard lock(mutex);
 					packets.push_back({NowUs() + clockAhead, from, to, media, Bytes(bytes.begin(), bytes.end())});
+					if (to == 50120 && kAirSteps[size_t(step.load())].mcs > carries)
+						lost = true;
 					return true;
+				},
+				[this](int now) {
+					late += gone;
+					step = now;
+					return -80 - now;
 				});
 			voice = std::thread([this] { Talk(); });
 		}
@@ -657,6 +667,90 @@ namespace
 		CHECK(Until([&] { return s.Ready() && s.Latest(in); }), "still there");
 	}
 
+	// Far away: what is sent faster than the air carries is lost, and every picture that needs something lost is asked for
+	// again. The conversation must find the speed that works, with pictures that fit, and go back up when it is near again.
+	void FarAway()
+	{
+		AirSpeed speed;
+		int64_t at = 1000000;
+		CHECK(!speed.Lost(at) && speed.Step() == 0, "one loss is nothing");
+		CHECK(!speed.Lost(at += 5000000) && speed.Step() == 0, "nor another one much later");
+		CHECK(speed.Lost(at += 1000000) && speed.Step() == 1, "two close together");
+		CHECK(!speed.Lost(at += 50000), "from before the change");
+		for (int i = 0; i < 20; ++i)
+			speed.Lost(at += 200000);
+		CHECK(speed.Step() == int(kAirSteps.size()) - 1, "down to the slowest: %d", speed.Step());
+		CHECK(!speed.Calm(at + 7900000) && speed.Calm(at += 8100000) && speed.Step() == 3, "faster after a while");
+		speed.Lost(at += 1000000);
+		CHECK(speed.Lost(at += 1000000) && speed.Step() == 4, "which was too fast");
+		CHECK(!speed.Calm(at + 15900000) && speed.Calm(at += 16100000), "so the next try takes longer");
+		for (int i = 0; i < 3; ++i)
+			CHECK(speed.Calm(at += 16100000), "up again %d", i);
+		CHECK(speed.Step() == 0 && !speed.Calm(at + 100000000), "to the fastest");
+
+		Pad pad;
+		pad.carries = 2; // MCS 3 and faster are lost
+		pad.session->Connected(true);
+		CHECK(Until([&] { return pad.session->Ready(); }), "ready");
+		std::vector<uint8_t> rgba(854 * 480 * 4);
+		std::mt19937 random(3);
+		std::atomic<bool> use{false};
+		std::atomic<bool> stop{false};
+		std::thread game([&] { // a busy picture: coloured blocks on the move
+			for (int n = 0; !stop; std::this_thread::sleep_for(16ms), ++n)
+			{
+				if (use)
+					continue;
+				for (int y = 0; y < 480; ++y)
+					for (int x = 0; x < 854; ++x)
+					{
+						const uint32_t v = uint32_t((x + n * 3) / 20 * 7919 + y / 20 * 104729);
+						rgba[size_t(y * 854 + x) * 4] = uint8_t(v * 2654435761u >> 26 << 1);
+						rgba[size_t(y * 854 + x) * 4 + 1] = uint8_t(v * 2246822519u >> 25);
+						rgba[size_t(y * 854 + x) * 4 + 2] = uint8_t(v >> 3);
+					}
+				pad.session->Give(rgba.data(), 854, 480, &use);
+			}
+		});
+		// the GamePad: asks for an IDR for as long as it cannot show anything
+		std::thread eyes([&] {
+			for (; !stop; std::this_thread::sleep_for(16ms))
+				if (pad.lost.exchange(false))
+					pad.Say(50010, {1, 0, 0, 0});
+		});
+		CHECK(Until([&] { return pad.step >= 3; }, 6000), "slow enough: step %d", pad.step.load());
+		std::this_thread::sleep_for(500ms);
+		pad.Clear();
+		std::this_thread::sleep_for(1500ms);
+		const std::vector<Picture> pictures = Pictures(pad.Take(50120));
+		size_t biggest = 0, whole = 0, idrs = 0;
+		for (const Picture& p : pictures)
+		{
+			biggest = std::max(biggest, p.bytes.size());
+			whole += p.whole;
+			idrs += p.idr;
+		}
+		std::printf("far away: step %d, %zu pictures in 1.5 s (%zu IDRs), the biggest %zu bytes\n", pad.step.load(), whole, idrs, biggest);
+		CHECK(pad.step == 3 && whole > 12 && idrs <= 1, "the picture is there: %zu, %zu IDRs", whole, idrs);
+		CHECK(biggest <= kAirSteps[3].most * 3 / 2, "and small: %zu", biggest);
+		const Session::Stats stats = pad.session->TakeStats();
+		CHECK(stats.mcs == 2 && stats.slowest == 2 && stats.changes == 3 && stats.signal == -83 && stats.weakest == -83, "the counts: %d %d %d %d %d", stats.mcs, stats.slowest, stats.changes, stats.signal, stats.weakest);
+		pad.carries = 7;
+		CHECK(Until([&] { return pad.step == 0; }, 60000), "near again: step %d", pad.step.load());
+		// an IDR alone is lost: the request that follows it is not taken for an old one
+		pad.Clear();
+		pad.Say(50010, {1, 0, 0, 0});
+		const auto idrsNow = [&] { return std::ranges::count_if(Pictures(pad.Take(50120)), [](const Picture& p) { return p.idr && p.whole; }); };
+		CHECK(Until([&] { return idrsNow() == 1; }, 500), "asked");
+		std::this_thread::sleep_for(6ms);
+		pad.Say(50010, {1, 0, 0, 0});
+		CHECK(Until([&] { return idrsNow() == 2; }, 500), "asked again for the IDR itself");
+		stop = true;
+		game.join();
+		eyes.join();
+		pad.session->Withdraw();
+	}
+
 	void Unanswered()
 	{
 		Pad pad;
@@ -718,6 +812,7 @@ int main()
 	std::filesystem::create_directory(where);
 	InputTest();
 	Conversation(where);
+	FarAway();
 	Unanswered();
 	Ends();
 	std::filesystem::remove_all(where);

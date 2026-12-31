@@ -12,6 +12,7 @@
 //   +5 ms    the picture's five chunks, begun at +0, +3, +6, +9 and +11 ms from here and spread out
 // A picture that is not ready waits for the next time; one behind schedule is never made up for in a hurry.
 #include "gamepad/Session.h"
+#include "gamepad/AirSpeed.h"
 #include "gamepad/PadEncoder.h"
 #include "gamepad/PadInput.h"
 
@@ -19,6 +20,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstring>
 #include <mutex>
@@ -38,9 +40,8 @@ namespace ps5::gamepad
 		constexpr uint16_t kMessagePort = 50010, kVideoPort = 50020, kAudioPort = 50021, kInputPort = 50022, kCommandPort = 50023;
 		constexpr uint16_t kPadPorts = 100; // the GamePad's are higher by this
 
-		// Barista's QP on this very adapter: 32 showed its blocks. When pictures get too big for the air it goes up for a while.
+		// Barista's QP on this very adapter: 32 showed its blocks. When pictures get too big for the air (AirSpeed.h) it goes up for a while.
 		constexpr int kQp = 28, kQpMost = 40;
-		constexpr size_t kBigPicture = 60000, kSmallPicture = 30000;
 
 		constexpr size_t kVideoPayload = 1694;
 		constexpr size_t kSoundFrames = 416;
@@ -50,6 +51,7 @@ namespace ps5::gamepad
 		constexpr int64_t kPictureMost = 16000;	   // a picture not sent by then is given up
 		constexpr int64_t kAgain = 500;			   // a full queue is asked again after this
 		constexpr int64_t kSecond = 1000000, kSilence = 3 * kSecond;
+		constexpr int64_t kArrives = 5000;		   // after an IDR's last packet: a request later than this is about the IDR itself
 		constexpr int kAttempts = 10;
 		constexpr int64_t kNever = INT64_MAX;
 
@@ -139,8 +141,8 @@ namespace ps5::gamepad
 		class PadSession final : public Session
 		{
 		public:
-			PadSession(std::function<uint64_t(bool& valid)> tsf, std::function<bool(uint16_t, uint16_t, std::span<const uint8_t>, bool)> send)
-				: m_tsf(std::move(tsf)), m_send(std::move(send))
+			PadSession(std::function<uint64_t(bool& valid)> tsf, std::function<bool(uint16_t, uint16_t, std::span<const uint8_t>, bool)> send, std::function<int(int)> air)
+				: m_tsf(std::move(tsf)), m_send(std::move(send)), m_air(std::move(air))
 			{
 				m_picture.Black();
 				m_videoThread = std::thread([this] { MakePictures(); });
@@ -196,9 +198,12 @@ namespace ps5::gamepad
 						return;
 					m_heardAt = NowUs();
 					m_stats.asked++;
-					// While one is being answered, the others say the same.
-					if (!std::exchange(m_recovering, true))
-						m_needIdr = m_idrAhead = true;
+					// While one is being answered, the others say the same; but an IDR can be lost too.
+					if (m_recovering && (m_idrAhead || m_heardAt < m_idrGone + kArrives))
+						return;
+					m_recovering = m_needIdr = m_idrAhead = true;
+					if (m_speed.Lost(m_heardAt))
+						ChangeSpeed();
 					return;
 				}
 				else if (port != kCommandPort || !Command(payload))
@@ -251,6 +256,10 @@ namespace ps5::gamepad
 				Stats stats = std::exchange(m_stats, {});
 				if (const uint64_t encoded = std::exchange(m_encoded, 0))
 					stats.encodeMs /= static_cast<double>(encoded);
+				stats.signal = m_signal;
+				stats.weakest = std::exchange(m_weakest, m_signal);
+				stats.mcs = kAirSteps[static_cast<size_t>(m_speed.Step())].mcs;
+				stats.slowest = std::exchange(m_slowest, stats.mcs);
 				return stats;
 			}
 
@@ -261,6 +270,13 @@ namespace ps5::gamepad
 				int width = 0, height = 0;
 				std::atomic<bool>* inUse = nullptr;
 			};
+			void ChangeSpeed() // with the lock
+			{
+				const int mcs = kAirSteps[static_cast<size_t>(m_speed.Step())].mcs;
+				m_step.store(m_speed.Step(), std::memory_order_relaxed);
+				m_slowest = std::min(m_slowest, mcs);
+				m_stats.changes++;
+			}
 			static void Release(Given& given)
 			{
 				if (given.inUse)
@@ -279,6 +295,9 @@ namespace ps5::gamepad
 				m_replied = false;
 				m_needIdr = m_idrAhead = m_recovering = true;
 				m_havePicture = false;
+				m_speed.Reset();
+				m_step.store(0, std::memory_order_relaxed);
+				m_signal = m_weakest = 0;
 				m_ready.store(false, std::memory_order_release);
 				Release(m_given);
 			}
@@ -433,11 +452,19 @@ namespace ps5::gamepad
 					lock.unlock();
 					const int64_t from = NowUs();
 					encoder.Source() = m_picture; // the last one again when there is nothing new
+					const size_t most = kAirSteps[static_cast<size_t>(m_step.load(std::memory_order_relaxed))].most;
 					encoder.Encode(idr, made);
+					if (idr && made.bytes.size() > most && qp < kQpMost)
+					{
+						// Everything waits for this one, and it is the biggest: once more, so that it fits. 6 more halve it.
+						qp = std::min(kQpMost, qp + 1 + static_cast<int>(6 * std::log2(static_cast<double>(made.bytes.size()) / static_cast<double>(most))));
+						encoder.SetQp(qp);
+						encoder.Encode(true, made);
+					}
 					const double ms = static_cast<double>(NowUs() - from) / 1000;
-					if (made.bytes.size() > kBigPicture)
+					if (made.bytes.size() > most)
 						qp = std::min(qp + 4, kQpMost);
-					else if (made.bytes.size() < kSmallPicture && qp > kQp)
+					else if (made.bytes.size() < most / 2 && qp > kQp)
 						--qp;
 					encoder.SetQp(qp);
 					lock.lock();
@@ -540,6 +567,7 @@ namespace ps5::gamepad
 					MarkReady();
 				}
 				m_tsfAhead = ahead;
+				LookAtAir(now);
 
 				// a format message is due, or too late
 				if (now >= FormatAt())
@@ -590,6 +618,16 @@ namespace ps5::gamepad
 				return std::min({m_soundAt, m_startVideoAt, m_sending ? m_sending->at : kNever, m_asked ? FormatAt() : FormatAt() - kEncodeBefore});
 			}
 
+			void LookAtAir(int64_t now)
+			{
+				const int signal = m_air ? m_air(m_step.load(std::memory_order_relaxed)) : 0;
+				std::lock_guard lock(m_mutex);
+				m_signal = signal;
+				if (!m_weakest || signal < m_weakest)
+					m_weakest = signal;
+				if (m_speed.Calm(now))
+					ChangeSpeed();
+			}
 			void MarkReady()
 			{
 				std::lock_guard lock(m_mutex);
@@ -659,10 +697,17 @@ namespace ps5::gamepad
 					return; // it builds on one that never went out whole
 				m_lost = false;
 				if (m_made.idr)
+				{
 					m_idrAhead = false;
+					m_idrGone = kNever - kArrives; // not yet
+				}
 				else if (!m_idrAhead)
 					m_recovering = false; // from here a new request is a new loss
-				m_rest = m_made.idr;
+				// The slot after an IDR stays empty; at the slowest speed every second one does, and when the signal is weak
+				// also the one after a picture that stays too big however coarse it is.
+				const int step = m_step.load(std::memory_order_relaxed);
+				const AirStep& air = kAirSteps[static_cast<size_t>(step)];
+				m_rest = m_made.idr || air.everySecond || (step > 0 && m_made.bytes.size() > air.most);
 				m_sending.emplace();
 				std::swap(m_sending->picture, m_made);
 				m_sending->timestamp = m_startTimestamp;
@@ -705,6 +750,11 @@ namespace ps5::gamepad
 						s.packet++;
 					else if (s.packet = 0; ++s.chunk == kChunks)
 					{
+						if (idr)
+						{
+							std::lock_guard lock(m_mutex);
+							m_idrGone = NowUs();
+						}
 						m_sending.reset();
 						return;
 					}
@@ -718,11 +768,13 @@ namespace ps5::gamepad
 
 			const std::function<uint64_t(bool& valid)> m_tsf;
 			const std::function<bool(uint16_t, uint16_t, std::span<const uint8_t>, bool)> m_send;
+			const std::function<int(int)> m_air; // may be empty
 
-			mutable std::mutex m_mutex; // never held while m_tsf or m_send run
+			mutable std::mutex m_mutex; // never held while m_tsf, m_send or m_air run
 			std::condition_variable m_wakeSend, m_wakeVideo, m_taken;
 			std::thread m_sendThread, m_videoThread;
 			std::atomic<bool> m_ready{false}, m_vibrate{false};
+			std::atomic<int> m_step{0}; // m_speed's, for the other threads
 			SoundRing m_sound;
 
 			// with the lock
@@ -741,6 +793,9 @@ namespace ps5::gamepad
 			bool m_havePicture = false;				   // m_made waits for its time
 			bool m_needIdr = true, m_idrAhead = true;  // to be encoded; to be sent
 			bool m_recovering = true;				   // from a request until the first picture after its IDR
+			int64_t m_idrGone = 0;					   // when the last IDR's last packet went
+			AirSpeed m_speed;
+			int m_signal = 0, m_weakest = 0, m_slowest = kAirSteps[0].mcs;
 			EncodedPicture m_made;
 			Stats m_stats;
 			uint64_t m_encoded = 0;
@@ -766,8 +821,8 @@ namespace ps5::gamepad
 		};
 	}
 
-	std::unique_ptr<Session> MakeSession(std::function<uint64_t(bool& valid)> tsf, std::function<bool(uint16_t, uint16_t, std::span<const uint8_t>, bool)> send)
+	std::unique_ptr<Session> MakeSession(std::function<uint64_t(bool& valid)> tsf, std::function<bool(uint16_t, uint16_t, std::span<const uint8_t>, bool)> send, std::function<int(int)> air)
 	{
-		return std::make_unique<PadSession>(std::move(tsf), std::move(send));
+		return std::make_unique<PadSession>(std::move(tsf), std::move(send), std::move(air));
 	}
 }

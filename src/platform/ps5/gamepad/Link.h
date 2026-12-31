@@ -54,6 +54,9 @@ namespace ps5::gamepad
 		virtual State Now() const = 0;
 		// To the GamePad, from any thread. Video goes out at the console's rate with RTS, in its traffic class. False: not sent.
 		virtual bool Send(uint16_t sourcePort, uint16_t port, std::span<const uint8_t> payload, bool media) = 0;
+		// How fast video goes from now on: a step of AirSpeed.h's kAirSteps, 0 the fastest (every connection begins with it).
+		// Returns how strong the GamePad is heard, in dBm; 0 when that is not known. Cheap, from any thread.
+		virtual int PictureSpeed(int step) = 0;
 	};
 	std::unique_ptr<Link> MakeLink(Radio& radio, Link::Events events);
 }

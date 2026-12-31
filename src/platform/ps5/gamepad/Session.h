@@ -42,12 +42,14 @@ namespace ps5::gamepad
 		// 48 kHz stereo, from the audio thread; never waits.
 		virtual void Sound(std::span<const int16_t> interleaved) = 0;
 		virtual void Vibrate(bool on) = 0;
-		struct Stats { uint64_t pictures = 0, idr = 0, asked = 0, audio = 0, input = 0; double encodeMs = 0, encodeWorstMs = 0; };
+		struct Stats { uint64_t pictures = 0, idr = 0, asked = 0, audio = 0, input = 0; double encodeMs = 0, encodeWorstMs = 0;
+					   int signal = 0, weakest = 0, mcs = 0, slowest = 0, changes = 0; }; // dBm, 0 when unknown; the picture's speed (AirSpeed.h)
 		virtual Stats TakeStats() = 0;
 	};
-	// tsf: Radio::Tsf. send: Link::Send. Both are called from the session's own thread, never with a lock of its own held,
+	// tsf: Radio::Tsf. send: Link::Send. air: Link::PictureSpeed. All are called from the session's own thread, never with a lock of its own held,
 	// and no more once its destructor has returned. Connected and Datagram may run while Send does, but not once the
 	// destructor has begun.
 	std::unique_ptr<Session> MakeSession(std::function<uint64_t(bool& valid)> tsf,
-										 std::function<bool(uint16_t sourcePort, uint16_t port, std::span<const uint8_t> payload, bool media)> send);
+										 std::function<bool(uint16_t sourcePort, uint16_t port, std::span<const uint8_t> payload, bool media)> send,
+										 std::function<int(int step)> air = {});
 }

@@ -998,7 +998,8 @@ def clipped_draws(host, rpx, work):
 
 def late_answers(host, rpx, work):
     """answers=1 to 3: no square may get another's count or an earlier picture's, whenever the program reads it, and
-    those read a picture later must come (some may be late even then: the driver here draws on the CPU)."""
+    those read a picture later must come (some may be late even then: the driver here draws on the CPU). Those read
+    after the GPU's timestamp (answers=1) must all be there, given the time this driver needs."""""
     work.mkdir(parents=True, exist_ok=True)
 
     def run(how):
@@ -1007,13 +1008,13 @@ def late_answers(host, rpx, work):
                "--capture-out", str(out), "--work", str(work / f"cemu-{how}"), "--timeout", "60"]
         with open(log, "w") as f:
             try:
-                status = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, timeout=120).returncode
+                status = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, timeout=120, env={**os.environ, "CEMU_TEST_ANSWER_WAIT_US": "1000000"}).returncode
             except subprocess.TimeoutExpired:
                 status = "a HANG (killed at the time limit)"
         out.unlink(missing_ok=True)
         found = re.search(r"gfx: answers: (\d+) right, (\d+) later, (\d+) wrong", open(log, errors="replace").read())
         right, later, wrong = map(int, found.groups()) if found else (0, 0, -1)
-        ok = status == 0 and wrong == 0 and (how != 3 or right > 0)
+        ok = status == 0 and wrong == 0 and (how != 3 or right > 0) and (how != 1 or (right > 0 and later == 0))
         return ok, f"answers={how}: status {status}, {right} right, {later} later, {wrong} wrong"
 
     with ThreadPoolExecutor(3) as pool:

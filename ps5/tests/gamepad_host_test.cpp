@@ -15,7 +15,7 @@ namespace ps5::gamepad // the title's own, which this test does not link
 {
 	std::unique_ptr<Radio> OpenRadio(std::string&, std::string&) { return nullptr; }
 	std::unique_ptr<Link> MakeLink(Radio&, Link::Events) { return nullptr; }
-	std::unique_ptr<Session> MakeSession(std::function<uint64_t(bool&)>, std::function<bool(uint16_t, uint16_t, std::span<const uint8_t>, bool)>) { return nullptr; }
+	std::unique_ptr<Session> MakeSession(std::function<uint64_t(bool&)>, std::function<bool(uint16_t, uint16_t, std::span<const uint8_t>, bool)>, std::function<int(int)>) { return nullptr; }
 	std::array<uint8_t, 4> Symbols(const Mac& console)
 	{
 		return {static_cast<uint8_t>(console[5] >> 6), static_cast<uint8_t>(console[5] >> 4 & 3), static_cast<uint8_t>(console[5] >> 2 & 3), static_cast<uint8_t>(console[5] & 3)};
@@ -75,6 +75,7 @@ namespace
 		}
 		State Now() const override { return State::Off; }
 		bool Send(uint16_t, uint16_t, std::span<const uint8_t>, bool) override { ++s_sent; return true; }
+		int PictureSpeed(int step) override { return -50 - step; }
 	};
 	struct FakeSession final : Session
 	{
@@ -120,7 +121,8 @@ namespace
 			return s_plugged ? std::make_unique<FakeRadio>() : nullptr;
 		};
 		o.link = [](Radio&, Link::Events e) -> std::unique_ptr<Link> { return std::make_unique<FakeLink>(std::move(e)); };
-		static const auto session = +[](std::function<uint64_t(bool&)>, std::function<bool(uint16_t, uint16_t, std::span<const uint8_t>, bool)> send) -> std::unique_ptr<Session> {
+		static const auto session = +[](std::function<uint64_t(bool&)>, std::function<bool(uint16_t, uint16_t, std::span<const uint8_t>, bool)> send, std::function<int(int)> air) -> std::unique_ptr<Session> {
+			CHECK(air(2) == 0, "no link yet, no signal");
 			return std::make_unique<FakeSession>(std::move(send));
 		};
 		o.session = session;

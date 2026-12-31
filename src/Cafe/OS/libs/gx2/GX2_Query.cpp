@@ -94,6 +94,10 @@ namespace GX2
 
 	void GX2QueryEnd(uint32 queryType, GX2Query* query)
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (queryType == GX2_QUERY_TYPE_OCCLUSION_CPU)
+			LatteQuery_ps5AskedAll(query->reg, GX2GetLastSubmittedTimeStamp());
+#endif
 		GX2ReserveCmdSpace(2);
 		if (queryType == GX2_QUERY_TYPE_OCCLUSION_CPU || queryType == GX2_QUERY_TYPE_OCCLUSION_GPU)
 		{
@@ -111,6 +115,9 @@ namespace GX2
 
 	uint32 GX2QueryGetOcclusionResult(GX2Query* query, uint64be* resultOut)
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		LatteQuery_ps5AwaitAnswer(query->reg);
+#endif
 		if (query->reg[LATTE_GC_NUM_RB * 4 + 1] == _swapEndianU32('OCPU') && query->reg[LATTE_GC_NUM_RB * 4 + 0] == 0)
 		{
 			// CPU query result not ready

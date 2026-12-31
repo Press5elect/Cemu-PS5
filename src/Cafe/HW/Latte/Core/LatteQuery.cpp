@@ -41,6 +41,88 @@ uint64 latestQueryFinishedEventId = 0;
 static std::mutex s_ps5AnswerMutex; // the number and the answer in a result memory change together
 static uint32 s_ps5LastAsked = 0;
 static constexpr size_t PS5_ASKED_AT = 10; // of the 16 words of a GX2Query; GX2 uses the first ten
+static constexpr size_t PS5_ENDED_AT = 11, PS5_AFTER_AT = 12; // the same number once the query ends, and (two words) the last timestamp before that
+
+// PS5: on a Wii U a query's answer is in memory once the GPU has passed a timestamp after it. A game that waits for that
+// timestamp counts on the answers, and takes "not there yet" for "seen": lights behind walls shone through them. Here the
+// timestamp only says that the GPU thread has read the commands, the console's GPU may still draw. So reading such an
+// answer waits for it, for a limited time in each picture. A game that did not wait for the GPU is not held up.
+static std::condition_variable s_ps5AnswerCame; // with s_ps5AnswerMutex
+static std::atomic<uint32> s_ps5AnswerWanted{0};
+static uint64 s_ps5WaitedFor = 0; // the newest timestamp the game waited for; with s_ps5AnswerMutex, as is the rest
+static uint32 s_ps5Misses = 0, s_ps5InVain = 0;
+#if defined(CEMU_GUEST_TEST_HOST)
+// a test's: the driver there draws on the CPU, and takes far longer
+static const std::chrono::microseconds PS5_WAIT_MOST{std::getenv("CEMU_TEST_ANSWER_WAIT_US") ? std::atoi(std::getenv("CEMU_TEST_ANSWER_WAIT_US")) : 6000};
+#else
+static constexpr std::chrono::microseconds PS5_WAIT_MOST{6000};
+#endif
+static constexpr std::chrono::microseconds PS5_WAIT_LITTLE{500};
+static std::chrono::steady_clock::duration s_ps5WaitLeft = PS5_WAIT_MOST;
+
+static bool ps5AnswerIsThere(const uint32* queryObjectData)
+{
+	return stdx::atomic_ref<uint32>(const_cast<uint32&>(queryObjectData[9])).load(std::memory_order_acquire) != _swapEndianU32('OCPU');
+}
+
+// on the game's core: the GPU has passed this timestamp, and the game waited for that
+void LatteQuery_ps5GameWaited(uint64 timestamp)
+{
+	std::lock_guard lock(s_ps5AnswerMutex);
+	s_ps5WaitedFor = std::max(s_ps5WaitedFor, timestamp);
+}
+
+// on the game's core, in GX2SwapScanBuffers
+void LatteQuery_ps5NextPicture()
+{
+	std::lock_guard lock(s_ps5AnswerMutex);
+	if (s_ps5InVain != 0) // waiting did not help: for some pictures only a little
+		s_ps5InVain--;
+	s_ps5WaitLeft = s_ps5InVain != 0 ? PS5_WAIT_LITTLE : PS5_WAIT_MOST;
+}
+
+// on the game's core, in GX2QueryEnd; its command is in a buffer that has not gone to the GPU: a later timestamp than this
+void LatteQuery_ps5AskedAll(uint32* queryObjectData, uint64 lastSubmitted)
+{
+	std::lock_guard lock(s_ps5AnswerMutex);
+	queryObjectData[PS5_ENDED_AT] = queryObjectData[PS5_ASKED_AT];
+	memcpy(queryObjectData + PS5_AFTER_AT, &lastSubmitted, sizeof(lastSubmitted));
+}
+
+// on the game's core, in GX2QueryGetOcclusionResult
+void LatteQuery_ps5AwaitAnswer(const uint32* queryObjectData)
+{
+	if (ps5AnswerIsThere(queryObjectData))
+		return;
+	std::unique_lock lock(s_ps5AnswerMutex);
+	const uint32 asked = queryObjectData[PS5_ASKED_AT];
+	uint64 after;
+	memcpy(&after, queryObjectData + PS5_AFTER_AT, sizeof(after));
+	if (asked == 0 || queryObjectData[PS5_ENDED_AT] != asked || s_ps5WaitedFor <= after)
+		return; // on a Wii U it need not be there either
+	const auto from = std::chrono::steady_clock::now();
+	bool came = false;
+	if (s_ps5WaitLeft > std::chrono::steady_clock::duration::zero())
+	{
+		s_ps5AnswerWanted.fetch_add(1, std::memory_order_release);
+		came = s_ps5AnswerCame.wait_until(lock, from + s_ps5WaitLeft, [&] { return ps5AnswerIsThere(queryObjectData) || queryObjectData[PS5_ASKED_AT] != asked; });
+		s_ps5AnswerWanted.fetch_sub(1, std::memory_order_release);
+		const auto took = std::chrono::steady_clock::now() - from;
+		s_ps5WaitLeft -= took;
+		s_ps5Misses = came ? 0 : s_ps5Misses + 1;
+		if (s_ps5Misses >= 3) // three pictures in a row
+			s_ps5InVain = 20;
+		ps5::perf::g_answerWaitNs.fetch_add(static_cast<uint64>(std::chrono::nanoseconds(took).count()), std::memory_order_relaxed);
+	}
+	if (!came)
+		ps5::perf::g_answers[2].fetch_add(1, std::memory_order_relaxed);
+}
+
+// on the GPU thread, between two draws: the game stands still until an answer comes
+bool LatteQuery_ps5AnswerWanted()
+{
+	return s_ps5AnswerWanted.load(std::memory_order_acquire) != 0;
+}
 
 // on the game's core, in GX2QueryBegin for a query the CPU reads: clears the memory and returns its number
 uint32 LatteQuery_ps5Ask(uint32* queryObjectData)
@@ -52,6 +134,7 @@ uint32 LatteQuery_ps5Ask(uint32* queryObjectData)
 	queryObjectData[8] = 0;
 	queryObjectData[9] = _swapEndianU32('OCPU');
 	queryObjectData[PS5_ASKED_AT] = s_ps5LastAsked;
+	queryObjectData[PS5_ENDED_AT] = 0;
 	return s_ps5LastAsked;
 }
 
@@ -130,6 +213,16 @@ void LatteQuery_finishGX2Query(LatteGX2QueryInformation* gx2Query)
 	*(uint64*)(queryObjectData + 4) = 0;
 	*(uint64*)(queryObjectData + 6) = 0;
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (gx2Query->ps5Asked != 0)
+	{
+		queryObjectData[8] = 0;
+		stdx::atomic_ref<uint32>(queryObjectData[9]).store(0, std::memory_order_release); // after the count
+		lock.unlock();
+		s_ps5AnswerCame.notify_all();
+		return;
+	}
+#endif
 	*(uint64*)(queryObjectData + 8) = 0; // overwrites the 'OCPU' magic constant letting GX2QueryGetOcclusionResult know that the query is finished (for CPU queries)
 }
 
@@ -153,7 +246,12 @@ void LatteQuery_UpdateFinishedQueries()
 		// add number of passed samples to all gx2 queries that were active at the time
 		for (auto& it : list_activeGX2Queries2)
 		{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			// PS5: one that has not ended has no end to compare with: Cemu lost what was drawn before another query inside it
+			if (queryObject->queryEventStart >= it->queryEventStart && (!it->queryEnded || queryObject->queryEventEnd <= it->queryEventEnd))
+#else
 			if (queryObject->queryEventStart >= it->queryEventStart && queryObject->queryEventEnd <= it->queryEventEnd)
+#endif
 				it->sampleSum += numSamplesPassed;
 		}
 
@@ -313,6 +411,11 @@ void LatteQuery_Init()
 size_t LatteQuery_ps5DropAll()
 {
 	size_t dropped = 0;
+	{
+		std::lock_guard lock(s_ps5AnswerMutex);
+		s_ps5WaitedFor = 0;
+		s_ps5Misses = s_ps5InVain = 0;
+	}
 	// one can be both the current one and in the list (LatteQuery_EndOcclusionQuery)
 	if (_currentlyActiveRendererQuery && std::find(list_queriesInFlight.begin(), list_queriesInFlight.end(), _currentlyActiveRendererQuery) == list_queriesInFlight.end())
 		list_queriesInFlight.emplace_back(_currentlyActiveRendererQuery);

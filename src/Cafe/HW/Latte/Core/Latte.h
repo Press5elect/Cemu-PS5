@@ -155,6 +155,11 @@ void LatteQuery_BeginOcclusionQuery(MPTR queryMPTR, uint32 ps5Asked = 0);
 // PS5: when an answer reaches the game's memory (LatteQuery.cpp)
 uint32 LatteQuery_ps5Ask(uint32* queryObjectData);
 void LatteQuery_ps5Poll();
+void LatteQuery_ps5AskedAll(uint32* queryObjectData, uint64 lastSubmitted);
+void LatteQuery_ps5AwaitAnswer(const uint32* queryObjectData);
+void LatteQuery_ps5GameWaited(uint64 timestamp);
+void LatteQuery_ps5NextPicture();
+bool LatteQuery_ps5AnswerWanted();
 void LatteQuery_EndOcclusionQuery(MPTR queryMPTR);
 void LatteQuery_UpdateFinishedQueries();
 void LatteQuery_UpdateFinishedQueriesForceFinishAll();

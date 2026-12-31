@@ -50,6 +50,9 @@ void gx2Export_GX2SwapScanBuffers(PPCInterpreter_t* hCPU)
 {
 	cemuLog_log(LogType::GX2, "GX2SwapScanBuffers()");
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	LatteQuery_ps5NextPicture();
+#endif
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	ps5::perf::GameStep();
 #endif
 

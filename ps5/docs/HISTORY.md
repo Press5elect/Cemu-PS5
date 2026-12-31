@@ -18,6 +18,23 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-31 — Lights no longer shine through walls, and a real GamePad keeps its picture on a weak signal (PC-tested; not run on the console)
+
+- **Lights through walls: the cause.** The change of 2026-12-27 (below) stopped a late answer to an occlusion query from landing in another query's memory. A title that draws a flare for
+  every light asks how much of the light is seen, waits for the GPU's timestamp and reads the answer in the same picture. "Not there yet" is "seen" to it. On a Wii U the answer is there once the timestamp has
+  passed; here the timestamp says only that the GPU thread has read the commands. A frame capture has all six lights behind walls, none of their boxes able to pass the depth test, and
+  the flares of three of them in the picture. Before 2026-12-27 an old answer hid them by luck.
+- **The fix.** `GX2QueryGetOcclusionResult` waits for the answer when the title itself has waited for a timestamp after the query's end: the case in which a Wii U has it. While it waits, the GPU
+  thread hands over the command buffer with the query's end and looks for the answer after every draw. At most 6 ms in a picture; after three pictures in a row in vain, 0.5 ms for
+  the next twenty. A title that only asks whether the answer is there is not held up. The `perf:` line counts answers that were not there when the title counted on them, and the time waited.
+- **Nested queries counted too little.** What was drawn before a query inside another one was lost when its count came before the outer query's end. An error of Cemu's own; it adds it now.
+- **On the PC:** `answers=1` in the graphics test, 900 reads after the timestamp: 0 answers before, 900 right after (with time enough for a driver that draws on the CPU).
+- **The GamePad's picture.** A console log has a GamePad whose picture was gone for minutes while its input kept coming: it asked for a whole picture up to 71 times a minute. Video went at one
+  fixed speed (MCS 6), each packet repeated at that speed only, and whole pictures are the biggest. Now (`AirSpeed.h`) two losses within three seconds make it slower (MCS 6, 4, 3, 2, 1), with more repeats and
+  smaller pictures, 30 a second at the slowest; eight calm seconds make it faster by one step, longer after a try that failed. A whole picture that is too big is made again, coarser, before
+  it goes. A request that comes after a whole picture was sent is taken for the loss of that one, and another follows at once. The log has the signal, the speed and the changes.
+- **Tests:** the session test has a GamePad out of reach of the faster speeds: it finds the one that works by itself, has its picture, and goes back up. The link test has the slower speed on the air.
+
 ## 2026-12-31 — A real GamePad has its own input, and shows the frontend and the title's start (PC-tested; not run on the console)
 
 - **Input:** while a real GamePad is there, the title's GamePad is that one alone: its buttons, sticks, touch screen, motion and rumble, where player 1's controller was added to them before. The

@@ -363,6 +363,7 @@ namespace
 		// what came of it
 		std::atomic<bool> paired{false}, keyed{false}, addressed{false}, refused{false};
 		std::atomic<int> nacked{0}, joins{0}, deauths{0}, auths{0}, handshakes{0}, declined{0}, more{0}, ends{0}, nulls{0}, badFrames{0}, repliesToPing{0}, arps{0};
+		std::atomic<Rate> mediaRate{Rate::Mcs6};
 		std::atomic<uint32_t> wrongRate{0};
 		std::string credentialName;
 		Bytes credentialKey;
@@ -640,7 +641,7 @@ namespace
 					refused = true;
 				return;
 			}
-			if (port == 50120 && (sent.rate != Rate::Mcs6 || !sent.rts || sent.queue != Queue::Video || (sent.frame[24] & 15) != 5))
+			if (port == 50120 && (sent.rate != mediaRate || !sent.rts || sent.queue != Queue::Video || (sent.frame[24] & 15) != 5))
 				wrongRate++;
 			std::lock_guard guard(lock);
 			got.emplace_back(port, payload);
@@ -1253,6 +1254,17 @@ namespace
 				std::lock_guard g(pad.lock);
 				return pad.got.size() == had + 100;
 			}), "to the GamePad");
+			// a weak signal: slower, and the GamePad is heard as strongly as the radio says
+			pad.mediaRate = Rate::Mcs2;
+			CHECK(link->PictureSpeed(3) == -40, "the signal: %d", link->PictureSpeed(3));
+			for (int i = 0; i < 5; ++i)
+				CHECK(link->Send(50020, 50120, Bytes(900), true), "slower media %d", i);
+			CHECK(Until([&] {
+				std::lock_guard g(pad.lock);
+				return pad.got.size() == had + 105;
+			}), "slower to the GamePad");
+			pad.mediaRate = Rate::Mcs6;
+			link->PictureSpeed(0);
 			std::lock_guard g(pad.lock);
 			std::lock_guard o(owner.lock);
 			for (size_t i = 0; i < 50 && before + i < owner.datagrams.size(); ++i)

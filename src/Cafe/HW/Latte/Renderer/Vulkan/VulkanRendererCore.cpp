@@ -2439,11 +2439,19 @@ void VulkanRenderer::draw_endSequence()
 	// waits for all the time lost here (see PS5_GpuIsIdle)
 	if (!submitNow && m_recordedDrawcalls >= kPS5DrawsForIdleGpu && m_recordedDrawcalls % 16 == 0)
 		submitNow = PS5_GpuIsIdle();
+	// the game stands still for a count that is in this command buffer, or that the GPU has finished by now
+	const bool answerWanted = LatteQuery_ps5AnswerWanted();
+	if (answerWanted && m_submitOnIdle)
+		submitNow = true;
 #endif
 	if (submitNow)
 	{
 		SubmitCommandBuffer();
 	}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (answerWanted)
+		LatteQuery_ps5Poll();
+#endif
 }
 
 void VulkanRenderer::debug_genericBarrier()

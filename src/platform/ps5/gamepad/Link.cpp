@@ -10,6 +10,7 @@
 // Two locks. m_work: what is received, the timers and the events, one at a time (an event runs with it held, so that
 // Stop, which takes it, is the end of them). m_air: what is sent and what waits for a sleeping GamePad; taken after m_work,
 // or alone by Send, which an event may call. A lost adapter only leaves a note for the link's thread.
+#include "gamepad/AirSpeed.h"
 #include "gamepad/Link.h"
 
 #include "gamepad/LinkKeys.h"
@@ -192,6 +193,7 @@ namespace ps5::gamepad
 			void Close();
 			Link::State Now() const { return m_state; }
 			bool Send(uint16_t sourcePort, uint16_t port, View payload, bool media);
+			int PictureSpeed(int step);
 
 		private:
 			enum class Mode : uint8_t { Off, Pairing, Paired, Normal };
@@ -235,7 +237,7 @@ namespace ps5::gamepad
 				Mac address{};
 				bool qos = false, asleep = false, tim = false;
 				uint8_t delivered = 0, largest = 0; // U-APSD: which classes, and frames at a time (0: all)
-				Rate media = Rate::Ofdm24;
+				uint8_t rates = 0; // of 802.11n's, the ones it takes (bit n: MCS n)
 				crypto::Ccmp seal;
 				uint64_t number = 0;
 				std::array<std::deque<Item>, 4> waiting;
@@ -273,6 +275,7 @@ namespace ps5::gamepad
 			// under m_air
 			void SendManagement(uint8_t kind, const Mac& to, View body, uint8_t retries = 7);
 			bool SendData(uint8_t tid, uint16_t type, View payload, Rate rate, bool rts, bool seal);
+			Rate MediaRate() const;
 			bool Emit(uint8_t tid, uint16_t type, View payload, Rate rate, bool rts, bool seal, bool more, bool last);
 			void EmitNull(uint8_t tid, bool last);
 			void Wake();
@@ -308,6 +311,8 @@ namespace ps5::gamepad
 			std::mutex m_lossLock;
 			std::string m_loss; // why the adapter is gone
 			std::atomic<bool> m_lost{false};
+			std::atomic<int> m_step{0};	  // of kAirSteps: how fast video goes
+			std::atomic<int> m_signal{0}; // of the GamePad's frames, dBm, 16 times; 0: none heard yet
 
 			std::mutex m_air;
 			Air m_out;
@@ -700,7 +705,7 @@ namespace ps5::gamepad
 				std::copy_n(llc, 8, frame + header);
 				std::copy(payload.begin(), payload.end(), frame + header + 8);
 			}
-			const bool sent = m_radio->Send({.frame = m_frame, .rate = rate, .queue = m_out.qos ? QueueOf(tid) : Queue::BestEffort, .rts = rts, .retries = 7});
+			const bool sent = m_radio->Send({.frame = m_frame, .rate = rate, .queue = m_out.qos ? QueueOf(tid) : Queue::BestEffort, .rts = rts, .retries = rts ? kAirSteps[static_cast<size_t>(m_step.load(std::memory_order_relaxed))].retries : uint8_t{7}});
 			(sent ? m_out.sent : m_out.refused)++;
 			return sent;
 		}
@@ -793,7 +798,23 @@ namespace ps5::gamepad
 			std::lock_guard air(m_air);
 			if (!m_out.connected || m_lost)
 				return false;
-			return SendData(media ? kVideoTid : 0, net::kIpv4, View(packet).first(payload.size() + net::kUdpHeaders), media ? m_out.media : Rate::Ofdm24, media, true);
+			return SendData(media ? kVideoTid : 0, net::kIpv4, View(packet).first(payload.size() + net::kUdpHeaders), media ? MediaRate() : Rate::Ofdm24, media, true);
+		}
+
+		// The step's speed, or the next slower one the GamePad takes. With m_air.
+		Rate Core::MediaRate() const
+		{
+			const size_t step = static_cast<size_t>(m_step.load(std::memory_order_relaxed));
+			for (size_t i = step; i < kAirSteps.size(); ++i)
+				if (m_out.rates >> kAirSteps[i].mcs & 1)
+					return kAirSteps[i].rate;
+			return step < 3 ? Rate::Ofdm24 : Rate::Ofdm12;
+		}
+
+		int Core::PictureSpeed(int step)
+		{
+			m_step.store(std::clamp(step, 0, static_cast<int>(kAirSteps.size()) - 1), std::memory_order_relaxed);
+			return m_signal.load(std::memory_order_relaxed) / 16;
 		}
 
 		// ---------------------------------------------------------------- the one GamePad
@@ -1003,9 +1024,11 @@ namespace ps5::gamepad
 				m_out.delivered = m_out.qos ? wmm[8] & 15 : 0;
 				m_out.largest = m_out.qos ? static_cast<uint8_t>((wmm[8] >> 5 & 3) * 2) : 0;
 				const uint8_t rates = ht.size() >= 28 ? ht[5] : 0;
-				m_out.media = rates & 0x40 ? Rate::Mcs6 : rates & 0x10 ? Rate::Mcs4 : Rate::Ofdm24;
-				Say("%s: the GamePad joins%s: %s, 802.11n %s, power saving classes %u", pairing ? "pairing" : "connecting", again ? " again" : "", m_out.qos ? "traffic classes" : "no traffic classes",
-					rates ? "yes" : "no", static_cast<unsigned>(m_out.delivered));
+				m_out.rates = rates;
+				m_step.store(0, std::memory_order_relaxed);
+				m_signal.store(0, std::memory_order_relaxed);
+				Say("%s: the GamePad joins%s: %s, 802.11n %s (MCS %02x), power saving classes %u", pairing ? "pairing" : "connecting", again ? " again" : "", m_out.qos ? "traffic classes" : "no traffic classes",
+					rates ? "yes" : "no", static_cast<unsigned>(rates), static_cast<unsigned>(m_out.delivered));
 			}
 			Bytes answer;
 			AppendLittle16(answer, pairing ? 0x0001 : 0x0011);
@@ -1235,6 +1258,11 @@ namespace ps5::gamepad
 				return;
 			if (known)
 			{
+				if (received.signal)
+				{
+					const int before = m_signal.load(std::memory_order_relaxed), heard = received.signal * 16;
+					m_signal.store(before ? before + (heard - before) / 16 : heard, std::memory_order_relaxed);
+				}
 				Data(frame);
 				return;
 			}
@@ -1469,6 +1497,7 @@ namespace ps5::gamepad
 			void Stop() override { m_core->Stop(); }
 			State Now() const override { return m_core->Now(); }
 			bool Send(uint16_t sourcePort, uint16_t port, View payload, bool media) override { return m_core->Send(sourcePort, port, payload, media); }
+			int PictureSpeed(int step) override { return m_core->PictureSpeed(step); }
 
 		private:
 			std::shared_ptr<Core> m_core;

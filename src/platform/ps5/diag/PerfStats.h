@@ -226,8 +226,10 @@ namespace ps5::perf
 	inline std::atomic<uint64_t> g_submits{0};
 	// new vertex and uniform data: written by the CPU, copied ahead of the draws, copied between two (vulkan/BufferUses.h)
 	inline std::atomic<uint64_t> g_uploads[3]{};
-	// answers to the game's occlusion queries: given to it, and dropped, its memory being another query's by then (LatteQuery.cpp)
-	inline std::atomic<uint64_t> g_answers[2]{};
+	// answers to the game's occlusion queries: given to it; dropped, its memory being another query's by then; and not there when
+	// the game counted on them in the same picture (LatteQuery.cpp). And how long the game waited for some.
+	inline std::atomic<uint64_t> g_answers[3]{};
+	inline std::atomic<uint64_t> g_answerWaitNs{0};
 	inline std::atomic<uint64_t> g_gpuBusyNs{0}; // the GPU had work, by its own clock (0: it doesn't tell)
 	inline std::atomic<uint64_t> g_audioUnderruns{0};
 
@@ -465,7 +467,8 @@ namespace ps5::perf
 		uint64_t at = 0, pictures = 0, submits = 0, underruns = 0, gpuBusy = 0;
 		std::array<uint64_t, kWaits> waits{};
 		std::array<uint64_t, 3> idle{}, uploads{};
-		std::array<uint64_t, 2> answers{};
+		std::array<uint64_t, 3> answers{};
+		uint64_t answerWait = 0;
 	};
 	inline Snapshot Take()
 	{
@@ -481,7 +484,8 @@ namespace ps5::perf
 			s.idle[static_cast<size_t>(i)] = CoreIdleTotal(i, s.at);
 		for (size_t i = 0; i < 3; ++i)
 			s.uploads[i] = g_uploads[i].load(std::memory_order_relaxed);
-		for (size_t i = 0; i < 2; ++i)
+		s.answerWait = g_answerWaitNs.load(std::memory_order_relaxed);
+		for (size_t i = 0; i < 3; ++i)
 			s.answers[i] = g_answers[i].load(std::memory_order_relaxed);
 		return s;
 	}
@@ -606,7 +610,8 @@ namespace ps5::perf
 		if (pictures && to.answers != from.answers)
 		{
 			const auto each = [&](size_t i) { return static_cast<double>(to.answers[i] - from.answers[i]) / static_cast<double>(pictures); };
-			std::snprintf(text, sizeof(text), "; occlusion queries: %.1f answered, %.1f too late", each(0), each(1));
+			std::snprintf(text, sizeof(text), "; occlusion queries: %.1f answered, %.1f too late, %.1f not there when read, %.2f ms waited", each(0), each(1), each(2),
+						  static_cast<double>(to.answerWait - from.answerWait) / 1e6 / static_cast<double>(pictures));
 			out += text;
 		}
 		std::snprintf(text, sizeof(text), "; the Wii U's cores are busy %.0f / %.0f / %.0f%%", 100.0 - share(from.idle[0], to.idle[0]),

@@ -205,6 +205,10 @@ namespace ps5::gamepad
 				[linkOf](uint16_t from, uint16_t to, std::span<const uint8_t> payload, bool media) {
 					Link* link = linkOf->load(std::memory_order_acquire);
 					return link && link->Send(from, to, payload, media);
+				},
+				[linkOf](int step) {
+					Link* link = linkOf->load(std::memory_order_acquire);
+					return link ? link->PictureSpeed(step) : 0;
 				});
 			Session* const talk = session.get();
 			Link::Events events;
