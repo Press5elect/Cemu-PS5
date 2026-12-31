@@ -7,6 +7,7 @@
 // a PC build has none. Nothing here knows what a device is (input/WiiRemoteRadio.cpp does).
 #pragma once
 
+#include <cerrno>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -38,7 +39,8 @@ namespace ps5::usb
 		int error = 0; // the bus's own number, for the log
 	};
 
-	// An opened node. One thread runs the channels; Control may be called from another one at the same time.
+	// An opened node. One thread runs the channels; Control may be called from another one at the same time. (Several threads that
+	// take a lock of theirs around each call are one here; Wait touches no channel and needs no lock.)
 	// Destroying it ends what still runs and closes the node, in half a second at most.
 	class Device
 	{
@@ -64,6 +66,12 @@ namespace ps5::usb
 
 		// A control request without data coming back. Waits for the device (as long as the system lets it: 5 s).
 		virtual int Control(uint8_t requestType, uint8_t request, uint16_t value, uint16_t index, const uint8_t* data, uint16_t length) = 0;
+		// One whose data comes back: `got` bytes of the `length` asked for are in `data`. A bus that has none refuses.
+		virtual int ControlIn(uint8_t /*requestType*/, uint8_t /*request*/, uint16_t /*value*/, uint16_t /*index*/, uint8_t* /*data*/, uint16_t /*length*/, uint16_t& got)
+		{
+			got = 0;
+			return EOPNOTSUPP;
+		}
 	};
 
 	class Bus

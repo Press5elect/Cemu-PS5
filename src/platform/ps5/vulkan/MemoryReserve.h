@@ -21,7 +21,7 @@
 
 namespace ps5::vulkan
 {
-	// Chunk and Buffer are what the renderer gives and takes; the tests use their own (ps5/tests/vulkan/memory_reserve_test.cpp).
+	// Chunk and Buffer are what the renderer gives and takes; the tests use their own (ps5/tests/memory_reserve_test.cpp).
 	template<typename Chunk, typename Buffer>
 	class MemoryReserve
 	{

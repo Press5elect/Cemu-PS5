@@ -6,6 +6,7 @@
 
 #include "phone/PhoneGamePad.h"
 
+#include "frontend/RealGamePad.h"
 #include "phone/PhoneServer.h"
 #include "vulkan/PadCapture.h"
 
@@ -37,9 +38,41 @@ namespace ps5::phone
 			static Server& server = *new Server(&LogLine);
 			return server;
 		}
-		CemuPS5PadCapture& Pictures()
+		// The game's GamePad picture for the phone and for a real GamePad, each when it can take one.
+		class Readers final : public PS5PadPictureHook
 		{
-			static CemuPS5PadCapture& pictures = *new CemuPS5PadCapture(TheServer());
+		public:
+			bool Wanted(bool again) override
+			{
+				m_wanted[0] = m_phone.Wanted(again);
+				m_wanted[1] = m_real.Wanted(again);
+				return m_wanted[0] || m_wanted[1];
+			}
+			void Picture(LatteTextureView* view) override
+			{
+				if (m_wanted[0])
+					m_phone.Picture(view);
+				if (m_wanted[1])
+					m_real.Picture(view);
+			}
+			void Finished() override
+			{
+				m_phone.Finished();
+				m_real.Finished();
+			}
+			void RendererGoes() override
+			{
+				m_phone.RendererGoes();
+				m_real.RendererGoes();
+			}
+
+		private:
+			CemuPS5PadCapture m_phone{TheServer()}, m_real{ps5::frontend::RealGamePadPictures()};
+			bool m_wanted[2] = {};
+		};
+		Readers& Pictures()
+		{
+			static Readers& pictures = *new Readers;
 			return pictures;
 		}
 		std::atomic<bool> s_blocked{false};
@@ -49,6 +82,8 @@ namespace ps5::phone
 		{
 			static std::mutex mutex; // a game may read the GamePad on two cores
 			static TouchOwner owner;
+			if (!touching && ps5::frontend::RealGamePadTouch(controller, position))
+				return true;
 			Server& server = TheServer();
 			if (!server.Running() || InputManager::instance().get_vpad_controller(0).get() != controller)
 				return false;

@@ -690,6 +690,27 @@ MotionPlus are the real ones (its speaker stays silent, as in Cemu), and nothing
 
 ![A player with a real Wii Remote](frontend/controllers-real-player.png)
 
+**A real Wii U GamePad** (tested on the PC with a made-up adapter and GamePad; **not yet tried on a console or with a real GamePad**). It needs a USB Wi-Fi
+adapter with a Realtek RTL8811AU or RTL8821AU chip: the console's own Wi-Fi cannot be its access point.
+
+- **Pairing.** Controllers, Square, R1, then Cross. SYNC on the GamePad and the four symbols from the TV. It lasts two minutes at most. The GamePad belongs to one
+  console at a time, so a Wii U has to be paired with it again afterwards.
+- **After that** it connects by itself when it is turned on. Without a paired GamePad the adapter is not opened.
+- **In a game** it plays for the first player who has a Wii U GamePad, together with that player's own controller: its buttons, sticks, touch and motion, the
+  picture and sound of the GamePad, and vibration. HOME opens the In-Game Menu. Its microphone, camera and NFC reader are not used.
+- **Whose firmware.** The adapter's chip needs a program of its maker's. Cemu gets it once from linux-firmware, checks it against a known SHA-256 and keeps it.
+- **The pairing** (the addresses and the network's key) is kept in `config/gamePad.xml` and never written to the boot log.
+
+![The GamePad's page](frontend/controllers-gamepad.png)
+
+![Pairing: the four symbols](frontend/controllers-gamepad-pairing.png)
+
+![Connected](frontend/controllers-gamepad-connected.png)
+
+The code, from the air upwards: `gamepad/Rtl8821au` drives the adapter through `usb/`, `gamepad/Link` is the access point (WPS, WPA2, CCMP, DHCP and UDP, all in
+software), `gamepad/Session` the conversation with the H.264 encoder (`PadEncoder`), `gamepad/Host` the thread that owns them, `frontend/RealGamePad` Cemu's end.
+`ps5/tests/gamepad-link-hostap.sh` lets the GamePad's side of drc-hostap pair and connect with the access point; it needs a checkout of it.
+
 The code: `input/bluetooth/RemoteHost` is the Bluetooth part (HCI, L2CAP and the two HID channels, no USB in it), `usb/` the USB devices, `input/WiiRemotes`
 `WiiRemoteRadio` and `WiiRemoteBar` the thread that joins them, `src/input/api/Wiimote/ps5` Cemu's end, `frontend/RealRemotes` the settings file. One thread looks at `/dev` every
 three seconds and sleeps otherwise.

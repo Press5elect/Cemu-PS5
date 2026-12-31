@@ -33,6 +33,7 @@
 #include "ui/Theme.h"
 #include "ui/Widgets.h" // Ctx
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -76,6 +77,19 @@ namespace ps5::ui
 		int secondsLeft = 0;
 		int place = -1; // the Remote that was paired
 		Place places[4];
+	};
+
+	// A real Wii U GamePad, for its page.
+	struct RealGamePad
+	{
+		enum class State : uint8_t { Idle, NoAdapter, Starting, Pairing, Waiting, Connected, Failed };
+		State state = State::Idle;
+		bool sandboxed = false; // nothing of USB can be opened
+		bool paired = false;
+		std::string adapter, detail; // detail: why, in a sentence
+		std::array<uint8_t, 4> symbols{}; // 0 spade, 1 heart, 2 diamond, 3 club
+		int secondsLeft = 0;
+		int battery = -1; // 0..6; -1: not known
 	};
 
 	class IControllerSettings
@@ -140,6 +154,10 @@ namespace ps5::ui
 		virtual void PairRemote(bool) {}
 		virtual void ForgetRemote(int) {}
 		virtual void SetConsoleRadio(bool) {}
+		// A real Wii U GamePad; false: not in this build.
+		virtual bool GamePad(RealGamePad&) { return false; }
+		virtual void PairGamePad(bool) {}
+		virtual void ForgetGamePad() {}
 
 		virtual bool FromGameProfile(int player) = 0;
 		// Writes controllerN.xml; false and a sentence when it could not.
@@ -210,6 +228,10 @@ namespace ps5::ui
 		void InputProfiles(const NavFrame& in);
 		void DrawProfiles(Ctx& ctx, Theme& theme);
 		void InputRemotes(const NavFrame& in);
+		void InputGamePad(const NavFrame& in);
+		void DrawGamePad(Ctx& ctx, Theme& theme);
+		void LeaveGamePad();
+		void DrawRealTabs(Ctx& ctx, Theme& theme, int shown);
 		void DrawRemotes(Ctx& ctx, Theme& theme);
 		void LeavePlayer();
 		void InputPlayers(const NavFrame& in);
@@ -231,6 +253,7 @@ namespace ps5::ui
 		bool m_remotesOpen = false;
 		bool m_askRadio = false; // the console's Bluetooth is to be turned on: what that can cost, first
 		int m_remoteFocus = 0;
+		bool m_gamePadOpen = false; // the real GamePad's page
 		// the player's profiles: "Save As...", then each name
 		bool m_profilesOpen = false;
 		std::vector<std::string> m_profiles;

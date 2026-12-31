@@ -123,6 +123,24 @@ namespace ps5::preview
 		bool PadOffered(int player, int pad) override { return pad < 4 || (PadConnected(pad) && players[player].type >= 3); }
 		ps5::ui::RealRemotes real; // the real Wii Remotes' page
 		int pairs = 0, forgets = 0;
+		ps5::ui::RealGamePad gamePad;
+		int gamePadForgets = 0;
+		bool GamePad(ps5::ui::RealGamePad& view) override
+		{
+			view = gamePad;
+			return true;
+		}
+		void PairGamePad(bool on) override
+		{
+			gamePad.state = on ? ps5::ui::RealGamePad::State::Pairing : ps5::ui::RealGamePad::State::Idle;
+			gamePad.symbols = {0, 2, 1, 3};
+			gamePad.secondsLeft = 112;
+		}
+		void ForgetGamePad() override
+		{
+			gamePad = {};
+			++gamePadForgets;
+		}
 		bool Remotes(ps5::ui::RealRemotes& remotes) override
 		{
 			remotes = real;

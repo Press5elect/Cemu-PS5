@@ -25,7 +25,7 @@
 class CemuPS5PadCapture final : public PS5PadPictureHook
 {
 public:
-	explicit CemuPS5PadCapture(ps5::phone::Server& server) : m_server(server) {}
+	explicit CemuPS5PadCapture(PS5PadPictureSink& sink) : m_server(sink) {}
 	bool Wanted(bool again) override;
 	void Picture(LatteTextureView* view) override;
 	void Finished() override;
@@ -48,7 +48,7 @@ private:
 	};
 	bool Make(VulkanRenderer& vk, bool srgb);
 
-	ps5::phone::Server& m_server;
+	PS5PadPictureSink& m_server;
 	Slot m_slots[kSlots];
 	Target m_targets[2]; // linear, sRGB
 	bool m_failed = false;

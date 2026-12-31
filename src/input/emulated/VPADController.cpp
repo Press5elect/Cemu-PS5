@@ -46,6 +46,14 @@ enum ControllerVPADMapping2 : uint32
 	VPAD_REPEAT = 0x80000000,
 };
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: a real Wii U GamePad (src/platform/ps5/frontend/RealGamePad.cpp) beside the player's controllers. Buttons: what
+// it holds (VPAD's bits), added to theirs; the sticks: its own where it is moved further. Motion and rumble likewise.
+std::atomic<bool (*)(const VPADController* controller, uint32& hold, bool& home, glm::vec2& left, glm::vec2& right)> g_ps5RealPadHook{nullptr};
+std::atomic<bool (*)(const VPADController* controller, MotionSample& motion)> g_ps5RealPadMotionHook{nullptr};
+std::atomic<void (*)(const VPADController* controller, bool on)> g_ps5RealPadRumbleHook{nullptr};
+#endif
+
 void VPADController::VPADRead(VPADStatus_t& status, const BtnRepeat& repeat)
 {
 	controllers_update_states();
@@ -77,7 +85,28 @@ void VPADController::VPADRead(VPADStatus_t& status, const BtnRepeat& repeat)
 
 	m_homebutton_down |= is_home_down();
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	auto axis = get_axis();
+	auto rotation = get_rotation();
+	if (auto hook = g_ps5RealPadHook.load(std::memory_order_acquire))
+	{
+		uint32 held = 0;
+		bool home = false;
+		glm::vec2 left{}, right{};
+		if (hook(this, held, home, left, right))
+		{
+			status.hold |= held;
+			m_homebutton_down |= home;
+			if (glm::dot(left, left) > glm::dot(axis, axis))
+				axis = left;
+			if (glm::dot(right, right) > glm::dot(rotation, rotation))
+				rotation = right;
+		}
+	}
+#else
 	const auto axis = get_axis();
+	const auto rotation = get_rotation();
+#endif
 	status.leftStick.x = axis.x;
 	status.leftStick.y = axis.y;
 
@@ -95,7 +124,6 @@ void VPADController::VPADRead(VPADStatus_t& status, const BtnRepeat& repeat)
 	else if (axis.y >= kAxisThreshold || (HAS_FLAG(last_hold, VPAD_STICK_L_UP) && axis.y >= kHoldAxisThreshold))
 		status.hold |= VPAD_STICK_L_UP;
 
-	const auto rotation = get_rotation();
 	status.rightStick.x = rotation.x;
 	status.rightStick.y = rotation.y;
 
@@ -160,6 +188,10 @@ void VPADController::update()
 		lock.unlock();
 
 		stop_rumble();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (auto hook = g_ps5RealPadRumbleHook.load(std::memory_order_acquire))
+			hook(this, false);
+#endif
 
 		return;
 	}
@@ -175,6 +207,10 @@ void VPADController::update()
 		start_rumble();
 	else
 		stop_rumble();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (auto hook = g_ps5RealPadRumbleHook.load(std::memory_order_acquire))
+		hook(this, it[m_parser]);
+#endif
 
 	++m_parser;
 	if (m_parser >= it.size())
@@ -250,9 +286,18 @@ void VPADController::update_touch(VPADStatus_t& status)
 
 void VPADController::update_motion(VPADStatus_t& status)
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	MotionSample realMotion;
+	auto realPad = g_ps5RealPadMotionHook.load(std::memory_order_acquire);
+	const bool real = realPad && realPad(this, realMotion);
+	if (real || has_motion())
+	{
+		auto motionSample = real ? realMotion : get_motion_data();
+#else
 	if (has_motion())
 	{
 		auto motionSample = get_motion_data();
+#endif
 
 		glm::vec3 acc;
 		motionSample.getVPADAccelerometer(&acc[0]);

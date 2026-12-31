@@ -2580,6 +2580,32 @@ static int Shots(Harness& h)
 	h.Press(kLeft, 3);
 	controllerCheck(h.controllers.players[2].type == 0, "Controller 3 back from Wiimote: Classic, Pro, then Disabled (no third GamePad, as in Cemu's list)");
 	h.Press(kCircle);
+	// the real Wii U GamePad's page: Square on the players, then R1
+	{
+		using Pad = ps5::ui::RealGamePad;
+		h.Press(kSquare);
+		h.Press(kR1);
+		h.Shot("controllers-gamepad.png");
+		h.Press(kCross);
+		controllerCheck(h.controllers.gamePad.state == Pad::State::Pairing, "Cross pairs a GamePad");
+		h.Shot("controllers-gamepad-pairing.png");
+		h.Press(kCircle);
+		controllerCheck(h.controllers.gamePad.state == Pad::State::Idle, "leaving the page stops the pairing");
+		h.controllers.gamePad.state = Pad::State::Connected;
+		h.controllers.gamePad.paired = true;
+		h.controllers.gamePad.battery = 4;
+		h.controllers.gamePad.adapter = "TP-Link 802.11ac WLAN Adapter";
+		h.Press(kSquare);
+		h.Press(kR1);
+		h.Shot("controllers-gamepad-connected.png");
+		h.Press(kSquare);
+		controllerCheck(h.controllers.gamePadForgets == 0, "Square asks first");
+		h.Press(kSquare);
+		controllerCheck(h.controllers.gamePadForgets == 1, "and then forgets the GamePad");
+		h.Press(kL1);
+		h.Press(kCircle);
+		h.Step(5.f);
+	}
 	// the real Wii Remotes' page: Square on the players
 	{
 		using Real = ps5::ui::RealRemotes;

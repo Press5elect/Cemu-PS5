@@ -84,7 +84,7 @@ namespace ps5::ui
 	{
 		if (!m_settings)
 			return;
-		m_remotesOpen = m_askRadio = false;
+		m_remotesOpen = m_askRadio = m_gamePadOpen = false;
 		m_open = true;
 		m_game = game;
 		m_player = -1;
@@ -99,7 +99,9 @@ namespace ps5::ui
 			LeavePlayer();
 		if (m_open && m_remotesOpen)
 			m_settings->PairRemote(false);
-		m_remotesOpen = m_askRadio = false;
+		if (m_open && m_gamePadOpen)
+			LeaveGamePad();
+		m_remotesOpen = m_askRadio = m_gamePadOpen = false;
 		m_open = false;
 	}
 
@@ -196,6 +198,14 @@ namespace ps5::ui
 			if (m_confirmTime <= 0.f)
 				m_confirm = 0;
 			InputProfiles(in);
+			return true;
+		}
+		if (m_gamePadOpen)
+		{
+			m_confirmTime = std::max(0.f, m_confirmTime - dt);
+			if (m_confirmTime <= 0.f)
+				m_confirm = 0;
+			InputGamePad(in);
 			return true;
 		}
 		if (m_remotesOpen)
@@ -666,6 +676,14 @@ namespace ps5::ui
 			m_remotesOpen = false;
 			return;
 		}
+		if (RealGamePad pad; (in.Pressed(kR1) || in.Pressed(kL1)) && m_settings->GamePad(pad))
+		{
+			m_settings->PairRemote(false);
+			m_remotesOpen = false;
+			m_gamePadOpen = true;
+			m_confirm = 0;
+			return;
+		}
 		if (in.Repeat(kUp) || in.Repeat(kDown))
 		{
 			m_remoteFocus = (m_remoteFocus + kRemoteRows + (in.Repeat(kUp) ? -1 : 1)) % kRemoteRows;
@@ -718,6 +736,7 @@ namespace ps5::ui
 		RealRemotes remotes;
 		(void)m_settings->Remotes(remotes);
 		widget::PageTitle(ctx, Icon::Gamepad, "Real Wii Remotes");
+		DrawRealTabs(ctx, theme, 0);
 		constexpr float kY = 200.f;
 		for (int i = 0; i < kRemoteRows; ++i)
 		{
@@ -778,6 +797,171 @@ namespace ps5::ui
 						 "A USB Bluetooth adapter does not have this problem.");
 		widget::CloseBar(ctx, 750.f, y1, Glyph::Cross, "Turn On");
 		widget::CloseBar(ctx, 1170.f, y1, Glyph::Circle, "Cancel");
+	}
+
+	// ------------------------------------------------------------------ a real Wii U GamePad
+
+	namespace
+	{
+		using PadIs = RealGamePad::State;
+		bool Busy(const RealGamePad& pad) { return pad.state == PadIs::Starting || pad.state == PadIs::Pairing; }
+
+		// The GamePad's own four symbols, drawn: no font of the frontend has them.
+		void DrawSuit(ImDrawList* dl, int suit, ImVec2 c, float size, ImU32 colour)
+		{
+			const float u = size * 0.5f;
+			const auto at = [&](float x, float y) { return ImVec2(c.x + x * u, c.y + y * u); };
+			const auto stem = [&] { dl->AddTriangleFilled(at(0.f, 0.1f), at(-0.38f, 1.f), at(0.38f, 1.f), colour); };
+			switch (suit)
+			{
+			case 0: // spade: a heart upside down on its stem
+				dl->AddCircleFilled(at(-0.44f, 0.22f), 0.46f * u, colour, 32);
+				dl->AddCircleFilled(at(0.44f, 0.22f), 0.46f * u, colour, 32);
+				dl->AddTriangleFilled(at(-0.82f, -0.04f), at(0.82f, -0.04f), at(0.f, -1.f), colour);
+				dl->AddTriangleFilled(at(-0.82f, -0.05f), at(0.82f, -0.05f), at(0.f, 0.6f), colour);
+				stem();
+				break;
+			case 1:
+				dl->AddCircleFilled(at(-0.44f, -0.36f), 0.49f * u, colour, 32);
+				dl->AddCircleFilled(at(0.44f, -0.36f), 0.49f * u, colour, 32);
+				dl->AddTriangleFilled(at(-0.86f, -0.1f), at(0.86f, -0.1f), at(0.f, 0.96f), colour);
+				dl->AddTriangleFilled(at(-0.5f, -0.09f), at(0.5f, -0.09f), at(0.f, -0.45f), colour);
+				break;
+			case 2:
+				dl->AddQuadFilled(at(0.f, -1.f), at(0.76f, 0.f), at(0.f, 1.f), at(-0.76f, 0.f), colour);
+				break;
+			default:
+				dl->AddCircleFilled(at(0.f, -0.5f), 0.45f * u, colour, 32);
+				dl->AddCircleFilled(at(-0.5f, 0.2f), 0.45f * u, colour, 32);
+				dl->AddCircleFilled(at(0.5f, 0.2f), 0.45f * u, colour, 32);
+				dl->AddCircleFilled(at(0.f, 0.f), 0.3f * u, colour, 24);
+				stem();
+				break;
+			}
+		}
+
+		std::string GamePadText(const RealGamePad& pad)
+		{
+			if (pad.sandboxed)
+				return "Cemu cannot use USB devices now. Start the console's payload loader, then start Cemu again.";
+			switch (pad.state)
+			{
+			case PadIs::NoAdapter:
+				return !pad.detail.empty() ? pad.detail : std::string("No Wi-Fi adapter that Cemu can use is plugged in. It needs one with a Realtek RTL8821AU or RTL8811AU chip.");
+			case PadIs::Starting: return "The adapter starts. This takes a few seconds.";
+			case PadIs::Pairing: return "Press the SYNC button on the back of the GamePad, then press these four symbols on its screen.";
+			case PadIs::Waiting: return "Turn the GamePad on. It connects by itself.";
+			case PadIs::Connected: return "The GamePad is connected. It plays for the first player who has a Wii U GamePad, together with that player's own controller.";
+			case PadIs::Failed: return !pad.detail.empty() ? pad.detail : std::string("The GamePad did not connect. Try again.");
+			default: break;
+			}
+			return "Plug a USB Wi-Fi adapter with a Realtek RTL8821AU chip into the console, then press " UI_CROSS " to pair your Wii U GamePad.";
+		}
+	}
+
+	void ControllersUI::DrawRealTabs(Ctx& ctx, Theme& theme, int shown)
+	{
+		RealGamePad pad;
+		if (!m_settings->GamePad(pad))
+			return;
+		const Palette& p = theme.colours;
+		static const char* const kNames[2] = {"Wii Remotes", "Wii U GamePad"};
+		ImFont* bold = ctx.F(Weight::SemiBold, theme.m.fontBody);
+		const float size = theme.S(theme.m.fontBody);
+		for (int i = 0; i < 2; ++i)
+		{
+			const float x = kListX + kListW - 560.f + 285.f * static_cast<float>(i);
+			const Rect r = ctx.R(x, 88.f, x + 275.f, 138.f);
+			look::Raised(ctx.dl, p, r, theme.S(26.f), theme.Scale(), i == shown ? 1.f : 0.45f);
+			if (i == shown)
+				look::Focus(ctx.dl, p, r, theme.S(26.f), theme.Scale(), 0.5f);
+			kit::TextCentred(ctx.dl, bold, size * 0.86f, r.Centre(), i == shown ? p.text : p.textSecondary, kNames[i]);
+		}
+	}
+
+	void ControllersUI::LeaveGamePad()
+	{
+		if (RealGamePad pad; m_settings->GamePad(pad) && (Busy(pad) || pad.state == PadIs::NoAdapter || pad.state == PadIs::Failed))
+			m_settings->PairGamePad(false);
+		m_gamePadOpen = false;
+	}
+
+	void ControllersUI::InputGamePad(const NavFrame& in)
+	{
+		RealGamePad pad;
+		(void)m_settings->GamePad(pad);
+		if (in.Pressed(kCircle))
+			LeaveGamePad();
+		else if (in.Pressed(kL1) || in.Pressed(kR1))
+		{
+			LeaveGamePad();
+			m_remotesOpen = true;
+			m_remoteFocus = 0;
+			m_confirm = 0;
+		}
+		else if (in.Pressed(kCross) && !pad.sandboxed)
+			m_settings->PairGamePad(!Busy(pad));
+		else if (in.Pressed(kSquare) && pad.paired && !Busy(pad))
+		{
+			if (!m_confirm)
+			{
+				m_confirm = kSquare;
+				m_confirmTime = 4.f;
+				Toast("Press " UI_SQUARE " again to forget this GamePad.");
+				return;
+			}
+			m_confirm = 0;
+			m_settings->ForgetGamePad();
+			Toast("The GamePad is forgotten.");
+		}
+	}
+
+	void ControllersUI::DrawGamePad(Ctx& ctx, Theme& theme)
+	{
+		const Palette& p = theme.colours;
+		ImDrawList* dl = ctx.dl;
+		ImFont* bold = ctx.F(Weight::SemiBold, 40.f);
+		ImFont* regular = ctx.F(Weight::Regular, theme.m.fontBody);
+		ImFont* small = ctx.F(Weight::Regular, theme.m.fontSmall);
+		RealGamePad pad;
+		(void)m_settings->GamePad(pad);
+		widget::PageTitle(ctx, Icon::Gamepad, "Real Wii U GamePad");
+		DrawRealTabs(ctx, theme, 1);
+		const Rect card = ctx.R(kListX, 210.f, kListX + kListW, 690.f);
+		look::Raised(dl, p, card, theme.S(26.f), theme.Scale());
+		const char* title = pad.state == PadIs::Pairing	 ? "Pair the GamePad"
+							: pad.state == PadIs::Connected ? "Connected"
+							: pad.state == PadIs::Waiting	  ? "Paired"
+							: pad.state == PadIs::Starting  ? "Starting\xE2\x80\xA6"
+							: pad.paired					  ? "Not connected"
+															  : "No GamePad is paired";
+		kit::TextCentred(dl, bold, theme.S(40.f), ImVec2(card.Centre().x, card.y0 + theme.S(56.f)), pad.state == PadIs::Connected ? p.accentText : p.text, title);
+		if (pad.state == PadIs::Pairing)
+		{
+			constexpr float kSide = 210.f, kGap = 34.f;
+			for (int i = 0; i < 4; ++i)
+			{
+				const float x = kListX + kListW * 0.5f - (4.f * kSide + 3.f * kGap) * 0.5f + (kSide + kGap) * static_cast<float>(i);
+				const Rect r = ctx.R(x, 316.f, x + kSide, 316.f + kSide);
+				kit::RoundedRect(dl, r, theme.S(24.f), Rgb(0xFFFFFF)); // as on the GamePad's screen, whatever the theme is
+				const int suit = pad.symbols[static_cast<size_t>(i)] & 3;
+				DrawSuit(dl, suit, r.Centre(), theme.S(118.f), suit == 1 || suit == 2 ? Rgb(0xD8263C) : Rgb(0x20242A));
+				const char number[2] = {static_cast<char>('1' + i), 0};
+				kit::Text(dl, small, theme.S(24.f), ImVec2(r.x0 + theme.S(16.f), r.y0 + theme.S(10.f)), Rgb(0x8A9099), number);
+			}
+			const std::string left = std::to_string(pad.secondsLeft / 60) + (pad.secondsLeft % 60 < 10 ? ":0" : ":") + std::to_string(pad.secondsLeft % 60) + " left";
+			kit::TextCentred(dl, regular, theme.S(theme.m.fontBody), ImVec2(card.Centre().x, card.y0 + theme.S(400.f)), p.textSecondary, left.c_str());
+		}
+		else
+			DrawHeldController(dl, static_cast<HeldArt>(held::GamePad), ImVec2(card.Centre().x, card.y0 + theme.S(250.f)), theme.S(480.f), theme.S(270.f), pad.state == PadIs::Connected, p.textSecondary);
+		std::string line = pad.adapter;
+		if (pad.state == PadIs::Connected && pad.battery >= 0)
+			line = "Battery " + std::to_string(pad.battery) + " of 6";
+		if (!line.empty() && pad.state != PadIs::Pairing)
+			kit::TextCentred(dl, small, theme.S(theme.m.fontSmall), ImVec2(card.Centre().x, card.y1 - theme.S(40.f)), p.textSecondary, line.c_str());
+		kit::TextWrapped(dl, regular, theme.S(theme.m.fontBody), theme.P(kListX, 718.f), theme.S(kListW), p.text, GamePadText(pad).c_str());
+		kit::TextWrapped(dl, small, theme.S(theme.m.fontSmall), theme.P(kListX, 850.f), theme.S(kListW), p.textSecondary,
+						 "Experimental. The GamePad then belongs to this adapter: to use it with your Wii U again, pair it there again. Cemu uses the adapter only for the GamePad.");
 	}
 
 	void ControllersUI::DrawPlayers(Ctx& ctx, Theme& theme)
@@ -873,7 +1057,7 @@ namespace ps5::ui
 		if (shown >= held::WiiRemote && m_settings->Remotes(remotes))
 			kit::Text(dl, small, smallSize, theme.P(kX + 60.f, 922.f), p.accentText,
 					  std::any_of(std::begin(remotes.places), std::end(remotes.places), [](const RealRemotes::Place& r) { return r.connected; })
-						  ? "A real Wii Remote is connected. " UI_SQUARE " shows the real Wii Remotes."
+						  ? "A real Wii Remote is connected. " UI_SQUARE " shows the real controllers."
 						  : "It can be a real Wii Remote, too: " UI_SQUARE " pairs one.");
 		else if (!gamePad)
 			kit::Text(dl, small, smallSize, theme.P(kX + 60.f, 922.f), p.textSecondary, "Nobody has the GamePad now. Many games need one for their menus or their second screen.");
@@ -1051,6 +1235,8 @@ namespace ps5::ui
 
 		if (m_profilesOpen)
 			DrawProfiles(ctx, theme);
+		else if (m_gamePadOpen)
+			DrawGamePad(ctx, theme);
 		else if (m_remotesOpen)
 			DrawRemotes(ctx, theme);
 		else if (m_player < 0)
@@ -1152,6 +1338,18 @@ namespace ps5::ui
 		}
 		if (m_askRadio)
 			return; // the question has its own buttons
+		if (m_gamePadOpen)
+		{
+			RealGamePad pad;
+			(void)m_settings->GamePad(pad);
+			if (!pad.sandboxed)
+				hint(Glyph::Cross, Busy(pad) ? "Stop" : pad.paired ? "Pair Again" : "Pair");
+			if (pad.paired && !Busy(pad))
+				hint(Glyph::Square, "Forget");
+			hint(Glyph::L1, "Wii Remotes");
+			hint(Glyph::Circle, "Back");
+			return;
+		}
 		hint(Glyph::DPad, "Navigate");
 		if (m_remotesOpen)
 		{
@@ -1161,6 +1359,8 @@ namespace ps5::ui
 				hint(Glyph::Cross, m_remoteFocus == 1 ? "Change" : Searching(remotes) ? "Stop" : "Pair");
 			else if (!remotes.bar) // a DolphinBar remembers its Remotes itself
 				hint(Glyph::Square, "Forget");
+			if (RealGamePad pad; m_settings->GamePad(pad))
+				hint(Glyph::R1, "Wii U GamePad");
 			hint(Glyph::Circle, "Back");
 			return;
 		}
@@ -1172,7 +1372,7 @@ namespace ps5::ui
 				hint(Glyph::Triangle, "Remap Buttons");
 				hint(Glyph::Options, "More Settings");
 				if (RealRemotes remotes; m_settings->Remotes(remotes))
-					hint(Glyph::Square, "Real Wii Remotes");
+					hint(Glyph::Square, "Real Controllers");
 			}
 			hint(Glyph::Circle, "Back");
 			return;

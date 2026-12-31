@@ -79,6 +79,27 @@ Other authors whose work the port builds on
     Semiconductor Corporation) is not part of this software: it is downloaded to the console from
     linux-firmware, under Realtek's own licence (LICENCE.rtlwifi-firmware.txt there).
 
+    Realtek's Wi-Fi chip RTL8811AU/RTL8821AU (src/platform/ps5/gamepad/Rtl8821au*, RadioFirmware.*): how it
+    is started and driven was learned from Linux's drivers/net/wireless/realtek/rtw88 (GPL-2.0 OR
+    BSD-3-Clause, used under BSD-3-Clause, Copyright (c) 2018-2024 Realtek Corporation). Its register tables
+    are in Rtl8821auTables.h under BSD-3-Clause, with the licence's text; the code is the port's. Realtek's
+    own driver rtl8812au (GPL-2.0) was read for two fields of the transmit descriptor; no code of it is used.
+    The firmware (rtw88/rtw8821a_fw.bin, Realtek Semiconductor Corporation; linux-firmware revision
+    51e6cf447da26f8be0856f65c364929755ba62fa, SHA-256
+    4693ece655044d96f81bd3f3e8db14dc352b493219c4fd0a75788a6fbd9eac3c) is not part of this software: it is
+    downloaded to the console from linux-firmware, under Realtek's own licence
+    (LICENCE.rtlwifi-firmware.txt there).
+
+    A real Wii U GamePad (src/platform/ps5/gamepad): the access point, the pairing, the picture's encoder and
+    the conversation are written for this port. How the GamePad pairs, what it sends and expects, and what its
+    decoder takes was learned from these projects; no code of theirs is used:
+      Barista (https://github.com/ProjectBarista/Barista, GPL-2.0);
+      Cemu-GP and its gamepad-bridge (https://github.com/techphenom/Cemu-GP, GPL-2.0-or-later);
+      Vanilla (https://github.com/vanilla-wiiu/vanilla) and drc-hostap (hostapd's BSD licence);
+      libdrc (BSD-2-Clause, Copyright (c) 2013 Mema Hacking), whose documentation of the protocol it follows.
+    The encoder follows ITU-T H.264. That standard's CABAC tables (PadCabac.h) were taken from openh264's copy
+    of them (BSD-2-Clause, Copyright (c) 2013 Cisco Systems; its licence is openh264-LICENSE.txt).
+
     SSimco: the Cemu fork whose names for pausing and resuming a running title and whose idea of
     hooks around the Wii U software keyboard the port follows (MPL-2.0; no code taken).
 

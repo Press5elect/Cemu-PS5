@@ -253,6 +253,23 @@ namespace ps5::usb
 				return ::ioctl(m_fd, USB_DO_REQUEST, &ask) == 0 ? 0 : errno;
 			}
 
+			int ControlIn(uint8_t requestType, uint8_t request, uint16_t value, uint16_t index, uint8_t* data, uint16_t length, uint16_t& got) override
+			{
+				got = 0;
+				struct usb_ctl_request ask{};
+				ask.ucr_data = data;
+				ask.ucr_flags = kShortOk;
+				ask.ucr_request.bmRequestType = static_cast<uint8_t>(requestType | UT_READ);
+				ask.ucr_request.bRequest = request;
+				USETW(ask.ucr_request.wValue, value);
+				USETW(ask.ucr_request.wIndex, index);
+				USETW(ask.ucr_request.wLength, length);
+				if (::ioctl(m_fd, USB_DO_REQUEST, &ask) != 0)
+					return errno;
+				got = static_cast<uint16_t>(std::min<uint32_t>(ask.ucr_actlen, length));
+				return 0;
+			}
+
 		private:
 			struct Channel
 			{

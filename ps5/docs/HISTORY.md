@@ -18,6 +18,16 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-31 — A real Wii U GamePad through a USB Wi-Fi adapter (PC-tested; not run on the console, no real GamePad yet)
+
+- **Added:** Cemu PS5 is the access point a GamePad pairs and connects with, through an adapter with an RTL8811AU or RTL8821AU. FRONTEND.md has what it does and where the code is.
+- **Checked on the PC:** the adapter's driver against Linux's rtw88 on the same made-up chip (60 random boards, 162,829 writes: the same but for the differences meant); the access point against
+  drc-hostap's own WPS and WPA2 client, and published vectors of CCMP, the key derivation and the key wrap; the pictures against ffmpeg's decoder, every pixel.
+- **Only a console and a GamePad can show:** whether the adapter can be opened and starts, whether the GamePad takes the network and the pictures, the signs of its motion, range and delay.
+- **Fixed in the tests:** "save states of a program that draws" could fail on a busy machine. Making a state lets the program go on for a millisecond when the GPU is not at rest in 100 ms, so the second state
+  could be of a later moment. 48 runs under load: the 18 that differed had taken 7 to 23 tries, the 30 that were the same 2 to 4. Such a comparison is now made again; a difference at the same moment still fails.
+- Tests: `gamepad_radio_test`, `gamepad_link_test`, `gamepad_session_test`, `gamepad_host_test` (address and thread sanitizers), `gamepad_encoder_test`.
+
 ## 2026-12-31 — The memory a game's world needs, made ahead of it (PC-tested; not run on the console)
 
 - **Seen on the console (five of the owner's logs):** where a large game's world appears, 6 to 18 pictures are late, the longest 130 to 180 ms, with no shader and no pipeline compiled in that time. In the last long log the driver gets about 900 MiB of

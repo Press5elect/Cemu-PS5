@@ -298,6 +298,10 @@ namespace snd_core
 			assert_dbg();
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	std::atomic<void (*)(const sint16* samples, uint32 frames, uint32 channels)> g_ps5RealPadSoundHook{nullptr};
+#endif
+
 	void AIInitDRCDMA(sint16* sampleData, sint32 size)
 	{
 		sint32 sampleCount = size / sizeof(sint16); // sample count in total (summed up for all channels)
@@ -321,6 +325,10 @@ namespace snd_core
 		{
 			if (g_padAudio)
 				g_padAudio->FeedBlock(tempDRCChannelData);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			if (auto hook = g_ps5RealPadSoundHook.load(std::memory_order_acquire)) // PS5: a real GamePad's speakers
+				hook(tempDRCChannelData, AX_SAMPLES_PER_3MS_48KHZ * AX_FRAMES_PER_GROUP, channels);
+#endif
 
 			tempDRCAudioBlockCounter = 0;
 		}

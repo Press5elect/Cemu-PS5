@@ -420,6 +420,23 @@ echo "== folders"
     $za_objs $zstd_flags -o "$work/folders_test"
 run folders "$work/folders_test" "$work"
 
+echo "== real gamepad"
+pad=("$port/gamepad/PadEncoder.cpp" "$port/gamepad/PadPicture.cpp")
+"$CXX" -std=c++20 -O2 -march=x86-64-v3 "${common[@]}" "$here/gamepad_encoder_test.cpp" "${pad[@]}" -o "$work/pad_encoder"
+run "gamepad encoder" "$work/pad_encoder"
+"$CXX" -std=c++20 -O1 -march=x86-64-v3 -fsanitize=address,undefined -fno-sanitize-recover=all "${common[@]}" "$here/gamepad_encoder_test.cpp" "${pad[@]}" -o "$work/pad_encoder_address"
+run "gamepad encoder (address)" "$work/pad_encoder_address" quick
+for kind in address,undefined thread; do
+    "$CXX" -std=c++20 -O1 -march=x86-64-v3 -fsanitize="$kind" -fno-sanitize-recover=all "${common[@]}" "$here/gamepad_session_test.cpp" "$port/gamepad/Session.cpp" "$port/gamepad/PadInput.cpp" "${pad[@]}" -pthread -o "$work/pad_session_${kind%%,*}"
+    run "gamepad session ($kind)" "$work/pad_session_${kind%%,*}"
+    "$CXX" -std=c++20 -O1 -fsanitize="$kind" -fno-sanitize-recover=all "${common[@]}" "$here/gamepad_host_test.cpp" "$port/gamepad/Host.cpp" -pthread -o "$work/pad_host_${kind%%,*}"
+    run "gamepad host ($kind)" "$work/pad_host_${kind%%,*}"
+    "$CXX" -std=c++20 -O1 -fsanitize="$kind" -fno-sanitize-recover=all "${common[@]}" "$here/gamepad_link_test.cpp" "$port"/gamepad/Link{,Crypto,Keys,Net}.cpp -pthread -lcrypto -o "$work/pad_link_${kind%%,*}"
+    run "gamepad link ($kind)" "$work/pad_link_${kind%%,*}"
+    "$CXX" -std=c++20 -O1 -fsanitize="$kind" -fno-sanitize-recover=all "${common[@]}" "$here/gamepad_radio_test.cpp" "$port/gamepad/Rtl8821au.cpp" "$port/usb/UsbBus.cpp" -pthread -o "$work/pad_radio_${kind%%,*}"
+    run "gamepad radio ($kind)" "$work/pad_radio_${kind%%,*}"
+done
+
 echo "== ui preview"
 # the launcher's PC preview: its pictures and its checks (the in-game menu, Input settings, the keyboard)
 run "ui preview" bash "$here/ui-preview/run-preview.sh" "$work/ui-preview" shots

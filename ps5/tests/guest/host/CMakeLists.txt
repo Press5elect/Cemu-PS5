@@ -40,6 +40,19 @@ add_executable(cemu-guest-host
 	"${_ps5}/vulkan/PadCapture.cpp"
 	"${_ps5}/phone/PhoneGamePad.cpp"
 	"${_ps5}/phone/PhoneServer.cpp"
+	"${_ps5}/frontend/RealGamePad.cpp"
+	"${_ps5}/gamepad/RadioFirmware.cpp"
+	"${_ps5}/gamepad/Host.cpp"
+	"${_ps5}/gamepad/Link.cpp"
+	"${_ps5}/gamepad/LinkCrypto.cpp"
+	"${_ps5}/gamepad/LinkKeys.cpp"
+	"${_ps5}/gamepad/LinkNet.cpp"
+	"${_ps5}/gamepad/PadEncoder.cpp"
+	"${_ps5}/gamepad/PadInput.cpp"
+	"${_ps5}/gamepad/PadPicture.cpp"
+	"${_ps5}/gamepad/Rtl8821au.cpp"
+	"${_ps5}/gamepad/Session.cpp"
+	"${_ps5}/usb/UsbBus.cpp"
 	launcher_game.cpp # frontend/GameSettingsServices.cpp, frontend/GraphicPackServices.cpp
 	launcher_services.cpp # frontend/InputSetup.cpp, frontend/GameSettingsFile.cpp, frontend/AccountServices.cpp
 	launcher_settings.cpp # frontend/LauncherConfig.cpp
@@ -65,7 +78,9 @@ add_executable(cemu-guest-host
 	"${CMAKE_SOURCE_DIR}/ps5/third_party/qrcodegen/qrcodegen.cpp"
 )
 cemu_use_precompiled_header(cemu-guest-host)
-set_source_files_properties(${_ps5Ui} "${CMAKE_SOURCE_DIR}/ps5/third_party/qrcodegen/qrcodegen.cpp" "${_ps5}/phone/PhoneServer.cpp" PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+set_source_files_properties(${_ps5Ui} "${CMAKE_SOURCE_DIR}/ps5/third_party/qrcodegen/qrcodegen.cpp" "${_ps5}/phone/PhoneServer.cpp"
+	"${_ps5}/gamepad/Host.cpp" "${_ps5}/gamepad/Link.cpp" "${_ps5}/gamepad/LinkCrypto.cpp" "${_ps5}/gamepad/LinkKeys.cpp" "${_ps5}/gamepad/LinkNet.cpp" "${_ps5}/gamepad/PadEncoder.cpp" "${_ps5}/gamepad/PadInput.cpp" "${_ps5}/gamepad/PadPicture.cpp" "${_ps5}/gamepad/Rtl8821au.cpp" "${_ps5}/gamepad/Session.cpp" "${_ps5}/usb/UsbBus.cpp" PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+set_source_files_properties("${_ps5}/gamepad/PadEncoder.cpp" "${_ps5}/gamepad/PadPicture.cpp" PROPERTIES COMPILE_OPTIONS -march=x86-64-v3) # the console's CPU
 set_source_files_properties("${_ps5}/storage/SaveFile.cpp" PROPERTIES SKIP_PRECOMPILE_HEADERS ON COMPILE_DEFINITIONS CEMU_PS5_HOST_TEST)
 target_include_directories(cemu-guest-host PRIVATE "${_ps5}" "${CMAKE_SOURCE_DIR}/dependencies/imgui" "${CMAKE_SOURCE_DIR}/ps5/third_party/qrcodegen" "${CEMU_PS5_HOST_JPEG}/include")
 target_link_libraries(cemu-guest-host PRIVATE

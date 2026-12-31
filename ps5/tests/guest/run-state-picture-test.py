@@ -42,6 +42,11 @@ def pictures_of(state):
     return b""
 
 
+def moment(pictures):
+    """how much the GPU had done to its textures: a count that starts such a part"""
+    return struct.unpack_from("<Q", pictures)[0] if len(pictures) >= 8 else 0
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("work", type=pathlib.Path)
@@ -113,6 +118,17 @@ def main():
             check(f"{scene}, from state {number} after {pictures} pictures", future.result(), allowed, "state: loaded")
             checks += 1
             kept, again = pictures_of(state), pictures_of(state_again)
+            # Making a state lets the program go on for a millisecond when it cannot be stopped there, or when the GPU is not at rest in 100 ms.
+            # On a busy machine that can add up to a picture: then the two are of two moments and say nothing. It is made again then.
+            for _ in range(5):
+                if len(again) < 1000 or moment(again) <= moment(kept):
+                    break
+                print(f"{scene}, state {number}: the program had gone on before the state was made again; once more")
+                status, _, output = run(scene, f"once-more-{number}", "--state-load", state, "--state-save", state_again.with_suffix(""), "--state-every", 0, picture=PICTURE - int(pictures))
+                if status:
+                    print(f"FAILED {scene}, state {number}: exit code {status}: {output[-600:]}")
+                    break
+                again = pictures_of(state_again)
             if len(kept) < 1000 or kept != again:
                 failures.append(f"{scene} {number} again")
                 print(f"FAILED {scene}, state {number}: {len(kept)} bytes of textures, {len(again)} in the state made again after loading, {'the same' if kept == again else 'not the same'}")

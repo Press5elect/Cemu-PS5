@@ -7,6 +7,7 @@
 #include "frontend/RemotePads.h"
 
 #include "diag/bootlog.h"
+#include "frontend/RealGamePad.h"
 #include "input/RemotePointer.h"
 #include "input/WiiRemotes.h"
 #include "input/api/Wiimote/NativeWiimoteController.h"
@@ -54,6 +55,7 @@ namespace ps5::frontend
 	void AddRemotes(ps5::ui::PadState& pad, float dt, bool cursor)
 	{
 		s_cursor = cursor;
+		AddRealGamePad(pad);
 		auto& remotes = ps5::input::WiiRemotes::Instance();
 		for (int place = 0; place < kPlaces; ++place)
 		{

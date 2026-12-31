@@ -423,6 +423,23 @@
       }
     },
     {
+      "id": "openh264-tables",
+      "name": "openh264 (the H.264 standard's CABAC tables)",
+      "licence": "BSD-2-Clause",
+      "copyright": "2013 Cisco Systems",
+      "modifications": "Only the tables, in the port's own layout.",
+      "texts": {
+        "openh264-LICENSE.txt": "ps5/notices/texts/openh264-LICENSE.txt"
+      },
+      "artifacts": [
+        "eboot.bin"
+      ],
+      "source": {
+        "url": "https://github.com/cisco/openh264",
+        "revision": "d6f1960cdd746f6dc2702d90a4162d483b932782"
+      }
+    },
+    {
       "id": "qrcodegen",
       "name": "QR Code generator library",
       "licence": "MIT",

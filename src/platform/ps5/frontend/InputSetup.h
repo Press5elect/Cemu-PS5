@@ -99,6 +99,9 @@ namespace ps5::frontend
 		void PairRemote(bool on) override;
 		void ForgetRemote(int place) override;
 		void SetConsoleRadio(bool on) override;
+		bool GamePad(ps5::ui::RealGamePad& view) override;
+		void PairGamePad(bool on) override;
+		void ForgetGamePad() override;
 		bool FromGameProfile(int player) override;
 		bool Save(int player, std::string& error) override;
 

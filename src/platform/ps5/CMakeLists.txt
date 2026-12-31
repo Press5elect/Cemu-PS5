@@ -239,6 +239,31 @@ add_library(CemuPS5 STATIC
 	vulkan/PadCapture.cpp
 	vulkan/PadCapture.h
 	vulkan/PadPictureHook.h
+	frontend/RealGamePad.cpp
+	frontend/RealGamePad.h
+	gamepad/Host.cpp
+	gamepad/Host.h
+	gamepad/Link.cpp
+	gamepad/Link.h
+	gamepad/LinkCrypto.cpp
+	gamepad/LinkCrypto.h
+	gamepad/LinkKeys.cpp
+	gamepad/LinkKeys.h
+	gamepad/LinkNet.cpp
+	gamepad/LinkNet.h
+	gamepad/PadCabac.h
+	gamepad/RadioFirmware.cpp
+	gamepad/RadioFirmware.h
+	gamepad/Rtl8821au.cpp
+	gamepad/Rtl8821au.h
+	gamepad/Rtl8821auTables.h
+	gamepad/PadEncoder.cpp
+	gamepad/PadEncoder.h
+	gamepad/PadInput.cpp
+	gamepad/PadInput.h
+	gamepad/PadPicture.cpp
+	gamepad/Session.cpp
+	gamepad/Session.h
 	phone/PhoneGamePad.cpp
 	phone/PhoneGamePad.h
 	phone/PhonePage.h
@@ -251,7 +276,9 @@ add_library(CemuPS5 STATIC
 )
 cemu_use_precompiled_header(CemuPS5)
 # The clock is C (Crux2's, unchanged in its arithmetic): Cemu's precompiled header is C++.
-set_source_files_properties(sys/clock.c sys/libc_wraps.c phone/PhoneServer.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+set_source_files_properties(sys/clock.c sys/libc_wraps.c phone/PhoneServer.cpp gamepad/Host.cpp gamepad/Link.cpp
+	gamepad/LinkCrypto.cpp gamepad/LinkKeys.cpp gamepad/LinkNet.cpp gamepad/PadEncoder.cpp
+	gamepad/PadInput.cpp gamepad/PadPicture.cpp gamepad/Rtl8821au.cpp gamepad/Session.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 target_include_directories(CemuPS5 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CEMU_PS5_GENERATED}")
 # For the core's headers only: the archives are linked by link-title.sh.
 target_link_libraries(CemuPS5 PRIVATE

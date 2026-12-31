@@ -6,6 +6,7 @@
 
 #include "frontend/GameSettingsFile.h"
 #include "frontend/InputSetup.h"
+#include "frontend/RealGamePad.h"
 #include "frontend/RealRemotes.h"
 #include "frontend/RemotePads.h"
 
@@ -983,6 +984,14 @@ namespace ps5::frontend
 	{
 		return ActiveSettings::GetConfigPath("controllerProfiles") / _utf8ToPath(name + ".xml");
 	}
+
+	bool ControllerSettings::GamePad(ps5::ui::RealGamePad& view)
+	{
+		RealGamePadView(view);
+		return true;
+	}
+	void ControllerSettings::PairGamePad(bool on) { PairRealGamePad(on); }
+	void ControllerSettings::ForgetGamePad() { ForgetRealGamePad(); }
 
 	std::vector<std::string> ControllerSettings::Profiles()
 	{

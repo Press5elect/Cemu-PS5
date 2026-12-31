@@ -27,6 +27,7 @@
 #include "frontend/LoadingScreen.h"
 #include "frontend/RendererLifetime.h"
 #include "phone/PhoneGamePad.h"
+#include "frontend/RealGamePad.h"
 #include "saves/SaveWatch.h"
 #include "ui/ControllerArt.h"
 #include "ui/Fonts.h"
@@ -640,6 +641,7 @@ namespace ps5::frontend
 		s_kpadReadSeen = s_kpadMissingSeen = s_kpadPressSeen = 0;
 		g_ps5KpadReadHook = OnKpadRead;
 		ps5::phone::GameStarts();
+		RealGamePadGame(true);
 		g_ps5SwkbdOwnKeyboard = request.menu; // the keyboard on the pad (a test program has no player)
 
 		// The controllers: a default for each player that has none (InputSetup.h), the light bars in the
@@ -718,6 +720,7 @@ namespace ps5::frontend
 				hub.SetMenuOpen(true);
 				NativeWiimoteController::ps5_game(true, true);
 				ps5::phone::BlockTouch(true);
+				BlockRealGamePad(true);
 				if (saveGate.Saving())
 				{
 					if (!pauseWaits)
@@ -741,6 +744,7 @@ namespace ps5::frontend
 			else
 				CafeSystem::ResumeTitle();
 			ps5::phone::BlockTouch(keyboardUp);
+			BlockRealGamePad(keyboardUp);
 			NativeWiimoteController::ps5_game(true, keyboardUp);
 			hub.SetMenuOpen(false); // each pad is the game's again once every button on it is let go
 			ps5::bootlog::Line("game: resumed after %.1f s (%s)", std::chrono::duration<double>(Clock::now() - pausedAt).count(), why);
@@ -867,6 +871,7 @@ namespace ps5::frontend
 				if (!paused)
 					perf.Report();
 				ps5::phone::Report();
+				ReportRealGamePad();
 				const double seconds = std::chrono::duration<double>(now - lastReport).count();
 				ps5::bootlog::Line("game: %llu pictures in the last %.0f s (%.2f a second), %llu in all", static_cast<unsigned long long>(pictures - picturesAtReport),
 								   seconds, (pictures - picturesAtReport) / seconds, static_cast<unsigned long long>(pictures));
@@ -989,6 +994,7 @@ namespace ps5::frontend
 					hub.SetGameInputBlocked(keyboardUp);
 					NativeWiimoteController::ps5_game(true, keyboardUp || paused);
 					ps5::phone::BlockTouch(keyboardUp || paused);
+					BlockRealGamePad(keyboardUp || paused);
 					ps5::bootlog::Line("game: the software keyboard is %s", keyboardUp ? "up" : "gone");
 				}
 				if (keyboardUp && !menu.Open() && !wasOpen)
@@ -1104,6 +1110,7 @@ namespace ps5::frontend
 		g_ps5GpuPausedHook = nullptr;
 		g_ps5VpadReadHook = nullptr;
 		g_ps5KpadReadHook = nullptr;
+		RealGamePadGame(false);
 		ps5::phone::GameEnds();
 		ps5::vulkan::drawcapture::Cancel(); // a frame asked for that never came
 		g_ps5SwkbdOwnKeyboard = false;

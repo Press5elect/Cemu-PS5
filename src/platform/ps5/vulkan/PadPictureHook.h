@@ -7,8 +7,24 @@
 #pragma once
 
 #include <atomic>
+#include <cstdint>
 
 class LatteTextureView;
+
+// Who gets the pictures that are read back: the phone's server, the real GamePad (frontend/RealGamePad.cpp).
+class PS5PadPictureSink
+{
+public:
+	virtual bool WantPicture() const = 0;
+	virtual bool NeedsPicture() const = 0; // the last one again: it waits for its first
+	virtual void PictureSeen() = 0;		   // the game draws on the GamePad
+	// RGBA, which stays as it is until `inUse` is false again (the sink sets it)
+	virtual void Give(const uint8_t* rgba, int width, int height, std::atomic<bool>* inUse) = 0;
+	virtual void Withdraw() = 0; // none is read any more when this returns
+
+protected:
+	~PS5PadPictureSink() = default;
+};
 
 class PS5PadPictureHook
 {

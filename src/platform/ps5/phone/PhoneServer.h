@@ -26,6 +26,7 @@
 #pragma once
 
 #include "phone/PhoneTouch.h"
+#include "vulkan/PadPictureHook.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -64,7 +65,7 @@ namespace ps5::phone
 		double seconds = 0;
 	};
 
-	class Server
+	class Server final : public PS5PadPictureSink
 	{
 	public:
 		using Log = std::function<void(const char*)>;
@@ -81,18 +82,18 @@ namespace ps5::phone
 
 		// The game's side, on the GPU thread. WantPicture: a phone is there and can take one. Give: RGBA,
 		// 4 bytes a pixel, which must stay as it is until `inUse` is false again (the server sets it).
-		bool WantPicture() const { return m_connected.load(std::memory_order_acquire) && m_onTheWay.load(std::memory_order_acquire) < kInFlight; }
+		bool WantPicture() const override { return m_connected.load(std::memory_order_acquire) && m_onTheWay.load(std::memory_order_acquire) < kInFlight; }
 		// The game sent a GamePad picture (taken or not): from here on the state is Playing.
-		void PictureSeen()
+		void PictureSeen() override
 		{
 			if (!m_seen.load(std::memory_order_relaxed))
 				FirstPicture();
 		}
 		// A phone has waited a moment for its first picture: the game's last one is wanted again.
-		bool NeedsPicture() const;
-		void Give(const uint8_t* rgba, int width, int height, std::atomic<bool>* inUse);
+		bool NeedsPicture() const override;
+		void Give(const uint8_t* rgba, int width, int height, std::atomic<bool>* inUse) override;
 		// Every picture given is let go of when this returns (the pictures' memory goes away).
-		void Withdraw();
+		void Withdraw() override;
 
 		TouchQueue& Touch() { return m_touch; }
 		Stats TakeStats();

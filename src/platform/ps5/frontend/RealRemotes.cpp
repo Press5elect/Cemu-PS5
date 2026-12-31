@@ -7,6 +7,7 @@
 
 #include "diag/bootlog.h"
 #include "frontend/BluetoothFirmware.h"
+#include "frontend/RealGamePad.h"
 #include "input/WiiRemotes.h"
 
 #include "config/ActiveSettings.h"
@@ -151,6 +152,7 @@ namespace ps5::frontend
 		};
 		options.other = OtherProgram;
 		options.firmware = BluetoothFirmware;
+		StartRealGamePad(s_leftSandbox);
 		if (!s_leftSandbox)
 			ps5::bootlog::Line("wii remotes: not looked for: the title is in its sandbox, where no USB device can be opened (the lines \"sandbox:\" say why)");
 		else
@@ -161,6 +163,7 @@ namespace ps5::frontend
 	{
 		if (!s_started)
 			return;
+		StopRealGamePad();
 		(void)WiiRemotes::Instance().Stop(1500);
 		StopBluetoothFirmware();
 	}
@@ -233,6 +236,7 @@ namespace ps5::frontend
 			return;
 		paused = !works;
 		ps5::bootlog::Line("wii remotes: the console %s", paused ? "goes to rest mode" : "is back from rest mode");
+		RealGamePadRests(paused);
 		if (paused)
 			WiiRemotes::Instance().Pause(700);
 		else
