@@ -18,6 +18,19 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-31 — No standstill while a title's stored pipelines compile (PC-tested; not run on the console)
+
+- **Console, build 4e6727cd:** the first real GamePad was paired, came back by itself after a restart, and ran a title for 76 s: 6999 pictures at 1.68 ms each, 21231 input packets. A title
+  with 15822 stored pipelines, 5499 of which had to be compiled anew, then stood still in both runs, once for 94 s. Every thread did, the GamePad's too, so it dropped out.
+- **Why:** 12 threads compile at a start, at priority 700. They share spin locks and allocate while they hold one. The recompiler works ahead of the title at the same time, on two threads at
+  720. When one of those had a lock of the heap, the holder of the spin lock waited for it, the others spun without ever sleeping, and the console, which gives a processor to the better
+  priority strictly, left the one all of them waited for without one. The log has it: a function of 4 bytes took 110960 ms, and the longest had 15 ms of work. It needs a start that
+  compiles thousands of pipelines, which no console run had since the recompiler works ahead.
+- **Fixed:** who waits for `FSpinlock` sleeps for 50 microseconds after 1000 looks. The start's compile threads run at 720, beside the recompiler's, behind the loading screen, controllers and
+  log. The real GamePad's radio, link and sending threads run at 690.
+- **Proof:** `spinlock_priority_test` (strict priorities on the PC, more compile threads than processors): with the old lock nothing moves any more within seconds, in three runs of three;
+  with the new one it never stops. That the console's standstill was this one is what its log says, not yet a run.
+
 ## 2026-12-31 — Streamed textures keep their newest data; the game's vsync does not wait for the display (PC-tested; not run on the console)
 
 - **Textures, why:** a title that streams its textures moves the levels it keeps to new memory with GPU copies, while the CPU puts a larger level there from the disc. Memory is used again and
@@ -59,7 +72,7 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 - **Measured on the PC** (RADV without a GPU, three runs each in turn, the GPU thread's time for texture data): two arrays of 80 layers of 1024x1024 with 11 levels, BC1 and BC5, 827 to 868 ms slice by
   slice, 281 to 284 ms at once; seven small textures, 334 to 372 ms and 134 to 154 ms.
 
-## 2026-12-31 — A real Wii U GamePad through a USB Wi-Fi adapter (PC-tested; not run on the console, no real GamePad yet)
+## 2026-12-31 — A real Wii U GamePad through a USB Wi-Fi adapter (PC-tested; its first console run is in the newer entry on stored pipelines)
 
 - **Added:** Cemu PS5 is the access point a GamePad pairs and connects with, through an adapter with an RTL8811AU or RTL8821AU. FRONTEND.md has what it does and where the code is.
 - **Checked on the PC:** the adapter's driver against Linux's rtw88 on the same made-up chip (60 random boards, 162,829 writes: the same but for the differences meant); the access point against

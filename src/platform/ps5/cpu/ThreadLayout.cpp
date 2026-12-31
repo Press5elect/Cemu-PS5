@@ -94,6 +94,14 @@ namespace ps5::cpu
 
 	void PlaceNamedThread(const char* name)
 	{
+		// The real GamePad's radio and link, and what is sent at its time: each needs microseconds, but at once. The GamePad gives
+		// up a console that is silent while others compile.
+		int before = 0;
+		for (const char* const radio : {"PadRadio", "PadRadioCare", "GamePad", "GamePadSend"})
+			if (std::strcmp(name, radio) == 0)
+				(void)SetPriority(690, before);
+		if (std::strcmp(name, "GamePadVideo") == 0) // its pictures take a millisecond each; started by one of those
+			(void)SetPriority(700, before);
 		// The Wii U's cores place themselves (JitState.cpp), the GPU thread did as the layout began.
 		if (!s_on.load() || std::strncmp(name, "OSSched", 7) == 0 || std::strcmp(name, "LatteThread") == 0)
 			return;
@@ -138,6 +146,7 @@ void CemuPS5_RunInBackground()
 		ps5::bootlog::Line("cpu: a pipeline compile thread's priority %d -> 730%s", before, error == 0 ? "" : ": REFUSED");
 }
 
+// The threads that compile the stored shaders and pipelines at a title's start stay behind for good.
 // The recompiler's second and third thread compile before the pipeline compiles and behind sound and the game's own work.
 // Only the compile itself: the recompiler's lock is one the game's cores spin on, so whoever holds it must not wait for them.
 void CemuPS5_RunBehindGame(bool behind)
@@ -146,5 +155,5 @@ void CemuPS5_RunBehindGame(bool behind)
 	const int error = SetPriority(behind ? 720 : 700, before);
 	static std::atomic<bool> said{false};
 	if (error != 0 ? !said.exchange(true) : behind && !said.exchange(true))
-		ps5::bootlog::Line("cpu: the recompiler's further threads compile at priority %d -> 720%s", before, error == 0 ? "" : ": REFUSED");
+		ps5::bootlog::Line("cpu: a thread that compiles behind the game: priority %d -> 720%s", before, error == 0 ? "" : ": REFUSED");
 }

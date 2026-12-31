@@ -129,6 +129,9 @@ consteval TBuiltInResource GetDefaultBuiltInResource()
 	return defaultResource;
 };
 
+#if defined(__PROSPERO__)
+void CemuPS5_RunBehindGame(bool behind); // platform/ps5/cpu/ThreadLayout.cpp
+#endif
 class _ShaderVkThreadPool
 {
 public:
@@ -179,7 +182,7 @@ public:
 		while (m_ps5LoadingLive != 0)
 		{
 			s_compilationQueueCount.increment(); // one of the two that stay may take it: again until all have ended
-			std::this_thread::yield();
+			std::this_thread::sleep_for(std::chrono::microseconds(100)); // a yield keeps the processor from threads of a lower priority
 		}
 		for (auto& it : m_ps5LoadingThreads)
 			it.join();
@@ -189,6 +192,10 @@ public:
 	void CompilerThreadFunc(const std::atomic<bool>* goOn = nullptr)
 	{
 		SetThreadName("vkShaderComp");
+#if defined(__PROSPERO__)
+		if (goOn)
+			CemuPS5_RunBehindGame(true); // the start's further threads, as the stored pipelines' (VulkanPipelineStableCache.cpp)
+#endif
 		while (goOn ? goOn->load() : m_threadsActive.load(std::memory_order::relaxed))
 		{
 #else

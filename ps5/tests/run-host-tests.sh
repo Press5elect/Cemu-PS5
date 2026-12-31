@@ -333,6 +333,10 @@ echo "== perf"
 "$CXX" -std=c++20 -O1 "${common[@]}" -fsanitize=address,undefined -fno-sanitize-recover=all "$here/perf_stats_test.cpp" -pthread -o "$work/perf_stats_test"
 run perf "$work/perf_stats_test"
 
+echo "== spin lock and priorities"
+"$CXX" -std=c++20 -O2 -DCEMU_GUEST_TEST_HOST -I"$here/../../src" "$here/spinlock_priority_test.cpp" -pthread -o "$work/spinlock_priority_test"
+run spinlock "$work/spinlock_priority_test"
+
 echo "== profiler"
 # the samples' folding into functions, then the profiler itself on threads whose work is known: plain (the
 # figures are checked), with the address sanitizer, and with the thread sanitizer (no figures: it delivers

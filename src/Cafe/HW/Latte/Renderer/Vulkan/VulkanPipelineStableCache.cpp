@@ -610,9 +610,15 @@ bool VulkanPipelineStableCache::DeserializePipeline(MemStreamReader& memReader, 
 	return true;
 }
 
+#if defined(__PROSPERO__)
+void CemuPS5_RunBehindGame(bool behind); // platform/ps5/cpu/ThreadLayout.cpp
+#endif
 int VulkanPipelineStableCache::CompilerThread()
 {
 	SetThreadName("plCacheCompiler");
+#if defined(__PROSPERO__)
+	CemuPS5_RunBehindGame(true); // twelve of them: the loading screen, the controllers and the log go first
+#endif
 	while (m_numCompilationThreads != 0)
 	{
 		std::vector<uint8> pipelineData = m_compilationQueue.pop();
