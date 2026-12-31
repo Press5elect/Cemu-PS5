@@ -207,18 +207,18 @@ namespace ps5::perf
 	class Working
 	{
 	public:
-		explicit Working(Work kind) : m_kind(static_cast<size_t>(kind)), m_from(NowNs()) {}
+		explicit Working(Work kind, uint64_t times = 1) : m_kind(static_cast<size_t>(kind)), m_times(times), m_from(NowNs()) {}
 		~Working()
 		{
 			g_workNs[m_kind].fetch_add(NowNs() - m_from, std::memory_order_relaxed);
-			g_workTimes[m_kind].fetch_add(1, std::memory_order_relaxed);
+			g_workTimes[m_kind].fetch_add(m_times, std::memory_order_relaxed);
 		}
 		Working(const Working&) = delete;
 		Working& operator=(const Working&) = delete;
 
 	private:
 		size_t m_kind;
-		uint64_t m_from;
+		uint64_t m_times, m_from;
 	};
 
 	// ---- the counters

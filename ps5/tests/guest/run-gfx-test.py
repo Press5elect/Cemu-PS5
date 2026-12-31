@@ -461,6 +461,33 @@ def streamed_levels(host, rpx, work):
     return failed
 
 
+def layered_textures(host, rpx, work):
+    """arrays=1: textures of many layers and levels, of every kind (gfx_main.c, arrays_*), loaded all at once by several
+    threads. The same pictures as slice by slice (CEMU_TEST_TEXTURES_BY_SLICE), before and after they are written anew"""
+    work.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ, **({"VK_INSTANCE_LAYERS": "VK_LAYER_KHRONOS_validation"} if HAVE_LAYER else {}))
+    failed = 0
+    for picture in (5, 20):
+        runs = []
+        for way in ("once", "slice"):
+            out, log = work / f"arrays-{way}-{picture}.ppm", work / f"arrays-{way}-{picture}.log"
+            out.unlink(missing_ok=True)
+            with open(log, "w") as f:
+                runs.append((out, log, subprocess.Popen(
+                    [str(host), "--rpx", str(rpx), "--mode", "multicore", "--args", "scene=2d arrays=1 frames=30", "--capture", str(picture), "--capture-out", str(out),
+                     "--work", str(work / f"cemu-arrays-{way}-{picture}"), "--timeout", "80"], stdout=f, stderr=subprocess.STDOUT,
+                    env=dict(env, **{"CEMU_TEST_TEXTURES_BY_SLICE" if way == "slice" else "CEMU_TEST_CHECK_SLICES": "1"}))))
+        status = [process.wait(timeout=100) for _, _, process in runs]
+        same = all(out.exists() for out, _, _ in runs) and runs[0][0].read_bytes() == runs[1][0].read_bytes()
+        colors = len(set(load(runs[0][0]).getdata())) if same else 0
+        messages = [line for _, log, _ in runs for line in log.read_text(errors="replace").splitlines() if "VUID-" in line]
+        ok = status == [0, 0] and same and colors > 1000 and not messages
+        failed += not ok
+        print(f"gfx: textures of many layers, picture {picture}: status {status}, {'the same' if same else 'NOT the same'} as slice by slice, {colors} colors, "
+              f"{len(messages) if HAVE_LAYER else 'no'} validation {'messages' if HAVE_LAYER else 'layer'}: {'passed' if ok else 'FAILED'}")
+    return failed
+
+
 def signed_texture(host, rpx, work):
     """signed=1: a texture of two 16-bit signed channels has its texels (gfx_main.c, signed_*), below zero shown as zero"""
     work.mkdir(parents=True, exist_ok=True)
@@ -1118,6 +1145,7 @@ def main():
         print(f"gfx: stored pipelines: {text}: {'passed' if ok else 'FAILED'}")
         failed += volume_copies(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-volume")
         failed += streamed_levels(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-levels")
+        failed += layered_textures(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-arrays")
         failed += signed_texture(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-signed")
         failed += more_memory(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-memory")
         failed += rewritten_blocks(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-uniforms")

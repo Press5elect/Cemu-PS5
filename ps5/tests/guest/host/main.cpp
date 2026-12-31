@@ -1264,6 +1264,12 @@ namespace
 			}
 			const bool rendererGone = !g_renderer; // the GPU thread deleted it at the title's end
 			std::fflush(stdout);
+			{
+				constexpr auto kData = static_cast<size_t>(ps5::perf::Work::TextureData);
+				const double ms = ps5::perf::g_workNs[kData].exchange(0) / 1e6;
+				const auto times = ps5::perf::g_workTimes[kData].exchange(0);
+				std::printf("cemu-guest-host: textures: %.1f ms for the data of %llu slices\n", ms, static_cast<unsigned long long>(times));
+			}
 			if (o.capture)
 				std::printf("cemu-guest-host: run %u: %s, mode %s (%s), %s, %.1f s; TV picture %u of %u %s %s (%dx%d); renderer %s\n", cycle,
 							run.program.c_str(), o.mode.c_str(), result.cpuMode, !result.prepared ? "did not load" : result.exited ? "exited" : "TIME LIMIT",

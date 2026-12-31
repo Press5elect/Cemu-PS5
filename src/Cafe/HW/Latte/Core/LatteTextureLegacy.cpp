@@ -39,11 +39,20 @@ void LatteTexture_setEffectiveTextureScale(LatteConst::ShaderType shaderType, si
 
 void LatteTextureLoader_UpdateTextureSliceData(LatteTexture* tex, uint32 sliceIndex, uint32 mipIndex, MPTR physImagePtr, MPTR physMipPtr, Latte::E_DIM dim, uint32 width, uint32 height, uint32 depth, uint32 mipLevels, uint32 pitch, Latte::E_HWTILEMODE tileMode, uint32 swizzle, bool dumpTex);
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+bool LatteTextureLoader_ps5LoadAll(LatteTexture* tex);
+#endif
+
 void LatteTexture_ReloadData(LatteTexture* tex)
 {
 	tex->reloadCount++;
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	LatteTC_ps5Watch(tex); // before the data is read: what changes while it is read is then seen
+	if (LatteTextureLoader_ps5LoadAll(tex))
+	{
+		tex->lastUpdateEventCounter = LatteTexture_getNextUpdateEventCounter();
+		return;
+	}
 	for (sint32 mip = tex->ps5FirstLevel; mip < tex->mipLevels; mip++)
 #else
 	for(sint32 mip=0; mip<tex->mipLevels; mip++)

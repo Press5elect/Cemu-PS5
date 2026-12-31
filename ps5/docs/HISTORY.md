@@ -18,6 +18,17 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-31 — Textures of many layers are loaded at once (PC-tested; not run on the console)
+
+- **Why:** a console log of the first seconds of a game had pictures of 35 to 154 ms whose time went into texture data: 913 to 4408 slices in one picture, 18 to 28 µs each. The GPU
+  thread untiled each layer of each level alone, into memory it cleared first, copied it to the upload memory, and had the GPU wait before and after each copy.
+- **Changed:** `LatteTextureLoader_ps5LoadAll` reserves the upload memory for all of a texture, three helper threads (`cpu/Helpers.h`, on the processors for everything but the game and the
+  GPU thread) and the GPU thread untile straight into it, and the GPU gets one barrier, one copy for each upload buffer, and one barrier. Blocks of 128 bits (BC2, BC3, BC5) have a fast path. The
+  whole of a layered texture is hashed once, not once for each layer. A dump, or a replaced size or format, takes Cemu's own way.
+- **The same pictures:** `gfx: textures of many layers` draws layers and levels of BC1, BC3, RGBA8, R8 and R5G6B5 arrays, a cube map and a 3D texture (its first layer), loaded both ways.
+- **Measured on the PC** (RADV without a GPU, three runs each in turn, the GPU thread's time for texture data): two arrays of 80 layers of 1024x1024 with 11 levels, BC1 and BC5, 827 to 868 ms slice by
+  slice, 281 to 284 ms at once; seven small textures, 334 to 372 ms and 134 to 154 ms.
+
 ## 2026-12-31 — A real Wii U GamePad through a USB Wi-Fi adapter (PC-tested; not run on the console, no real GamePad yet)
 
 - **Added:** Cemu PS5 is the access point a GamePad pairs and connects with, through an adapter with an RTL8811AU or RTL8821AU. FRONTEND.md has what it does and where the code is.

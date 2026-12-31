@@ -4393,6 +4393,131 @@ void VulkanRenderer::texture_loadSlice(LatteTexture* hostTexture, sint32 width, 
 	barrier_image<ANY_TRANSFER, ANY_TRANSFER | IMAGE_READ | IMAGE_WRITE>(vkTexture, barrierSubresourceRange, vkTexture->GetDefaultLayout());
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+bool VulkanRenderer::texture_ps5Reserve(std::span<PS5TexturePart> parts)
+{
+	VKRSynchronizedRingAllocator& allocator = memoryManager->getStagingAllocator();
+	for (PS5TexturePart& part : parts)
+	{
+		// a copy's offset is a multiple of a texel or block (and of 4), not of the image's own alignment
+		const auto place = allocator.AllocateBufferMemory(part.bytes, 256);
+		part.to = place.memPtr;
+		part.buffer = reinterpret_cast<uint64>(place.vkBuffer);
+		part.offset = place.bufferOffset;
+	}
+	return true;
+}
+
+// texture_loadSlice for many parts: one barrier before, one after, and one copy for each upload buffer
+void VulkanRenderer::texture_ps5Record(LatteTexture* hostTexture, std::span<const PS5TexturePart> parts)
+{
+	auto* texture = static_cast<LatteTextureVk*>(hostTexture);
+	VKRObjectTexture* image = texture->GetImageObj();
+	image->flagForCurrentCommandBuffer();
+	draw_endRenderPass();
+
+	FormatInfoVK format;
+	GetTextureFormatInfoVK(hostTexture->format, hostTexture->isDepth, hostTexture->dim, 0, 0, &format);
+	const VkImageAspectFlags aspects = format.vkImageAspect;
+	const bool is3D = hostTexture->Is3DTexture();
+
+	static std::vector<VkImageMemoryBarrier> barriers; // the GPU thread's
+	static std::vector<VkBufferImageCopy> regions;
+	const auto barrier = [&](uint32 level, uint32 layer, VkImageLayout to) {
+		VkImageSubresource part{aspects, level, layer};
+		const VkImageLayout from = texture->GetImageLayout(part);
+		texture->SetImageLayout(part, to);
+		if (!barriers.empty())
+		{
+			VkImageMemoryBarrier& last = barriers.back();
+			VkImageSubresourceRange& range = last.subresourceRange;
+			if (last.oldLayout == from && last.newLayout == to && range.baseMipLevel == level && range.baseArrayLayer + range.layerCount == layer)
+			{
+				++range.layerCount;
+				return;
+			}
+		}
+		VkImageMemoryBarrier one{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+		one.srcQueueFamilyIndex = one.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		one.image = image->m_image;
+		one.subresourceRange = {aspects, level, 1, layer, 1};
+		one.oldLayout = from;
+		one.newLayout = to;
+		barriers.push_back(one);
+	};
+	const auto record = [&]<uint32 before, uint32 after>() {
+		if (barriers.empty())
+			return;
+		VkPipelineStageFlags from = 0, to = 0;
+		VkAccessFlags written = 0, read = 0;
+		barrier_calcStageAndMask<before>(from, written);
+		barrier_calcStageAndMask<after>(to, read);
+		for (VkImageMemoryBarrier& one : barriers)
+		{
+			one.srcAccessMask = written;
+			one.dstAccessMask = read;
+		}
+		// levels with the same layers and layouts are one range
+		size_t count = 1;
+		for (size_t i = 1; i < barriers.size(); ++i)
+		{
+			VkImageMemoryBarrier& last = barriers[count - 1];
+			const VkImageMemoryBarrier& next = barriers[i];
+			if (last.oldLayout == next.oldLayout && last.newLayout == next.newLayout && last.subresourceRange.baseMipLevel + last.subresourceRange.levelCount == next.subresourceRange.baseMipLevel &&
+				last.subresourceRange.baseArrayLayer == next.subresourceRange.baseArrayLayer && last.subresourceRange.layerCount == next.subresourceRange.layerCount)
+				++last.subresourceRange.levelCount;
+			else
+				barriers[count++] = next;
+		}
+		vkCmdPipelineBarrier(m_state.currentCommandBuffer, from, to, 0, 0, nullptr, 0, nullptr, static_cast<uint32>(count), barriers.data());
+		barriers.clear();
+	};
+
+	for (const PS5TexturePart& part : parts)
+		if (!is3D || part.slice == 0)
+			barrier(part.level, is3D ? 0 : part.slice, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+	record.template operator()<ANY_TRANSFER | IMAGE_READ | IMAGE_WRITE | HOST_WRITE, ANY_TRANSFER>();
+	// the levels that a texture without a base level doesn't have are never loaded and never read, but they are in its view
+	for (uint32 level = 0; level < std::min<uint32>(hostTexture->ps5FirstLevel, parts.front().level); ++level)
+		for (const PS5TexturePart& part : parts)
+		{
+			if (part.level != parts.front().level || (is3D && part.slice != 0))
+				break;
+			VkImageSubresource absent{aspects, level, is3D ? 0 : part.slice};
+			if (texture->GetImageLayout(absent) == VK_IMAGE_LAYOUT_UNDEFINED)
+				barrier(level, absent.arrayLayer, texture->GetDefaultLayout());
+		}
+	record.template operator()<ANY_TRANSFER, ANY_TRANSFER | IMAGE_READ>();
+
+	for (size_t i = 0; i < parts.size();)
+	{
+		const uint64 buffer = parts[i].buffer;
+		regions.clear();
+		for (; i < parts.size() && parts[i].buffer == buffer; ++i)
+		{
+			const PS5TexturePart& part = parts[i];
+			for (const VkImageAspectFlags aspect : {VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_ASPECT_STENCIL_BIT})
+			{
+				if (!(aspects & aspect))
+					continue;
+				VkBufferImageCopy region{};
+				region.bufferOffset = part.offset;
+				region.imageSubresource = {aspect, part.level, is3D ? 0 : part.slice, 1};
+				region.imageOffset.z = is3D ? static_cast<sint32>(part.slice) : 0;
+				region.imageExtent = {part.width, part.height, 1};
+				regions.push_back(region);
+			}
+		}
+		vkCmdCopyBufferToImage(m_state.currentCommandBuffer, reinterpret_cast<VkBuffer>(buffer), image->m_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, static_cast<uint32>(regions.size()), regions.data());
+	}
+
+	for (const PS5TexturePart& part : parts)
+		if (!is3D || part.slice == 0)
+			barrier(part.level, is3D ? 0 : part.slice, texture->GetDefaultLayout());
+	record.template operator()<ANY_TRANSFER, ANY_TRANSFER | IMAGE_READ | IMAGE_WRITE>();
+}
+#endif
+
 LatteTexture* VulkanRenderer::texture_createTextureEx(Latte::E_DIM dim, MPTR physAddress, MPTR physMipAddress, Latte::E_GX2SURFFMT format, uint32 width, uint32 height, uint32 depth, uint32 pitch, uint32 mipLevels,
 	uint32 swizzle, Latte::E_HWTILEMODE tileMode, bool isDepth)
 {

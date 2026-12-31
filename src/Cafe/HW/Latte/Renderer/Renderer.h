@@ -117,6 +117,18 @@ public:
 
 	virtual void texture_clearSlice(LatteTexture* hostTexture, sint32 sliceIndex, sint32 mipIndex) = 0;
 	virtual void texture_loadSlice(LatteTexture* hostTexture, sint32 width, sint32 height, sint32 depth, void* pixelData, sint32 sliceIndex, sint32 mipIndex, uint32 compressedImageSize) = 0;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: all of a texture's data at once (LatteTextureLoader_ps5LoadAll). First a place for each part, which any thread may
+	// then fill; the commands may be recorded before that, as nothing is given to the GPU in between
+	struct PS5TexturePart
+	{
+		uint32 level, slice, width, height, bytes;
+		uint8* to;
+		uint64 buffer, offset;
+	};
+	virtual bool texture_ps5Reserve(std::span<PS5TexturePart> parts) { return false; }
+	virtual void texture_ps5Record(LatteTexture* hostTexture, std::span<const PS5TexturePart> parts) {} // level by level, the slices of each from 0 on
+#endif
 	virtual void texture_clearColorSlice(LatteTexture* hostTexture, sint32 sliceIndex, sint32 mipIndex, float r, float g, float b, float a) = 0;
 	virtual void texture_clearDepthSlice(LatteTexture* hostTexture, uint32 sliceIndex, sint32 mipIndex, bool clearDepth, bool clearStencil, float depthValue, uint32 stencilValue) = 0;
 

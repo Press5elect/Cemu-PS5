@@ -68,6 +68,8 @@
 // draws: each must have its own place and colour (scene_rewrite below; run-gfx-test.py).
 // "signed=1" (with any scene) draws a texture of two 16-bit signed channels at the top left: (0.5, 1), then (-0.5, 0.25)
 // (signed_* below; run-gfx-test.py).
+// "arrays=1" (with any scene) draws layers and levels of textures of every layered kind, all written anew every eighth picture;
+// with "arrays=2" every picture, with "arrays=3" two very large ones (arrays_* below; run-gfx-test.py, driver-recording.py).
 // "kept=1" (with any scene) draws in the first picture alone into buffers of several kinds, and shows them in every picture
 // at the top left (kept_* below; run-state-picture-test.py): the memory never has what is in them.
 // The shaders are written in the GPU's own code (latte_asm.h): homebrew has no shader compiler.
@@ -1718,10 +1720,110 @@ static void signed_draw(const Program* sp)
 	GX2SetPixelTexture(&s_texture, 0);
 }
 
+// ---------------------------------------------------------------- textures of many layers ("arrays=1", "arrays=2")
+// One of every kind the loader has a path for: noise in every layer and level, tiled as games store it. A row for
+// each texture: some of its layers at levels 0, 1 and 2, and at the smallest. All of it is written anew every eighth
+// picture, or every picture with "arrays=2" (driver-recording.py measures that).
+
+#define ARRAYS 7
+static GX2Texture s_arrays[ARRAYS + 2];
+static const struct { GX2SurfaceDim dim; uint32_t size, depth, mips; GX2SurfaceFormat format; } s_arrayKinds[ARRAYS + 2] = {
+	{GX2_SURFACE_DIM_TEXTURE_2D_ARRAY, 256, 48, 9, GX2_SURFACE_FORMAT_UNORM_BC1},
+	{GX2_SURFACE_DIM_TEXTURE_2D_ARRAY, 128, 48, 8, GX2_SURFACE_FORMAT_UNORM_BC3},
+	{GX2_SURFACE_DIM_TEXTURE_2D_ARRAY, 64, 32, 7, GX2_SURFACE_FORMAT_UNORM_R8_G8_B8_A8},
+	{GX2_SURFACE_DIM_TEXTURE_2D_ARRAY, 64, 32, 7, GX2_SURFACE_FORMAT_UNORM_R8},
+	{GX2_SURFACE_DIM_TEXTURE_CUBE, 64, 6, 7, GX2_SURFACE_FORMAT_UNORM_BC1},
+	{GX2_SURFACE_DIM_TEXTURE_3D, 32, 32, 6, GX2_SURFACE_FORMAT_UNORM_R8_G8_B8_A8},
+	{GX2_SURFACE_DIM_TEXTURE_2D_ARRAY, 64, 5, 1, GX2_SURFACE_FORMAT_UNORM_R5_G6_B5},
+	// "arrays=3" has these two alone: as large as games have them
+	{GX2_SURFACE_DIM_TEXTURE_2D_ARRAY, 1024, 80, 11, GX2_SURFACE_FORMAT_UNORM_BC1},
+	{GX2_SURFACE_DIM_TEXTURE_2D_ARRAY, 1024, 80, 11, GX2_SURFACE_FORMAT_UNORM_BC5},
+};
+static int s_arraysFrom = 0, s_arraysTo = ARRAYS;
+
+static void noise(void* to, uint32_t size, uint32_t seed)
+{
+	uint32_t* p = (uint32_t*)to;
+	for (uint32_t i = 0; i < size / 4; ++i)
+	{
+		seed = seed * 1664525u + 1013904223u;
+		p[i] = seed ^ (seed >> 13);
+	}
+	DCFlushRange(to, size);
+}
+
+static void arrays_write(uint32_t turn)
+{
+	for (int i = s_arraysFrom; i < s_arraysTo; ++i)
+	{
+		const GX2Surface* sf = &s_arrays[i].surface;
+		noise(sf->image, sf->imageSize, 77u * (uint32_t)i + 1000u * turn);
+		GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, sf->image, sf->imageSize);
+		if (!sf->mipmapSize)
+			continue;
+		noise(sf->mipmaps, sf->mipmapSize, 78u * (uint32_t)i + 1000u * turn + 5u);
+		GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, sf->mipmaps, sf->mipmapSize);
+	}
+}
+
+static void arrays_make(void)
+{
+	for (int i = s_arraysFrom; i < s_arraysTo; ++i)
+	{
+		GX2Texture* t = &s_arrays[i];
+		GX2Surface* sf = &t->surface;
+		sf->dim = s_arrayKinds[i].dim;
+		sf->width = sf->height = s_arrayKinds[i].size;
+		sf->depth = s_arrayKinds[i].depth;
+		sf->mipLevels = s_arrayKinds[i].mips;
+		sf->format = s_arrayKinds[i].format;
+		sf->aa = GX2_AA_MODE1X;
+		sf->use = GX2_SURFACE_USE_TEXTURE;
+		sf->tileMode = GX2_TILE_MODE_DEFAULT;
+		t->compMap = GX2_COMP_MAP(GX2_SQ_SEL_R, i == 3 ? GX2_SQ_SEL_R : GX2_SQ_SEL_G, i == 3 ? GX2_SQ_SEL_R : GX2_SQ_SEL_B, GX2_SQ_SEL_1);
+		GX2CalcSurfaceSizeAndAlignment(sf);
+		sf->image = galloc(sf->alignment, sf->imageSize);
+		if (sf->mipmapSize)
+			sf->mipmaps = galloc(sf->alignment, sf->mipmapSize);
+	}
+	arrays_write(0);
+}
+
+static void arrays_draw(const Program* sp, uint32_t frame, uint32_t every)
+{
+	static const float whole[4] = {1.f, 1.f, 0.f, 0.f}, white[4] = {1.f, 1.f, 1.f, 1.f};
+	if (frame && frame % every == 0)
+	{
+		GX2DrawDone();
+		arrays_write(frame / every);
+	}
+	blend(FALSE);
+	use_program(sp);
+	GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quad);
+	for (int i = s_arraysFrom; i < s_arraysTo; ++i)
+	{
+		const uint32_t depth = s_arrayKinds[i].depth, mips = s_arrayKinds[i].mips;
+		const int layered = s_arrayKinds[i].dim == GX2_SURFACE_DIM_TEXTURE_2D_ARRAY;
+		for (uint32_t c = 0; c < 12; ++c)
+		{
+			GX2Texture view = s_arrays[i];
+			// the last layer, the first, and some between
+			view.viewFirstSlice = !layered || (c >= 4 && c < 8) ? 0 : c < 4 ? depth - 1 : depth / 2 + c % 3;
+			view.viewNumSlices = layered ? 1 : depth;
+			view.viewFirstMip = c % 4 == 3 ? mips - 1 : c % 4 < mips ? c % 4 : 0;
+			view.viewNumMips = 1;
+			GX2InitTextureRegs(&view);
+			GX2SetPixelTexture(&view, 0);
+			sprite(16.f + 104.f * c, 8.f + 100.f * (i - s_arraysFrom), 96.f, 96.f, white, whole);
+		}
+	}
+	GX2SetPixelTexture(&s_texture, 0);
+}
+
 int main(int argc, char** argv)
 {
 	int hasSigned = 0;
-	int threeD = 0, capture = 0, defaults = 0, depthScene = 0, loop = 0, target = 0, copy = 0, drc = 0, readback = 0, query = 0, touch = 0, readRate = 0, relaunch = 0, volume = 0, passes = 0, leaves = 0, strips = 0, levels = 0, rewrite = 0, answers = 0, kept = 0;
+	int threeD = 0, capture = 0, defaults = 0, depthScene = 0, loop = 0, target = 0, copy = 0, drc = 0, readback = 0, query = 0, touch = 0, readRate = 0, relaunch = 0, volume = 0, passes = 0, leaves = 0, strips = 0, levels = 0, rewrite = 0, answers = 0, kept = 0, arrays = 0;
 	uint32_t frames = 180, draws = 0;
 	for (int i = 1; i < argc; i++)
 	{
@@ -1751,6 +1853,8 @@ int main(int argc, char** argv)
 			rewrite = 1;
 		else if (strcmp(argv[i], "levels=1") == 0)
 			levels = 1;
+		else if (strncmp(argv[i], "arrays=", 7) == 0)
+			arrays = atoi(argv[i] + 7);
 		else if (strcmp(argv[i], "signed=1") == 0)
 			hasSigned = 1;
 		else if (strcmp(argv[i], "kept=1") == 0)
@@ -1878,6 +1982,13 @@ int main(int argc, char** argv)
 		levels_make();
 	if (hasSigned)
 		signed_make();
+	if (arrays == 3)
+	{
+		s_arraysFrom = ARRAYS;
+		s_arraysTo = ARRAYS + 2;
+	}
+	if (arrays)
+		arrays_make();
 	if (draws)
 		make_draws_scene(&sprites, draws);
 	GX2Surface linear;
@@ -1952,6 +2063,8 @@ int main(int argc, char** argv)
 			levels_draw(&sprites, frame);
 		if (hasSigned)
 			signed_draw(&sprites);
+		if (arrays)
+			arrays_draw(&sprites, frame, arrays == 1 ? 8 : 1);
 		if (kept)
 			kept_show(&sprites);
 		if (rewrite)

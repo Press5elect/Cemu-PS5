@@ -193,6 +193,45 @@ void optimizedDecodeLoop_tm04_numSamples1_8x8_optimizedRowCopy(LatteTextureLoade
 	}
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include <immintrin.h>
+// PS5: optimizedDecodeLoop_tm04_numSamples1_8x8 for a color texture, reading only. A row of a tile is in one piece or in
+// pieces of 16 bytes, 32 apart (_ComputePixelIndexWithinMicroTile), so nothing is looked up for each texel
+template<size_t texelBytes>
+void ps5DecodeTiles(LatteTextureLoaderCtx* textureLoader, uint8* outputData, sint32 texelCountX, sint32 texelCountY)
+{
+	static_assert(texelBytes == 1 || texelBytes == 2 || texelBytes == 4 || texelBytes == 8 || texelBytes == 16);
+	const uint16* table = textureLoader->computeAddrInfo.microTilePixelIndexTable + ((textureLoader->computeAddrInfo.slice & 7) << 6);
+	uint32 rows[8];
+	for (uint32 ry = 0; ry < 8; ++ry)
+	{
+		const uint32 offset = table[ry << 3] * texelBytes;
+		rows[ry] = (offset & 0xFF) | ((offset & ~0xFFu) << 3);
+	}
+	const size_t pitch = textureLoader->decodedTexelCountX * texelBytes;
+	for (sint32 yt = 0; yt < texelCountY; yt += 8)
+	{
+		uint8* output = outputData + yt * pitch;
+		for (sint32 xt = 0; xt < texelCountX; xt += 8, output += 8 * texelBytes)
+		{
+			const uint8* tile = textureLoader->inputData + LatteAddrLib::ComputeSurfaceAddrFromCoordMacroTiledCached_tm04_sample1(xt, yt, &textureLoader->computeAddrInfo);
+			for (uint32 ry = 0; ry < 8; ++ry)
+			{
+				const uint8* from = tile + rows[ry];
+				uint8* to = output + ry * pitch;
+				if constexpr (texelBytes == 1)
+					memcpy(to, from, 8);
+				else
+				{
+					for (size_t i = 0; i < texelBytes / 2; ++i)
+						_mm_storeu_si128(reinterpret_cast<__m128i*>(to) + i, _mm_loadu_si128(reinterpret_cast<const __m128i*>(from + 32 * i)));
+				}
+			}
+		}
+	}
+}
+#endif
+
 template<typename texelBaseType, int texelBaseTypeCount, bool isEncodeDirection, bool isCompressed>
 void optimizedDecodeLoops(LatteTextureLoaderCtx* textureLoader, uint8* outputData)
 {
@@ -219,6 +258,11 @@ void optimizedDecodeLoops(LatteTextureLoaderCtx* textureLoader, uint8* outputDat
 		// only recalculate tile related offset at the beginning of each block
 		// calculate offsets in loop
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (!isEncodeDirection && textureLoader->computeAddrInfo.microTileType == 0)
+			ps5DecodeTiles<sizeof(texelBaseType) * texelBaseTypeCount>(textureLoader, outputData, texelCountX, texelCountY);
+		else
+#endif
 		// unsure if this variant is faster:
 		if (textureLoader->computeAddrInfo.microTileType == 0 && (sizeof(texelBaseType)*texelBaseTypeCount) == 8)
 		{

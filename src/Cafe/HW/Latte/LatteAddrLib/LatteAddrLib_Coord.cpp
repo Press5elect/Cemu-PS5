@@ -324,6 +324,15 @@ namespace LatteAddrLib
 		info->c0 = (swizzle + info->sliceIn * info->rotation);
 	}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	void PS5_SetCachedSlice(CachedSurfaceAddrInfo* info, uint32 slice)
+	{
+		info->slice = slice;
+		info->sliceIn = TM_IsThickAndMacroTiled(info->tileMode) ? slice >> 2 : slice;
+		info->c0 = info->pipeSwizzle + m_pipes * info->bankSwizzle + info->sliceIn * info->rotation;
+	}
+#endif
+
 	uint32 ComputeSurfaceAddrFromCoordMacroTiledCached(uint32 x, uint32 y, CachedSurfaceAddrInfo* info)
 	{
 		uint32 numSamples = info->numSamples;

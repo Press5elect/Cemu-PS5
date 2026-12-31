@@ -1,4 +1,5 @@
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "platform/ps5/cpu/Helpers.h"
 #include "platform/ps5/diag/PerfStats.h" // PS5: the boot log's "perf:" lines
 #endif
 #include "Cafe/HW/Latte/Core/LatteTextureLoader.h"
@@ -729,6 +730,119 @@ void LatteTextureLoader_UpdateTextureSliceData(LatteTexture* tex, uint32 sliceIn
 	g_renderer->texture_releaseTextureUploadBuffer(pixelData);
 	catchOpenGLError();
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: LatteTextureLoader_UpdateTextureSliceData for all slices of all levels. There the GPU thread untiled each one alone,
+// copied it once more, and had the GPU wait before and after it: a texture of many layers cost tens of milliseconds, in
+// the middle of a game. Here a few threads untile them straight into the upload memory, and the GPU gets one copy.
+// False: something that only the other way does (a dump, a replaced size or format, a renderer without it)
+bool LatteTextureLoader_ps5LoadAll(LatteTexture* tex)
+{
+	if (tex->overwriteInfo.hasResolutionOverwrite || tex->overwriteInfo.hasFormatOverwrite || ActiveSettings::DumpTexturesEnabled())
+		return false;
+#if defined(CEMU_GUEST_TEST_HOST)
+	static const bool s_bySlice = getenv("CEMU_TEST_TEXTURES_BY_SLICE") != nullptr; // the other way, to compare with (run-gfx-test.py)
+	if (s_bySlice)
+		return false;
+#endif
+	TextureDecoder* decoder = g_renderer->texture_chooseDecodedFormat(tex->format, tex->isDepth, tex->dim, tex->width, tex->height);
+	if (!decoder)
+		return false;
+
+	static std::vector<LatteTextureLoaderCtx> levels; // the GPU thread's
+	static std::vector<Renderer::PS5TexturePart> parts;
+	levels.clear();
+	parts.clear();
+	uint64 bytes = 0;
+	const sint32 first = tex->ps5FirstLevel;
+	for (sint32 level = first; level < tex->mipLevels; ++level)
+	{
+		uint32 slices = 1;
+		if (tex->dim == Latte::E_DIM::DIM_2D_ARRAY || tex->dim == Latte::E_DIM::DIM_2D_ARRAY_MSAA)
+			slices = std::max(tex->depth, 1);
+		else if (tex->dim == Latte::E_DIM::DIM_CUBEMAP)
+			slices = tex->depth / 6 * 6;
+		else if (tex->dim == Latte::E_DIM::DIM_3D)
+			slices = std::max(tex->depth >> level, 1);
+		LatteTextureLoaderCtx& loader = levels.emplace_back();
+		LatteTextureLoader_begin(&loader, 0, level, tex->physAddress, tex->physMipAddress, tex->format, tex->dim, tex->width, tex->height, tex->depth, tex->mipLevels, tex->pitch, tex->tileMode, tex->swizzle);
+		loader.decodedTexelCountX = decoder->getTexelCountX(&loader);
+		loader.decodedTexelCountY = decoder->getTexelCountY(&loader);
+		const uint32 size = decoder->calculateImageSize(&loader);
+		for (uint32 slice = 0; slice < slices; ++slice)
+			parts.push_back({static_cast<uint32>(level), slice, static_cast<uint32>(loader.width), static_cast<uint32>(loader.height), size, nullptr, 0, 0});
+		bytes += static_cast<uint64>(size) * slices;
+	}
+	if (parts.empty())
+		return true;
+	ps5::perf::Working ps5Working(ps5::perf::Work::TextureData, parts.size());
+	if (!g_renderer->texture_ps5Reserve(parts))
+		return false;
+	if (!tex->isDataDefined)
+	{
+		tex->AllocateOnHost();
+		tex->isDataDefined = true;
+	}
+
+	// before the data is read: what changes meanwhile is then seen
+	tex->texDataPtrLow = first == 0 ? tex->physAddress : tex->GetSliceMipArrayEntry(0, first)->addrStart;
+	tex->texDataPtrHigh = tex->texDataPtrLow + levels.front().maxOffsetOutdated;
+	LatteTC_ResetTextureChangeTracker(tex, true);
+
+	// small ones together: a turn is about 16 KiB at least
+	static std::vector<uint32> turns;
+	turns.clear();
+	for (uint32 i = 0, sum = 0; i < parts.size(); ++i)
+	{
+		if (sum == 0)
+			turns.push_back(i);
+		sum += parts[i].bytes;
+		if (sum >= 0x4000)
+			sum = 0;
+	}
+	turns.push_back(static_cast<uint32>(parts.size()));
+	const auto decode = [&](size_t turn) {
+		LatteTextureLoaderCtx loader;
+		for (uint32 i = turns[turn]; i < turns[turn + 1]; ++i)
+		{
+			const Renderer::PS5TexturePart& part = parts[i];
+			if (i == turns[turn] || part.level != parts[i - 1].level)
+				loader = levels[part.level - first];
+			loader.sliceIndex = part.slice;
+			LatteAddrLib::PS5_SetCachedSlice(&loader.computeAddrInfo, part.slice);
+#if defined(CEMU_GUEST_TEST_HOST)
+			static const bool s_check = getenv("CEMU_TEST_CHECK_SLICES") != nullptr; // each slice's addresses as Cemu's own way has them (run-gfx-test.py)
+			if (s_check)
+			{
+				LatteTextureLoaderCtx own = {0};
+				LatteTextureLoader_begin(&own, part.slice, part.level, tex->physAddress, tex->physMipAddress, tex->format, tex->dim, tex->width, tex->height, tex->depth, tex->mipLevels, tex->pitch, tex->tileMode, tex->swizzle);
+				if (own.inputData != loader.inputData || own.tileMode != loader.tileMode || memcmp(&own.computeAddrInfo, &loader.computeAddrInfo, sizeof(own.computeAddrInfo)) != 0)
+				{
+					fprintf(stderr, "cemu-guest-host: slice %u of level %u is read from another place\n", part.slice, part.level);
+					abort();
+				}
+			}
+#endif
+			decoder->decode(&loader, part.to);
+		}
+	};
+	const size_t count = turns.size() - 1;
+	if (count > 1 && bytes >= 0x40000) // for less, waking them takes longer
+	{
+		ps5::cpu::Helpers& helpers = ps5::cpu::Helpers::Get();
+		helpers.Begin(count, decode);
+		g_renderer->texture_ps5Record(tex, parts);
+		helpers.Finish();
+	}
+	else
+	{
+		for (size_t turn = 0; turn < count; ++turn)
+			decode(turn);
+		g_renderer->texture_ps5Record(tex, parts);
+	}
+	return true;
+}
+#endif
 
 // optimized for linear tiling. Automatically handles block compressed formats
 template<typename TTexelCopyType>
