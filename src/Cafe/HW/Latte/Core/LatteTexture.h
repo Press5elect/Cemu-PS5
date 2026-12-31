@@ -171,6 +171,9 @@ public:
 	uint32 ps5WatchReloads{ 0 };
 	uint32 ps5WatchFrame{ 0 }; // not looked at before this frame
 	bool ps5WatchAll{ false };
+	bool ps5LoadAll{ false }; // the next load is of all levels, whatever they had
+	bool ps5BaseChanged{ false }; // the hash of the base level saw new data
+	MPTR ps5InfoMipAddress{ 0 }; // the mip chain that sliceMipInfo is about
 	uint64 ps5Made{ 0 }; // the later one was made later: a save state makes them again in this order
 #endif
 	// invalidation
@@ -275,6 +278,11 @@ struct LatteTextureSliceMipInfo
 	// change tracking
 	uint32 dataChecksum;
 	uint64 lastDynamicUpdate;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: what main memory had when this level was loaded or copied, and the lastDynamicUpdate it had then (LatteTC_ps5Note)
+	uint64 ps5Memory;
+	uint64 ps5MemoryAt;
+#endif
 	// format info
 	Latte::E_HWTILEMODE tileMode;
 	sint32 pitch;
@@ -383,6 +391,16 @@ inline bool LatteTexture_ps5IsBaseless(MPTR physAddr)
 }
 MPTR LatteTexture_ps5BaselessAddress(MPTR physMipAddr); // MPTR_NULL when the mip chain is in neither MEM2 nor MEM1
 void LatteTC_ps5Watch(LatteTexture* texture);
+
+// PS5: a game that streams its textures has the GPU copy the levels it keeps to new memory, and the CPU put the others there.
+// Cemu knows of a texture as a whole whether the GPU changed it. When that memory then got something else from the CPU, an
+// old copy could come back over it, and new data in one level had all others loaded from memory that never had them.
+// So each level of a texture of one layer has a sum of what memory had when it was loaded or copied
+bool LatteTC_ps5IsNoted(const LatteTexture* texture, sint32 level); // a texture that this is done for
+void LatteTC_ps5Note(LatteTexture* texture, sint32 level);
+bool LatteTC_ps5IsFromMemory(LatteTexture* texture, sint32 slice, sint32 level); // loaded, or copied from what was loaded: never drawn
+bool LatteTC_ps5IsMemoryNewer(LatteTexture* texture, sint32 slice, sint32 level); // so, and the CPU has written there since
+void LatteTexture_ps5LoadLevel(LatteTexture* texture, sint32 level);
 #endif
 
 void LatteTexture_DeleteTextureRelations(LatteTexture* texture);

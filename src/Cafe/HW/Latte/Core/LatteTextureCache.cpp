@@ -258,10 +258,73 @@ void LatteTC_ps5Watch(LatteTexture* texture)
 	}
 }
 
+bool LatteTC_ps5IsNoted(const LatteTexture* texture, sint32 level)
+{
+	return texture->depth == 1 && !texture->Is3DTexture() && !texture->isDepth && !texture->enableReadback && texture->width != 1280 &&
+		texture->format != Latte::E_GX2SURFFMT::R11_G11_B10_FLOAT && !texture->overwriteInfo.hasResolutionOverwrite && !texture->overwriteInfo.hasFormatOverwrite &&
+		!LatteTexture_ps5IsBaseless(texture->physAddress) && (level == 0 || texture->physMipAddress == texture->ps5InfoMipAddress);
+}
+
+static uint64 ps5SumOfMemory(const LatteTextureSliceMipInfo* info)
+{
+	const uint32 values = (info->estDataAddrEnd - info->estDataAddrStart) / sizeof(uint64);
+	const uint8* data = memory_getPointerFromPhysicalOffset(info->estDataAddrStart);
+	const uint32 count = std::min<uint32>(values, 64);
+	uint64 sum = 0;
+	for (uint32 i = 0; i < count; ++i)
+	{
+		uint64 value;
+		memcpy(&value, data + static_cast<uint64>(values) * (2 * i + 1) / (2 * count) * sizeof(uint64), sizeof(value));
+		sum = (sum ^ value) * 0x9E3779B97F4A7C15ull;
+		sum ^= sum >> 29;
+	}
+	return sum;
+}
+
+void LatteTC_ps5Note(LatteTexture* texture, sint32 level)
+{
+	if (level >= texture->mipLevels || !LatteTC_ps5IsNoted(texture, level))
+		return;
+	LatteTextureSliceMipInfo* info = texture->GetSliceMipArrayEntry(0, level);
+	info->ps5Memory = ps5SumOfMemory(info);
+	info->ps5MemoryAt = info->lastDynamicUpdate;
+}
+
+bool LatteTC_ps5IsFromMemory(LatteTexture* texture, sint32 slice, sint32 level)
+{
+	if (slice != 0 || level >= texture->mipLevels || !LatteTC_ps5IsNoted(texture, level))
+		return false;
+	const LatteTextureSliceMipInfo* info = texture->GetSliceMipArrayEntry(0, level);
+	return info->ps5MemoryAt == info->lastDynamicUpdate;
+}
+
+bool LatteTC_ps5IsMemoryNewer(LatteTexture* texture, sint32 slice, sint32 level)
+{
+	if (!LatteTC_ps5IsFromMemory(texture, slice, level))
+		return false;
+	const LatteTextureSliceMipInfo* info = texture->GetSliceMipArrayEntry(0, level);
+	return info->ps5Memory != ps5SumOfMemory(info);
+}
+
 static bool ps5WatchedChanged(LatteTexture* texture)
 {
+	if (texture->isUpdatedOnGPU)
+	{
+		// one of its levels in each frame that uses it, all of them once the game says that the memory changed
+		if (texture->mipLevels <= 1)
+			return false;
+		const bool all = texture->ps5WatchAll;
+		texture->ps5WatchAll = false;
+		for (sint32 i = 0; i < (all ? texture->mipLevels : 1); ++i)
+		{
+			texture->ps5WatchNext = texture->ps5WatchNext + 1 < static_cast<uint32>(texture->mipLevels) ? texture->ps5WatchNext + 1 : 0;
+			if (LatteTC_ps5IsMemoryNewer(texture, 0, texture->ps5WatchNext))
+				return true;
+		}
+		return false;
+	}
 	const uint32 n = static_cast<uint32>(texture->ps5Watched.size());
-	if (n == 0 || texture->isUpdatedOnGPU)
+	if (n == 0)
 		return false;
 	uint32 look = 4;
 	if (texture->ps5WatchAll)
@@ -292,6 +355,9 @@ bool LatteTC_HasTextureChanged(LatteTexture* hostTexture, bool force)
 	if (hostTexture->forceInvalidate)
 	{
 		force = true;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		hostTexture->ps5LoadAll = true;
+#endif
 		debug_printf("Force invalidate 0x%08x\n", hostTexture->physAddress);
 		hostTexture->forceInvalidate = false;
 	}
@@ -313,6 +379,9 @@ bool LatteTC_HasTextureChanged(LatteTexture* hostTexture, bool force)
 	if( texDataHash != hostTexture->texDataHash2 )
 	{
 		hostTexture->texDataHash2 = texDataHash;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		hostTexture->ps5BaseChanged = !force;
+#endif
 		if (hostTexture->depth == 83 && hostTexture->width == 1024 && hostTexture->height == 1024)
 		{
 			_botwLargeTexHax = LatteGPUState.frameCounter;

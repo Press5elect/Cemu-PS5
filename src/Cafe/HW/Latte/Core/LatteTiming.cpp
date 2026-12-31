@@ -6,6 +6,9 @@
 #include "util/highresolutiontimer/HighResolutionTimer.h"
 #include "config/CemuConfig.h"
 #include "Cafe/CafeSystem.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "platform/ps5/diag/PerfStats.h" // PS5: the boot log's "perf:" lines
+#endif
 
 sint32 s_customVsyncFrequency = -1;
 
@@ -158,6 +161,30 @@ void LatteTiming_NotifyHostVSync()
 bool (*g_ps5GpuPausedHook)() = nullptr;
 void LatteRenderTarget_ps5RedrawPaused();
 bool LatteThread_ps5WorkNeedsVsync();
+
+static void ps5NoteVsync(uint64 now)
+{
+	ps5::perf::VsyncCame(static_cast<uint64>(static_cast<double>(now - LatteGPUState.timer_nextVSync) * 1e9 / static_cast<double>(HighResolutionTimer::getFrequency())));
+}
+
+// PS5: the GPU thread waits for the display for most of a picture's time. The game's vsync does not wait for that: a game
+// that moves things by the time it measures (from one wait for a flip to the next) had uneven steps in even pictures.
+static bool s_ps5OwesFinished = false; // what else a vsync does waits until the thread is out of the renderer
+
+void LatteTiming_ps5VsyncWhileWaiting()
+{
+	if (LatteTiming_IsUsingHostDrivenVSync() || (g_ps5GpuPausedHook && g_ps5GpuPausedHook()))
+		return;
+	const uint64 now = HighResolutionTimer::now().getTick();
+	if (now < LatteGPUState.timer_nextVSync)
+		return;
+	const uint64 period = LatteTime_CalculateTimeBetweenVSync();
+	ps5NoteVsync(now);
+	LatteTiming_signalVsync();
+	const uint64 missed = (now - LatteGPUState.timer_nextVSync) / period;
+	LatteGPUState.timer_nextVSync += missed >= 2 ? period * (missed + 1) : period;
+	s_ps5OwesFinished = true;
+}
 #endif
 
 void LatteTiming_HandleTimedVsync()
@@ -180,11 +207,20 @@ void LatteTiming_HandleTimedVsync()
 		return;
 	}
 	LatteQuery_ps5Poll();
+	if (s_ps5OwesFinished)
+	{
+		s_ps5OwesFinished = false;
+		LatteQuery_UpdateFinishedQueries();
+		LatteTextureReadback_UpdateFinishedTransfers(false);
+	}
 #endif
 	// simulate VSync
 	uint64 currentTimer = HighResolutionTimer::now().getTick();
 	if( currentTimer >= LatteGPUState.timer_nextVSync )
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		ps5NoteVsync(currentTimer);
+#endif
 		if(!LatteTiming_IsUsingHostDrivenVSync())
 			LatteTiming_signalVsync();
 		// even if vsync is delegated to the host device, we still use this virtual vsync timer to check finished states

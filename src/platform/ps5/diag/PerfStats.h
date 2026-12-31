@@ -257,6 +257,54 @@ namespace ps5::perf
 	inline std::vector<LatePicture> g_latest;
 	inline std::atomic<bool> g_frameGap{true}; // the next picture starts anew (the start, a pause): its time is none
 
+	// The time from one GX2SwapScanBuffers to the next on the game's side (a game that moves things by the time it measures
+	// moves them as evenly as these are), and how late its vsync came. Even pictures on the TV say nothing about either.
+	inline std::atomic<uint32_t> g_stepBins[kFrameBins];
+	inline std::atomic<uint32_t> g_vsyncBins[kFrameBins];
+	inline std::atomic<uint64_t> g_lastStep{0}; // 0: the next one has no time (the start, a pause)
+
+	constexpr size_t kInARow = 32; // the last ones, in tenths of a millisecond, one after the other
+	struct InARow
+	{
+		std::array<std::atomic<uint32_t>, kInARow> tenths{};
+		std::atomic<uint32_t> next{0};
+		void Add(uint64_t ns)
+		{
+			tenths[next.load(std::memory_order_relaxed) % kInARow].store(static_cast<uint32_t>(std::min<uint64_t>(ns / 100'000, 9999)), std::memory_order_relaxed);
+			next.fetch_add(1, std::memory_order_relaxed);
+		}
+		std::string Text() const
+		{
+			std::string text;
+			const uint32_t end = next.load(std::memory_order_relaxed);
+			for (uint32_t i = end > kInARow ? end - kInARow : 0; i != end; ++i)
+			{
+				const uint32_t t = tenths[i % kInARow].load(std::memory_order_relaxed);
+				text += (text.empty() ? "" : " ") + std::to_string(t / 10) + "." + std::to_string(t % 10);
+			}
+			return text;
+		}
+	};
+	inline InARow g_stepsInARow, g_picturesInARow;
+	// how often the game itself asked to wait: for the vsync, for a flip, for the GPU to be done
+	enum class GameWait { Vsync, Flip, DrawDone, Count };
+	inline std::atomic<uint64_t> g_gameWaits[static_cast<size_t>(GameWait::Count)]{};
+	inline void GameWaits(GameWait what) { g_gameWaits[static_cast<size_t>(what)].fetch_add(1, std::memory_order_relaxed); }
+
+	inline void GameStep(uint64_t now = NowNs())
+	{
+		const uint64_t last = g_lastStep.exchange(now, std::memory_order_relaxed);
+		if (last && now >= last)
+			g_stepsInARow.Add(now - last);
+		if (last && now >= last)
+			g_stepBins[std::min<uint64_t>((now - last) / 100'000, kFrameBins - 1)].fetch_add(1, std::memory_order_relaxed);
+	}
+
+	inline void VsyncCame(uint64_t lateNs)
+	{
+		g_vsyncBins[std::min<uint64_t>(lateNs / 100'000, kFrameBins - 1)].fetch_add(1, std::memory_order_relaxed);
+	}
+
 	// The game sent a TV picture (the GPU thread).
 	inline void Picture(uint64_t now = NowNs())
 	{
@@ -277,6 +325,7 @@ namespace ps5::perf
 		if (!g_frameGap.exchange(false, std::memory_order_relaxed) && now >= last)
 		{
 			const uint64_t took = now - last;
+			g_picturesInARow.Add(took);
 			g_frameBins[std::min<uint64_t>(took / 100'000, kFrameBins - 1)].fetch_add(1, std::memory_order_relaxed);
 			if (took > g_longestFrameNs.load(std::memory_order_relaxed))
 				g_longestFrameNs.store(took, std::memory_order_relaxed);
@@ -579,6 +628,7 @@ namespace ps5::perf
 				EndSlow(m_look.at);
 			m_slowNs = 0;
 			g_frameGap.store(true, std::memory_order_relaxed);
+			g_lastStep.store(0, std::memory_order_relaxed);
 			Clear();
 			m_from = m_window = m_look = Take();
 			m_lowest = m_highest = 0.0;
@@ -589,6 +639,7 @@ namespace ps5::perf
 		{
 			if (!m_from.at || NowNs() - m_look.at < 2'000'000'000ull)
 				return;
+			m_interval = interval;
 			const Snapshot now = Take();
 			const double rate = Rate(m_look, now);
 			const double speed = m_pace.Update(rate, display, interval, static_cast<double>(now.at) / 1e9);
@@ -644,6 +695,27 @@ namespace ps5::perf
 						  FramePercentile(bins, 0.95), FramePercentile(bins, 0.99), longest,
 						  static_cast<unsigned long long>(pace > 0.0 ? FramesOver(bins, 1.5 * pace) : 0));
 			m_line(std::string(text));
+			FrameTimes steps, vsyncs;
+			for (size_t i = 0; i < kFrameBins; ++i)
+			{
+				steps[i] = g_stepBins[i].exchange(0, std::memory_order_relaxed);
+				vsyncs[i] = g_vsyncBins[i].exchange(0, std::memory_order_relaxed);
+			}
+			std::snprintf(text, sizeof(text), "perf: the game's own time between its pictures p5 %.1f p50 %.1f p95 %.1f p99 %.1f ms; its vsync came late by p50 %.1f p95 %.1f p99 %.1f ms",
+						  FramePercentile(steps, 0.05), FramePercentile(steps, 0.50), FramePercentile(steps, 0.95), FramePercentile(steps, 0.99), FramePercentile(vsyncs, 0.50),
+						  FramePercentile(vsyncs, 0.95), FramePercentile(vsyncs, 0.99));
+			if (FramesOver(steps, 0.0))
+			{
+				m_line(std::string(text));
+				const double pictures = static_cast<double>(now.pictures - m_from.pictures);
+				uint64_t waits[static_cast<size_t>(GameWait::Count)];
+				for (size_t i = 0; i < std::size(waits); ++i)
+					waits[i] = g_gameWaits[i].exchange(0, std::memory_order_relaxed);
+				std::snprintf(text, sizeof(text), "perf: the game's swap interval is %u; in a picture it waits for the vsync %.2f, a flip %.2f, the GPU %.2f times; its last times: ", m_interval,
+							  static_cast<double>(waits[0]) / pictures, static_cast<double>(waits[1]) / pictures, static_cast<double>(waits[2]) / pictures);
+				m_line(text + g_stepsInARow.Text());
+				m_line("perf: the last times between its pictures on the GPU thread: " + g_picturesInARow.Text());
+			}
 			std::snprintf(text, sizeof(text), "; %llu sound underrun(s); slow for %.0f s", static_cast<unsigned long long>(now.underruns - m_from.underruns),
 						  static_cast<double>(m_slowNs + (m_slowSince ? now.at - std::max(m_slowSince, m_from.at) : 0)) / 1e9);
 			m_line("perf: " + Breakdown(m_from, now) + text);
@@ -676,8 +748,8 @@ namespace ps5::perf
 		}
 		static void Clear()
 		{
-			for (auto& bin : g_frameBins)
-				bin.store(0, std::memory_order_relaxed);
+			for (auto* bins : {g_frameBins, g_stepBins, g_vsyncBins})
+				std::for_each_n(bins, kFrameBins, [](auto& bin) { bin.store(0, std::memory_order_relaxed); });
 			g_longestFrameNs.store(0, std::memory_order_relaxed);
 			for (auto& late : g_late)
 				late.store(0, std::memory_order_relaxed);
@@ -701,6 +773,7 @@ namespace ps5::perf
 		Snapshot m_from, m_window, m_look;
 		double m_lowest = 0.0, m_highest = 0.0, m_slowest = 100.0;
 		int m_windows = 0;
+		uint32_t m_interval = 1; // GX2SetSwapInterval
 		uint64_t m_slowSince = 0, m_slowNs = 0, m_toldAt = 0;
 		bool m_told = false;
 	};

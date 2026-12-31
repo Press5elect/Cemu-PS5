@@ -172,6 +172,9 @@ void LatteStreamout_FinishDrawcall(bool useDirectMemoryMode);
 
 void LatteTiming_Init();
 void LatteTiming_HandleTimedVsync();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void LatteTiming_ps5VsyncWhileWaiting(); // from within a wait of this thread for the display
+#endif
 
 // command processor
 

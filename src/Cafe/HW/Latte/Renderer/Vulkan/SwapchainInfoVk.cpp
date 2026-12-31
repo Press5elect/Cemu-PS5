@@ -252,6 +252,57 @@ VkSemaphore SwapchainInfoVk::ConsumeAcquireSemaphore()
 	return ret;
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#if defined(CEMU_GUEST_TEST_HOST)
+// The test host's surface takes every picture at once. With CEMU_TEST_DISPLAY=1 it waits as the console's does: 59.94
+// pictures a second, three images, each free again when the next one is on the screen (run-gfx-test.py, even_time)
+static std::chrono::steady_clock::time_point s_testShown[2]{}; // when the last two pictures are on the screen
+static bool TestDisplayIsBusy()
+{
+	static const bool s_on = getenv("CEMU_TEST_DISPLAY") != nullptr;
+	return s_on && std::chrono::steady_clock::now() < s_testShown[0];
+}
+
+void SwapchainInfoVk::TestPresented()
+{
+	constexpr std::chrono::nanoseconds refresh(16'683'350);
+	static const auto s_start = std::chrono::steady_clock::now();
+	const auto at = std::max(std::chrono::steady_clock::now(), s_testShown[1] + refresh / 2) - s_start;
+	s_testShown[0] = s_testShown[1];
+	s_testShown[1] = s_start + (at / refresh + 1) * refresh;
+}
+#endif
+
+// PS5: the wait for a free image, with the game's vsync going on in it (LatteTiming_ps5VsyncWhileWaiting)
+static VkResult ps5Acquire(VkDevice device, VkSwapchainKHR swapchain, VkSemaphore semaphore, VkFence fence, uint32_t* index)
+{
+	const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+#if defined(CEMU_GUEST_TEST_HOST)
+	static const bool s_late = getenv("CEMU_TEST_LATE_VSYNC") != nullptr; // the way it was, to compare with
+	while (s_late && TestDisplayIsBusy())
+		std::this_thread::sleep_for(std::chrono::microseconds(200));
+	if (s_late)
+		return vkAcquireNextImageKHR(device, swapchain, 1'000'000'000, semaphore, fence, index);
+#endif
+	if (!LatteGPUState.gx2InitCalled) // the frontend, and a game's start
+		return vkAcquireNextImageKHR(device, swapchain, 1'000'000'000, semaphore, fence, index);
+	while (true)
+	{
+#if defined(CEMU_GUEST_TEST_HOST)
+		const VkResult result = TestDisplayIsBusy() ? VK_NOT_READY : vkAcquireNextImageKHR(device, swapchain, 0, semaphore, fence, index);
+#else
+		const VkResult result = vkAcquireNextImageKHR(device, swapchain, 0, semaphore, fence, index);
+#endif
+		if (result != VK_NOT_READY && result != VK_TIMEOUT)
+			return result;
+		if (std::chrono::steady_clock::now() >= end)
+			return VK_TIMEOUT;
+		LatteTiming_ps5VsyncWhileWaiting();
+		std::this_thread::sleep_for(std::chrono::microseconds(200));
+	}
+}
+#endif
+
 bool SwapchainInfoVk::AcquireImage()
 {
 	ResetAvailableFence();
@@ -260,7 +311,11 @@ bool SwapchainInfoVk::AcquireImage()
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	ps5::perf::Waiting ps5Waiting(ps5::perf::Wait::Display);
 #endif
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	VkResult result = ps5Acquire(m_logicalDevice, m_swapchain, acquireSemaphore, m_imageAvailableFence, &swapchainImageIndex);
+#else
 	VkResult result = vkAcquireNextImageKHR(m_logicalDevice, m_swapchain, 1'000'000'000, acquireSemaphore, m_imageAvailableFence, &swapchainImageIndex);
+#endif
 	if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR)
 		m_shouldRecreate = true;
 	if (result == VK_TIMEOUT)

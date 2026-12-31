@@ -191,7 +191,7 @@ void LatteTexture_Invalidate(uint32 physAddr, uint32 size)
 			if (entry.addrStart >= physAddr + size || entry.addrEnd <= physAddr)
 				continue;
 			LatteTexture* texture = entry.sliceMipInfo->texture;
-			if (texture->ps5Watched.empty())
+			if (texture->ps5Watched.empty() && !(texture->isUpdatedOnGPU && texture->mipLevels > 1 && texture->depth == 1))
 				continue;
 			texture->lastDataUpdateFrameCounter = invalidationVal;
 			texture->ps5WatchAll = true;
@@ -223,6 +223,9 @@ void LatteTexture_InitSliceAndMipInfo(LatteTexture* texture)
 	sint32 mipSliceCount = texture->GetSliceMipArraySize();
 	texture->sliceMipInfo = new LatteTextureSliceMipInfo[mipSliceCount]();
 	// todo - mipLevels can be greater than maximum possible mip count. How to handle this? Probably should differentiate between mipLevels and effective mip levels
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	texture->ps5InfoMipAddress = texture->physMipAddress;
+#endif
 	sint32 mipLevels = texture->mipLevels;
 	sint32 sliceCount = texture->depth;
 
@@ -254,6 +257,9 @@ void LatteTexture_InitSliceAndMipInfo(LatteTexture* texture)
 #endif
 			sliceMipInfo->subIndex = calcSubSliceIndex;
 			sliceMipInfo->dataChecksum = 0;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			sliceMipInfo->ps5MemoryAt = ~0ull;
+#endif
 			sliceMipInfo->sliceIndex = sliceIndex;
 			sliceMipInfo->mipIndex = mipIndex;
 			sliceMipInfo->texture = texture;
@@ -352,6 +358,12 @@ void LatteTexture_copyData(LatteTexture* srcTexture, LatteTexture* dstTexture, s
 	}
 	for (sint32 mipIndex = 0; mipIndex < mipCount; mipIndex++)
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: dstTexture has just been loaded from memory, and there is something newer
+		const bool ps5IsNoted = LatteTC_ps5IsFromMemory(srcTexture, 0, mipIndex);
+		if (ps5IsNoted && LatteTC_ps5IsMemoryNewer(srcTexture, 0, mipIndex))
+			continue;
+#endif
 		sint32 sliceCopyWidth = std::max(effectiveCopyWidth >> mipIndex, 1);
 		sint32 sliceCopyHeight = std::max(effectiveCopyHeight >> mipIndex, 1);
 		g_renderer->texture_copyImageSubData(srcTexture, mipIndex, 0, 0, 0, dstTexture, mipIndex, 0, 0, 0, sliceCopyWidth, sliceCopyHeight, sliceCount);
@@ -363,7 +375,14 @@ void LatteTexture_copyData(LatteTexture* srcTexture, LatteTexture* dstTexture, s
 			LatteTextureSliceMipInfo* srcTexSliceInfo = srcTexture->sliceMipInfo + srcTexture->GetSliceMipArrayIndex(sliceIndex, mipIndex);
 			LatteTextureSliceMipInfo* dstTexSliceInfo = dstTexture->sliceMipInfo + dstTexture->GetSliceMipArrayIndex(sliceIndex, mipIndex);
 			dstTexSliceInfo->lastDynamicUpdate = srcTexSliceInfo->lastDynamicUpdate;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			dstTexSliceInfo->ps5MemoryAt = ~0ull;
+#endif
 		}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (ps5IsNoted)
+			LatteTC_ps5Note(dstTexture, mipIndex);
+#endif
 	}
 }
 
@@ -539,6 +558,18 @@ void LatteTexture_SyncSlice(LatteTexture* srcTexture, sint32 srcSliceIndex, sint
 
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: what one texture has of a level is newer than what the other has, and what the CPU has written there since is newer still
+static bool ps5TakeFromMemory(LatteTexture* from, sint32 fromSlice, sint32 fromLevel, LatteTexture* to, sint32 toSlice, sint32 toLevel)
+{
+	if (toSlice != 0 || to->depth != 1 || !LatteTC_ps5IsMemoryNewer(from, fromSlice, fromLevel))
+		return false;
+	to->GetSliceMipArrayEntry(0, toLevel)->lastDynamicUpdate = from->GetSliceMipArrayEntry(fromSlice, fromLevel)->lastDynamicUpdate;
+	LatteTexture_ps5LoadLevel(to, toLevel);
+	return true;
+}
+#endif
+
 void LatteTexture_UpdateTextureFromDynamicChanges(LatteTexture* texture)
 {
 	// note: Currently this function assumes that only one other texture is updated per slice/mip (if multiple overlap, we should merge the one with the latest timestamp the latest of each individually)
@@ -564,8 +595,16 @@ void LatteTexture_UpdateTextureFromDynamicChanges(LatteTexture* texture)
 					// baseTexture is target texture
 					if (baseSliceMipInfo->lastDynamicUpdate < subSliceMipInfo->lastDynamicUpdate)
 					{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+						if (ps5TakeFromMemory(subTexture, cSliceIndex, cMipIndex, baseTexture, texRel->baseSliceIndex + cSliceIndex, texRel->baseMipIndex + cMipIndex))
+							continue;
+#endif
 						LatteTexture_SyncSlice(subTexture, cSliceIndex, cMipIndex, baseTexture, texRel->baseSliceIndex + cSliceIndex, texRel->baseMipIndex + cMipIndex);
 						baseSliceMipInfo->lastDynamicUpdate = subSliceMipInfo->lastDynamicUpdate;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+						if (LatteTC_ps5IsFromMemory(subTexture, cSliceIndex, cMipIndex))
+							LatteTC_ps5Note(baseTexture, texRel->baseMipIndex + cMipIndex);
+#endif
 						if(subTexture->isUpdatedOnGPU)
 							LatteTC_FlagSliceAsGPUUpdated(texture, baseSliceMipInfo->sliceIndex, baseSliceMipInfo->mipIndex);
 					}
@@ -575,8 +614,16 @@ void LatteTexture_UpdateTextureFromDynamicChanges(LatteTexture* texture)
 					// subTexture is target texture
 					if (subSliceMipInfo->lastDynamicUpdate < baseSliceMipInfo->lastDynamicUpdate)
 					{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+						if (ps5TakeFromMemory(baseTexture, texRel->baseSliceIndex + cSliceIndex, texRel->baseMipIndex + cMipIndex, subTexture, cSliceIndex, cMipIndex))
+							continue;
+#endif
 						LatteTexture_SyncSlice(baseTexture, texRel->baseSliceIndex + cSliceIndex, texRel->baseMipIndex + cMipIndex, subTexture, cSliceIndex, cMipIndex);
 						subSliceMipInfo->lastDynamicUpdate = baseSliceMipInfo->lastDynamicUpdate;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+						if (LatteTC_ps5IsFromMemory(baseTexture, texRel->baseSliceIndex + cSliceIndex, texRel->baseMipIndex + cMipIndex))
+							LatteTC_ps5Note(subTexture, cMipIndex);
+#endif
 						if (baseTexture->isUpdatedOnGPU)
 							LatteTC_FlagSliceAsGPUUpdated(texture, subSliceMipInfo->sliceIndex, subSliceMipInfo->mipIndex);
 					}

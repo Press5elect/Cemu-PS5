@@ -152,10 +152,13 @@ int main()
 				Sleep(30);
 			}
 			Picture();
+			GameStep();
+			VsyncCame(3'000'000);
 		}
 		report.Report();
 		const auto has = [&](const char* what) { return std::ranges::count_if(lines, [&](const std::string& line) { return line.find(what) != std::string::npos; }); };
 		Check(has("perf: late: ") == 7 && has(": a pipeline 4") == 6 && has("(memory 3") == 1 && has(" in 1, new textures 3") == 1, "each late picture is said, with the work that was in it");
+		Check(has("the game's own time between its pictures p5 1") == 1 && has("its vsync came late by p50 3.") == 1, "the game's own time between its pictures, and its vsync's delay");
 		Check(has("the late pictures late: a pipeline ") == 1, "a late picture's cause is what took longer than usual");
 	}
 	{

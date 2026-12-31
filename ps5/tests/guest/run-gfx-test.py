@@ -461,6 +461,49 @@ def streamed_levels(host, rpx, work):
     return failed
 
 
+def moved_textures(host, rpx, work):
+    """moved=1: textures whose levels the GPU copied to memory that the CPU wrote as well, before or after (gfx_main.c,
+    moved_*). From frame 12 on the newer of the two is shown: green, in the base level and in the next one"""
+    work.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ, **({"VK_INSTANCE_LAYERS": "VK_LAYER_KHRONOS_validation"} if HAVE_LAYER else {}))
+    failed = 0
+    runs = {}
+    for picture in (14, 40):
+        out, log = work / f"moved-{picture}.ppm", work / f"moved-{picture}.log"
+        out.unlink(missing_ok=True)
+        with open(log, "w") as f:
+            runs[picture] = subprocess.Popen([str(host), "--rpx", str(rpx), "--mode", "multicore", "--args", "scene=2d moved=1 frames=50", "--capture", str(picture),
+                                              "--capture-out", str(out), "--work", str(work / f"cemu-moved-{picture}"), "--timeout", "60"], stdout=f, stderr=subprocess.STDOUT, env=env)
+    for picture, run in runs.items():
+        status = run.wait(timeout=90)
+        out = work / f"moved-{picture}.ppm"
+        # (the fourth has one level)
+        cells = [(i, level) for i in range(5) for level in range(2) if (i, level) != (3, 1)]
+        wrong = [cell for cell in cells if load(out).getpixel((80 + 144 * cell[0], 80 + 144 * cell[1])) != (0, 255, 0)] if out.exists() else cells
+        messages = [line for line in (work / f"moved-{picture}.log").read_text(errors="replace").splitlines() if "VUID-" in line]
+        ok = status == 0 and not wrong and not messages
+        failed += not ok
+        print(f"gfx: moved textures, picture {picture}: status {status}, old data in (texture, level) {wrong}, "
+              f"{len(messages) if HAVE_LAYER else 'no'} validation {'messages' if HAVE_LAYER else 'layer'}: {'passed' if ok else 'FAILED'}")
+    return failed
+
+
+def even_time(host, rpx, work):
+    """pace=1 on a display of 59.94 pictures a second (CEMU_TEST_DISPLAY): the game's vsync is not held up by the GPU thread's
+    wait for the display. How even the steps are depends on the PC, so the vsync's delay is what is looked at"""
+    work.mkdir(parents=True, exist_ok=True)
+    out, log = work / "pace.ppm", work / "pace.log"
+    with open(log, "w") as f:
+        status = subprocess.run([str(host), "--rpx", str(rpx), "--mode", "multicore", "--args", "scene=2d pace=1 frames=660", "--capture", "20", "--capture-out", str(out),
+                                 "--work", str(work / "cemu-pace"), "--timeout", "60"], stdout=f, stderr=subprocess.STDOUT, env=dict(os.environ, CEMU_TEST_DISPLAY="1"), timeout=90).returncode
+    text = log.read_text(errors="replace")
+    steps = re.search(r"gfx: pace: (.*)", text)
+    late = re.search(r"its vsync came late by p50 ([0-9.]+)", text)
+    ok = status == 0 and steps is not None and late is not None and float(late[1]) < 4.0
+    print(f"gfx: even time: status {status}, the vsync late by {late[1] if late else '?'} ms (half of them), {steps[1] if steps else 'no steps'}: {'passed' if ok else 'FAILED'}")
+    return 0 if ok else 1
+
+
 def layered_textures(host, rpx, work):
     """arrays=1: textures of many layers and levels, of every kind (gfx_main.c, arrays_*), loaded all at once by several
     threads. The same pictures as slice by slice (CEMU_TEST_TEXTURES_BY_SLICE), before and after they are written anew"""
@@ -1145,6 +1188,8 @@ def main():
         print(f"gfx: stored pipelines: {text}: {'passed' if ok else 'FAILED'}")
         failed += volume_copies(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-volume")
         failed += streamed_levels(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-levels")
+        failed += moved_textures(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-moved")
+        failed += even_time(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-pace")
         failed += layered_textures(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-arrays")
         failed += signed_texture(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-signed")
         failed += more_memory(Path(host).resolve(), Path(a.rpx).resolve(), work / f"{i}-memory")

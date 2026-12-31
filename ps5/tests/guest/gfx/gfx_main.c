@@ -62,6 +62,8 @@
 // two thirds and its upper third, and draws it at the top left (scene_strips below; run-gfx-test.py).
 // "levels=1" (with any scene) draws four textures whose levels come at different times, as in a game that streams them
 // (levels_* below; run-gfx-test.py).
+// "moved=1" (with any scene) draws textures in memory that had another one before, their data partly from the CPU and partly
+// copied by the GPU (moved_* below; run-gfx-test.py).
 // "high=1" (with any scene) has all buffers, textures and targets above 0x50000000, as a game with a community patch
 // that gives it more memory; only with such a patch (gfx-pack-memory).
 // "rewrite=1" (with any scene) draws sixteen squares from one uniform block, which the GPU itself changes between the
@@ -1694,6 +1696,145 @@ static void levels_draw(const Program* sp, uint32_t frame)
 	GX2SetPixelSampler(&s_sampler, 0);
 }
 
+// ---------------------------------------------------------------- memory that is used again ("moved=1")
+// A game that streams its textures moves the levels it has to new memory with the GPU (GX2CopySurface, as blocks of
+// 64 bits), and the CPU puts the larger level that comes from the disc there. The memory had another texture before. Each is
+// 512x512, BC1: its base level is drawn above, its level 1 below. From frame 12 on all of it is green; what was there before is red.
+//   0  the GPU copied red to where the base level is; then the CPU wrote all of a new texture there
+//   1  a texture was drawn there in red; the CPU writes the base level, then the GPU copies level 1
+//   2  the same, but the GPU copies level 1 and it is drawn with the red base level; the CPU writes the base level at frame 12
+//   3  the GPU copied red there, and a texture was drawn with it; the CPU writes green there, and the GPU copies that to a new place
+//   4  the GPU copied red there, and a texture of one level was drawn with it; the CPU writes a new texture of two levels there
+
+#define MOVED 5
+static GX2Texture s_moved[MOVED], s_movedFrom[2]; // red, green
+static GX2Surface s_movedPlace;
+static GX2Sampler s_movedLevel[2];
+
+static void moved_surface(GX2Texture* t, uint32_t size, uint32_t mips, GX2SurfaceFormat format, int memory)
+{
+	memset(t, 0, sizeof(*t));
+	GX2Surface* sf = &t->surface;
+	sf->dim = GX2_SURFACE_DIM_TEXTURE_2D;
+	sf->width = sf->height = size;
+	sf->depth = 1;
+	sf->mipLevels = mips;
+	sf->format = format;
+	sf->aa = GX2_AA_MODE1X;
+	sf->use = GX2_SURFACE_USE_TEXTURE;
+	sf->tileMode = GX2_TILE_MODE_DEFAULT;
+	t->viewNumMips = mips;
+	t->viewNumSlices = 1;
+	t->compMap = GX2_COMP_MAP(GX2_SQ_SEL_R, GX2_SQ_SEL_G, GX2_SQ_SEL_B, GX2_SQ_SEL_1);
+	GX2CalcSurfaceSizeAndAlignment(sf);
+	if (memory)
+	{
+		sf->image = galloc(sf->alignment, sf->imageSize);
+		if (sf->mipmapSize)
+			sf->mipmaps = galloc(sf->alignment, sf->mipmapSize);
+	}
+	GX2InitTextureRegs(t);
+}
+
+static void moved_write(GX2Texture* t, uint32_t from, uint32_t to, uint16_t color)
+{
+	for (uint32_t level = from; level < to; ++level)
+		level_fill(t, level, color);
+	if (from == 0)
+		GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, t->surface.image, t->surface.imageSize);
+	if (to > 1)
+		GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, t->surface.mipmaps, t->surface.mipmapSize);
+}
+
+// a level of one texture to the same level of another, or to a place of its size
+static void moved_copy(const GX2Texture* from, void* to, uint32_t level)
+{
+	GX2Texture a, b;
+	moved_surface(&a, 128 >> level, 1, GX2_SURFACE_FORMAT_UINT_R32_G32, 0);
+	b = a;
+	a.surface.image = level ? from->surface.mipmaps : from->surface.image;
+	b.surface.image = to;
+	GX2CopySurface(&a.surface, 0, 0, &b.surface, 0, 0);
+}
+
+static void moved_make(void)
+{
+	for (int i = 0; i < 2; ++i)
+	{
+		moved_surface(&s_movedFrom[i], 512, 2, GX2_SURFACE_FORMAT_UNORM_BC1, 1);
+		moved_write(&s_movedFrom[i], 0, 2, i ? 0x07E0 : 0xF800);
+	}
+	for (int i = 0; i < MOVED; ++i)
+	{
+		moved_surface(&s_moved[i], 512, i == 3 ? 1 : 2, GX2_SURFACE_FORMAT_UNORM_BC1, 1);
+		moved_write(&s_moved[i], 0, i == 3 ? 1 : 2, 0xF800);
+	}
+	for (int i = 0; i < 2; ++i)
+	{
+		GX2InitSampler(&s_movedLevel[i], GX2_TEX_CLAMP_MODE_WRAP, GX2_TEX_XY_FILTER_MODE_LINEAR);
+		GX2InitSamplerZMFilter(&s_movedLevel[i], GX2_TEX_Z_FILTER_MODE_POINT, GX2_TEX_MIP_FILTER_MODE_POINT);
+		GX2InitSamplerLOD(&s_movedLevel[i], (float)i, (float)i, 0.f);
+	}
+	GX2Texture place;
+	moved_surface(&place, 512, 1, GX2_SURFACE_FORMAT_UNORM_BC1, 1);
+	s_movedPlace = place.surface;
+	moved_write(&place, 0, 1, 0x001F);
+}
+
+static void moved_draw(const Program* sp, uint32_t frame)
+{
+	static const float whole[4] = {1.f, 1.f, 0.f, 0.f}, white[4] = {1.f, 1.f, 1.f, 1.f};
+	GX2Texture place = s_moved[3];
+	place.surface.image = s_movedPlace.image;
+	GX2InitTextureRegs(&place);
+	if (frame == 4)
+	{
+		moved_copy(&s_movedFrom[0], s_moved[0].surface.image, 0);
+		moved_copy(&s_movedFrom[0], s_movedPlace.image, 0);
+		moved_copy(&s_movedFrom[0], s_moved[4].surface.image, 0);
+	}
+	else if (frame == 8)
+		moved_copy(&s_movedFrom[1], s_moved[2].surface.mipmaps, 1);
+	else if (frame == 12)
+	{
+		GX2DrawDone();
+		moved_write(&s_moved[0], 0, 2, 0x07E0);
+		moved_write(&s_moved[1], 0, 1, 0x07E0);
+		moved_copy(&s_movedFrom[1], s_moved[1].surface.mipmaps, 1);
+		moved_write(&s_moved[2], 0, 1, 0x07E0);
+		moved_write(&place, 0, 1, 0x07E0);
+		moved_copy(&place, s_moved[3].surface.image, 0);
+		moved_write(&s_moved[4], 0, 2, 0x07E0);
+	}
+	blend(FALSE);
+	use_program(sp);
+	GX2SetAttribBuffer(0, 6 * 4 * sizeof(float), 4 * sizeof(float), s_quad);
+	// the ones that are copied from are the GPU's too: Cemu copies the others in main memory
+	for (int i = 0; i < 2; ++i)
+	{
+		GX2SetPixelTexture(&s_movedFrom[i], 0);
+		GX2SetPixelSampler(&s_movedLevel[0], 0);
+		sprite(16.f + 144.f * i, 304.f, 128.f, 32.f, white, whole);
+	}
+	for (int i = 0; i < MOVED; ++i)
+		for (uint32_t level = 0; level < 2; ++level)
+		{
+			if ((i == 0 && frame < 12) || (i == 3 && (level || frame < 4 || (frame >= 8 && frame < 12))) || (i == 4 && frame < 12 && (level || frame < 4)))
+				continue;
+			GX2Texture view = i == 3 && frame < 12 ? place : s_moved[i];
+			if (i == 4 && frame < 12)
+			{
+				view.surface.mipLevels = view.viewNumMips = 1;
+				GX2InitTextureRegs(&view);
+			}
+			GX2SetPixelTexture(&view, 0);
+			GX2SetPixelSampler(&s_movedLevel[level], 0);
+			sprite(16.f + 144.f * i, 16.f + 144.f * level, 128.f, 128.f, white, whole);
+		}
+	GX2SetPixelTexture(&s_texture, 0);
+	GX2SetPixelSampler(&s_sampler, 0);
+}
+
 static GX2Texture s_signed;
 
 static void signed_make(void)
@@ -1820,10 +1961,43 @@ static void arrays_draw(const Program* sp, uint32_t frame, uint32_t every)
 	GX2SetPixelTexture(&s_texture, 0);
 }
 
+// "pace=1": the time from each picture to the next as the game measures it (OSGetTime), the way an engine takes its step:
+// 1 waits for the vsync, 2 only as long as GX2SwapScanBuffers waits, 3 for the flip. Said at the end, without the first 60
+#define PACES 2000
+static uint32_t s_paces[PACES], s_paceCount;
+static void pace_take(uint32_t frame)
+{
+	static OSTime last;
+	const OSTime now = OSGetTime();
+	if (frame > 60 && s_paceCount < PACES)
+		s_paces[s_paceCount++] = (uint32_t)OSTicksToMicroseconds(now - last);
+	last = now;
+}
+
+static void pace_say(void)
+{
+	uint32_t uneven = 0;
+	if (s_paceCount == 0)
+		return;
+	for (uint32_t i = 0; i < s_paceCount; ++i)
+		uneven += s_paces[i] < 14600 || s_paces[i] > 18700;
+	for (uint32_t i = 1; i < s_paceCount; ++i)
+		for (uint32_t k = i; k > 0 && s_paces[k] < s_paces[k - 1]; --k)
+		{
+			const uint32_t t = s_paces[k];
+			s_paces[k] = s_paces[k - 1];
+			s_paces[k - 1] = t;
+		}
+	OSReport("gfx: pace: %u steps: 1%% %u us, 5%% %u, half %u, 95%% %u, 99%% %u, longest %u; %u uneven\n", (unsigned)s_paceCount, (unsigned)s_paces[s_paceCount / 100],
+			 (unsigned)s_paces[s_paceCount / 20], (unsigned)s_paces[s_paceCount / 2], (unsigned)s_paces[s_paceCount * 95 / 100], (unsigned)s_paces[s_paceCount * 99 / 100],
+			 (unsigned)s_paces[s_paceCount - 1], (unsigned)uneven);
+}
+
 int main(int argc, char** argv)
 {
+	int pace = 0;
 	int hasSigned = 0;
-	int threeD = 0, capture = 0, defaults = 0, depthScene = 0, loop = 0, target = 0, copy = 0, drc = 0, readback = 0, query = 0, touch = 0, readRate = 0, relaunch = 0, volume = 0, passes = 0, leaves = 0, strips = 0, levels = 0, rewrite = 0, answers = 0, kept = 0, arrays = 0;
+	int threeD = 0, capture = 0, defaults = 0, depthScene = 0, loop = 0, target = 0, copy = 0, drc = 0, readback = 0, query = 0, touch = 0, readRate = 0, relaunch = 0, volume = 0, passes = 0, leaves = 0, strips = 0, levels = 0, rewrite = 0, answers = 0, kept = 0, arrays = 0, moved = 0;
 	uint32_t frames = 180, draws = 0;
 	for (int i = 1; i < argc; i++)
 	{
@@ -1853,6 +2027,8 @@ int main(int argc, char** argv)
 			rewrite = 1;
 		else if (strcmp(argv[i], "levels=1") == 0)
 			levels = 1;
+		else if (strcmp(argv[i], "moved=1") == 0)
+			moved = 1;
 		else if (strncmp(argv[i], "arrays=", 7) == 0)
 			arrays = atoi(argv[i] + 7);
 		else if (strcmp(argv[i], "signed=1") == 0)
@@ -1863,6 +2039,8 @@ int main(int argc, char** argv)
 			volume = 1;
 		else if (strncmp(argv[i], "draws=", 6) == 0)
 			draws = (uint32_t)strtoul(argv[i] + 6, NULL, 10);
+		else if (strncmp(argv[i], "pace=", 5) == 0)
+			pace = atoi(argv[i] + 5);
 		else if (strncmp(argv[i], "frames=", 7) == 0)
 			frames = (uint32_t)strtoul(argv[i] + 7, NULL, 10);
 		else if (strcmp(argv[i], "copy=1") == 0)
@@ -1980,6 +2158,8 @@ int main(int argc, char** argv)
 		make_depth_scene(&sprites, &depth);
 	if (levels)
 		levels_make();
+	if (moved)
+		moved_make();
 	if (hasSigned)
 		signed_make();
 	if (arrays == 3)
@@ -2006,6 +2186,8 @@ int main(int argc, char** argv)
 	uint32_t counted = 0;
 	for (uint32_t frame = 0; frame < frames; ++frame)
 	{
+		if (pace)
+			pace_take(frame);
 		if (readback && frame == 2) // once Cemu's renderer is drawing
 			readback_check(context);
 		if (readbackLate && frame > 2 && readback_matches(readbackLate) == 64)
@@ -2059,6 +2241,8 @@ int main(int argc, char** argv)
 			read_target(&sprites, &colour, target == 4 ? 1 : target);
 		if (volume && frame >= 2)
 			volume_draw();
+		if (moved)
+			moved_draw(&sprites, frame);
 		if (levels)
 			levels_draw(&sprites, frame);
 		if (hasSigned)
@@ -2126,9 +2310,13 @@ int main(int argc, char** argv)
 		}
 		GX2SwapScanBuffers();
 		GX2Flush();
-		GX2WaitForVsync();
+		if (pace == 3)
+			GX2WaitForFlip();
+		else if (pace != 2)
+			GX2WaitForVsync();
 	}
 	GX2DrawDone();
+	pace_say();
 	if (leaves)
 		OSReport("gfx: left: the CPU had the last colour in %u of %u pictures, GX2DrawDone took %u us\n", (unsigned)s_leftRight, (unsigned)frames,
 				 (unsigned)(OSTicksToMicroseconds(s_leftWaited) / frames));

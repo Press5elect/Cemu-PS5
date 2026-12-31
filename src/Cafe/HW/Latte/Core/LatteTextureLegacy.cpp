@@ -43,10 +43,42 @@ void LatteTextureLoader_UpdateTextureSliceData(LatteTexture* tex, uint32 sliceIn
 bool LatteTextureLoader_ps5LoadAll(LatteTexture* tex);
 #endif
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void LatteTexture_ps5LoadLevel(LatteTexture* tex, sint32 level)
+{
+	LatteTC_ps5Note(tex, level); // before the data is read
+	LatteTextureLoader_UpdateTextureSliceData(tex, 0, level, tex->physAddress, tex->physMipAddress, tex->dim, tex->width, tex->height, tex->depth, tex->mipLevels, tex->pitch, tex->tileMode, tex->swizzle, true);
+}
+
+// PS5: the levels that the CPU has written, of a texture that has others from the GPU. False: all are to be loaded
+static bool ps5LoadNewLevels(LatteTexture* tex)
+{
+	const bool baseChanged = tex->ps5BaseChanged;
+	tex->ps5BaseChanged = false;
+	if (!tex->isUpdatedOnGPU || tex->mipLevels <= 1 || !LatteTC_ps5IsNoted(tex, tex->mipLevels - 1))
+		return false;
+	for (sint32 level = 0; level < tex->mipLevels; ++level)
+	{
+		if ((level != 0 || !baseChanged) && LatteTC_ps5IsFromMemory(tex, 0, level) && !LatteTC_ps5IsMemoryNewer(tex, 0, level))
+			continue;
+		LatteTexture_ps5LoadLevel(tex, level);
+	}
+	return true;
+}
+#endif
+
 void LatteTexture_ReloadData(LatteTexture* tex)
 {
 	tex->reloadCount++;
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (!tex->ps5LoadAll && ps5LoadNewLevels(tex))
+	{
+		tex->lastUpdateEventCounter = LatteTexture_getNextUpdateEventCounter();
+		return;
+	}
+	tex->ps5LoadAll = tex->ps5BaseChanged = false;
+	for (sint32 level = 0; level < tex->mipLevels; ++level)
+		LatteTC_ps5Note(tex, level);
 	LatteTC_ps5Watch(tex); // before the data is read: what changes while it is read is then seen
 	if (LatteTextureLoader_ps5LoadAll(tex))
 	{
@@ -325,6 +357,9 @@ void LatteTexture_updateTexturesForStage(LatteDecompilerShader* shaderContext, u
 			// update swizzle / changed mip address
 			if (swizzleChanged)
 			{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				textureView->baseTexture->ps5LoadAll = true;
+#endif
 				textureView->baseTexture->swizzle = swizzle;
 				if ((viewFirstMip + viewNumMips) > 1)
 				{

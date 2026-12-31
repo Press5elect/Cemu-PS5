@@ -131,6 +131,12 @@ void LatteSurfaceCopy_copySurfaceNew(const LatteSurfaceCopyParam& src, const Lat
 		LatteTC_MarkTextureStillInUse(destinationTexture);
 		LatteTC_MarkTextureStillInUse(sourceTexture);
 		sint32 realSrcSlice = src.sliceIndex;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: what the CPU wrote to its other levels is not to be forgotten below
+		if (destinationTexture->isUpdatedOnGPU && destinationTexture->mipLevels > 1 && destinationTexture != sourceTexture)
+			LatteTexture_UpdateDataToLatest(destinationTexture);
+		const bool ps5IsFromMemory = LatteTC_ps5IsFromMemory(sourceTexture, realSrcSlice, sourceView->firstMip);
+#endif
 		if (LatteTexture_doesEffectiveRescaleRatioMatch(sourceTexture, sourceView->firstMip, destinationTexture, destinationView->firstMip))
 		{
 			cemu_assert_debug(rect.x == 0 && rect.y == 0);
@@ -146,6 +152,10 @@ void LatteSurfaceCopy_copySurfaceNew(const LatteSurfaceCopyParam& src, const Lat
 				g_renderer->texture_copyImageSubData(sourceTexture, sourceView->firstMip, 0, 0, realSrcSlice, destinationTexture, destinationView->firstMip, 0, 0, destinationView->firstSlice, effectiveCopyWidth, effectiveCopyHeight, 1);
 			const uint64 eventCounter = LatteTexture_getNextUpdateEventCounter();
 			LatteTexture_MarkDynamicTextureAsChanged(destinationTexture->baseView, destinationView->firstSlice, destinationView->firstMip, eventCounter);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			if (ps5IsFromMemory && destinationView->firstSlice == 0)
+				LatteTC_ps5Note(destinationTexture, destinationView->firstMip);
+#endif
 		}
 		else
 		{

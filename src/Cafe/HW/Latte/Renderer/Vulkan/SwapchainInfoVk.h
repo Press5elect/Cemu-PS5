@@ -30,6 +30,9 @@ struct SwapchainInfoVk
 	void ResetAvailableFence() const;
 
 	bool AcquireImage();
+#if defined(CEMU_GUEST_TEST_HOST)
+	static void TestPresented(); // the test host's display (CEMU_TEST_DISPLAY)
+#endif
 	// retrieve semaphore of last acquire for submitting a wait operation
 	// only one wait operation must be submitted per acquire (which submits a single signal operation)
 	// therefore subsequent calls will return a NULL handle

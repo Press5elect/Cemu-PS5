@@ -18,6 +18,25 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-31 — Streamed textures keep their newest data; the game's vsync does not wait for the display (PC-tested; not run on the console)
+
+- **Textures, why:** a title that streams its textures moves the levels it keeps to new memory with GPU copies, while the CPU puts a larger level there from the disc. Memory is used again and
+  again. Cemu knows for a texture as a whole whether the GPU changed it, so an old GPU copy came back over newer data from the CPU, for good, and a new base level had the others loaded from
+  memory that only the GPU's copy of them is right about. On the console a floor was lit in rainbow colors: from the shaders of the captured frame, another texture's picture in its light map's
+  place (the light map itself is not in the capture).
+- **Fixed:** each level of a texture of one layer has a sum of 64 values of its memory as it was when the level was loaded or copied (`LatteTC_ps5Note`). Before one texture's level is copied to
+  another, and before a load, the sum says whether the CPU wrote there since: then that level comes from memory, and only that one. Levels that were drawn have no sum and stay as they were.
+- **Proof:** `gfx: moved textures` (five orders of copies and writes, two levels each): three wrong cells before, none now. Cemu's own way of loading had the same three, so it is not the
+  loader of many layers.
+- **Vsync, why:** the GPU thread waits for the display for 12 of a picture's 16.7 ms at full speed, and the game's vsync came from that thread, so only after the wait. Pictures were even on the
+  TV, but a title that moves things by the time it measures between them took uneven steps.
+- **Fixed:** the wait for a free image looks every 0.2 ms, and the vsync goes on in it (`LatteTiming_ps5VsyncWhileWaiting`).
+- **Measured on the PC** with a display of 59.94 Hz made up by the test host (`CEMU_TEST_DISPLAY`), 720 pictures: the vsync late by 12.2 ms before and 0.2 ms now (half of them), 27.2 and 8.4 ms (99%);
+  steps more than 2 ms off: 42 and 18 of 659. `gfx: even time` checks the delay.
+- **How far it goes:** how even the steps are depends on how the two clocks stand: three more runs each gave 40, 4 and 26 steps off before, 19, 13 and 17 now. The jumps of 30 ms and more are
+  gone. A title that was reported to be uneven at 60 pictures a second may have another reason.
+- **Log:** "perf: the game's own time between its pictures ...; its vsync came late by ...", the game's swap interval, what it waits for in a picture, and 32 times in a row on both sides.
+
 ## 2026-12-31 — One title's soft shadows no longer have spots and stripes above 720p (PC-tested; not run on the console)
 
 - **Why:** with that title's Resolution patch, the soft shadows where things touch (under boots, in corners) were spots and stripes. The title turns the shadow's samples with a pattern of 4x4

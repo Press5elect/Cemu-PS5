@@ -3731,6 +3731,10 @@ void VulkanRenderer::SwapBuffer(bool mainWindow)
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	ps5Presenting.reset();
 #endif
+#if defined(CEMU_GUEST_TEST_HOST)
+	if (mainWindow)
+		SwapchainInfoVk::TestPresented();
+#endif
 	if (result < 0 && result != VK_ERROR_OUT_OF_DATE_KHR)
 	{
 		throw std::runtime_error(fmt::format("Failed to present image: {}", result));

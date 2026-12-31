@@ -12,6 +12,13 @@
 #include "util/helpers/ConcurrentQueue.h"
 #include "Cafe/SaveState/StateStream.h"
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "platform/ps5/diag/PerfStats.h"
+#define PS5_NOTE_WAIT(what) ps5::perf::GameWaits(ps5::perf::GameWait::what) // PS5: the boot log's "perf:" lines
+#else
+#define PS5_NOTE_WAIT(what)
+#endif
+
 namespace GX2
 {
 	CafeStaticVar<coreinit::OSThreadQueue> g_vsyncThreadQueue{s_gx2StaticData};
@@ -207,6 +214,7 @@ namespace GX2
 
 	void GX2WaitForVsync()
 	{
+		PS5_NOTE_WAIT(Vsync);
 		PS5_WAIT(.kind = PS5WaitRecord::Kind::Done, .functions = "GX2WaitForVsync");
 		__OSLockScheduler();
 		g_vsyncThreadQueue.GetPtr()->queueAndWait(coreinit::OSGetCurrentThread());
@@ -217,6 +225,7 @@ namespace GX2
 	{
 		if ((sint32)(_swapEndianU32(LatteGPUState.sharedArea->flipRequestCountBE) == _swapEndianU32(LatteGPUState.sharedArea->flipExecuteCountBE)))
 			return; // dont wait if no flip is requested
+		PS5_NOTE_WAIT(Flip);
 		PS5_WAIT(.kind = PS5WaitRecord::Kind::Done, .functions = "GX2WaitForFlip|GX2SwapScanBuffers"); // (the latter waits for one flip more than it was made to)
 		__OSLockScheduler();
 		g_flipThreadQueue.GetPtr()->queueAndWait(coreinit::OSGetCurrentThread());
@@ -225,6 +234,7 @@ namespace GX2
 
 	bool GX2DrawDone()
 	{
+		PS5_NOTE_WAIT(DrawDone);
 		// optional force full sync (texture readback and occlusion queries)
 		bool forceFullSync = false;
 #if !defined(__PROSPERO__) && !defined(CEMU_GUEST_TEST_HOST) // PS5: the player's choice; Cemu forces it with Vulkan, the only renderer here
