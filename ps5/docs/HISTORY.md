@@ -18,6 +18,23 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-31 — A sharper picture on the real GamePad, its buttons on the pages, and the In-Game Menu on its screen (PC-tested; not run on the console)
+
+- **The console's log (688eee51).** The fighting game's picture is smooth on the GamePad: 4017 pictures a minute, 11 requests, the biggest 21.5 KB. In a racing game the QP was 35 while the camera moved
+  and stayed at 28 when it did not, with half the room unused: the soft picture that was reported.
+- **Motion vectors.** The encoder looks for where each macroblock was (whole pixels, then halves and quarters, at most 70 by 55 pixels and inside the picture), so a moving camera no longer costs
+  a whole picture each time. PC, the test's films, 20 KB at most: a moving world 34.4 to 37.3 dB with 9.7 KB instead of 17.9; a fast fight 27.7 to 33.6 dB.
+- **What is left over goes into detail** (`SetFine`): while a predicted picture stays under 70% of its size, the QP goes down a step each picture, to 16. The moving world 44.0 dB, the fight 34.3 dB,
+  a menu 48.7 dB. ffmpeg's decoder gives the same bytes as the encoder's own picture in every film.
+- **Time.** 1.7 times as long (4.0 for 2.4 ms in the session test). `SetTime`: rows that take longer than their share of 8 ms are followed by a shorter search; with no time at all the fight has
+  34.2 dB.
+- **Buttons.** The pages, the In-Game Menu and the notes show A, B, X, Y, L, R, ZL, ZR, + and - from when a real GamePad connects until the first DualSense is used, and again when the GamePad is
+  (`kit::ShowWiiUButtons`). Texts about the DualSense itself (the mapping, "Hold" at startup, the menu button) keep its buttons (`DUALSENSE_...` in ui/ButtonText.h). The drawings are my own
+  (`make-wiiu-button-font.py`).
+- **The In-Game Menu on the GamePad.** While it is up the GamePad shows the TV's screen with it, and after it the game's last picture for the GamePad, also when the game sends no new one (`MirrorMenu`).
+- **Tests.** Encoder 167, session 312 to 317 (memory, undefined behaviour, threads), input 220, settings, loading screen, phone in a game, and new: what a real GamePad is given around the menu
+  (run-gfx-test.py). The encoder is built without the thread checker in the session's test: it is one thread's, and seven times slower with it. Not run: the full suite.
+
 ## 2026-12-31 — The real GamePad's pictures are no bigger than a Wii U's, and a repair has time to help (PC-tested; not run on the console)
 
 - **The console's log (a87f3c83).** Lights behind walls are gone: confirmed. In a fighting game the GamePad's picture went at 26 a second: 529 IDRs and 2015 requests in a minute, at -54 dBm and at the

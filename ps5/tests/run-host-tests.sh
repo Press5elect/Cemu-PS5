@@ -430,7 +430,10 @@ pad=("$port/gamepad/PadEncoder.cpp" "$port/gamepad/PadPicture.cpp")
 run "gamepad encoder" "$work/pad_encoder"
 "$CXX" -std=c++20 -O1 -march=x86-64-v3 -fsanitize=address,undefined -fno-sanitize-recover=all "${common[@]}" "$here/gamepad_encoder_test.cpp" "${pad[@]}" -o "$work/pad_encoder_address"
 run "gamepad encoder (address)" "$work/pad_encoder_address" quick
+"$CXX" -std=c++20 -O2 -march=x86-64-v3 "${common[@]}" -c "$port/gamepad/PadEncoder.cpp" -o "$work/pad_encoder.o"
 for kind in address,undefined thread; do
+    # one thread's, and seven times slower with that checker: too slow for the clock the session keeps
+    [[ $kind != thread ]] || pad=("$work/pad_encoder.o" "$port/gamepad/PadPicture.cpp")
     "$CXX" -std=c++20 -O1 -march=x86-64-v3 -fsanitize="$kind" -fno-sanitize-recover=all "${common[@]}" "$here/gamepad_session_test.cpp" "$port/gamepad/Session.cpp" "$port/gamepad/PadInput.cpp" "${pad[@]}" -pthread -o "$work/pad_session_${kind%%,*}"
     run "gamepad session ($kind)" "$work/pad_session_${kind%%,*}"
     "$CXX" -std=c++20 -O1 -fsanitize="$kind" -fno-sanitize-recover=all "${common[@]}" "$here/gamepad_host_test.cpp" "$port/gamepad/Host.cpp" -pthread -o "$work/pad_host_${kind%%,*}"

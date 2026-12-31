@@ -490,6 +490,7 @@ namespace
 						merged.MergeMode = true;
 						merged.GlyphOffset.y = pixels * kGlyphDrop;
 						io.Fonts->AddFontFromFileTTF((resources + "/fonts/PS5Buttons.ttf").c_str(), pixels * kGlyphInText, &merged, kGlyphRange);
+						io.Fonts->AddFontFromFileTTF((resources + "/fonts/WiiUButtons.ttf").c_str(), pixels * kGlyphInText, &merged, kWiiUGlyphRange);
 					}
 			}
 			unsigned char* pixels = nullptr;
@@ -1478,6 +1479,9 @@ static int WiiUShots(Harness& h)
 		h.Step(0);
 	h.Settle();
 	h.Shot("wiiu-home.png");
+	kit::ShowWiiUButtons(true); // a real GamePad is what the first player uses
+	h.Shot("wiiu-home-gamepad.png");
+	kit::ShowWiiUButtons(false);
 	h.Press(kRight, 2);
 	h.Press(kDown, 2);
 	h.Shot("wiiu-home-start.png");
@@ -3181,6 +3185,8 @@ int main(int argc, char** argv)
 	h.resources = argv[2];
 	h.titles = argv[3];
 	const std::string mode = argv[1];
+	if (std::getenv("PREVIEW_WIIU_BUTTONS"))
+		kit::ShowWiiUButtons(true);
 	if (mode == "shots")
 	{
 		if (argc < 5)

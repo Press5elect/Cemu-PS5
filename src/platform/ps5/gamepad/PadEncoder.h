@@ -5,8 +5,9 @@
 // Cemu-PS5 - the H.264 encoder for the Wii U GamePad's screen. The GamePad's decoder has its parameter sets and slice
 // headers built in and is told nothing: 864x480 of which 854 columns are shown, one slice, CABAC, QP 32 at its start,
 // one reference picture, deblocking on, constrained intra prediction, no 8x8 transform. What is made here stays inside
-// what is known to work on a real GamePad (Barista's and libdrc's findings): no planar prediction, and P pictures predict each
-// macroblock from the same place in the picture before it, without skipped macroblocks.
+// what is known to work on a real GamePad (Barista's, libdrc's and Cemu-GP's findings): no planar prediction, no skipped
+// macroblocks, and one motion vector for each macroblock, no longer than a Wii U's own are (70 and 55 pixels) and never to
+// a place outside the picture.
 // One thread, no locks; written from ITU-T H.264, for processors with AVX2.
 #pragma once
 
@@ -62,6 +63,11 @@ namespace ps5::gamepad
 		// From the next picture on: how many bytes a predicted picture and an IDR may have, 0: any number. The QP rises from one
 		// macroblock row to the next, to 40 at most, where the picture would get bigger. A picture of noise still can.
 		void SetMost(size_t predicted, size_t idr);
+		// Where a predicted picture stays under `bytes` with it, its QP goes below SetQp's, to `qp` at the least. 0: never.
+		void SetFine(int qp, size_t bytes);
+		// A picture whose rows take longer than their share of this is searched less thoroughly from there on, so that it is
+		// ready for its slot. 0: never.
+		void SetTime(int64_t us);
 		// To be filled before each Encode.
 		PadPicture& Source();
 		void Encode(bool idr, EncodedPicture& encoded);

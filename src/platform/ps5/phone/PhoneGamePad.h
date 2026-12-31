@@ -21,6 +21,8 @@ namespace ps5::phone
 	// What a real GamePad shows when it is not a game's own picture for it: the TV's screen (On), or that one last time (Once).
 	enum class Mirror { Off, On, Once };
 	void MirrorScreen(Mirror mirror);
+	// The In-Game Menu is up: a real GamePad shows the TV's screen with it, and after it the game's last picture for it again.
+	void MirrorMenu(bool on);
 	// Around the frontend's time on the display: from its renderer being made until that one is shut down.
 	void FrontendShown(bool shown);
 

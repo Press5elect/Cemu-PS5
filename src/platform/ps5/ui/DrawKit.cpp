@@ -5,14 +5,17 @@
 // Cemu-PS5 - the launcher's draw kit (DrawKit.h).
 
 #include "ui/DrawKit.h"
+#include "ui/Icons.h"
 #include "ui/Image.h"
 #include "ui/Theme.h"
 
 #include "imgui_internal.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
+#include <string>
 
 namespace ps5::ui::kit
 {
@@ -203,14 +206,58 @@ namespace ps5::ui::kit
 		dl->AddImageRounded(texture.id, target.Min(), target.Max(), uv0, uv1, tint, radius);
 	}
 
+	namespace
+	{
+		std::atomic<bool> s_wiiU{false};
+		// the ones WiiUButtons.ttf has
+		constexpr uint64_t Bit(Glyph glyph) { return uint64_t{1} << static_cast<int>(glyph); }
+		constexpr uint64_t kOnWiiU = Bit(Glyph::Cross) | Bit(Glyph::Circle) | Bit(Glyph::Square) | Bit(Glyph::Triangle) | Bit(Glyph::DPad) | Bit(Glyph::Options) |
+											Bit(Glyph::L1) | Bit(Glyph::R1) | Bit(Glyph::L2) | Bit(Glyph::R2) | Bit(Glyph::LeftStick) | Bit(Glyph::RightStick) |
+											Bit(Glyph::L3) | Bit(Glyph::R3) | Bit(Glyph::Create);
+
+		// A text with the buttons that are shown now (ButtonText.h) as the font has them. Nearly every text has none and is
+		// taken as it is.
+		struct Shown
+		{
+			const char *text, *end;
+			Shown(const char* from, const char* to) : text(from), end(to ? to : from + std::strlen(from))
+			{
+				const bool wiiU = s_wiiU.load(std::memory_order_relaxed);
+				for (const char* s = text; (s = static_cast<const char*>(std::memchr(s, 0xEE, static_cast<size_t>(end - s)))) != nullptr && end - s >= 3; s += 3)
+				{
+					const int button = static_cast<unsigned char>(s[2]) - 0x80;
+					const char page = s[1] == '\x82' || (s[1] == '\x80' && !(wiiU && kOnWiiU >> button & 1)) ? '\x80' : s[1] == '\x80' ? '\x81' : s[1];
+					if (page == s[1])
+						continue;
+					if (m_own.empty())
+					{
+						m_own.assign(text, end);
+						s = m_own.data() + (s - text);
+						text = m_own.data();
+						end = text + m_own.size();
+					}
+					m_own[static_cast<size_t>(s - text) + 1] = page;
+				}
+			}
+			Shown(const Shown&) = delete;
+
+		private:
+			std::string m_own;
+		};
+	}
+	void ShowWiiUButtons(bool on) { s_wiiU.store(on, std::memory_order_relaxed); }
+	bool WiiUButtons() { return s_wiiU.load(std::memory_order_relaxed); }
+
 	ImVec2 TextSize(ImFont* font, float size, const char* text, const char* end)
 	{
-		return font->CalcTextSizeA(size, 1e9f, 0.f, text, end);
+		const Shown shown(text, end);
+		return font->CalcTextSizeA(size, 1e9f, 0.f, shown.text, shown.end);
 	}
 
 	void Text(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 colour, const char* text, const char* end)
 	{
-		dl->AddText(font, size, ImVec2(std::floor(pos.x + 0.5f), std::floor(pos.y + 0.5f)), colour, text, end);
+		const Shown shown(text, end);
+		dl->AddText(font, size, ImVec2(std::floor(pos.x + 0.5f), std::floor(pos.y + 0.5f)), colour, shown.text, shown.end);
 	}
 
 	void TextEllipsis(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, float maxWidth, ImU32 colour, const char* text)
@@ -249,8 +296,14 @@ namespace ps5::ui::kit
 
 	float TextWrapped(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, float width, ImU32 colour, const char* text)
 	{
-		const ImVec2 s = font->CalcTextSizeA(size, 1e9f, width, text);
-		dl->AddText(font, size, ImVec2(std::floor(pos.x), std::floor(pos.y)), colour, text, nullptr, width);
-		return s.y;
+		const Shown shown(text, nullptr);
+		dl->AddText(font, size, ImVec2(std::floor(pos.x), std::floor(pos.y)), colour, shown.text, shown.end, width);
+		return font->CalcTextSizeA(size, 1e9f, width, shown.text, shown.end).y;
+	}
+
+	float WrappedHeight(ImFont* font, float size, float width, const char* text)
+	{
+		const Shown shown(text, nullptr);
+		return font->CalcTextSizeA(size, 1e9f, width, shown.text, shown.end).y;
 	}
 }

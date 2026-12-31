@@ -120,6 +120,7 @@ Other authors whose work the port builds on
     "PS5 Button Icons and Controls" by Zacksly, licensed under CC BY 3.0
     (http://creativecommons.org/licenses/by/3.0/), https://zacksly.itch.io: the DualSense's buttons in
     the interface. Modified: converted to a font (ps5/tools/make-button-font.py).
+    The Wii U GamePad's buttons beside them are my own drawings (ps5/tools/make-wiiu-button-font.py).
 
     PSFlycast (Press5elect): the DualSense calls (the pad's open, rumble rather than haptics, the
     motion sensors and the touch pad's size) the pad hub makes (src/platform/ps5/ui/PadHubPS5.cpp).

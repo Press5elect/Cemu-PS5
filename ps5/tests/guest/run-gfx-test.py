@@ -573,7 +573,7 @@ def run_stored(host, rpx, work):
     return ok, "; ".join(texts)
 
 
-def run_shown(host, rpx, work, tag, drc, show_gamepad, pause=False, extra=()):
+def run_shown(host, rpx, work, tag, drc, show_gamepad, pause=False, extra=(), env=None):
     """the 2d scene with drc=N; what the TV was given at swap SHOWN (and while paused): (status, shown png,
     paused png or None, black images, log)"""
     work.mkdir(parents=True, exist_ok=True)
@@ -590,7 +590,7 @@ def run_shown(host, rpx, work, tag, drc, show_gamepad, pause=False, extra=()):
     cmd += list(extra)
     with open(log, "w") as out:
         try:
-            status = subprocess.run(cmd, stdout=out, stderr=subprocess.STDOUT, timeout=180).returncode
+            status = subprocess.run(cmd, stdout=out, stderr=subprocess.STDOUT, timeout=180, env=env).returncode
         except subprocess.TimeoutExpired:
             status = "a HANG (killed at the time limit)"
     black = None
@@ -656,7 +656,21 @@ def gamepad_screen(host, rpx, work, expected, update):
     failed += 0 if ok else 1
     print(f"gfx: {name} gamepad-paused: the image shown while paused {'is' if gp else 'is NOT'} a GamePad picture ({paused}); "
           f"swap {SHOWN} against gfx-gamepad-on-tv.png: {describe(result)}; {black} TV images black: {'passed' if ok else 'FAILED'}")
-    return failed
+    return failed + menu_on_gamepad(host, rpx, work)
+
+
+def menu_on_gamepad(host, rpx, work):
+    """what a real GamePad is given around the In-Game Menu: the game's pictures for it, the TV's while the menu is up
+    (the menu is drawn on those), then the game's again. Returns the number of failures."""
+    work.mkdir(parents=True, exist_ok=True)
+    for old in work.glob("given-*.ppm"):
+        old.unlink()
+    status, _, _, _, log = run_shown(host, rpx, work, "gamepad-menu", 1, False, pause=True, env=os.environ | {"CEMU_TEST_PAD_OUT": str(work / "given")})
+    given = sorted(work.glob("given-*.ppm"), key=lambda f: int(f.stem.split("-")[-1]))
+    order = "".join("G" if looks_like_gamepad(f) else "t" for f in given)
+    ok = status == 0 and re.fullmatch("G+t+G+", order) is not None
+    print(f"gfx: {host.parent.parent.name} gamepad-menu: a real GamePad gets {order or 'nothing'} (G: its own picture, t: the TV's): {'passed' if ok else f'FAILED (status {status}; {log})'}")
+    return 0 if ok else 1
 
 
 def graphic_packs(host, rpx, work, expected, update):

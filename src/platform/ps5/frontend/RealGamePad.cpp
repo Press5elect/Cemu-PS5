@@ -8,6 +8,7 @@
 #include "diag/bootlog.h"
 #include "gamepad/Host.h"
 #include "gamepad/RadioFirmware.h"
+#include "ui/DrawKit.h"
 #include "vulkan/PadPictureHook.h"
 
 #include "config/ActiveSettings.h"
@@ -374,8 +375,19 @@ namespace ps5::frontend
 	void AddRealGamePad(ps5::ui::PadState& pad)
 	{
 		Input input;
+		// The pages show the buttons of the one that is used: the GamePad's from when it connects until the first DualSense
+		// is used, and the other way round.
+		static bool there = false;
 		if (!Newest(input))
+		{
+			if (std::exchange(there, false))
+				ps5::ui::kit::ShowWiiUButtons(false);
 			return;
+		}
+		if (!std::exchange(there, true) || (input.buttons & 0xC0FFFE) || std::max({std::abs(input.leftX), std::abs(input.leftY), std::abs(input.rightY)}) > 0.5f)
+			ps5::ui::kit::ShowWiiUButtons(true);
+		else if (pad.first)
+			ps5::ui::kit::ShowWiiUButtons(false);
 		++pad.connected;
 		static constexpr std::pair<uint32_t, uint32_t> map[] = {
 			{0x8000, ps5::ui::kCross}, {0x4000, ps5::ui::kCircle}, {0x2000, ps5::ui::kTriangle}, {0x1000, ps5::ui::kSquare}, {0x0800, ps5::ui::kLeft},
@@ -399,8 +411,8 @@ namespace ps5::frontend
 		if (!talk)
 			return;
 		const Session::Stats s = talk->TakeStats();
-		ps5::bootlog::Line("gamepad: %llu pictures sent (%llu new, %llu not ready in time, %llu whole ones, %llu asked for by the GamePad), the biggest %.1f KB, QP %.1f; %.2f ms each to encode (worst %.2f); %llu sound packets, %llu input packets; signal %d dBm (weakest %d), the picture goes at MCS %d (slowest %d, %d changes)",
-						   static_cast<unsigned long long>(s.pictures), static_cast<unsigned long long>(s.news), static_cast<unsigned long long>(s.late), static_cast<unsigned long long>(s.idr), static_cast<unsigned long long>(s.asked), static_cast<double>(s.biggest) / 1000, s.qp, s.encodeMs, s.encodeWorstMs,
+		ps5::bootlog::Line("gamepad: %llu pictures sent (%llu new, %llu not ready in time, %llu whole ones, %llu asked for by the GamePad), %.1f KB each, the biggest predicted one %.1f KB, QP %.1f; %.2f ms each to encode (worst %.2f); %llu sound packets, %llu input packets; signal %d dBm (weakest %d), the picture goes at MCS %d (slowest %d, %d changes)",
+						   static_cast<unsigned long long>(s.pictures), static_cast<unsigned long long>(s.news), static_cast<unsigned long long>(s.late), static_cast<unsigned long long>(s.idr), static_cast<unsigned long long>(s.asked), static_cast<double>(s.bytes) / 1000 / static_cast<double>(std::max<uint64_t>(s.pictures, 1)), static_cast<double>(s.biggest) / 1000, s.qp, s.encodeMs, s.encodeWorstMs,
 						   static_cast<unsigned long long>(s.audio), static_cast<unsigned long long>(s.input), s.signal, s.weakest, s.mcs, s.slowest, s.changes);
 	}
 }

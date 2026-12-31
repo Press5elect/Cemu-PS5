@@ -47,7 +47,8 @@ REQUIRED = ("LEGAL.txt", "NOTICE.txt", "licenses/README.txt", "licenses/componen
             "sce_sys/param.json", "sce_sys/icon0.png", "sce_module/libc.prx", "build-identity.txt",
             "resources/fonts/MPLUS1-Regular.ttf",
             "resources/fonts/MPLUS1-Medium.ttf", "resources/fonts/MPLUS1-Bold.ttf",
-            "resources/fonts/PS5Buttons.ttf", "resources/ui/cemu-banner.png", "resources/ui/cemu-button.png",
+            "resources/fonts/PS5Buttons.ttf", "resources/fonts/WiiUButtons.ttf",
+            "resources/ui/cemu-banner.png", "resources/ui/cemu-button.png",
             "resources/sharedFonts/CafeCn.ttf", "resources/sharedFonts/CafeKr.ttf", "resources/sharedFonts/CafeStd.ttf",
             "resources/sharedFonts/CafeTw.ttf", "resources/cacert.pem", "resources/files.txt", "CHANGELOG.md",
             "symbols.txt")  # the program's function names (Debug > CPU Profiler; ps5/tools/make-symbols.py)

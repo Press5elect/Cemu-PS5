@@ -90,16 +90,19 @@ namespace ps5::ui
 		std::vector<uint8_t> namesFile;
 		if (m_characters.namesOnly.size() > 1 && !namesFont.empty())
 			LoadFile(namesFont, namesFile);
-		LoadFile(fontFolder + "/PS5Buttons.ttf", m_buttons);
-		// After each font: the controller's buttons, and the names' characters it does not have itself
+		LoadFile(fontFolder + "/PS5Buttons.ttf", m_buttons[0]);
+		LoadFile(fontFolder + "/WiiUButtons.ttf", m_buttons[1]);
+		// After each font: the controllers' buttons, and the names' characters it does not have itself
 		const auto addNames = [&](float pixels) {
-			if (!m_buttons.empty())
+			for (int i = 0; i < 2; ++i)
 			{
+				if (m_buttons[i].empty())
+					continue;
 				ImFontConfig config;
 				config.FontDataOwnedByAtlas = false;
 				config.MergeMode = true;
 				config.GlyphOffset.y = pixels * kGlyphDrop;
-				atlas->AddFontFromMemoryTTF(m_buttons.data(), static_cast<int>(m_buttons.size()), pixels * kGlyphInText, &config, kGlyphRange);
+				atlas->AddFontFromMemoryTTF(m_buttons[i].data(), static_cast<int>(m_buttons[i].size()), pixels * kGlyphInText, &config, i ? kWiiUGlyphRange : kGlyphRange);
 			}
 			if (namesFile.empty())
 				return;

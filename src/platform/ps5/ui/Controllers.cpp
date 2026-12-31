@@ -41,15 +41,15 @@ namespace ps5::ui
 			constexpr Info kInfo[kKinds] = {
 				{"No Controller", 0, false, false, "This player does not take part."},
 				{"Wii U GamePad", 1, false, false,
-				 "A is " UI_CIRCLE ", B " UI_CROSS ", X " UI_TRIANGLE ", Y " UI_SQUARE ". The touch pad is the touch screen; pressed, its right half is + and its left half -."},
-				{"Wii U Pro Controller", 2, false, false, "A is " UI_CIRCLE ", B " UI_CROSS ", X " UI_TRIANGLE ", Y " UI_SQUARE ". + and - are the touch pad's " UI_TOUCHPAD_RIGHT " and " UI_TOUCHPAD_LEFT ", pressed."},
+				 "A is " DUALSENSE_CIRCLE ", B " DUALSENSE_CROSS ", X " DUALSENSE_TRIANGLE ", Y " DUALSENSE_SQUARE ". The touch pad is the touch screen; pressed, its right half is + and its left half -."},
+				{"Wii U Pro Controller", 2, false, false, "A is " DUALSENSE_CIRCLE ", B " DUALSENSE_CROSS ", X " DUALSENSE_TRIANGLE ", Y " DUALSENSE_SQUARE ". + and - are the touch pad's " DUALSENSE_TOUCHPAD_RIGHT " and " DUALSENSE_TOUCHPAD_LEFT ", pressed."},
 				{"Wii U Classic Controller", 3, false, false,
-				 "A is " UI_CIRCLE ", B " UI_CROSS ", X " UI_TRIANGLE ", Y " UI_SQUARE ". + and - are the touch pad's " UI_TOUCHPAD_RIGHT " and " UI_TOUCHPAD_LEFT ", pressed."},
+				 "A is " DUALSENSE_CIRCLE ", B " DUALSENSE_CROSS ", X " DUALSENSE_TRIANGLE ", Y " DUALSENSE_SQUARE ". + and - are the touch pad's " DUALSENSE_TOUCHPAD_RIGHT " and " DUALSENSE_TOUCHPAD_LEFT ", pressed."},
 				{"Wii Remote", 4, false, false,
-				 "Tilt the controller to point, or use the right stick; " UI_R3 " centers. A is " UI_CIRCLE ", B " UI_R2 ", 1 " UI_SQUARE ", 2 " UI_CROSS "."},
-				{"Wii Remote Sideways", 4, true, false, "For games that hold it like a gamepad: the D-pad moves, 2 is " UI_CROSS ", 1 " UI_SQUARE ", A " UI_CIRCLE ", B " UI_R2 "."},
+				 "Tilt the controller to point, or use the right stick; " DUALSENSE_R3 " centers. A is " DUALSENSE_CIRCLE ", B " DUALSENSE_R2 ", 1 " DUALSENSE_SQUARE ", 2 " DUALSENSE_CROSS "."},
+				{"Wii Remote Sideways", 4, true, false, "For games that hold it like a gamepad: the D-pad moves, 2 is " DUALSENSE_CROSS ", 1 " DUALSENSE_SQUARE ", A " DUALSENSE_CIRCLE ", B " DUALSENSE_R2 "."},
 				{"Wii Remote + Nunchuck", 4, false, true,
-				 "The left stick moves; C is " UI_L1 ", Z " UI_L2 ". Tilt to point, or use the right stick; " UI_R3 " centers. A is " UI_CIRCLE ", B " UI_R2 "."},
+				 "The left stick moves; C is " DUALSENSE_L1 ", Z " DUALSENSE_L2 ". Tilt to point, or use the right stick; " DUALSENSE_R3 " centers. A is " DUALSENSE_CIRCLE ", B " DUALSENSE_R2 "."},
 			};
 			const Info& At(int kind) { return kInfo[std::clamp(kind, 0, kKinds - 1)]; }
 		}
@@ -496,7 +496,7 @@ namespace ps5::ui
 				right(cell.value, cell.value == "Enabled" ? p.accentText : p.textSecondary);
 				const Glyph axis = cell.stick == 0 ? (cell.axis == 0 ? Glyph::LeftStickUpDown : Glyph::LeftStickLeftRight)
 												   : (cell.axis == 0 ? Glyph::RightStickUpDown : Glyph::RightStickLeftRight);
-				DrawGlyph(dl, axis, ImVec2(r.x0 + theme.S(150.f), middle), theme.S(28.f), p.text, marks);
+				DrawGlyph(dl, axis, ImVec2(r.x0 + theme.S(150.f), middle), theme.S(28.f), p.text, marks, true);
 				continue;
 			}
 			if (focus && m_capturing)
@@ -511,7 +511,7 @@ namespace ps5::ui
 					  GlyphOf(cell.value, glyph))
 			{
 				const float mark = theme.S(32.f);
-				DrawGlyph(dl, glyph, ImVec2(end - theme.S(28.f), middle), mark, p.text, marks);
+				DrawGlyph(dl, glyph, ImVec2(end - theme.S(28.f), middle), mark, p.text, marks, true);
 				end -= theme.S(66.f);
 			}
 			else
@@ -1014,7 +1014,7 @@ namespace ps5::ui
 			const bool connected = kind != held::None && pad >= 0 && m_settings->PadConnected(pad);
 			DrawHeldController(dl, static_cast<HeldArt>(kind), ImVec2(middle, r.y0 + theme.S(165.f)), theme.S(210.f), theme.S(126.f), connected, p.textSecondary);
 			fitted(bold, size, ImVec2(middle, r.y0 + theme.S(256.f)), r.W() - theme.S(36.f), p.text, held::Name(kind));
-			std::string with = kind == held::None ? "Press " UI_CROSS " to join" : pad < 0 ? "no DualSense" : m_settings->PadName(pad);
+			std::string with = kind == held::None ? "Press " DUALSENSE_CROSS " to join" : pad < 0 ? "no DualSense" : m_settings->PadName(pad);
 			if (const int second = m_settings->Pad(i, 1); second >= 0 && second != pad)
 				with += " and " + (pad < 4 && second < 4 ? std::to_string(second + 1) : m_settings->PadName(second));
 			if (kind != held::None && pad >= 0 && !connected)

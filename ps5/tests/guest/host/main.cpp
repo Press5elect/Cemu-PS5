@@ -101,6 +101,7 @@
 #include "frontend/GuestTestReport.h"
 #include "frontend/TitleTest.h"
 #include "live_settings.h"
+#include "phone/PhoneGamePad.h"
 #include "play.h"
 #include "diag/GuestCrash.h"
 #include "diag/PerfStats.h"
@@ -1127,7 +1128,10 @@ namespace
 				// paused, and after the resume the program's picture N is the reference's
 				g_ps5GpuPausedHook = [] { return CafeSystem::IsTitlePaused(); };
 				s_pausedRedraws = 0;
-				run.poll = [&o, start = std::optional<std::chrono::steady_clock::time_point>(), paused = false]() mutable {
+				const bool gamePad = std::getenv("CEMU_TEST_PAD_OUT") != nullptr; // what a real GamePad shows meanwhile (phone/PhoneGamePad.cpp)
+				if (gamePad)
+					ps5::phone::GameStarts();
+				run.poll = [&o, gamePad, start = std::optional<std::chrono::steady_clock::time_point>(), paused = false]() mutable {
 					const auto now = std::chrono::steady_clock::now();
 					if (!start && s_capture.pictures.load()) // from the first picture on: a busy PC may take longer to it than pauseAt
 						start = now;
@@ -1135,9 +1139,15 @@ namespace
 						return s_gpuStopped.load();
 					const auto at = std::chrono::milliseconds(o.pauseAt), until = at + std::chrono::milliseconds(o.pauseFor);
 					if (!paused && now - *start >= at && now - *start < until)
+					{
+						if (gamePad)
+							ps5::phone::MirrorMenu(true);
 						paused = CafeSystem::PauseTitle();
+					}
 					else if (paused && now - *start >= until)
 					{
+						if (gamePad)
+							ps5::phone::MirrorMenu(false);
 						CafeSystem::ResumeTitle();
 						paused = false;
 						std::fflush(stdout);
@@ -1352,8 +1362,8 @@ namespace
 #include "frontend/RealGamePad.h"
 #include "frontend/RemotePads.h"
 #include "gamepad/Session.h"
-#include "phone/PhoneGamePad.h"
 #include "input/WiiRemotes.h"
+#include "ui/DrawKit.h"
 #include "ui/GameSettings.h"
 #include "Cafe/Account/Account.h"
 #include "../../FakeBluetooth.h"
@@ -1454,6 +1464,16 @@ namespace
 			return status;
 		};
 		const auto menu = [&] { ps5::ui::PadState state; AddRemotes(state, 0.f, false); return state.buttons; };
+		// whose buttons the pages show
+		const auto shown = [&](bool first) { ps5::ui::PadState state; state.first = first; AddRemotes(state, 0.f, false); return ps5::ui::kit::WiiUButtons(); };
+		check(shown(false), "GamePad: connected, the pages show its buttons");
+		check(!shown(true) && !shown(false), "GamePad: the DualSense used, they show that one's from then on");
+		press(kA);
+		check(shown(false) && shown(true), "GamePad: used again, its own");
+		press(0);
+		real->there = false;
+		check(!shown(false), "GamePad: gone, the DualSense's");
+		real->there = true;
 		(void)read(); // nothing held: what started the game is let go
 		pad.frame.buttons = 1u << ps5::input::kCross;
 		pad.frame.lx = 1.f;

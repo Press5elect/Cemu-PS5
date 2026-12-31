@@ -34,7 +34,8 @@
         "sce_sys/pic0.dds",
         "sce_sys/pic1.dds",
         "resources/ui/cemu-banner.png",
-        "resources/ui/cemu-button.png"
+        "resources/ui/cemu-button.png",
+        "resources/fonts/WiiUButtons.ttf"
       ],
       "source": {
         "url": "https://github.com/Press5elect/Cemu-PS5",

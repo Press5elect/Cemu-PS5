@@ -40,6 +40,7 @@ namespace ps5::phone
 		}
 		// Whether a real GamePad shows what the TV shows (the frontend; a title's start), or that once more and then the game's.
 		std::atomic<Mirror> s_mirror{Mirror::Off};
+		std::atomic<bool> s_menuGone{false};	  // the In-Game Menu was mirrored: the game's last picture is due, though it was given before
 		std::atomic<bool> s_background{false}; // its boot picture in place of that
 
 #if defined(CEMU_GUEST_TEST_HOST)
@@ -89,7 +90,7 @@ namespace ps5::phone
 			bool Wanted(bool again) override
 			{
 				m_wanted[0] = m_phone.Wanted(again);
-				m_wanted[1] = m_real.Wanted(again);
+				m_wanted[1] = s_mirror.load() != Mirror::On && m_real.Wanted(again && !s_menuGone.load());
 				return m_wanted[0] || m_wanted[1];
 			}
 			void Picture(LatteTextureView* view) override
@@ -97,7 +98,10 @@ namespace ps5::phone
 				if (m_wanted[0])
 					m_phone.Picture(view);
 				if (m_wanted[1])
+				{
+					s_menuGone.store(false);
 					m_real.Picture(view);
+				}
 			}
 			void Screen(VulkanRenderer& vk) override
 			{
@@ -231,6 +235,12 @@ namespace ps5::phone
 		s_mirror.store(mirror);
 	}
 
+	void MirrorMenu(bool on)
+	{
+		s_menuGone.store(!on);
+		MirrorScreen(on ? Mirror::On : Mirror::Off);
+	}
+
 	void FrontendShown(bool shown)
 	{
 		g_ps5PadPictureHook.store(shown ? &Pictures() : nullptr, std::memory_order_release);
@@ -240,6 +250,7 @@ namespace ps5::phone
 	void GameStarts()
 	{
 		s_blocked.store(false);
+		s_menuGone.store(false);
 		TheServer().TakeStats();
 		TheServer().SetState(GameState::NoPicture);
 		g_ps5PadPictureHook.store(&Pictures(), std::memory_order_release);

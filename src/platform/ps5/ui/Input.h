@@ -53,6 +53,7 @@ namespace ps5::ui
 		float leftY = 0.f; // -1..1, down positive
 		float rightY = 0.f;
 		int connected = 0; // pads connected now
+		bool first = false; // the first DualSense is used: a button, or a stick
 		PointerState pointer;
 	};
 

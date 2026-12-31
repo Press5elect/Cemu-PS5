@@ -23,7 +23,7 @@ namespace ps5::ui
 {
 	namespace
 	{
-		constexpr const char* kMenuButtonChoices[] = {UI_OPTIONS " (recommended)", "Hold " UI_OPTIONS};
+		constexpr const char* kMenuButtonChoices[] = {DUALSENSE_OPTIONS " (recommended)", "Hold " DUALSENSE_OPTIONS};
 		constexpr const char* kClockChoices[] = {"24-Hour (recommended)", "12-Hour", "Hidden"};
 		constexpr const char* kMotionChoices[] = {"Full (recommended)", "Reduced"};
 		constexpr const char* kResolutionChoices[] = {"2160p (recommended)", "1440p", "1080p"};
@@ -95,8 +95,8 @@ namespace ps5::ui
 			 "When enabled, the logo on the home screen glows gently. When disabled, the logo is still.",
 			 kSwitchChoices, Count(kSwitchChoices), 1, TextOrigin::Written, "", false},
 			{SettingId::MenuButton, "Controls", "Launcher", "menu_button", "In-Game Menu Button",
-			 "Determines which button opens the in-game menu; the PS button opens it too. With " UI_OPTIONS ", the GamePad's + button is "
-			 "the right half of the touch pad; with Hold " UI_OPTIONS ", a short press of " UI_OPTIONS " is the + button. The - button is the left half.",
+			 "Determines which button opens the in-game menu; the PS button opens it too. With " DUALSENSE_OPTIONS ", the GamePad's + button is "
+			 "the right half of the touch pad; with Hold " DUALSENSE_OPTIONS ", a short press of " DUALSENSE_OPTIONS " is the + button. The - button is the left half.",
 			 kMenuButtonChoices, Count(kMenuButtonChoices), 0, TextOrigin::Written, "", false},
 			{SettingId::Clock, "General", "Launcher", "clock", "Clock", "Shows the time in the header, in 24-hour or 12-hour format.",
 			 kClockChoices, Count(kClockChoices), 0, TextOrigin::Written, "", false},
@@ -114,7 +114,7 @@ namespace ps5::ui
 			// The refresh rate and VRR: Crux2's and OGBox's switches (Crux2's ps5/frontend/ps5_host.cpp,
 			// OGBox's ps5/src/ogbox_display.cpp), worded as Cemu would word them. 60 Hz is the Wii U's rate.
 			{SettingId::RefreshRate, "Graphics", "Display", "RefreshRate", "Refresh Rate",
-			 "Sets the refresh rate of the picture sent to the TV. 120 Hz requires a TV that supports it; holding " UI_L1 " and " UI_R1 " while "
+			 "Sets the refresh rate of the picture sent to the TV. 120 Hz requires a TV that supports it; holding " DUALSENSE_L1 " and " DUALSENSE_R1 " while "
 			 "Cemu starts switches back to 60 Hz.",
 			 kRefreshRateChoices, Count(kRefreshRateChoices), 0, TextOrigin::Written, "", true},
 			{SettingId::VariableRefreshRate, "Graphics", "Display", "VariableRefreshRate", "Variable Refresh Rate (VRR)",
@@ -227,20 +227,20 @@ namespace ps5::ui
 			 kSwitchChoices, Count(kSwitchChoices), 0, TextOrigin::Written, "", true},
 			{SettingId::CpuTestProgram, "Debug", "Diagnostics", "CpuTestProgram", "CPU Test Program",
 			 "Runs the CPU test program (tests/cemu-guest-test.rpx in the data folder) once at the next startup, before the game list, "
-			 "and writes its results to the boot log; holding " UI_L1 " and " UI_R1 " at startup skips it. Only enable when requested by a developer!",
+			 "and writes its results to the boot log; holding " DUALSENSE_L1 " and " DUALSENSE_R1 " at startup skips it. Only enable when requested by a developer!",
 			 kSwitchChoices, Count(kSwitchChoices), 0, TextOrigin::Written, "", true},
 			{SettingId::TitleMountTest, "Debug", "Diagnostics", "TitleMountTest", "Title Mount Test",
 			 "Runs a mount test of every game in the game list once at the next startup, mounting each one as starting it would, and "
-			 "writes each mount to the boot log; holding " UI_L1 " and " UI_R1 " at startup skips it. Only enable when requested by a developer!",
+			 "writes each mount to the boot log; holding " DUALSENSE_L1 " and " DUALSENSE_R1 " at startup skips it. Only enable when requested by a developer!",
 			 kSwitchChoices, Count(kSwitchChoices), 0, TextOrigin::Written, "", true},
 			{SettingId::GraphicsTestProgram, "Debug", "Diagnostics", "GraphicsTestProgram", "Graphics Test Program",
 			 "Runs the graphics test program (tests/cemu-gfx-test.rpx in the data folder) once at the next startup, on the display, and "
-			 "saves its 2D and 3D pictures as gfx-2d.png and gfx-3d.png in the title folder; holding " UI_L1 " and " UI_R1 " at startup skips it. Only "
+			 "saves its 2D and 3D pictures as gfx-2d.png and gfx-3d.png in the title folder; holding " DUALSENSE_L1 " and " DUALSENSE_R1 " at startup skips it. Only "
 			 "enable when requested by a developer!",
 			 kSwitchChoices, Count(kSwitchChoices), 0, TextOrigin::Written, "", true},
 			{SettingId::GuestCrashTest, "Debug", "Diagnostics", "GuestCrashTest", "Guest Crash Test",
 			 "Runs the CPU test program once at the next startup with a deliberate read of an address the emulated console does not "
-			 "have, which stops Cemu and writes the crash report, with the emulated CPU's state, to the boot log. Holding " UI_L1 " and " UI_R1 " at "
+			 "have, which stops Cemu and writes the crash report, with the emulated CPU's state, to the boot log. Holding " DUALSENSE_L1 " and " DUALSENSE_R1 " at "
 			 "startup skips it. Only enable when requested by a developer!",
 			 kSwitchChoices, Count(kSwitchChoices), 0, TextOrigin::Written, "", true},
 			// Scanning the USB drives for games. Crux2's switch (Settings > Folders), on by default as in Crux2.

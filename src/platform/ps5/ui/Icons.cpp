@@ -246,29 +246,29 @@ namespace ps5::ui
 
 	namespace
 	{
-		const char* GlyphText(Glyph glyph, char (&text)[4])
+		const char* GlyphText(Glyph glyph, bool dualSense, char (&text)[4]) // ButtonText.h's
 		{
-			text[0] = '\xEE'; // U+E000 on, in UTF-8
-			text[1] = '\x80';
+			text[0] = '\xEE';
+			text[1] = dualSense ? '\x82' : '\x80';
 			text[2] = static_cast<char>(0x80 + static_cast<int>(glyph));
 			text[3] = 0;
 			return text;
 		}
 	}
 
-	float GlyphWidth(Glyph glyph, float size, ImFont* font)
+	float GlyphWidth(Glyph glyph, float size, ImFont* font, bool dualSense)
 	{
 		char text[4];
-		return kit::TextSize(font, size / kGlyphInText, GlyphText(glyph, text)).x;
+		return kit::TextSize(font, size / kGlyphInText, GlyphText(glyph, dualSense, text)).x;
 	}
 
-	void DrawGlyph(ImDrawList* dl, Glyph glyph, ImVec2 c, float size, ImU32 colour, ImFont* font)
+	void DrawGlyph(ImDrawList* dl, Glyph glyph, ImVec2 c, float size, ImU32 colour, ImFont* font, bool dualSense)
 	{
 		char text[4];
 		const float textSize = size / kGlyphInText;
 		const ImFontBaked* baked = font->GetFontBaked(textSize); // of another size when the renderer cannot add glyphs
 		const float line = (baked->Ascent / baked->Size + kGlyphDrop) * textSize; // the button stands on it
-		kit::Text(dl, font, textSize, ImVec2(c.x - GlyphWidth(glyph, size, font) * 0.5f, c.y + size * 0.5f - line), colour, GlyphText(glyph, text));
+		kit::Text(dl, font, textSize, ImVec2(c.x - GlyphWidth(glyph, size, font, dualSense) * 0.5f, c.y + size * 0.5f - line), colour, GlyphText(glyph, dualSense, text));
 	}
 
 	bool GlyphOf(const std::string& name, Glyph& glyph)

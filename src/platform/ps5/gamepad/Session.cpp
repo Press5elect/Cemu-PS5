@@ -39,8 +39,9 @@ namespace ps5::gamepad
 		constexpr uint16_t kMessagePort = 50010, kVideoPort = 50020, kAudioPort = 50021, kInputPort = 50022, kCommandPort = 50023;
 		constexpr uint16_t kPadPorts = 100; // the GamePad's are higher by this
 
-		// Barista's QP on this very adapter: 32 showed its blocks. Where pictures get too big (AirSpeed.h) it goes up.
-		constexpr int kQp = 28;
+		// Barista's QP on this very adapter: 32 showed its blocks. Where pictures get too big (AirSpeed.h) it goes
+		// up; where they leave room it goes down, as a Wii U's does (12 to 20).
+		constexpr int kQp = 28, kQpFine = 16;
 
 		constexpr size_t kVideoPayload = 1694;
 		constexpr size_t kSoundFrames = 416;
@@ -460,6 +461,8 @@ namespace ps5::gamepad
 					encoder.Source() = m_picture; // the last one again when there is nothing new
 					const AirStep& air = kAirSteps[static_cast<size_t>(m_step.load(std::memory_order_relaxed))];
 					encoder.SetMost(air.most, air.mostIdr);
+					encoder.SetFine(kQpFine, air.most * 7 / 10);
+					encoder.SetTime(8000); // of the 16.7 ms there are
 					encoder.Encode(idr, made);
 					const double ms = static_cast<double>(NowUs() - from) / 1000;
 					lock.lock();
@@ -468,6 +471,7 @@ namespace ps5::gamepad
 					m_stats.encodeMs += ms;
 					m_stats.encodeWorstMs = std::max(m_stats.encodeWorstMs, ms);
 					m_stats.news += news;
+					m_stats.bytes += made.bytes.size();
 					if (!idr)
 						m_stats.biggest = std::max(m_stats.biggest, made.bytes.size());
 					m_stats.qp += (made.leastQp + made.mostQp) / 2.0;

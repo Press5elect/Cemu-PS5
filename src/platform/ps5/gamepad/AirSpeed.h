@@ -24,7 +24,7 @@ namespace ps5::gamepad
 		Rate rate;
 		int mcs;
 		size_t most;	 // a predicted picture's bytes, so that it fits into its time with the repeats a bad signal needs
-	size_t mostIdr;	 // an IDR's, which has two pictures' time
+		size_t mostIdr;	 // an IDR's, which has two pictures' time
 		uint8_t retries; // of a packet
 		bool everySecond; // 30 pictures a second
 	};

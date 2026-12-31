@@ -6,7 +6,7 @@
 //   - with the parameter sets and slice headers the GamePad has built in, through ffmpeg: all 864x480 pixels must be what
 //     the encoder says the GamePad shows;
 //   - through the reader below, which takes the macroblocks apart: nothing the GamePad is not known to take (planar
-//     prediction, motion, skipped macroblocks, a QP out of range), and each chunk holds all its macroblock rows need;
+//     prediction, a vector too long or to outside the picture, skipped macroblocks, a QP out of range), and each chunk holds all its macroblock rows need;
 //   - against what went in: PSNR, sizes and times are printed.
 // Run without arguments; "quick" makes shorter films (for the sanitizers). ffmpeg must be in the PATH.
 #include "gamepad/PadCabac.h"
@@ -33,7 +33,7 @@ namespace
 
 	struct Found
 	{
-		int inter = 0, intra4 = 0, intra16 = 0, leastQp = 99, mostQp = 0;
+		int inter = 0, moved = 0, intra4 = 0, intra16 = 0, leastQp = 99, mostQp = 0;
 		bool legal = true;
 		size_t after[kChunks] = {}; // bytes read after each chunk's rows
 		size_t all = 0;
@@ -50,7 +50,7 @@ namespace
 
 		Found Read()
 		{
-			struct Mb { int type = 0; int cbp = 0; int chroma = 0; int flags[4] = {}; uint32_t luma = 0; bool there = false; };
+			struct Mb { int type = 0; int cbp = 0; int chroma = 0; int flags[4] = {}; int mv[2] = {}, coded[2] = {}; bool there = false; };
 			constexpr int across = 54, count = across * 30;
 			std::vector<Mb> all(count);
 			Found found;
@@ -107,7 +107,26 @@ namespace
 					mb.chroma = mode;
 				}
 				else
-					found.legal &= !Bin(40) && !Bin(47); // no motion
+				{
+					// 8.4.1.3 again, written another way: the vector itself is needed to know where it points
+					const Mb* right = n < across ? nullptr : n % across + 1 < across ? &all[n - across + 1] : &all[n - across - 1];
+					const Mb* near[3] = {n % across ? &all[n - 1] : nullptr, n >= across ? &all[n - across] : nullptr, right};
+					int counted = 0;
+					for (const Mb* o : near)
+						counted += o && o->type == 0;
+					for (int part = 0; part < 2; ++part)
+					{
+						mb.coded[part] = Vector(part ? 47 : 40, std::abs(a.coded[part]) + std::abs(t.coded[part]));
+						int v[3] = {}, sum = 0;
+						for (int i = 0; i < 3; ++i)
+							sum += v[i] = near[i] && near[i]->type == 0 ? near[i]->mv[part] : 0;
+						std::sort(v, v + 3);
+						mb.mv[part] = mb.coded[part] + (counted == 1 ? sum : v[1]);
+						found.moved += mb.mv[part] != 0;
+					}
+					const int px = n % across * 64 + mb.mv[0], py = n / across * 64 + mb.mv[1];
+					found.legal &= std::abs(mb.mv[0]) <= 280 && std::abs(mb.mv[1]) <= 220 && px >= 0 && py >= 0 && px <= 848 * 4 && py <= 464 * 4;
+				}
 				if (cbp < 0)
 				{
 					cbp = 0;
@@ -192,6 +211,23 @@ namespace
 			for (; m_range < 256; m_range <<= 1)
 				Bit();
 			return bin;
+		}
+		int Vector(int context, int around)
+		{
+			if (!Bin(context + (around > 32 ? 2 : around > 2)))
+				return 0;
+			int size = 1;
+			while (size < 9 && Bin(context + std::min(2 + size, 6)))
+				++size;
+			if (size == 9)
+			{
+				int k = 3;
+				for (; Bypass() && k < 16; ++k)
+					size += 1 << k;
+				while (k-- > 0)
+					size += Bypass() << k;
+			}
+			return Bypass() ? -size : size;
 		}
 		int Bypass()
 		{
@@ -431,10 +467,13 @@ namespace
 		return sum == 0 ? 99 : 10 * std::log10(255 * 255 / sum);
 	}
 
-	void Film(const char* name, int frames, const PadEncoder::Options& options, int idrEvery, const std::function<void(Rgba&, int)>& draw, int qpStep = 0, size_t mostP = 0, size_t mostIdr = 0, int allowed = 0)
+	void Film(const char* name, int frames, const PadEncoder::Options& options, int idrEvery, const std::function<void(Rgba&, int)>& draw, int qpStep = 0, size_t mostP = 0, size_t mostIdr = 0, int allowed = 0, int fine = 0, int64_t us = 0)
 	{
 		PadEncoder encoder(options);
 		encoder.SetMost(mostP, mostIdr);
+		encoder.SetFine(fine, mostP * 3 / 5);
+		encoder.SetTime(us);
+		double qps = 0;
 		int over = 0, highest = 0;
 		size_t bigP = 0;
 		EncodedPicture out;
@@ -451,7 +490,7 @@ namespace
 		double psnr = 0, worstPsnr = 99, convert = 0;
 		size_t bytes = 0, idrBytes = 0, idrs = 0, most = 0;
 		int number = 0, illegal = 0, outside = 0, cut = 0, inter = 0, intra4 = 0, intra16 = 0;
-		const int least = options.stillQp ? options.stillQp : options.qp;
+		const int least = fine ? fine : options.stillQp ? options.stillQp : options.qp;
 		for (int f = 0; f < frames; ++f)
 		{
 			draw(rgba, f);
@@ -475,6 +514,7 @@ namespace
 			over += mostP && out.bytes.size() > (idr ? mostIdr : mostP);
 			bigP = std::max(bigP, idr ? 0 : out.bytes.size());
 			highest = std::max(highest, out.mostQp);
+			qps += (out.leastQp + out.mostQp) / 2.0;
 			idrBytes += idr ? out.bytes.size() : 0;
 			idrs += idr;
 			const Found found = Reader(out.bytes, !idr).Read();
@@ -499,7 +539,7 @@ namespace
 		CHECK(outside == 0, "%s: %d pictures with a QP out of range", name, outside);
 		CHECK(cut == 0, "%s: %d chunks end too early", name, cut);
 		if (mostP)
-			std::printf("%-16s %d of %d pictures over %zu/%zu bytes, the biggest predicted one %zu, QP up to %d\n", name, over, frames, mostP, mostIdr, bigP, highest);
+			std::printf("%-16s %d of %d pictures over %zu/%zu bytes, the biggest predicted one %zu, QP %.1f, up to %d\n", name, over, frames, mostP, mostIdr, bigP, qps / frames, highest);
 		if (mostP)
 			CHECK(over <= allowed, "%s: %d pictures are too big", name, over);
 
@@ -572,9 +612,15 @@ int main(int argc, char** argv)
 	Film("world, still 20", 10, {.stillQp = 20}, 0, [](Rgba& p, int f) { World(p, f / 8); });
 	// no bigger than a Wii U's
 	Film("fight, any size", quick ? 6 : 90, {.qp = 28}, 30, Fight);
-	Film("fight", quick ? 6 : 90, {.qp = 28}, 30, Fight, 0, 20000, 40000);
+	Film("fight", quick ? 6 : 90, {.qp = 28}, 30, Fight, 0, 20000, 40000, 2);
 	Film("world, 20 KB", many, {.qp = 28}, 20, World, 0, 20000, 40000);
 	Film("menu, 20 KB", many, {.qp = 28}, 20, Menu, 0, 20000, 40000);
+	Film("world, fine", many, {.qp = 28}, 0, World, 0, 20000, 40000, 0, 18);
+	Film("menu, fine", many, {.qp = 28}, 0, Menu, 0, 20000, 40000, 0, 18);
+	Film("fight, fine", quick ? 6 : 90, {.qp = 28}, 0, Fight, 0, 20000, 40000, 2, 18);
+	Film("fight, no time", quick ? 6 : 90, {.qp = 28}, 0, Fight, 0, 20000, 40000, 4, 18, 1);
+	Film("fight, 3 ms", quick ? 6 : 90, {.qp = 28}, 0, Fight, 0, 20000, 40000, 4, 18, 3000);
+	Film("world, no time", many, {.qp = 28}, 0, World, 0, 20000, 40000, 0, 18, 1);
 	Film("cuts, 20 KB", quick ? 21 : 63, {.qp = 28}, 10, Cuts, 0, 20000, 40000, 63);
 	Film("fight, 9 KB", quick ? 6 : 60, {.qp = 28}, 0, Fight, 0, 9000, 18000, 60);
 	std::filesystem::remove_all(g_where);

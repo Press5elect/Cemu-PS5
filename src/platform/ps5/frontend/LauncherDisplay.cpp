@@ -300,7 +300,7 @@ namespace ps5::frontend
 																				 : stored ? " and the following ones (Graphics > Refresh Rate set to 60 Hz, saved)"
 																						  : "; Graphics > Refresh Rate could NOT be saved");
 				if (refresh120 || was120)
-					options.startNotice = UI_L1 " and " UI_R1 " were held at startup, so the refresh rate is set to 60 Hz.";
+					options.startNotice = DUALSENSE_L1 " and " DUALSENSE_R1 " were held at startup, so the refresh rate is set to 60 Hz.";
 				refresh120 = false;
 				refreshWhy = "L1 and R1 held at start";
 			}

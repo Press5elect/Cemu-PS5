@@ -358,6 +358,8 @@ namespace ps5::ui
 			}
 			++out.connected;
 			out.buttons |= slot.navButtons | slot.navLatched; // a press that came and went since the last poll is seen once
+			if (&slot == &m_slots[0])
+				out.first = (slot.navButtons | slot.navLatched) || std::max({std::abs(slot.lx), std::abs(slot.ly), std::abs(slot.ry)}) > 0.5f;
 			slot.navLatched = 0;
 			if (std::abs(slot.lx) > std::abs(out.leftX))
 				out.leftX = slot.lx;

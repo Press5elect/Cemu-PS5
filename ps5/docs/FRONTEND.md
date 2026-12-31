@@ -730,6 +730,11 @@ The buttons' pictures, here, in every hint and inside the sentences, are "PS5 Bu
 (CC BY 3.0) as a font, `ps5/resources/fonts/PS5Buttons.ttf`, which `ps5/tools/make-button-font.py` makes from the pack's
 SVGs; every font of the interface has it merged in (`ui/Icons.h`).
 
+While a real Wii U GamePad is what player 1 uses, the hints show its buttons instead (A, B, X, Y, L, R, ZL, ZR, + and -):
+from when it connects until the first DualSense is used, and the other way round. They are my own drawings,
+`ps5/resources/fonts/WiiUButtons.ttf` from `ps5/tools/make-wiiu-button-font.py`. Texts about the DualSense itself, such as
+the mapping above, always show the DualSense's.
+
 **Options** opens More Settings, a player's other rows. They have Cemu's labels (`InputSettings2.cpp` and the controllers' panels):
 
 - Profile (Cemu's profile box): the named profiles of `controllerProfiles/`. Save As... types a name, Cross

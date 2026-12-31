@@ -13,6 +13,7 @@
 #include <immintrin.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -46,6 +47,98 @@ namespace ps5::gamepad
 
 		enum class Kind : uint8_t { None, Inter, Intra4, Intra16 };
 
+		__m256i Pixels(const uint8_t* p) { return _mm256_cvtepu8_epi16(_mm_loadu_si128(reinterpret_cast<const __m128i*>(p))); }
+
+		struct Motion
+		{
+			int16_t x = 0, y = 0;
+			bool operator==(const Motion&) const = default;
+		};
+		constexpr int kFarX = 70 * 4, kFarY = 55 * 4;
+
+		// The reference between its pixels (8.4.2.2.1): itself with a margin, and the places half a pixel to the right, half a
+		// pixel down, and both.
+		class Between
+		{
+		public:
+			static constexpr int kMargin = 16, kStride = kCodedWidth + 2 * kMargin, kRows = kCodedHeight + 2 * kMargin;
+			void Forget() { m_whole = m_half = false; }
+
+			// 16x16 pixels from (x, y), in quarters
+			void Get(const PadPicture& picture, int x, int y, uint8_t* to)
+			{
+				Make(picture, ((x | y) & 3) != 0);
+				struct Half { uint8_t plane, right, down; };
+				static constexpr Half kFirst[16] = {{0, 0, 0}, {0, 0, 0}, {1, 0, 0}, {1, 0, 0}, {0, 0, 0}, {1, 0, 0}, {1, 0, 0}, {1, 0, 0},
+													{2, 0, 0}, {2, 0, 0}, {3, 0, 0}, {3, 0, 0}, {2, 0, 0}, {2, 0, 0}, {3, 0, 0}, {2, 1, 0}};
+				static constexpr Half kSecond[16] = {{0, 0, 0}, {1, 0, 0}, {1, 0, 0}, {0, 1, 0}, {2, 0, 0}, {2, 0, 0}, {3, 0, 0}, {2, 1, 0},
+													 {2, 0, 0}, {3, 0, 0}, {3, 0, 0}, {2, 1, 0}, {0, 0, 1}, {1, 0, 1}, {1, 0, 1}, {1, 0, 1}};
+				const int which = (y & 3) * 4 + (x & 3);
+				const auto at = [&](const Half& h) { return m_planes[h.plane].data() + size_t((y >> 2) + h.down + kMargin) * kStride + (x >> 2) + h.right + kMargin; };
+				const uint8_t *a = at(kFirst[which]), *b = at(kSecond[which]);
+				for (int row = 0; row < 16; ++row, a += kStride, b += kStride)
+					_mm_storeu_si128(reinterpret_cast<__m128i*>(to + row * 16), _mm_avg_epu8(_mm_loadu_si128(reinterpret_cast<const __m128i*>(a)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(b))));
+			}
+
+		private:
+			void Make(const PadPicture& picture, bool half)
+			{
+				if (!m_whole)
+				{
+					m_whole = true;
+					for (auto& plane : m_planes)
+						plane.resize(size_t{kStride} * kRows + 32);
+					for (int row = 0; row < kRows; ++row)
+					{
+						const uint8_t* from = picture.Y() + size_t(std::clamp(row - kMargin, 0, kCodedHeight - 1)) * kCodedWidth;
+						uint8_t* to = m_planes[0].data() + size_t(row) * kStride;
+						std::memset(to, from[0], kMargin);
+						std::memcpy(to + kMargin, from, kCodedWidth);
+						std::memset(to + kMargin + kCodedWidth, from[kCodedWidth - 1], kMargin);
+					}
+				}
+				if (!half || m_half)
+					return;
+				m_half = true;
+				const auto six = [](__m256i a, __m256i b, __m256i c, __m256i d, __m256i e, __m256i f) {
+					const __m256i middle = _mm256_add_epi16(c, d);
+					const __m256i four = _mm256_sub_epi16(_mm256_slli_epi16(middle, 2), _mm256_add_epi16(b, e)); // (4 (c + d) - (b + e)) 5 + a + f
+					return _mm256_add_epi16(_mm256_add_epi16(a, f), _mm256_add_epi16(four, _mm256_slli_epi16(four, 2)));
+				};
+				const auto even = [](__m256i sum) { return _mm256_srai_epi16(_mm256_add_epi16(sum, _mm256_set1_epi16(16)), 5); };
+				const auto put = [](uint8_t* to, __m256i words) { _mm_storeu_si128(reinterpret_cast<__m128i*>(to), _mm_packus_epi16(_mm256_castsi256_si128(words), _mm256_extracti128_si256(words, 1))); };
+				alignas(32) int16_t sums[kStride + 32];
+				for (int row = 8; row < kRows - 8; ++row)
+				{
+					const size_t line = size_t(row) * kStride;
+					const uint8_t* g = m_planes[0].data() + line;
+					for (int x = 0; x < kStride; x += 16)
+					{
+						const auto down = [&](int k) { return Pixels(g + ptrdiff_t(k) * kStride + x); };
+						const __m256i sum = six(down(-2), down(-1), down(0), down(1), down(2), down(3));
+						_mm256_store_si256(reinterpret_cast<__m256i*>(sums + x), sum);
+						put(m_planes[2].data() + line + x, even(sum));
+					}
+					for (int x = 8; x < kStride - 8; x += 16)
+					{
+						const auto right = [&](int k) { return Pixels(g + x + k); };
+						put(m_planes[1].data() + line + x, even(six(right(-2), right(-1), right(0), right(1), right(2), right(3))));
+						// both ways: the sums' own sum needs more than 16 bits
+						const auto of = [&](int k) { return _mm256_loadu_si256(reinterpret_cast<const __m256i*>(sums + x + k)); };
+						const __m256i ends = _mm256_add_epi16(of(-2), of(3)), near = _mm256_add_epi16(of(-1), of(2)), middle = _mm256_add_epi16(of(0), of(1));
+						const __m256i weights = _mm256_set1_epi32(static_cast<int>(0xfffb0001u)), twenty = _mm256_set1_epi32(0x02000014); // 1, -5; 20, 512
+						const __m256i one = _mm256_set1_epi16(1);
+						const __m256i low = _mm256_add_epi32(_mm256_madd_epi16(_mm256_unpacklo_epi16(ends, near), weights), _mm256_madd_epi16(_mm256_unpacklo_epi16(middle, one), twenty));
+						const __m256i high = _mm256_add_epi32(_mm256_madd_epi16(_mm256_unpackhi_epi16(ends, near), weights), _mm256_madd_epi16(_mm256_unpackhi_epi16(middle, one), twenty));
+						put(m_planes[3].data() + line + x, _mm256_packs_epi32(_mm256_srai_epi32(low, 10), _mm256_srai_epi32(high, 10)));
+					}
+				}
+			}
+
+			std::array<std::vector<uint8_t>, 4> m_planes;
+			bool m_whole = false, m_half = false;
+		};
+
 		struct Block
 		{
 			Kind kind = Kind::None;
@@ -57,6 +150,7 @@ namespace ps5::gamepad
 			uint8_t chroma = 0;		// AC blocks with something: U's four, V's four
 			uint16_t luma = 0;		// 4x4 blocks with something, by row
 			uint8_t modes[16] = {}; // Intra4: by row
+			Motion mv, coded;		// Inter: in quarters of a pixel; what of it was written
 			bool Intra() const { return kind >= Kind::Intra4; }
 		};
 
@@ -64,8 +158,6 @@ namespace ps5::gamepad
 		{
 			__m256i r[4];
 		};
-
-		__m256i Pixels(const uint8_t* p) { return _mm256_cvtepu8_epi16(_mm_loadu_si128(reinterpret_cast<const __m128i*>(p))); }
 
 		void Transpose(Strip& s)
 		{
@@ -386,6 +478,9 @@ namespace ps5::gamepad
 		std::pair<Scale, Scale> sharp;
 		PadPicture source, before; // before: the picture encoded last, as it came
 		PadPicture shown, reference;
+		Between between;
+		std::array<Motion, kBlocks> moved{}; // where each macroblock was found last, whether or not it was used
+		alignas(32) uint8_t predicted[256];	 // the macroblock at hand, from there
 		std::array<Block, kBlocks> blocks;
 		cabac::Writer writer;
 
@@ -403,6 +498,10 @@ namespace ps5::gamepad
 
 		static constexpr int kMostQp = 40;
 		std::array<size_t, 2> mostBytes{};					// of a predicted picture, of an IDR
+		int64_t mostUs = 0; // SetTime
+		bool hurried = false; // the rows so far took longer than their share of it
+		int fineQp = 0, finestQp = kSliceQp;				// SetFine; the last predicted picture's least QP
+		size_t fineBytes = 0;
 		std::array<std::array<double, kDown>, 2> weight{}; // what each row of the last such picture took, as if at QP 0
 		int rowQp = kSliceQp;
 		std::pair<Scale, Scale> rowScales = Scales(kSliceQp);
@@ -412,6 +511,7 @@ namespace ps5::gamepad
 		void ChooseRowQp(bool idr, size_t used)
 		{
 			int next = options.qp;
+			const double fine = !idr && fineQp && fineQp < next ? static_cast<double>(fineBytes) : 0;
 			if (const double most = static_cast<double>(mostBytes[idr]); most > 0)
 			{
 				const auto& last = weight[idr];
@@ -427,6 +527,13 @@ namespace ps5::gamepad
 				{
 					const double alike = before > 0 ? std::clamp(now / before, 0.5, 8.0) : 1;
 					rest = std::max(rest * alike, before > 0 && now < before * 2 ? 0 : now / y * (kDown - y));
+				}
+				if (fine > 0)
+				{
+					// Not at once: a finer QP writes again what stands still.
+					next = std::min(next, std::max(fineQp, finestQp - 1));
+					while (next < options.qp && At(rest, next) > fine * 0.9 - static_cast<double>(used))
+						++next;
 				}
 				const double room = std::max(most * 0.9 - static_cast<double>(used), most * 0.02);
 				while (next < kMostQp && At(rest, next) > room)
@@ -446,11 +553,149 @@ namespace ps5::gamepad
 
 		// ----- brightness
 
-		int CostInter() const
+		// 8.4.1.3: what the vector is expected to be.
+		Motion Expected() const
+		{
+			const Block* right = above ? x + 1 < kAcross ? above + 1 : left ? above - 1 : nullptr : nullptr;
+			if (!above && !right)
+				return left && !left->Intra() ? left->mv : Motion{};
+			const Block* from[3] = {left, above, right};
+			Motion v[3];
+			int count = 0, only = 0;
+			for (int i = 0; i < 3; ++i)
+				if (from[i] && !from[i]->Intra())
+				{
+					v[i] = from[i]->mv;
+					++count;
+					only = i;
+				}
+			if (count == 1)
+				return v[only];
+			const auto middle = [](int a, int b, int c) { return static_cast<int16_t>(std::max(std::min(a, b), std::min(std::max(a, b), c))); };
+			return {middle(v[0].x, v[1].x, v[2].x), middle(v[0].y, v[1].y, v[2].y)};
+		}
+		bool Allowed(int mx, int my) const
+		{
+			return std::abs(mx) <= kFarX && std::abs(my) <= kFarY && x * 64 + mx >= 0 && y * 64 + my >= 0 && x * 64 + mx <= (kCodedWidth - 16) * 4 && y * 64 + my <= (kCodedHeight - 16) * 4;
+		}
+		int PriceOf(int mx, int my) const // of writing it
+		{
+			const auto bits = [](int d) { return d ? 2 * (32 - __builtin_clz(static_cast<unsigned>(std::abs(d)))) + 1 : 1; };
+			return (bits(mx - expected.x) + bits(my - expected.y)) * lambda / 2;
+		}
+		Motion expected;
+
+		// Takes the vector: its pixels in `predicted`, its cost.
+		int CostAt(Motion v, uint8_t* to)
 		{
 			const uint8_t* s = source.Y() + size_t(y * 16) * kCodedWidth + x * 16;
+			if (v == Motion{})
+				for (int row = 0; row < 16; ++row)
+					std::memcpy(to + row * 16, reference.Y() + size_t(y * 16 + row) * kCodedWidth + x * 16, 16);
+			else
+				between.Get(reference, x * 64 + v.x, y * 64 + v.y, to);
+			return CostOf(s, [&](int row) { return Pixels(to + row * 16); }) + PriceOf(v.x, v.y);
+		}
+		// Where the macroblock was in the picture before; its pixels are in `predicted` then. The cost.
+		int FindMotion(bool still)
+		{
+			expected = Expected();
+			b->mv = {};
+			int best = CostAt({}, predicted);
+			Motion& known = moved[size_t(y * kAcross + x)];
+			if (still || best <= 24 * lambda)
+			{
+				known = {};
+				return best;
+			}
+			// whole pixels: from the best of what is around it and what it was, along the slope
+			const uint8_t* s = source.Y() + size_t(y * 16) * kCodedWidth + x * 16;
 			const uint8_t* r = reference.Y() + size_t(y * 16) * kCodedWidth + x * 16;
-			return CostOf(s, [&](int row) { return Pixels(r + size_t(row) * kCodedWidth); });
+			const auto far = [&](int px, int py) {
+				const uint8_t* from = r + ptrdiff_t(py) * kCodedWidth + px;
+				__m256i sum = _mm256_setzero_si256();
+				for (int row = 0; row < 16; row += 2)
+				{
+					const auto two = [&](const uint8_t* p) { return _mm256_loadu2_m128i(reinterpret_cast<const __m128i*>(p + kCodedWidth), reinterpret_cast<const __m128i*>(p)); };
+					sum = _mm256_add_epi64(sum, _mm256_sad_epu8(two(s + size_t(row) * kCodedWidth), two(from + size_t(row) * kCodedWidth)));
+				}
+				return Sum(sum) + PriceOf(px * 4, py * 4);
+			};
+			int least = far(0, 0), px = 0, py = 0;
+			const auto look = [&](int qx, int qy) {
+				if ((qx == px && qy == py) || !Allowed(qx * 4, qy * 4))
+					return false;
+				const int cost = far(qx, qy);
+				if (cost >= least)
+					return false;
+				least = cost;
+				px = qx;
+				py = qy;
+				return true;
+			};
+			const auto from = [&](Motion v) { (void)look((v.x + 2) >> 2, (v.y + 2) >> 2); };
+			from(expected);
+			from(known);
+			if (left)
+				from(moved[size_t(y * kAcross + x - 1)]);
+			if (above)
+			{
+				from(moved[size_t((y - 1) * kAcross + x)]);
+				if (x + 1 < kAcross)
+					from(moved[size_t((y - 1) * kAcross + x + 1)]);
+			}
+			if (x + 1 < kAcross)
+				from(moved[size_t(y * kAcross + x + 1)]);
+			if (y + 1 < kDown)
+				from(moved[size_t((y + 1) * kAcross + x)]);
+			if (!hurried && least > 40 * 16 / 4 * lambda) // nothing near: a wide look around
+				for (int reach = 4; reach <= 32; reach *= 2)
+				{
+					const int cx = px, cy = py;
+					for (const auto [dx, dy] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}})
+						(void)look(cx + dx * reach, cy + dy * reach);
+				}
+			for (int step = 0; step < 24; ++step)
+			{
+				const int cx = px, cy = py;
+				for (const auto [dx, dy] : {std::pair{2, 0}, {-2, 0}, {1, 2}, {-1, 2}, {1, -2}, {-1, -2}})
+					(void)look(cx + dx, cy + dy);
+				if (px == cx && py == cy)
+					break;
+			}
+			{
+				const int cx = px, cy = py;
+				for (const auto [dx, dy] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}})
+					(void)look(cx + dx, cy + dy);
+			}
+			// then halves and quarters, as they will be coded
+			alignas(32) uint8_t other[256];
+			const auto take = [&](int mx, int my) {
+				const Motion v{static_cast<int16_t>(mx), static_cast<int16_t>(my)};
+				if (v == b->mv || !Allowed(mx, my))
+					return;
+				const int cost = CostAt(v, other);
+				if (cost >= best)
+					return;
+				best = cost;
+				b->mv = v;
+				std::memcpy(predicted, other, sizeof(predicted));
+			};
+			take(px * 4, py * 4);
+			take(expected.x, expected.y);
+			for (const int step : {2, 1})
+				for (int again = 0; again < (hurried ? step - 1 : 2); ++again)
+				{
+					const Motion c = b->mv;
+					take(c.x + step, c.y);
+					take(c.x - step, c.y);
+					take(b->mv.x, c.y + step);
+					take(b->mv.x, c.y - step);
+					if (b->mv == c)
+						break;
+				}
+			known = b->mv;
+			return best;
 		}
 		static int CostOf(const uint8_t* s, auto prediction)
 		{
@@ -503,7 +748,7 @@ namespace ps5::gamepad
 		void CodeInter()
 		{
 			const size_t at = size_t(y * 16) * kCodedWidth + x * 16;
-			const uint8_t *s = source.Y() + at, *r = reference.Y() + at;
+			const uint8_t* s = source.Y() + at;
 			uint8_t* to = shown.Y() + at;
 			b->luma = 0;
 			for (int k = 0; k < 4; ++k)
@@ -511,7 +756,7 @@ namespace ps5::gamepad
 				Strip d, p;
 				for (int i = 0; i < 4; ++i)
 				{
-					p.r[i] = Pixels(r + size_t(k * 4 + i) * kCodedWidth);
+					p.r[i] = Pixels(predicted + (k * 4 + i) * 16);
 					d.r[i] = _mm256_sub_epi16(Pixels(s + size_t(k * 4 + i) * kCodedWidth), p.r[i]);
 				}
 				Forward(d);
@@ -735,8 +980,7 @@ namespace ps5::gamepad
 			const bool intra = b->Intra();
 			b->chromaMode = 0;
 			if (!intra)
-				for (int i = 0; i < 8; ++i)
-					p[i] = Colours(reference, at + size_t(i) * kChromaWidth);
+				MoveColour(at, p);
 			else
 				PredictColour(at, want, p);
 			const __m256i noDc = _mm256_set1_epi64x(static_cast<long long>(0xffffffffffff0000ull));
@@ -806,6 +1050,25 @@ namespace ps5::gamepad
 					_mm_storel_epi64(reinterpret_cast<__m128i*>(shown.U() + to), row);
 					_mm_storeh_pd(reinterpret_cast<double*>(shown.V() + to), _mm_castsi128_pd(row));
 				}
+			}
+		}
+		void MoveColour(size_t at, __m256i p[8]) const // 8.4.2.2.2
+		{
+			const int fx = b->mv.x & 7, fy = b->mv.y & 7;
+			at = static_cast<size_t>(static_cast<ptrdiff_t>(at) + ptrdiff_t(b->mv.y >> 3) * kChromaWidth + (b->mv.x >> 3));
+			const auto across = [&](int row) {
+				const size_t from = at + size_t(row) * kChromaWidth;
+				const __m256i here = Colours(reference, from);
+				return fx ? _mm256_add_epi16(_mm256_mullo_epi16(here, _mm256_set1_epi16(static_cast<short>(8 - fx))), _mm256_mullo_epi16(Colours(reference, from + 1), _mm256_set1_epi16(static_cast<short>(fx))))
+						  : _mm256_slli_epi16(here, 3);
+			};
+			__m256i line = across(0);
+			for (int i = 0; i < 8; ++i)
+			{
+				const __m256i next = fy || i < 7 ? across(i + 1) : line; // none is under the last one of a picture
+				const __m256i sum = _mm256_add_epi16(_mm256_mullo_epi16(line, _mm256_set1_epi16(static_cast<short>(8 - fy))), _mm256_mullo_epi16(next, _mm256_set1_epi16(static_cast<short>(fy))));
+				p[i] = _mm256_srli_epi16(_mm256_add_epi16(sum, _mm256_set1_epi16(32)), 6);
+				line = next;
 			}
 		}
 		void PredictColour(size_t at, const __m256i want[8], __m256i p[8])
@@ -930,21 +1193,31 @@ namespace ps5::gamepad
 			CodeIntra16();
 		}
 
-		void Choose(bool predicted, int& sharpen)
+		void Choose(bool predictable, int& sharpen)
+		{
+			ChooseKind(predictable, sharpen);
+			if (b->Intra())
+				b->mv = b->coded = {};
+			else
+				b->coded = {static_cast<int16_t>(b->mv.x - expected.x), static_cast<int16_t>(b->mv.y - expected.y)};
+		}
+		void ChooseKind(bool predictable, int& sharpen)
 		{
 			SetQp(rowQp, rowScales);
 			b->dc = 0;
-			if (!predicted)
+			if (!predictable)
 			{
 				ChooseIntra(INT32_MAX);
 				return;
 			}
+			bool exact = false;
 			if (sharpen > 0 && StoodStill() && Error(reference) > 256 * 2)
 			{
 				--sharpen;
 				SetQp(still, sharp);
+				exact = true;
 			}
-			const int inter = CostInter() + 2 * lambda;
+			const int inter = FindMotion(exact) + 2 * lambda;
 			if (inter > 40 * lambda)
 			{
 				uint8_t mode = 2;
@@ -954,7 +1227,7 @@ namespace ps5::gamepad
 					ChooseIntra(inter);
 					return;
 				}
-				if (inter > 100 * lambda && (Usable(left) || Usable(above)))
+				if (!hurried && inter > 100 * lambda && (Usable(left) || Usable(above)))
 				{
 					b->kind = Kind::Intra4;
 					if (CodeIntra4(inter - 4 * lambda) != INT32_MAX)
@@ -1100,9 +1373,8 @@ namespace ps5::gamepad
 			}
 			else
 			{
-				// the motion is 0, and so is what is expected of it: no block has another
-				writer.Bin(40, 0);
-				writer.Bin(47, 0);
+				WriteMotion(40, &Motion::x);
+				WriteMotion(47, &Motion::y);
 			}
 			if (b->kind != Kind::Intra16)
 				WriteCbp();
@@ -1114,6 +1386,33 @@ namespace ps5::gamepad
 			b->qp = static_cast<uint8_t>(lastQp);
 			if (rest)
 				WriteRest(intra);
+		}
+		void WriteMotion(int context, int16_t Motion::*part) // 9.3.2.3, 9.3.3.1.1.7
+		{
+			const auto of = [&](const Block* n) { return n ? std::abs(n->coded.*part) : 0; };
+			const int around = of(left) + of(above), value = b->coded.*part, size = std::abs(value);
+			writer.Bin(context + (around > 32 ? 2 : around > 2 ? 1 : 0), size > 0);
+			if (!size)
+				return;
+			for (int k = 1; k < 9; ++k)
+			{
+				writer.Bin(context + std::min(2 + k, 6), size > k);
+				if (size == k)
+					break;
+			}
+			if (size >= 9)
+			{
+				uint32_t rest = static_cast<uint32_t>(size - 9);
+				int k = 3;
+				for (; rest >= (1u << k); ++k)
+				{
+					writer.Bypass(1, 1);
+					rest -= 1u << k;
+				}
+				writer.Bypass(0, 1);
+				writer.Bypass(rest, k);
+			}
+			writer.Bypass(value < 0, 1);
 		}
 		void WriteCbp()
 		{
@@ -1257,11 +1556,12 @@ namespace ps5::gamepad
 								std::memset(four, k == 0 ? 4 : 3, 4);
 							else
 							{
+								const uint8_t moves = std::abs(n.mv.x - o->mv.x) >= 4 || std::abs(n.mv.y - o->mv.y) >= 4;
 								for (int i = 0; i < 4; ++i)
 								{
 									const int here = across ? i * 4 + k : k * 4 + i;
 									const int there = across ? i * 4 + ((k + 3) & 3) : ((k + 3) & 3) * 4 + i;
-									four[i] = ((n.luma >> here) | (o->luma >> there)) & 1 ? 2 : 0;
+									four[i] = ((n.luma >> here) | (o->luma >> there)) & 1 ? 2 : moves;
 								}
 								if (!(four[0] | four[1] | four[2] | four[3]))
 									continue;
@@ -1288,6 +1588,9 @@ namespace ps5::gamepad
 			std::swap(shown, reference);
 			out.idr = idr;
 			out.blocks = {};
+			between.Forget();
+			if (idr)
+				moved = {};
 			writer.Start(out.bytes, !idr, kSliceQp);
 			lastQp = kSliceQp;
 			lastChanged = false;
@@ -1297,6 +1600,8 @@ namespace ps5::gamepad
 			size_t rowFrom = 0;
 			out.leastQp = kMostQp;
 			out.mostQp = 0;
+			const auto began = std::chrono::steady_clock::now();
+			hurried = false;
 			for (int n = 0; n < kBlocks; ++n)
 			{
 				x = n % kAcross;
@@ -1305,6 +1610,8 @@ namespace ps5::gamepad
 				{
 					rowFrom = out.bytes.size();
 					ChooseRowQp(idr, rowFrom);
+					if (mostUs)
+						hurried = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count() * kDown > mostUs * (y + 1);
 					out.leastQp = std::min(out.leastQp, rowQp);
 					out.mostQp = std::max(out.mostQp, rowQp);
 				}
@@ -1333,6 +1640,8 @@ namespace ps5::gamepad
 				from = end;
 			}
 			weight[idr] = current;
+			if (!idr)
+				finestQp = out.leastQp;
 			SmoothAll();
 			std::swap(source, before);
 		}
@@ -1355,6 +1664,12 @@ namespace ps5::gamepad
 		m->options.qp = value;
 	}
 	void PadEncoder::SetMost(size_t predicted, size_t idr) { m->mostBytes = {predicted, idr}; }
+	void PadEncoder::SetFine(int qp, size_t bytes)
+	{
+		m->fineQp = qp ? std::clamp(qp, 12, 40) : 0;
+		m->fineBytes = bytes;
+	}
+	void PadEncoder::SetTime(int64_t us) { m->mostUs = us; }
 	PadPicture& PadEncoder::Source() { return m->source; }
 	void PadEncoder::Encode(bool idr, EncodedPicture& encoded) { m->Encode(idr, encoded); }
 	const PadPicture& PadEncoder::Shown() const { return m->shown; }

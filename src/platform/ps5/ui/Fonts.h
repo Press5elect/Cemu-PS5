@@ -75,7 +75,7 @@ namespace ps5::ui
 			ImFont* font;
 		};
 		std::vector<std::vector<uint8_t>> m_files; // kept alive: the atlas does not own them
-		std::vector<uint8_t> m_buttons; // PS5Buttons.ttf, kept alive too
+		std::vector<uint8_t> m_buttons[2]; // PS5Buttons.ttf, kept alive too
 		std::vector<Baked> m_baked;
 		Characters m_characters; // kept alive, as the files
 		bool m_fallback = false;

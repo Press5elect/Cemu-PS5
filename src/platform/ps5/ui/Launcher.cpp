@@ -1230,7 +1230,7 @@ namespace ps5::ui
 		const float bodySize = theme.S(theme.m.fontBody);
 		// The body's height first (wrapped), then the panel around it.
 		const float textW = w - 96.f;
-		const float textH = body ? body->CalcTextSizeA(bodySize, 1e9f, theme.S(textW), env.message).y / theme.S(1.f) : theme.m.fontBody;
+		const float textH = body ? kit::WrappedHeight(body, bodySize, theme.S(textW), env.message) / theme.S(1.f) : theme.m.fontBody;
 		const float h = 120.f + textH + 56.f;
 		const float x0 = 960.f - w * 0.5f, y0 = 540.f - h * 0.5f;
 		const Rect panel = ctx.R(x0, y0, x0 + w, y0 + h);

@@ -46,6 +46,7 @@ namespace ps5::gamepad
 					   int signal = 0, weakest = 0, mcs = 0, slowest = 0, changes = 0;
 					   uint64_t news = 0, late = 0; // pictures that were new ones; that were not ready in time
 					   size_t biggest = 0;			// of the predicted ones, in bytes
+					   uint64_t bytes = 0;
 					   double qp = 0; }; // dBm, 0 when unknown; the picture's speed (AirSpeed.h)
 		virtual Stats TakeStats() = 0;
 	};

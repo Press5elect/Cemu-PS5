@@ -87,7 +87,8 @@ namespace ps5::ui
 	// How the buttons' font is merged into one of the interface's: a face button's height and how far under the
 	// line it reaches, both in the text's size.
 	constexpr float kGlyphInText = 0.86f, kGlyphDrop = 0.07f;
-	inline constexpr ImWchar kGlyphRange[] = {0xE000, 0xE03F, 0};
+	inline constexpr ImWchar kGlyphRange[] = {0xE000, 0xE03F, 0};	 // PS5Buttons.ttf
+	inline constexpr ImWchar kWiiUGlyphRange[] = {0xE040, 0xE07F, 0}; // WiiUButtons.ttf: the same places, 0x40 on
 
 	// `centre` and `size` (the icon's box edge) in output pixels.
 	// `cutout`: the colour of the marks inside filled icons (the background they sit on; the filled ones
@@ -95,8 +96,9 @@ namespace ps5::ui
 	void DrawIcon(ImDrawList* dl, Icon icon, ImVec2 centre, float size, ImU32 colour, ImU32 cutout = IM_COL32(255, 255, 255, 255));
 	// A button; `font`: one of the interface's of about size / kGlyphInText (Ctx::F, not much smaller: it would blur).
 	// `size`: a face button's height, the others to its scale.
-	void DrawGlyph(ImDrawList* dl, Glyph glyph, ImVec2 centre, float size, ImU32 colour, ImFont* font);
-	float GlyphWidth(Glyph glyph, float size, ImFont* font);
+	// `dualSense`: that one's, whatever the pages show.
+	void DrawGlyph(ImDrawList* dl, Glyph glyph, ImVec2 centre, float size, ImU32 colour, ImFont* font, bool dualSense = false);
+	float GlyphWidth(Glyph glyph, float size, ImFont* font, bool dualSense = false);
 	// The button of a mapping's name (PadButtonName, Cemu's names of the axes: "Y-Axis-"); false: another controller's.
 	bool GlyphOf(const std::string& buttonName, Glyph& glyph);
 }

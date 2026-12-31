@@ -87,6 +87,7 @@ for font in Regular Medium Bold; do
     cp "$ps5/resources/fonts/MPLUS1-$font.ttf" "$app/resources/fonts/MPLUS1-$font.ttf"
 done
 cp "$ps5/resources/fonts/PS5Buttons.ttf" "$app/resources/fonts/PS5Buttons.ttf"
+cp "$ps5/resources/fonts/WiiUButtons.ttf" "$app/resources/fonts/WiiUButtons.ttf"
 cp "$ps5/art/cemu-banner.png" "$app/resources/ui/cemu-banner.png"
 cp "$ps5/art/cemu-button.png" "$app/resources/ui/cemu-button.png"
 for font in CafeCn CafeKr CafeStd CafeTw; do

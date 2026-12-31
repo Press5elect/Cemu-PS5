@@ -43,6 +43,10 @@ namespace ps5::ui
 
 	namespace kit
 	{
+		// Which controller's buttons the texts show (ButtonText.h); the DualSense's at first. Any thread.
+		void ShowWiiUButtons(bool on);
+		bool WiiUButtons();
+
 		void RoundedRect(ImDrawList* dl, const Rect& r, float radius, ImU32 colour);
 		void RoundedRectOutline(ImDrawList* dl, const Rect& r, float radius, ImU32 colour, float thickness);
 		// A vertical (or, with horizontal = true, left-to-right) gradient on a rounded rectangle.
@@ -70,6 +74,8 @@ namespace ps5::ui
 		// Centred on a point / within a rectangle (vertically centred on the line height).
 		void TextCentred(ImDrawList* dl, ImFont* font, float size, ImVec2 centre, ImU32 colour, const char* text);
 		// Word-wrapped within `width`; returns the height used.
+		// How high TextWrapped's is.
+		float WrappedHeight(ImFont* font, float size, float width, const char* text);
 		float TextWrapped(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, float width, ImU32 colour, const char* text);
 	}
 }

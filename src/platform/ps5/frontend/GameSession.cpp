@@ -619,8 +619,9 @@ namespace ps5::frontend
 			std::vector<uint8_t> names; // the characters of the game's name the letters do not have (a Japanese one)
 			if (characters.namesOnly.size() > 1)
 				ps5::ui::LoadFile(_pathToUtf8(ActiveSettings::GetDataPath("resources/sharedFonts/CafeStd.ttf")), names);
-			std::vector<uint8_t> buttons;
-			ps5::ui::LoadFile(_pathToUtf8(ActiveSettings::GetDataPath("resources/fonts/PS5Buttons.ttf")), buttons);
+			std::array<std::vector<uint8_t>, 2> buttons;
+			ps5::ui::LoadFile(_pathToUtf8(ActiveSettings::GetDataPath("resources/fonts/PS5Buttons.ttf")), buttons[0]);
+			ps5::ui::LoadFile(_pathToUtf8(ActiveSettings::GetDataPath("resources/fonts/WiiUButtons.ttf")), buttons[1]);
 			ImGui_SetInterfaceFont(std::move(letters), std::move(characters.ranges), std::move(names), std::move(characters.namesOnly), std::move(buttons),
 								   ps5::ui::kGlyphInText, ps5::ui::kGlyphDrop);
 		}
@@ -692,6 +693,7 @@ namespace ps5::frontend
 		auto pausedAt = t0;
 		bool paused = false;
 		bool keyboardUp = false;
+		bool menuMirrored = false; // a real GamePad shows the menu too
 		bool captureWhole = false;
 		ps5::ui::KeyboardCursor keyCursor;
 		// perf: how fast the game runs and what it waits for (diag/PerfStats.h)
@@ -978,6 +980,11 @@ namespace ps5::frontend
 				LogMemory(busy ? "before a save state" : "after a save state");
 			if (menu.Open() && !wasOpen)
 				ps5::bootlog::Line("menu: open (%.1f FPS before the pause; the TV shows the %s screen)", frameRate, LatteGPUState.isDRCPrimary ? "GamePad's" : "TV's");
+			if (menu.Open() != menuMirrored)
+			{
+				menuMirrored = menu.Open();
+				ps5::phone::MirrorMenu(menuMirrored);
+			}
 			if (menu.Open())
 				setPaused(true, "the in-game menu");
 			// The Wii U software keyboard: while a game shows it, the pad types on it (and the game sees no
@@ -1111,6 +1118,8 @@ namespace ps5::frontend
 		g_ps5VpadReadHook = nullptr;
 		g_ps5KpadReadHook = nullptr;
 		RealGamePadGame(false);
+		if (menuMirrored)
+			ps5::phone::MirrorScreen(ps5::phone::Mirror::Off);
 		EndBesideGamePad();
 		ps5::phone::GameEnds();
 		ps5::vulkan::drawcapture::Cancel(); // a frame asked for that never came
