@@ -6,6 +6,7 @@
 
 #include "frontend/LoadingScreen.h"
 
+#include "phone/PhoneGamePad.h"
 #include "ui/InGameMenu.h"
 #include "ui/WiiUInGame.h"
 
@@ -86,7 +87,12 @@ namespace ps5::frontend
 			view.shown = std::min(s_shown.Next() / kFadeIn, 1.f);
 			if (screen.stage == PS5LoadingScreen::Stage::Done && view.shown >= 1.f)
 				view.into = std::clamp((s_done.Next() - kStarting) / kInto, 0.f, 1.f);
+			// From its first picture: what the display gets before it is black, and a real GamePad keeps the frontend's last meanwhile.
+			ps5::phone::MirrorScreen(ps5::phone::Mirror::On);
 			ps5::ui::DrawLoadingScreen(ImGui::GetBackgroundDrawList(), text ? text : ImGui::GetFont(), large, size.x, size.y, view);
+			// The last one is the game's picture alone, over the whole screen: a real GamePad keeps it until the game sends its own.
+			if (screen.stage == PS5LoadingScreen::Stage::Done && view.shown >= 1.f && view.into >= 1.f)
+				ps5::phone::MirrorScreen(ps5::phone::Mirror::Once);
 			return view.shown < 1.f || (screen.stage == PS5LoadingScreen::Stage::Done && view.into < 1.f);
 		}
 
@@ -113,5 +119,6 @@ namespace ps5::frontend
 	void EndLoadingScreen()
 	{
 		g_ps5LoadingHook = {};
+		ps5::phone::MirrorScreen(ps5::phone::Mirror::Off);
 	}
 }

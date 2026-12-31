@@ -20,6 +20,7 @@
 #include "frontend/FolderServices.h"
 #include "frontend/GraphicPackServices.h"
 #include "frontend/PhoneServices.h"
+#include "phone/PhoneGamePad.h"
 #include "frontend/ShaderCacheServices.h"
 #include "frontend/GameSettingsServices.h"
 #include "frontend/InputSetup.h"
@@ -351,6 +352,7 @@ namespace ps5::frontend
 			return result;
 		}
 		VulkanRenderer& vk = *VulkanRenderer::GetInstance();
+		ps5::phone::FrontendShown(true); // on a real GamePad too
 		const VkExtent2D extent = CemuPS5RendererAccess::Extent(vk);
 		char modes[160];
 		ps5::vulkan::DescribeModes(vk.GetVkInstance(), vk.GetPhysicalDevice(), modes, sizeof(modes));
@@ -620,6 +622,7 @@ namespace ps5::frontend
 		// The renderer goes before the core is shut down (one renderer at a time).
 		ImGui::SetCurrentContext(CemuPS5RendererAccess::TVContext(vk));
 		g_renderer->Shutdown();
+		ps5::phone::FrontendShown(false);
 		ps5::frontend::DeleteRenderer();
 		ps5::bootlog::Line("display: the renderer was shut down");
 		return result;

@@ -690,14 +690,16 @@ MotionPlus are the real ones (its speaker stays silent, as in Cemu), and nothing
 
 ![A player with a real Wii Remote](frontend/controllers-real-player.png)
 
-**A real Wii U GamePad** (tested on the PC with a made-up adapter and GamePad; **not yet tried on a console or with a real GamePad**). It needs a USB Wi-Fi
+**A real Wii U GamePad** (paired and played with on the console; **its own input and its picture outside of games are only tested on the PC**). It needs a USB Wi-Fi
 adapter with a Realtek RTL8811AU or RTL8821AU chip: the console's own Wi-Fi cannot be its access point.
 
 - **Pairing.** Controllers, Square, R1, then Cross. SYNC on the GamePad and the four symbols from the TV. It lasts two minutes at most. The GamePad belongs to one
   console at a time, so a Wii U has to be paired with it again afterwards.
 - **After that** it connects by itself when it is turned on. Without a paired GamePad the adapter is not opened.
-- **In a game** it plays for the first player who has a Wii U GamePad, together with that player's own controller: its buttons, sticks, touch and motion, the
-  picture and sound of the GamePad, and vibration. HOME opens the In-Game Menu. Its microphone, camera and NFC reader are not used.
+- **In a game** it is the first player's Wii U GamePad alone: its buttons, sticks, touch and motion, the picture and sound of the GamePad, and vibration. The DualSense
+  that was the GamePad plays as a Wii U Pro Controller of the last player who has none, until the GamePad is gone for five seconds or the game ends. HOME opens the
+  In-Game Menu, + is the game's. Its microphone, camera and NFC reader are not used.
+- **Its screen** shows what the TV shows in the menus. From a game's start until it draws there itself, also while shaders compile, it shows the game's own boot picture.
 - **Whose firmware.** The adapter's chip needs a program of its maker's. Cemu gets it once from linux-firmware, checks it against a known SHA-256 and keeps it.
 - **The pairing** (the addresses and the network's key) is kept in `config/gamePad.xml` and never written to the boot log.
 

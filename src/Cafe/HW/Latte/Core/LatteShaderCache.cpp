@@ -1,4 +1,7 @@
 #include "Cafe/CafeSystem.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "platform/ps5/vulkan/PadPictureHook.h"
+#endif
 #include "Cafe/HW/Latte/Core/LatteConst.h"
 #include "Cafe/HW/Latte/Core/Latte.h"
 #include "Cafe/HW/Latte/Core/LatteShader.h"
@@ -536,6 +539,11 @@ void LatteShaderCache_Load()
 
 				if (backgroundLoaded)
 					out = g_renderer->GenerateTexture(file.imageData, { file.imageWidth, file.imageHeight });
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				// PS5: a real GamePad shows the title's picture for it until the title draws there (the TV's where it has none)
+				if (auto* hook = g_ps5PadPictureHook.load(std::memory_order_acquire); hook && backgroundLoaded)
+					hook->Background(file.imageData.data(), file.imageWidth, file.imageHeight);
+#endif
 			}
 
 			fsc_close(fscfile);

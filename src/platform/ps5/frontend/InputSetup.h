@@ -60,6 +60,8 @@ namespace ps5::frontend
 	//   - else to the first player who does not take part, who gets a Wii Remote.
 	// What is plugged into it (Nunchuck, Classic Controller) becomes the player's when it changes.
 	void RemotesTick();
+	// After a game: the DualSense that played beside a real GamePad is the GamePad again.
+	void EndBesideGamePad();
 
 	class ControllerSettings final : public ps5::ui::IControllerSettings
 	{

@@ -13,6 +13,8 @@
 // The colours are the ones the TV would show: a blit reads an sRGB picture as linear light and writes an
 // sRGB one encoded, as Cemu's output shader does with drcBufferUsesSRGB (RendererOuputShader.cpp). The
 // game's own gamma (GX2SetDRCGamma) is not applied.
+//
+// Screen takes the TV's picture instead, for a real GamePad while the frontend or the loading screen is shown.
 #pragma once
 
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanRenderer.h"
@@ -28,6 +30,8 @@ public:
 	explicit CemuPS5PadCapture(PS5PadPictureSink& sink) : m_server(sink) {}
 	bool Wanted(bool again) override;
 	void Picture(LatteTextureView* view) override;
+	void Screen(VulkanRenderer& vk) override;
+	void Background(const uint8_t*, int, int) override {} // needs no reading back (phone/PhoneGamePad.cpp)
 	void Finished() override;
 	void RendererGoes() override;
 	uint64_t Taken() const { return m_taken.load(); }
@@ -46,11 +50,15 @@ private:
 		VkImage image = VK_NULL_HANDLE;
 		VkDeviceMemory memory = VK_NULL_HANDLE;
 	};
+	static bool MakeImage(VulkanRenderer& vk, VkFormat format, uint32_t width, uint32_t height, Target& target);
 	bool Make(VulkanRenderer& vk, bool srgb);
+	Slot* FreeSlot();
+	void Read(VulkanRenderer& vk, VkCommandBuffer cmd, Target& target, Slot& slot); // the picture in `target`, for the CPU
 
 	PS5PadPictureSink& m_server;
 	Slot m_slots[kSlots];
 	Target m_targets[2]; // linear, sRGB
+	Target m_half[2];	 // twice that size: a 4K screen is made smaller in two steps, or its letters would lose lines
 	bool m_failed = false;
 	std::atomic<uint64_t> m_taken{0};
 };

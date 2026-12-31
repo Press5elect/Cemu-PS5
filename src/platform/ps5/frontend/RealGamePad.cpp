@@ -21,7 +21,7 @@
 
 extern std::atomic<bool (*)(const VPADController*, uint32&, bool&, glm::vec2&, glm::vec2&)> g_ps5RealPadHook; // VPADController.cpp
 extern std::atomic<bool (*)(const VPADController*, MotionSample&)> g_ps5RealPadMotionHook;
-extern std::atomic<void (*)(const VPADController*, bool)> g_ps5RealPadRumbleHook;
+extern std::atomic<bool (*)(const VPADController*, bool)> g_ps5RealPadRumbleHook;
 namespace snd_core
 {
 	extern std::atomic<void (*)(const sint16* samples, uint32 frames, uint32 channels)> g_ps5RealPadSoundHook; // ax_out.cpp
@@ -34,15 +34,25 @@ namespace ps5::frontend
 	using ps5::gamepad::Pairing;
 	using ps5::gamepad::Session;
 
+#if defined(CEMU_GUEST_TEST_HOST)
+	std::shared_ptr<Session> g_testGamePad; // the input test's own
+#endif
+
 	namespace
 	{
 		std::mutex s_lock; // the pointer; taken for a moment
 		std::shared_ptr<Host> s_host;
 		bool s_leftSandbox = false;
 		std::atomic<bool> s_blocked{false}, s_playing{false};
+		std::atomic<bool> s_letGo{false}; // the button that closed a page is still held: the game gets none until all are let go
+		bool s_typing = false;			  // the software keyboard is up (the main thread's)
 
 		std::shared_ptr<Session> Talk()
 		{
+#if defined(CEMU_GUEST_TEST_HOST)
+			if (g_testGamePad)
+				return g_testGamePad;
+#endif
 			std::lock_guard lock(s_lock);
 			return s_host ? s_host->Current() : nullptr;
 		}
@@ -120,10 +130,20 @@ namespace ps5::frontend
 		bool OnRead(const VPADController* controller, uint32& hold, bool& home, glm::vec2& left, glm::vec2& right)
 		{
 			Input input;
-			if (s_blocked.load(std::memory_order_relaxed) || !First(controller) || !Newest(input))
+			if (!First(controller) || !Newest(input))
 				return false;
-			hold = (input.buttons & 0xFFFC) | (input.buttons & 0x800000 ? 0x00040000 : 0) | (input.buttons & 0x400000 ? 0x00020000 : 0);
+			hold = 0;
 			home = false; // the menu's (AddRealGamePad)
+			left = right = {};
+			if (s_blocked.load(std::memory_order_relaxed))
+				return true;
+			if (s_letGo.load(std::memory_order_relaxed))
+			{
+				if (input.buttons)
+					return true;
+				s_letGo.store(false, std::memory_order_relaxed);
+			}
+			hold = (input.buttons & 0xFFFC) | (input.buttons & 0x800000 ? 0x00040000 : 0) | (input.buttons & 0x400000 ? 0x00020000 : 0);
 			left = {input.leftX, input.leftY};
 			right = {input.rightX, input.rightY};
 			return true;
@@ -155,11 +175,12 @@ namespace ps5::frontend
 			return true;
 		}
 
-		void OnRumble(const VPADController* controller, bool on)
+		bool OnRumble(const VPADController* controller, bool on)
 		{
-			if (First(controller))
-				if (const auto talk = Talk())
-					talk->Vibrate(on && !s_blocked.load(std::memory_order_relaxed));
+			const auto talk = First(controller) ? Talk() : nullptr;
+			if (talk)
+				talk->Vibrate(on && !s_blocked.load(std::memory_order_relaxed));
+			return talk != nullptr;
 		}
 
 		void OnSound(const sint16* samples, uint32 frames, uint32 channels)
@@ -310,6 +331,8 @@ namespace ps5::frontend
 	void RealGamePadGame(bool starts)
 	{
 		s_blocked.store(false);
+		s_letGo.store(starts); // the A that started the game
+		s_typing = false;
 		s_playing.store(starts);
 		ThePictures().Fresh();
 		g_ps5RealPadHook.store(starts ? &OnRead : nullptr, std::memory_order_release);
@@ -321,19 +344,30 @@ namespace ps5::frontend
 				talk->Vibrate(false);
 	}
 
-	void BlockRealGamePad(bool blocked)
+	void BlockRealGamePad(bool blocked, bool typing)
 	{
+		s_typing = typing;
+		if (!blocked && s_blocked.load())
+			s_letGo.store(true); // before it is the game's again
 		if (s_blocked.exchange(blocked) != blocked && blocked)
 			if (const auto talk = Talk())
 				talk->Vibrate(false);
 	}
 
-	bool RealGamePadTouch(const VPADController* controller, glm::vec2& position)
+	bool RealGamePadPlays()
 	{
 		Input input;
-		if (s_blocked.load(std::memory_order_relaxed) || !First(controller) || !Newest(input) || !input.touched)
+		return s_playing.load() && Newest(input);
+	}
+
+	bool RealGamePadTouch(const VPADController* controller, bool& touched, glm::vec2& position)
+	{
+		Input input;
+		if (!First(controller) || !Newest(input))
 			return false;
-		position = {input.touchX, input.touchY};
+		touched = input.touched && !s_blocked.load(std::memory_order_relaxed);
+		if (touched)
+			position = {input.touchX, input.touchY};
 		return true;
 	}
 
@@ -348,7 +382,8 @@ namespace ps5::frontend
 			{0x0400, ps5::ui::kRight}, {0x0200, ps5::ui::kUp}, {0x0100, ps5::ui::kDown}, {0x0080, ps5::ui::kL2}, {0x0040, ps5::ui::kR2}, {0x0020, ps5::ui::kL1},
 			{0x0010, ps5::ui::kR1}, {0x0008, ps5::ui::kOptions}, {0x0002, ps5::ui::kHome}, {0x800000, ps5::ui::kL3}, {0x400000, ps5::ui::kR3}};
 		for (const auto& [its, ours] : map)
-			if (input.buttons & its)
+			// + is the game's: only HOME opens the menu over it. On the software keyboard it is Done, as on a Wii U.
+			if ((input.buttons & its) && !(ours == ps5::ui::kOptions && s_playing.load() && !s_typing))
 				pad.buttons |= ours;
 		if (std::abs(input.leftX) > std::abs(pad.leftX))
 			pad.leftX = input.leftX;

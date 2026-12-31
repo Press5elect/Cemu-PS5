@@ -3677,6 +3677,8 @@ void VulkanRenderer::SwapBuffer(bool mainWindow)
 	// (the game session's screen statistics, the graphics test's look at what the TV shows)
 	if (mainWindow && g_ps5TvPresentHook)
 		g_ps5TvPresentHook(ps5Drawn);
+	if (auto* hook = g_ps5PadPictureHook.load(std::memory_order_acquire); hook && mainWindow && ps5Drawn)
+		hook->Screen(*this); // PS5: a real GamePad shows the frontend's pages and the loading screen too
 #endif
 
 	const size_t currentFrameCmdBufferID = GetCurrentCommandBufferId();

@@ -1269,7 +1269,7 @@ namespace
 		CHECK(t.pad.paired && t.pad.credentialName == kNetwork && t.pad.credentialKey == t.pad.key, "what the GamePad got: %s", t.pad.credentialName.c_str());
 		CHECK(t.owner.pairing.gamepad == kPad && t.owner.pairing.console == kConsole && t.owner.pairing.key == TestKey(), "what is kept");
 		CHECK(t.owner.Saw(Link::State::Pairing) && t.owner.Saw(Link::State::Paired) && t.owner.Saw(Link::State::Waiting), "the states told");
-		CHECK(t.pad.deauths == 1, "it is let go once: %d", t.pad.deauths.load());
+		CHECK(Until([&] { return t.pad.deauths == 1; }), "it is let go once: %d", t.pad.deauths.load());
 		t.pad.Post([&] { t.pad.Begin(false); });
 		CHECK(Until([&] { return t.link->Now() == Link::State::Connected && t.pad.addressed; }), "connected after pairing: %s", t.owner.log.c_str());
 		t.BothWays();

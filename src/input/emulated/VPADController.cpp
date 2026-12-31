@@ -47,11 +47,11 @@ enum ControllerVPADMapping2 : uint32
 };
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-// PS5: a real Wii U GamePad (src/platform/ps5/frontend/RealGamePad.cpp) beside the player's controllers. Buttons: what
-// it holds (VPAD's bits), added to theirs; the sticks: its own where it is moved further. Motion and rumble likewise.
+// PS5: a real Wii U GamePad (src/platform/ps5/frontend/RealGamePad.cpp). While it is there (true), the game's GamePad is that
+// one alone: its buttons (VPAD's bits), sticks, touch screen, motion and rumble, and none of the player's controllers'.
 std::atomic<bool (*)(const VPADController* controller, uint32& hold, bool& home, glm::vec2& left, glm::vec2& right)> g_ps5RealPadHook{nullptr};
 std::atomic<bool (*)(const VPADController* controller, MotionSample& motion)> g_ps5RealPadMotionHook{nullptr};
-std::atomic<void (*)(const VPADController* controller, bool on)> g_ps5RealPadRumbleHook{nullptr};
+std::atomic<bool (*)(const VPADController* controller, bool on)> g_ps5RealPadRumbleHook{nullptr};
 #endif
 
 void VPADController::VPADRead(VPADStatus_t& status, const BtnRepeat& repeat)
@@ -83,27 +83,25 @@ void VPADController::VPADRead(VPADStatus_t& status, const BtnRepeat& repeat)
 		}
 	}
 
-	m_homebutton_down |= is_home_down();
-
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	auto axis = get_axis();
 	auto rotation = get_rotation();
-	if (auto hook = g_ps5RealPadHook.load(std::memory_order_acquire))
+	uint32 ps5Held = 0;
+	bool ps5Home = false;
+	glm::vec2 ps5Left{}, ps5Right{};
+	if (auto hook = g_ps5RealPadHook.load(std::memory_order_acquire); hook && hook(this, ps5Held, ps5Home, ps5Left, ps5Right))
 	{
-		uint32 held = 0;
-		bool home = false;
-		glm::vec2 left{}, right{};
-		if (hook(this, held, home, left, right))
-		{
-			status.hold |= held;
-			m_homebutton_down |= home;
-			if (glm::dot(left, left) > glm::dot(axis, axis))
-				axis = left;
-			if (glm::dot(right, right) > glm::dot(rotation, rotation))
-				rotation = right;
-		}
+		status.hold = ps5Held;
+		m_homebutton_down |= ps5Home;
+		axis = ps5Left;
+		rotation = ps5Right;
+		m_mic_active = m_screen_active = false;
 	}
+	else
+		m_homebutton_down |= is_home_down();
 #else
+	m_homebutton_down |= is_home_down();
+
 	const auto axis = get_axis();
 	const auto rotation = get_rotation();
 #endif
@@ -203,14 +201,15 @@ void VPADController::update()
 	m_last_rumble_check = tick;
 
 	const auto& it = m_rumble_queue.front();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (auto hook = g_ps5RealPadRumbleHook.load(std::memory_order_acquire); hook && hook(this, it[m_parser]))
+		stop_rumble();
+	else
+#endif
 	if (it[m_parser])
 		start_rumble();
 	else
 		stop_rumble();
-#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-	if (auto hook = g_ps5RealPadRumbleHook.load(std::memory_order_acquire))
-		hook(this, it[m_parser]);
-#endif
 
 	++m_parser;
 	if (m_parser >= it.size())
@@ -221,9 +220,9 @@ void VPADController::update()
 }
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
-// PS5: Phone GamePad (src/platform/ps5/phone/PhoneGamePad.cpp): the phone's finger. `touching` is the
-// controller's own touch; true when the phone's is the one to use, at `position`
-std::atomic<bool (*)(const VPADController* controller, bool touching, glm::vec2& position)> g_ps5PhoneTouchHook{nullptr};
+// PS5: Phone GamePad (src/platform/ps5/phone/PhoneGamePad.cpp): the finger on the phone or on a real GamePad. `touching` is
+// the controller's own touch, taken back where a real GamePad is the one that counts; true: the one to use is at `position`
+std::atomic<bool (*)(const VPADController* controller, bool& touching, glm::vec2& position)> g_ps5PhoneTouchHook{nullptr};
 #endif
 
 void VPADController::update_touch(VPADStatus_t& status)

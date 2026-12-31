@@ -10,6 +10,7 @@
 #include <cstdint>
 
 class LatteTextureView;
+class VulkanRenderer;
 
 // Who gets the pictures that are read back: the phone's server, the real GamePad (frontend/RealGamePad.cpp).
 class PS5PadPictureSink
@@ -32,6 +33,10 @@ public:
 	// A picture would be taken now; `again`: the last one, which the game does not send this time.
 	virtual bool Wanted(bool again) = 0;
 	virtual void Picture(LatteTextureView* view) = 0;
+	// The TV's swapchain image is drawn and goes to the display next, in the layout for it.
+	virtual void Screen(VulkanRenderer& renderer) = 0;
+	// The title's boot picture, RGB with the last line first: what a real GamePad shows while the title loads.
+	virtual void Background(const uint8_t* rgb, int width, int height) = 0;
 	virtual void Finished() = 0;	 // command buffers have finished
 	virtual void RendererGoes() = 0; // the device is idle and goes away
 

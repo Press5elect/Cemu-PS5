@@ -18,6 +18,12 @@ namespace ps5::phone
 	bool On();		  // the server runs (false with the setting on: the port could not be opened)
 	bool Connected(); // a phone is there
 
+	// What a real GamePad shows when it is not a game's own picture for it: the TV's screen (On), or that one last time (Once).
+	enum class Mirror { Off, On, Once };
+	void MirrorScreen(Mirror mirror);
+	// Around the frontend's time on the display: from its renderer being made until that one is shut down.
+	void FrontendShown(bool shown);
+
 	// Around a game (frontend/GameSession.cpp). GameEnds is called when the GPU thread has ended.
 	void GameStarts();
 	void GameEnds();

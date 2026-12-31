@@ -314,6 +314,64 @@ namespace ps5::frontend
 		std::chrono::steady_clock::time_point next{};
 	} s_remotes;
 
+	// A real GamePad is the game's GamePad alone. The DualSense that was it goes on as a Wii U Pro Controller of a player who
+	// has none, as on a Wii U with both, for as long as the GamePad is there and the game runs. Never saved.
+	static struct
+	{
+		EmulatedControllerPtr made;
+		int player = -1;
+		int away = 0; // ticks without the GamePad
+	} s_beside;
+
+	static void PlayBesideGamePad()
+	{
+		auto& manager = InputManager::instance();
+		if (s_beside.made && manager.get_controller(s_beside.player) != s_beside.made)
+			s_beside = {}; // the profiles were loaded anew, or the player chose something else
+		const bool there = RealGamePadPlays();
+		if (s_beside.made)
+		{
+			s_beside.away = there ? 0 : s_beside.away + 1;
+			if (s_beside.away < 20) // five seconds, as for a Wii Remote
+				return;
+			manager.delete_controller(s_beside.player);
+			ps5::bootlog::Line("input: player %d: the DualSense is the GamePad again", s_beside.player + 1);
+			s_beside = {};
+			return;
+		}
+		const EmulatedControllerPtr first = there ? manager.get_vpad_controller(0) : nullptr;
+		const int slot = first ? SlotOf(PadOf(first)) : -1;
+		if (slot < 0 || IsRemote(slot) || PlayerOn(slot, static_cast<int>(first->player_index())) >= 0)
+			return;
+		// Cemu takes a controller's first state for its rest: a button held then would be dead from there on
+		ps5::input::PadFrame frame;
+		if (ps5::input::IPadSource* source = ps5::input::PadSource(); !source || !source->Frame(slot, frame) || !frame.connected || frame.buttons ||
+			std::max({std::abs(frame.lx), std::abs(frame.ly), std::abs(frame.rx), std::abs(frame.ry), frame.lt, frame.rt}) > 0.15f)
+			return;
+		int player = ps5::ui::IControllerSettings::kPlayers - 1; // the last: the others are the next DualSenses' own
+		while (player > 0 && manager.get_controller(player))
+			--player;
+		if (player == 0)
+			return;
+		manager.set_controller(player, EmulatedController::Pro);
+		const auto emulated = manager.get_controller(player);
+		if (!emulated)
+			return;
+		auto pad = MakeNewPad(slot);
+		emulated->add_controller(pad);
+		emulated->set_default_mapping(pad);
+		emulated->controllers_update_states();
+		s_beside = {emulated, player, 0};
+		LogPlayer(player, emulated, "beside the real GamePad, not saved");
+	}
+
+	void EndBesideGamePad()
+	{
+		if (s_beside.made && InputManager::instance().get_controller(s_beside.player) == s_beside.made)
+			InputManager::instance().delete_controller(s_beside.player);
+		s_beside = {};
+	}
+
 	static int TypeNumber(EmulatedController::Type type)
 	{
 		switch (type)
@@ -481,7 +539,7 @@ namespace ps5::frontend
 				return true;
 		bool written = false;
 		for (int player = 0; player < ps5::ui::IControllerSettings::kPlayers; ++player)
-			if (manager.get_controller(player))
+			if (const auto emulated = manager.get_controller(player); emulated && emulated != s_beside.made)
 				written = manager.save(player, ProfileName(titleId, player)) || written;
 		ps5::bootlog::Line("input: the game's own controllers: %s", written ? "made from the controllers in use" : "could NOT be written");
 		return written;
@@ -932,6 +990,7 @@ namespace ps5::frontend
 			return;
 		s_remotes.next = now + std::chrono::milliseconds(250);
 		RealRemotesPower();
+		PlayBesideGamePad();
 		ControllerSettings settings;
 		auto& remotes = ps5::input::WiiRemotes::Instance();
 		for (int place = 0; place < ps5::input::WiiRemotes::kPlaces; ++place)

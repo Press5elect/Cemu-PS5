@@ -17,7 +17,7 @@
 #include "diag/bootlog.h"
 #endif
 
-extern std::atomic<bool (*)(const VPADController* controller, bool touching, glm::vec2& position)> g_ps5PhoneTouchHook; // VPADController.cpp
+extern std::atomic<bool (*)(const VPADController* controller, bool& touching, glm::vec2& position)> g_ps5PhoneTouchHook; // VPADController.cpp
 
 namespace ps5::phone
 {
@@ -38,6 +38,50 @@ namespace ps5::phone
 			static Server& server = *new Server(&LogLine);
 			return server;
 		}
+		// Whether a real GamePad shows what the TV shows (the frontend; a title's start), or that once more and then the game's.
+		std::atomic<Mirror> s_mirror{Mirror::Off};
+		std::atomic<bool> s_background{false}; // its boot picture in place of that
+
+#if defined(CEMU_GUEST_TEST_HOST)
+		// CEMU_TEST_PAD_OUT=PREFIX: what a real GamePad would be given, as PPM files: the first 60 that differ from the one before.
+		class Files final : public PS5PadPictureSink
+		{
+		public:
+			explicit Files(const char* prefix) : m_prefix(prefix) {}
+			bool WantPicture() const override { return true; }
+			bool NeedsPicture() const override { return m_count == 0; }
+			void PictureSeen() override {}
+			void Give(const uint8_t* rgba, int width, int height, std::atomic<bool>* inUse) override
+			{
+				inUse->store(false);
+				std::string picture(reinterpret_cast<const char*>(rgba), static_cast<size_t>(width) * height * 4);
+				if (m_count == 60 || picture == m_last)
+					return;
+				m_last = std::move(picture);
+				if (FILE* const file = std::fopen(fmt::format("{}-{}.ppm", m_prefix, ++m_count).c_str(), "wb"))
+				{
+					std::fprintf(file, "P6 %d %d 255\n", width, height);
+					for (int i = 0; i < width * height; ++i)
+						std::fwrite(rgba + i * 4, 1, 3, file);
+					std::fclose(file);
+				}
+			}
+			void Withdraw() override {}
+
+		private:
+			std::string m_prefix, m_last;
+			int m_count = 0;
+		};
+#endif
+		PS5PadPictureSink& RealPad()
+		{
+#if defined(CEMU_GUEST_TEST_HOST)
+			if (const char* const prefix = std::getenv("CEMU_TEST_PAD_OUT"))
+				return *new Files(prefix);
+#endif
+			return ps5::frontend::RealGamePadPictures();
+		}
+
 		// The game's GamePad picture for the phone and for a real GamePad, each when it can take one.
 		class Readers final : public PS5PadPictureHook
 		{
@@ -55,6 +99,53 @@ namespace ps5::phone
 				if (m_wanted[1])
 					m_real.Picture(view);
 			}
+			void Screen(VulkanRenderer& vk) override
+			{
+				const Mirror mirror = s_mirror.load();
+				if (mirror == Mirror::Off)
+					return;
+				// 60 a second are enough; the last one is always taken
+				const auto now = std::chrono::steady_clock::now();
+				if (mirror != Mirror::Once && now - m_mirrored < std::chrono::microseconds(15500))
+					return;
+				if (s_background.load())
+				{
+					// a GamePad that connects meanwhile gets it too; the one that has it needs it no more often
+					if ((mirror == Mirror::Once || now - m_mirrored > std::chrono::milliseconds(250)) && m_realSink.WantPicture() && !m_backgroundInUse.load(std::memory_order_acquire))
+					{
+						m_mirrored = now;
+						m_realSink.Give(m_background.data(), m_backgroundWidth, m_backgroundHeight, &m_backgroundInUse);
+					}
+				}
+				else if (m_realSink.WantPicture())
+				{
+					m_mirrored = now;
+					m_real.Screen(vk);
+				}
+				if (mirror == Mirror::Once)
+				{
+					s_mirror.store(Mirror::Off);
+					s_background.store(false);
+				}
+			}
+			void Background(const uint8_t* rgb, int width, int height) override
+			{
+				if (width <= 0 || height <= 0)
+					return;
+				m_realSink.Withdraw(); // the last title's
+				m_background.resize(static_cast<size_t>(width) * height * 4);
+				uint8_t* to = m_background.data();
+				for (int y = height - 1; y >= 0; --y)
+				{
+					const uint8_t* from = rgb + static_cast<size_t>(y) * width * 3;
+					for (int x = 0; x < width; ++x, from += 3, to += 4)
+						to[0] = from[0], to[1] = from[1], to[2] = from[2], to[3] = 255;
+				}
+				m_backgroundWidth = width;
+				m_backgroundHeight = height;
+				m_mirrored = {};
+				s_background.store(true);
+			}
 			void Finished() override
 			{
 				m_phone.Finished();
@@ -67,8 +158,13 @@ namespace ps5::phone
 			}
 
 		private:
-			CemuPS5PadCapture m_phone{TheServer()}, m_real{ps5::frontend::RealGamePadPictures()};
+			PS5PadPictureSink& m_realSink = RealPad();
+			CemuPS5PadCapture m_phone{TheServer()}, m_real{m_realSink};
 			bool m_wanted[2] = {};
+			std::chrono::steady_clock::time_point m_mirrored{};
+			std::vector<uint8_t> m_background; // RGBA
+			int m_backgroundWidth = 0, m_backgroundHeight = 0;
+			std::atomic<bool> m_backgroundInUse{false};
 		};
 		Readers& Pictures()
 		{
@@ -78,12 +174,16 @@ namespace ps5::phone
 		std::atomic<bool> s_blocked{false};
 
 		// VPADRead, on a guest core: the first GamePad's touch screen
-		bool OnTouch(const VPADController* controller, bool touching, glm::vec2& position)
+		bool OnTouch(const VPADController* controller, bool& touching, glm::vec2& position)
 		{
 			static std::mutex mutex; // a game may read the GamePad on two cores
 			static TouchOwner owner;
-			if (!touching && ps5::frontend::RealGamePadTouch(controller, position))
-				return true;
+			if (bool finger = false; ps5::frontend::RealGamePadTouch(controller, finger, position))
+			{
+				if (finger)
+					return true;
+				touching = false; // not the DualSense's touch pad: the GamePad is the real one alone
+			}
 			Server& server = TheServer();
 			if (!server.Running() || InputManager::instance().get_vpad_controller(0).get() != controller)
 				return false;
@@ -122,6 +222,19 @@ namespace ps5::phone
 	bool Connected()
 	{
 		return TheServer().Connected();
+	}
+
+	void MirrorScreen(Mirror mirror)
+	{
+		if (mirror == Mirror::Off)
+			s_background.store(false);
+		s_mirror.store(mirror);
+	}
+
+	void FrontendShown(bool shown)
+	{
+		g_ps5PadPictureHook.store(shown ? &Pictures() : nullptr, std::memory_order_release);
+		MirrorScreen(shown ? Mirror::On : Mirror::Off);
 	}
 
 	void GameStarts()

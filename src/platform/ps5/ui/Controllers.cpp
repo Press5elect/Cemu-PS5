@@ -851,7 +851,7 @@ namespace ps5::ui
 			case PadIs::Starting: return "The adapter starts. This takes a few seconds.";
 			case PadIs::Pairing: return "Press the SYNC button on the back of the GamePad, then press these four symbols on its screen.";
 			case PadIs::Waiting: return "Turn the GamePad on. It connects by itself.";
-			case PadIs::Connected: return "The GamePad is connected. It plays for the first player who has a Wii U GamePad, together with that player's own controller.";
+			case PadIs::Connected: return "The GamePad is connected. In games it is the Wii U GamePad, and the DualSense that was it plays as a Wii U Pro Controller. HOME opens the In-Game Menu.";
 			case PadIs::Failed: return !pad.detail.empty() ? pad.detail : std::string("The GamePad did not connect. Try again.");
 			default: break;
 			}

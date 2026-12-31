@@ -18,6 +18,18 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-31 — A real GamePad has its own input, and shows the frontend and the title's start (PC-tested; not run on the console)
+
+- **Input:** while a real GamePad is there, the title's GamePad is that one alone: its buttons, sticks, touch screen, motion and rumble, where player 1's controller was added to them before. The
+  DualSense that was the GamePad plays on as a Wii U Pro Controller of the last player who has none (player 4), as on a Wii U with both. Nothing of that is saved; five seconds without the
+  GamePad, or the title's end, and the DualSense is the GamePad again. It is made only while the DualSense is at rest, as Cemu takes a controller's first state for its rest.
+- **Buttons:** over a title only HOME opens the In-Game Menu; + is the title's. In the frontend + stays Options, and on the software keyboard Done. A button that closes a menu does not
+  reach the title until it is let go.
+- **Picture:** the frontend's screen is on the GamePad too, up to 60 times a second, made smaller in two steps (`CemuPS5PadCapture::Screen`). From a title's start until it draws on the GamePad
+  itself, its own boot picture for it (`bootDrcTex`, else the TV's) fills the screen, while shaders and pipelines compile as well. A title without either has the loading screen there.
+- **Tests:** `--input-test` has a stand-in for the GamePad (20 checks); `run-loading-test.py` has what the GamePad is given, at a first and a second start. The link test waits for the frame it
+  counts, which it read too early now and then.
+
 ## 2026-12-31 — No standstill while a title's stored pipelines compile (PC-tested; not run on the console)
 
 - **Console, build 4e6727cd:** the first real GamePad was paired, came back by itself after a restart, and ran a title for 76 s: 6999 pictures at 1.68 ms each, 21231 input packets. A title

@@ -1349,11 +1349,19 @@ namespace
 #include "frontend/AccountServices.h"
 #include "frontend/GameSettingsFile.h"
 #include "frontend/InputSetup.h"
+#include "frontend/RealGamePad.h"
 #include "frontend/RemotePads.h"
+#include "gamepad/Session.h"
+#include "phone/PhoneGamePad.h"
 #include "input/WiiRemotes.h"
 #include "ui/GameSettings.h"
 #include "Cafe/Account/Account.h"
 #include "../../FakeBluetooth.h"
+
+namespace ps5::frontend
+{
+	extern std::shared_ptr<ps5::gamepad::Session> g_testGamePad; // RealGamePad.cpp
+}
 
 namespace
 {
@@ -1395,6 +1403,140 @@ namespace
 
 	// Input settings as the launcher has them (frontend/InputSetup.cpp): a player's second controller and the
 	// named profiles. The accounts (frontend/AccountServices.cpp): a rename games see, a Mii file, a save.
+	// A real GamePad while a game runs: the game's GamePad is that one alone, and the DualSense that was it plays beside it.
+	struct TestGamePad final : ps5::gamepad::Session
+	{
+		std::atomic<bool> there{true};
+		std::atomic<bool> vibrates{false};
+		std::mutex mutex;
+		ps5::gamepad::Input input;
+		void Connected(bool) override {}
+		void Datagram(uint16_t, uint16_t, std::span<const uint8_t>) override {}
+		bool Ready() const override { return there; }
+		bool Latest(ps5::gamepad::Input& out) const override
+		{
+			std::lock_guard lock(const_cast<std::mutex&>(mutex));
+			out = input;
+			return there;
+		}
+		bool WantPicture() const override { return false; }
+		void Give(const uint8_t*, int, int, std::atomic<bool>* inUse) override { inUse->store(false); }
+		void Withdraw() override {}
+		void Sound(std::span<const int16_t>) override {}
+		void Vibrate(bool on) override { vibrates = on; }
+		Stats TakeStats() override { return {}; }
+	};
+
+	template<typename Check>
+	void RealGamePadTest(FakePad& pad, Check&& check)
+	{
+		using namespace ps5::frontend;
+		constexpr uint32 kA = 0x8000, kB = 0x4000, kPlus = 0x0008, kHomeBit = 0x0002;
+		auto& manager = InputManager::instance();
+		for (int player = 0; player < 8; ++player)
+			manager.delete_controller(player);
+		pad.frame = {};
+		pad.frame.connected = true;
+		EnsureDefaultControllers("the GamePad's test");
+		const auto real = std::make_shared<TestGamePad>();
+		g_testGamePad = real;
+		ps5::phone::GameStarts();
+		RealGamePadGame(true);
+		const auto vpad = manager.get_vpad_controller(0);
+		check(vpad != nullptr, "GamePad: player 1 has it");
+		if (!vpad)
+			return;
+		const auto press = [&](uint32 buttons) { std::lock_guard lock(real->mutex); real->input.buttons = buttons; };
+		const auto read = [&] {
+			std::this_thread::sleep_for(std::chrono::milliseconds(30)); // Cemu's input thread looks at the DualSense
+			VPADStatus_t status{};
+			vpad->VPADRead(status, {});
+			return status;
+		};
+		const auto menu = [&] { ps5::ui::PadState state; AddRemotes(state, 0.f, false); return state.buttons; };
+		(void)read(); // nothing held: what started the game is let go
+		pad.frame.buttons = 1u << ps5::input::kCross;
+		pad.frame.lx = 1.f;
+		auto status = read();
+		check((status.hold & 0xFFFC) == 0 && std::fabs((float)status.leftStick.x) < 0.01f, "GamePad: the DualSense's buttons and stick are not the GamePad's");
+		press(kA);
+		{
+			std::lock_guard lock(real->mutex);
+			real->input.leftX = -1.f;
+			real->input.touched = true;
+			real->input.touchX = real->input.touchY = 0.5f;
+		}
+		pad.frame.buttons = 0;
+		status = read();
+		check((status.hold & kA) != 0 && (float)status.leftStick.x < -0.9f, "GamePad: its own are");
+		check(status.tpData.touch == kTpTouchOn, "GamePad: its touch screen is");
+		{
+			std::lock_guard lock(real->mutex);
+			real->input.leftX = 0.f;
+			real->input.touched = false;
+		}
+		pad.frame.lx = 0.f;
+		press(kPlus);
+		status = read();
+		check((status.hold & kPlus) != 0 && menu() == 0, "GamePad: + is the game's and opens no menu");
+		press(kHomeBit);
+		check(menu() == ps5::ui::kHome && (read().hold & 0xFFFC) == 0, "GamePad: HOME opens the menu and is not the game's");
+		// the menu over the game
+		BlockRealGamePad(true);
+		press(kB);
+		status = read();
+		check((status.hold & 0xFFFC) == 0 && menu() == ps5::ui::kCircle, "GamePad: with the menu open B is the menu's");
+		BlockRealGamePad(false);
+		check((read().hold & 0xFFFC) == 0, "GamePad: the B that closed it is not the game's");
+		press(0);
+		(void)read();
+		press(kB);
+		check((read().hold & kB) != 0, "GamePad: pressed again it is");
+		press(kPlus);
+		BlockRealGamePad(true, true);
+		check(menu() == ps5::ui::kOptions, "GamePad: on the software keyboard + is Done");
+		BlockRealGamePad(false);
+		press(0);
+		(void)read();
+
+		// the DualSense beside it
+		const auto tick = [&](int times) { for (int i = 0; i < times; ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(255)); RemotesTick(); } };
+		pad.frame.buttons = 1u << ps5::input::kCross;
+		tick(1);
+		check(!manager.get_controller(3), "GamePad: not while a button of the DualSense is held, which would be dead then");
+		pad.frame.buttons = 0;
+		tick(1);
+		const auto beside = manager.get_controller(3);
+		check(beside && beside->type() == EmulatedController::Pro, "GamePad: the DualSense is a Pro Controller of player 4");
+		pad.frame.buttons = 1u << ps5::input::kCross;
+		(void)read();
+		if (beside)
+			beside->controllers_update_states(); // as a game's reading of it does
+		check(beside && (beside->is_mapping_down(ProController::kButtonId_A) || beside->is_mapping_down(ProController::kButtonId_B)), "GamePad: its Cross is one of that one's");
+		pad.frame.buttons = 0;
+		real->there = false;
+		tick(3);
+		check(manager.get_controller(3) == beside, "GamePad: gone for a moment, nothing changes");
+		real->there = true;
+		tick(1);
+		real->there = false;
+		tick(20);
+		check(!manager.get_controller(3), "GamePad: gone for five seconds, it is the GamePad again");
+		pad.frame.buttons = 1u << ps5::input::kCross;
+		check((read().hold & 0xC000) != 0, "GamePad: and the game has its buttons");
+		pad.frame.buttons = 0;
+		real->there = true;
+		tick(1);
+		check(manager.get_controller(3) != nullptr, "GamePad: back, beside it again");
+		RealGamePadGame(false);
+		EndBesideGamePad();
+		check(!manager.get_controller(3), "GamePad: no longer after the game");
+		press(kPlus);
+		check(menu() == ps5::ui::kOptions, "GamePad: in the menus + is Options");
+		ps5::phone::GameEnds();
+		g_testGamePad = nullptr;
+	}
+
 	// The GamePad's microphone as a game uses it (the mic library), on the stand-in for the console's (live_settings.cpp)
 	template<typename Check>
 	void MicrophoneTest(FakePad& pad, Check&& check)
@@ -2292,6 +2434,7 @@ namespace
 		}
 		manager.delete_controller(1, true);
 		MicrophoneTest(pad, check);
+		RealGamePadTest(pad, check);
 		LauncherServicesTest(pad, check);
 		RealWiiRemoteTest(pad, check);
 		ps5::input::SetPadSource(nullptr);

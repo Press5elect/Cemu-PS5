@@ -27,8 +27,10 @@ namespace ps5::frontend
 	PS5PadPictureSink& RealGamePadPictures();
 	// Around a game, and while a page of the frontend is over it: the game gets nothing then.
 	void RealGamePadGame(bool starts);
-	void BlockRealGamePad(bool blocked);
+	void BlockRealGamePad(bool blocked, bool typing = false); // typing: the software keyboard is what blocks it
+	bool RealGamePadPlays();								  // a game runs, and its GamePad is the real one
 	void AddRealGamePad(ps5::ui::PadState& pad); // its buttons on the frontend's pages
 	void ReportRealGamePad();
-	bool RealGamePadTouch(const VPADController* controller, glm::vec2& position); // a finger is on its screen
+	// Whether the game's GamePad is the real one, and then whether a finger is on its screen.
+	bool RealGamePadTouch(const VPADController* controller, bool& touched, glm::vec2& position);
 }

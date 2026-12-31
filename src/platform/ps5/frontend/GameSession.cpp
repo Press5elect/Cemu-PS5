@@ -744,7 +744,7 @@ namespace ps5::frontend
 			else
 				CafeSystem::ResumeTitle();
 			ps5::phone::BlockTouch(keyboardUp);
-			BlockRealGamePad(keyboardUp);
+			BlockRealGamePad(keyboardUp, keyboardUp);
 			NativeWiimoteController::ps5_game(true, keyboardUp);
 			hub.SetMenuOpen(false); // each pad is the game's again once every button on it is let go
 			ps5::bootlog::Line("game: resumed after %.1f s (%s)", std::chrono::duration<double>(Clock::now() - pausedAt).count(), why);
@@ -994,7 +994,7 @@ namespace ps5::frontend
 					hub.SetGameInputBlocked(keyboardUp);
 					NativeWiimoteController::ps5_game(true, keyboardUp || paused);
 					ps5::phone::BlockTouch(keyboardUp || paused);
-					BlockRealGamePad(keyboardUp || paused);
+					BlockRealGamePad(keyboardUp || paused, keyboardUp && !paused);
 					ps5::bootlog::Line("game: the software keyboard is %s", keyboardUp ? "up" : "gone");
 				}
 				if (keyboardUp && !menu.Open() && !wasOpen)
@@ -1111,6 +1111,7 @@ namespace ps5::frontend
 		g_ps5VpadReadHook = nullptr;
 		g_ps5KpadReadHook = nullptr;
 		RealGamePadGame(false);
+		EndBesideGamePad();
 		ps5::phone::GameEnds();
 		ps5::vulkan::drawcapture::Cancel(); // a frame asked for that never came
 		g_ps5SwkbdOwnKeyboard = false;

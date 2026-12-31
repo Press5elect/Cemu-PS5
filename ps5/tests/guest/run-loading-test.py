@@ -11,10 +11,12 @@
 # left) and played twice (cemu-guest-host --play, --loading-out): the second start finds stored shaders and pipelines.
 # Each time a loading screen must hold the boot picture the right way up and the title's name in letters under it; after
 # it the boot picture must fill the whole screen, with sizes between the two on the way; and it must be gone over the
-# title's own pictures, by way of a mixture of both. The title's start-up sound must be heard meanwhile.
+# title's own pictures, by way of a mixture of both. The title's start-up sound must be heard meanwhile. A real GamePad
+# must be given the title's picture for it (green, a white corner), whole and the right way up, and later the title's own.
 import argparse
 import importlib.util
 import math
+import os
 import re
 import shutil
 import struct
@@ -25,7 +27,7 @@ from pathlib import Path
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent
-ORANGE, BLUE, WHITE = (230, 120, 20), (20, 60, 160), (240, 240, 240)
+ORANGE, BLUE, WHITE, GREEN = (230, 120, 20), (20, 60, 160), (240, 240, 240), (30, 160, 60)
 
 
 def near(pixel, color):
@@ -72,6 +74,15 @@ def way(shown):
     return ""
 
 
+def on_gamepad(given):
+    """What is wrong with the pictures for a real GamePad, or nothing"""
+    pictures = [Image.open(path).convert("RGB") for path in given]
+    boot = lambda p: p.size == (854, 480) and all(near(p.getpixel(at), c) for at, c in (((20, 20), WHITE), ((800, 20), GREEN), ((20, 460), GREEN), ((800, 460), GREEN)))
+    if not pictures or not boot(pictures[0]):
+        return "the first is not the boot picture"
+    return "none after it is the title's own" if all(map(boot, pictures)) else "the boot picture comes back" if boot(pictures[-1]) else ""
+
+
 def main():
     ap = argparse.ArgumentParser(description="Cemu-PS5 loading screen test")
     ap.add_argument("work", type=Path)
@@ -85,11 +96,14 @@ def main():
     work = a.work.resolve()
     shutil.rmtree(work, ignore_errors=True)
     game = work / "games/title"
-    live.title(game, a.rpx.read_bytes(), "base", "cemu-gfx-test.rpx", "scene=3d frames=2000")
+    live.title(game, a.rpx.read_bytes(), "base", "cemu-gfx-test.rpx", "scene=3d frames=2000 drc=1")
     boot = Image.new("RGB", (1280, 720), BLUE)
     boot.paste(ORANGE, (0, 0, 1280, 240))
     boot.paste(WHITE, (0, 0, 200, 120))
     boot.save(game / "meta/bootTvTex.tga")  # Pillow stores the last line first, as the console's files do
+    pad = Image.new("RGB", (854, 480), GREEN)
+    pad.paste(WHITE, (0, 0, 100, 60))
+    pad.save(game / "meta/bootDrcTex.tga")
     # its start-up sound: a second of 500 Hz, big-endian, after four bytes of flags and the sample it repeats from
     tone = b"".join(struct.pack(">hh", *(2 * (int(12000 * math.sin(2 * math.pi * 500 * i / 48000)),))) for i in range(48000))
     (game / "meta/bootSound.btsnd").write_bytes(struct.pack(">II", 2, 0) + tone)
@@ -99,10 +113,14 @@ def main():
         with open(log, "w") as out:
             code = subprocess.run([a.host.resolve(), "--rpx", a.rpx.resolve(), "--output", "1920x1080", "--games", work / "games",
                                    "--play", "6", "--work", work / "cemu", "--loading-out", work / start],
-                                  stdout=out, stderr=subprocess.STDOUT, timeout=120).returncode
+                                  stdout=out, stderr=subprocess.STDOUT, timeout=120, env=os.environ | {"CEMU_TEST_PAD_OUT": str(work / f"pad-{start}")}).returncode
         shown = sorted(work.glob(f"{start}-*.png"), key=lambda p: int(p.stem.split("-")[-1]))
         wrong = f"status {code}" if code else way(shown) if shown else "no loading screen"
         failed += bool(wrong)
+        given = sorted(work.glob(f"pad-{start}-*.ppm"), key=lambda p: int(p.stem.split("-")[-1]))
+        bad = on_gamepad(given)
+        failed += bool(bad)
+        print(f"loading screen: {start} start on a real GamePad: {len(given)} pictures: {bad + ': FAILED' if bad else 'passed'}")
         ports = [tuple(map(int, m)) for m in re.findall(r"audio port \d+ closed: (\d+) frames, (\d+) waves", log.read_text(errors="replace"))]
         # the first to close is the start-up sound's (the other is the title's own): heard until two seconds after the
         # screen, 500 waves for each second of it
