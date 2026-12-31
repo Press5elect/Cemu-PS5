@@ -4,19 +4,28 @@ A short entry for each version, newest first. The build puts this file into the 
 Updates > What's New reads it: keep the `## vX.Y.Z (date)` headings and the `- Added:`, `- Changed:` and
 `- Fixed:` bullets. A heading without a version is not shown.
 
-## v1.0.0 (2026-12-29)
+## v1.0.0 (2026-12-31)
 
-- Added: Wii U games on the PlayStation 5, from the console, a USB drive or a network share.
-- Added: the DualSense as the Wii U GamePad with touch, motion and microphone, and a phone as its screen.
-- Added: real Wii Remotes through a USB Bluetooth adapter (CSR8510 or Realtek RTL8761B) or a DolphinBar in mode 4.
-- Added: a real Wii U GamePad (experimental) through a USB Wi-Fi adapter with a Realtek RTL8811AU or RTL8821AU chip.
-- Added: save states (experimental): a game goes on where you left it, from the In-Game Menu or from Home.
-  They can be kept with Cemu's data, on the console, an M.2 or USB drive, or a network share.
-- Added: amiibo and other NFC tags from your own files, held to the GamePad from the In-Game Menu.
+- Added: Wii U games on the PlayStation 5, from the console, an M.2 or USB drive, or a network share (SMB, NFS).
+- Added: up to 4K with a game's resolution patch, 60 or 120 Hz, variable refresh rate and FSR1 upscaling.
+- Added: a menu in the style of the Wii U's, in eight colors, with a Home screen you can arrange. Hold Circle on it
+  to close Cemu PS5.
+- Added: the In-Game Menu: save states, the screen on the TV, patches, settings and more while the game is paused.
+- Added: the DualSense as the Wii U GamePad with touch, motion and microphone, or as any other Wii U controller, for
+  up to four players. Buttons can be remapped, and setups kept as profiles.
+- Added: a phone as the GamePad's screen: scan the code in the In-Game Menu.
+- Added: a real Wii U GamePad (experimental) with picture, sound, touch, motion and vibration. Its screen shows the
+  menus too: tap, slide to turn pages, hold a game to move it. It needs a USB Wi-Fi adapter with a Realtek RTL8811AU
+  or RTL8821AU chip.
+- Added: real Wii Remotes (experimental) through a USB Bluetooth adapter (CSR8510 or Realtek RTL8761B) or a DolphinBar
+  in mode 4. They point at the menus as well.
+- Added: save states (experimental): a game goes on where you left it, from the In-Game Menu or from Home. They can be
+  kept with Cemu's data, on the console, an M.2 or USB drive, or a network share.
+- Added: amiibo and other NFC tags from your own files.
 - Added: Community Patches, shader caches and game updates, downloaded from the menus.
-- Added: saves that can be copied to another account, exported, imported and deleted. A game is not paused or
-  closed while it saves.
-- Added: a Home screen you can arrange, with a menu in eight colors. Hold Circle on it to close Cemu PS5.
-- Added: settings for each game, controller profiles, mods, and an account with a name and a Mii.
+- Added: both screens on the TV: side by side, one above the other, or one in a corner.
+- Added: settings for each game, mods, and an account with a name and a Mii.
+- Added: saves that can be copied to another account, exported, imported and deleted. A game is not paused or closed
+  while it saves.
 - Added: firmware 14.00 to 14.42, for USB drives and fast writes too.
 - Added: System Updates, for new versions of Cemu PS5 and what each one changed.
