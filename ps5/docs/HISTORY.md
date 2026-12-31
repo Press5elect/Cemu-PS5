@@ -18,6 +18,19 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2026-12-31 — Touch on the pages, an In-Game Menu of tiles, and a GamePad that connects after a failed start (PC-tested; not run on the console)
+
+- **Touch.** A finger on the real GamePad's screen did nothing on the pages: only its buttons and sticks were passed on. Now a tap, a slide, and a finger that rests and carries a game work
+  (FRONTEND, "Touch"), and the DualSense's touch pad does the same without a cursor. How fast pages turn while a game is held at the side follows from how near the edge it is.
+- **The In-Game Menu** shows its tiles alone. The panel with what the game runs with is gone; More is behind Triangle, with every entry it had.
+- **The console's logs (a132ae31).** The sharper picture is confirmed in numbers: QP 16 to 20 (28 to 35 before), about 60 pictures a second. In the session before it the GamePad joined eight times and
+  the key exchange never got past message 3; the title started again, it connected at once. The cause is not known: message 2's proof was right each time, and the adapter not taking its beacon at
+  first also happened in sessions that connected.
+- **What is done about it.** After two such exchanges in a row the adapter is started anew, which is what helped. A message 2 with another number after message 3 begins the exchange anew instead of being
+  ignored. The beacon is given to the adapter again every minute while nobody is there. The log now says which answers are not used and why, what comes unprotected, when the beacon was taken after all, and how
+  long the network had been on when the GamePad came: a GamePad that did not connect after a long wait in the menu was reported, without a log of it.
+- **Tests.** Link (memory, threads; new: an exchange that is never finished, one that begins anew), host (new: opened again at once), input 221, and the pages with a finger in the UI preview. Not run: the full suite.
+
 ## 2026-12-31 — A sharper picture on the real GamePad, its buttons on the pages, and the In-Game Menu on its screen (PC-tested; not run on the console)
 
 - **The console's log (688eee51).** The fighting game's picture is smooth on the GamePad: 4017 pictures a minute, 11 requests, the biggest 21.5 KB. In a racing game the QP was 35 while the camera moved

@@ -60,7 +60,7 @@ namespace ps5::gamepad
 		Options m_options;
 		mutable std::mutex m_mutex;
 		std::condition_variable m_wake;
-		bool m_quit = false, m_pair = false, m_stopPair = false, m_forget = false, m_rest = false, m_lost = false;
+		bool m_quit = false, m_pair = false, m_stopPair = false, m_forget = false, m_rest = false, m_lost = false, m_again = false; // m_again: lost, and to be opened at once
 		bool m_wasConnected = false;
 		bool m_told = false; // no adapter: said once
 		View m_view;

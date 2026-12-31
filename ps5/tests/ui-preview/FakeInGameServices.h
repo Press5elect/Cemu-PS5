@@ -27,15 +27,6 @@ namespace ps5::preview
 	public:
 		FakeInGameServices() { packs.running = true; }
 
-		void Facts(std::vector<ps5::ui::MenuRow>& facts) override
-		{
-			facts.push_back(Row(K::Info, "Screen on the TV", "TV's screen"));
-			facts.push_back(Row(K::Info, "Rendered at", "2560x1440 (game: 1280x720)", true));
-			facts.push_back(Row(K::Info, "Frame rate", "59.9 FPS (paced to 120)", true));
-			facts.push_back(Row(K::Info, "Community Patches", "3 active"));
-			facts.push_back(Row(K::Info, "CPU", "Multi-core recompiler"));
-			facts.push_back(Row(K::Info, "Title ID", "00050000-1FFFF001"));
-		}
 		double PlayedSeconds() override { return 47 * 60 + 12; }
 		std::string Detail(const char* id) override
 		{

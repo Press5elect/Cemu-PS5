@@ -206,7 +206,14 @@ namespace ps5::ui
 		s.scanning = s.env.library && s.env.library->Scanning();
 
 		s.pointer.Carry(s.home.grabbed && s.home.dragged);
-		NavFrame in = s.splash > 0.f || s.starting ? input : s.pointer.Apply(input);
+		NavFrame in = input;
+		if (s.splash > 0.f || s.starting)
+			s.pointer.ForgetTouch(in.touch.down);
+		else
+		{
+			in = s.pointer.Apply(in);
+			s.TurnSlide(in);
+		}
 		if (in.Pressed(kHome)) // a Wii Remote's
 		{
 			in.pressed |= kOptions;
@@ -461,6 +468,30 @@ namespace ps5::ui
 
 	// ---------------------------------------------------------------- input
 
+	// A slide to the side turns the page: Home's, the Library's (games, saves), Settings' (its categories).
+	void Launcher::Impl::TurnSlide(NavFrame& in)
+	{
+		const bool pages = overlay == Overlay::None && !PageOpen() && !home.grabbed && tab != Tab::About;
+		if (!pages || !in.slideX)
+		{
+			if (pages && tab == Tab::Home && !in.touch.pad)
+				in.slideY = 0; // nothing there goes up or down
+			SlideToButtons(in);
+			return;
+		}
+		const bool next = in.slideX < 0; // the finger pulls it in from the right
+		if (tab == Tab::Settings)
+		{
+			ShowCategory(settingsScreen.category + (next ? 1 : -1));
+			return;
+		}
+		if (tab == Tab::Home)
+			zone = Zone::Content; // also from the dock
+		const uint32_t button = tab == Tab::Home ? (next ? kR2 : kL2) : (next ? kRight : kLeft);
+		in.pressed |= button;
+		in.repeated |= button;
+	}
+
 	void Launcher::Impl::HandleInput(const NavFrame& in, float dt)
 	{
 		connected = in.connected;
@@ -477,7 +508,7 @@ namespace ps5::ui
 			ShowToast("Controller connected.");
 		if (splash > 0.f)
 		{
-			if (in.pressed)
+			if (in.pressed || in.touch.down)
 				splash = 0.f;
 			return;
 		}

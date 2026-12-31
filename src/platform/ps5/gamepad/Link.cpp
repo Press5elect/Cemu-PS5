@@ -302,10 +302,11 @@ namespace ps5::gamepad
 			std::unique_ptr<Station> m_station;
 			std::array<uint8_t, 16> m_groupKey{};
 			std::string m_name; // the network's
-			Clock::time_point m_pairUntil{}, m_next{}, m_scolded{};
+			Clock::time_point m_pairUntil{}, m_next{}, m_scolded{}, m_beaconAt{}, m_waitingFrom{};
 			std::string m_lastProblem;
 			bool m_heard = false;	 // a GamePad came near the pairing network
 			bool m_strangers = false; // told of once
+			int m_unfinished = 0;	  // key exchanges in a row that came to nothing
 			uint16_t m_ip = 1;
 
 			std::mutex m_lossLock;
@@ -481,6 +482,7 @@ namespace ps5::gamepad
 				std::lock_guard air(m_air);
 				Beacon(mode == Mode::Pairing);
 			}
+			m_beaconAt = m_waitingFrom = Clock::now();
 			m_wake.notify_all();
 		}
 
@@ -542,7 +544,16 @@ namespace ps5::gamepad
 				return milliseconds(1000);
 			}
 			if (!m_station)
+			{
+				if (now - m_beaconAt > seconds(60)) // nobody came: what tells the GamePad of the network is given to the adapter anew
+				{
+					m_beaconAt = now;
+					std::lock_guard air(m_air);
+					(void)m_radio->SetBeacon(m_beacon, m_tim, kInterval);
+				}
 				return milliseconds(100);
+			}
+			m_beaconAt = now;
 			Station& station = *m_station;
 			if (!station.associated)
 			{
@@ -581,6 +592,13 @@ namespace ps5::gamepad
 						const bool key = station.authenticator->Now() == Authenticator::Result::WrongKey;
 						Say("connecting: the key exchange came to nothing (%s, %s)", key ? "the GamePad has another key" : "no answer", station.authenticator->HasKeys() ? "message 3" : "message 1");
 						Drop("no keys", 15);
+						if (!key && ++m_unfinished >= 2)
+						{
+							Say("link: the Wi-Fi adapter is started again: the GamePad joins, and the key exchange is not finished");
+							m_mode = Mode::Off;
+							SetState(Link::State::Again, "The GamePad did not finish connecting. The Wi-Fi adapter is started again.");
+							return milliseconds(1000);
+						}
 						SetState(Link::State::Waiting, key ? "The GamePad came with another console's key. Pair it again." : "The GamePad did not finish connecting. It will try again.");
 						return milliseconds(50);
 					}
@@ -933,7 +951,8 @@ namespace ps5::gamepad
 				if (!status)
 				{
 					m_heard = true;
-					Say("%s: the GamePad %s is there (%d dBm)", pairing ? "pairing" : "connecting", Short(from).c_str(), signal);
+					Say("%s: the GamePad %s is there (%d dBm; the network has been on for %lld s)", pairing ? "pairing" : "connecting", Short(from).c_str(), signal,
+						static_cast<long long>(std::chrono::duration_cast<seconds>(Clock::now() - m_waitingFrom).count()));
 					Join(from);
 				}
 				else if (!m_strangers)
@@ -1135,9 +1154,8 @@ namespace ps5::gamepad
 					answer = station.authenticator->Again();
 				else
 				{
-					const bool had = station.authenticator->HasKeys();
 					answer = station.authenticator->Answer(frame);
-					if (!had && station.authenticator->HasKeys())
+					if (!answer.empty()) // message 3: there are keys, or others than before
 					{
 						// From here on it may already send with the new key
 						station.tries = 0;
@@ -1218,6 +1236,7 @@ namespace ps5::gamepad
 				std::lock_guard air(m_air);
 				m_out.connected = true;
 			}
+			m_unfinished = 0;
 			Say("connecting: connected (%s)", how);
 			SetState(Link::State::Connected, "The GamePad is connected.");
 		}
@@ -1426,7 +1445,8 @@ namespace ps5::gamepad
 			Station& station = *m_station;
 			if (!sealed || !station.keyed)
 			{
-				station.plain++;
+				if (!station.plain++)
+					Say("connecting: the GamePad sends without protection (kind %04x, %zu bytes, %s)", static_cast<unsigned>(type), payload.size(), station.keyed ? "after the keys" : "before the keys are agreed on");
 				return;
 			}
 			if (type == net::kIpv4)

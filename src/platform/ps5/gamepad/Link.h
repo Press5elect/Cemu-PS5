@@ -30,13 +30,15 @@ namespace ps5::gamepad
 	{
 	public:
 		virtual ~Link() = default;
-		enum class State : uint8_t { Off, Pairing, Paired, Waiting, Connected, Failed };
+		enum class State : uint8_t { Off, Pairing, Paired, Waiting, Connected, Failed, Again };
 		// What the owner can count on:
 		//   - Pair and Run start the radio themselves, once for each Radio; Run after Pair needs the same address and does not
 		//     start it again;
 		//   - `detail` is a short plain sentence for the person (the pairing page shows it);
 		//   - wrong symbols, the time being over and a lost adapter are all Failed, with the reason in `detail`. After the first
 		//     two Pair or Run may be called again on the same Link; after a lost adapter it takes a new Radio and a new Link;
+		//   - Again: the paired GamePad joins, and the key exchange comes to nothing time after time. The adapter is to be started
+		//     anew, with a new Radio and a new Link: that has helped where trying again did not;
 		//   - after Stop has returned no event runs any more, and the radio's callbacks do nothing, even when the Link is
 		//     destroyed before the Radio. Stop, Pair, Run and the destructor must not be called from an event.
 		struct Events // all on the link's or the radio's thread, one at a time; Send may be called from them

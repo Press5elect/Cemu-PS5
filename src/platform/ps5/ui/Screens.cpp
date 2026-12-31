@@ -299,6 +299,14 @@ namespace ps5::ui
 		h.selected = to;
 	}
 
+	void Launcher::Impl::PickUp(bool dragged)
+	{
+		home.before = home.order.arranged;
+		home.grabbed = Selected()->titleId;
+		home.dragged = dragged;
+		home.atSide = 0.f;
+	}
+
 	void Launcher::Impl::HomeDrop(bool keep)
 	{
 		HomeState& h = home;
@@ -355,15 +363,28 @@ namespace ps5::ui
 		const int to = HomeStep(in, dock);
 		if (h.grabbed && h.dragged) // in the Wii Remote's hand, for as long as its A is held
 		{
-			// over an arrow for a moment: the next page
-			const uint32_t over = pointer.Over();
-			h.atArrow = over & (kL2 | kR2) ? h.atArrow + dt : 0.f;
-			if (!in.pointer.shown || !(in.held & kCross))
-				HomeDrop(true);
-			else if (h.atArrow > 0.6f)
+			if (!in.touchCarries && !(in.pointer.shown && (in.held & kCross)))
 			{
-				h.atArrow = 0.f;
-				HomeMove(std::clamp(h.selected + (over & kR2 ? WiiUHome::kPerPage : -WiiUHome::kPerPage), 0, n - 1));
+				HomeDrop(true);
+				return;
+			}
+			// at a side of the screen: the next page, the sooner the nearer to the edge
+			constexpr float kSide = 196.f, kSlow = 0.9f, kFast = 0.22f; // logical px, seconds
+			const ImVec2 at = pointer.At(), corner = theme.P(0.f, 0.f);
+			const float x = (at.x - corner.x) / theme.Scale(), y = (at.y - corner.y) / theme.Scale();
+			const bool right = x > 960.f;
+			const float inside = kSide - (right ? 1920.f - x : x);
+			const int page = h.selected / WiiUHome::kPerPage, to = page + (right ? 1 : -1);
+			if (inside <= 0.f || y > 880.f || to < 0 || to >= HomePageCount())
+			{
+				h.atSide = 0.f;
+				return;
+			}
+			h.atSide += dt / (kSlow + (kFast - kSlow) * std::clamp(inside / (kSide - 20.f), 0.f, 1.f));
+			if (h.atSide >= 1.f)
+			{
+				h.atSide = 0.f;
+				HomeMove(std::clamp(h.selected + (right ? WiiUHome::kPerPage : -WiiUHome::kPerPage), 0, n - 1));
 			}
 			return;
 		}
@@ -375,6 +396,14 @@ namespace ps5::ui
 				HomeDrop(true);
 			else if (in.Pressed(kCircle))
 				HomeDrop(false);
+			return;
+		}
+		if (in.touchHeld && !in.held && env.homeOrder && n > 1 && (in.touch.pad || pointer.Over() == kCross))
+		{
+			h.crossHeld = -1.f;
+			const ImVec2 place = WiiUHome::Place(h.selected % WiiUHome::kPerPage);
+			pointer.CarryFrom(theme.P(place.x, place.y));
+			PickUp(true);
 			return;
 		}
 		// A short press starts the game when it ends; a long one picks it up.
@@ -390,10 +419,7 @@ namespace ps5::ui
 			else if ((h.crossHeld += dt) >= kHold && env.homeOrder && n > 1)
 			{
 				h.crossHeld = -1.f;
-				h.before = h.order.arranged;
-				h.grabbed = Selected()->titleId;
-				h.dragged = in.pointed;
-				h.atArrow = 0.f;
+				PickUp(in.pointed);
 			}
 			return;
 		}

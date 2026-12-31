@@ -356,7 +356,8 @@ namespace
 		Bytes key; // the network's, 32 bytes
 		uint8_t saving = 0; // U-APSD
 		size_t pieceSize = 0; // EAP in pieces of so many bytes
-		bool mangleHandshake = false;
+		bool mangleHandshake = false, deafToThird = false, comesBack = false;
+		int newNonces = 0; // so often message 3 is answered with another message 2
 		bool resendOld = false;
 		bool answerKeys = true;
 
@@ -540,6 +541,8 @@ namespace
 				deauths++;
 				m_tk.clear();
 				keyed = addressed = false;
+				if (comesBack)
+					Begin(false);
 				break;
 			case 13:
 				if (f.size() >= 33 && f[24] == 3 && f[25] == 1 && Le(&f[27]) == 37)
@@ -927,6 +930,19 @@ namespace
 			Bytes bare = f;
 			std::fill_n(bare.begin() + 81, 16, uint8_t{0});
 			CHECK(Slice(Mac1(m_kck, bare), 0, 16) == Slice(f, 81, 16), "message 3's proof");
+			if (deafToThird)
+				return;
+			if (newNonces > 0)
+			{
+				newNonces--;
+				m_nonceS.clear();
+				Bytes first = f;
+				first[5] = 0;
+				first[6] = 0x8a;
+				first[16]--; // it answers message 1
+				KeyFrame(first);
+				return;
+			}
 			CHECK(info == 0x13ca, "message 3's kind %04x", info);
 			// unwrap (RFC 3394, 2.2.2)
 			const Bytes wrapped = Slice(f, 99, Be(&f[97]));
@@ -1430,6 +1446,27 @@ namespace
 		CHECK(t.link->Now() == Link::State::Waiting && !t.pad.keyed, "still waiting");
 	}
 
+	// The GamePad takes message 3 for nothing: after the second time the adapter is to be started anew
+	void NeverFinished()
+	{
+		Table t;
+		t.pad.deafToThird = t.pad.comesBack = true;
+		CHECK(t.link->Run({kConsole, kPad, TestKey()}, t.error), "runs");
+		t.pad.Post([&] { t.pad.Begin(false); });
+		CHECK(Until([&] { return t.link->Now() == Link::State::Again; }, 15000ms), "it asks for a new start: %s", t.owner.log.c_str());
+		CHECK(t.owner.log.find("came to nothing", t.owner.log.find("came to nothing") + 1) != std::string::npos, "after the second: %s", t.owner.log.c_str());
+	}
+
+	// It begins the exchange anew in the middle, with another number: message 3 follows with the new keys
+	void Anew()
+	{
+		Table t;
+		t.pad.newNonces = 1;
+		CHECK(t.Connect(), "connects");
+		CHECK(t.owner.log.find("anew") != std::string::npos, "the log says so: %s", t.owner.log.c_str());
+		t.BothWays();
+	}
+
 	void Strangers()
 	{
 		Table t;
@@ -1884,6 +1921,8 @@ int main(int count, char** arguments)
 		{"reconnect", Reconnect},
 		{"wrong-key", WrongKey},
 		{"strangers", Strangers},
+		{"never-finished", NeverFinished},
+		{"anew", Anew},
 		{"power", PowerSaving},
 		{"untrusted", Untrusted},
 		{"noise", [] { Noise(7); }},

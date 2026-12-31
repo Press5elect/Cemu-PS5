@@ -45,6 +45,15 @@ namespace ps5::ui
 		bool a = false;			  // the Cross that is held is its A
 	};
 
+	// A finger: on the real GamePad's screen, which shows the pages (x and y are places on the picture), or on the
+	// DualSense's touch pad, which shows nothing (only its way counts).
+	struct TouchState
+	{
+		bool down = false;
+		bool pad = false;		// the DualSense's
+		float x = 0.f, y = 0.f; // 0 to 1
+	};
+
 	// What a hub reports each frame: every connected pad merged (any pad can drive the launcher).
 	struct PadState
 	{
@@ -53,8 +62,9 @@ namespace ps5::ui
 		float leftY = 0.f; // -1..1, down positive
 		float rightY = 0.f;
 		int connected = 0; // pads connected now
-		bool first = false; // the first DualSense is used: a button, or a stick
+		bool first = false; // the first DualSense is used: a button, a stick, or its touch pad
 		PointerState pointer;
+		TouchState touch;
 	};
 
 	class IInputHub
@@ -79,6 +89,10 @@ namespace ps5::ui
 		PointerState pointer;
 		bool pointed = false;	// Cross went down (or is held) on something with the cursor
 		bool pointLeft = false; // and the cursor is not on it any more
+		TouchState touch;
+		int slideX = 0, slideY = 0; // the finger's way: one more step to the right (1) or left (-1), down or up
+		bool touchHeld = false;		// it has rested in one place for a while (once)
+		bool touchCarries = false;	// something was picked up with it (Pointer::Carry), and it is still down
 
 		bool Pressed(uint32_t b) const { return (pressed & b) != 0; }
 		bool Repeat(uint32_t b) const { return (repeated & b) != 0; }

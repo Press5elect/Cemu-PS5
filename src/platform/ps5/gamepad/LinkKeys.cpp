@@ -525,13 +525,22 @@ namespace ps5::gamepad
 		return frame;
 	}
 
+	Bytes Authenticator::Ignore(const char* why)
+	{
+		if (m_ignored++ < 3)
+			m_log(Text("connecting: an answer of the GamePad's in the key exchange is not used: %s (after message %s)", why, m_step == 1 ? "1" : "3"));
+		return {};
+	}
+
 	Bytes Authenticator::Answer(View frame)
 	{
-		if (m_result == Result::Done || !m_step || frame.size() < kKeyFrame || frame[1] != 3)
+		if (m_result == Result::Done || !m_step)
 			return {};
+		if (frame.size() < kKeyFrame || frame[1] != 3)
+			return Ignore("no key frame");
 		const size_t length = 4u + Big16(&frame[2]);
 		if (length < kKeyFrame || length > frame.size() || frame[4] != 2)
-			return {};
+			return Ignore("its length or kind");
 		frame = frame.first(length);
 		const uint16_t info = Big16(&frame[5]);
 		uint64_t counter = 0;
@@ -539,19 +548,25 @@ namespace ps5::gamepad
 			counter = counter << 8 | frame[9 + i];
 		const size_t size = Big16(&frame[97]);
 		if (size > frame.size() - kKeyFrame || !(info & kPairwise) || !(info & kMic) || (info & (kAck | kError | kRequest)) || (info & 7) != kSha1Aes)
-			return {};
-		if (counter < m_firstOfStep || counter > m_counter)
-			return {}; // an answer to nothing we asked in this step
+			return Ignore(Text("its flags are %04x", static_cast<unsigned>(info)).c_str());
+		// message 2 once more, after message 3 has gone out: with another number of its own there are other keys
+		const bool second = !(info & kSecure), anew = m_step == 2 && second && !std::equal(m_theirNonce.begin(), m_theirNonce.end(), frame.begin() + 17);
+		if (m_step == 2 && second && !anew)
+			return Ignore("message 2 again, as before");
+		if (counter > m_counter || (anew ? counter == 0 || counter >= m_firstOfStep : counter < m_firstOfStep))
+			return Ignore("it answers nothing asked in this step");
 		Bytes bare(frame.begin(), frame.end());
 		std::fill_n(bare.begin() + 81, 16, uint8_t{0});
 		const auto fits = [&](const crypto::PairwiseKeys& keys) { return crypto::Same(View(crypto::HmacSha1(keys.confirm, {View(bare)})).first(16), frame.subspan(81, 16)); };
-		if (m_step == 1)
+		if (m_step == 1 || anew)
 		{
-			if (info & kSecure)
-				return {};
+			if (!second)
+				return Ignore("message 4 before message 3");
 			const crypto::PairwiseKeys keys = crypto::DerivePairwise(m_setup.key, m_setup.console, m_setup.gamepad, m_nonce, frame.subspan(17, 32));
 			if (!fits(keys))
 			{
+				if (anew)
+					return Ignore("message 2 again, and its proof is wrong");
 				if (m_result != Result::WrongKey)
 					m_log("connecting: the GamePad's proof does not fit this pairing's key");
 				m_result = Result::WrongKey; // a later, right one still counts
@@ -564,14 +579,22 @@ namespace ps5::gamepad
 				m_result = Result::Broken;
 				return {};
 			}
+			if (anew)
+				m_log("connecting: the GamePad began the key exchange anew: message 3 again, with the new keys");
 			m_result = Result::Running;
 			m_keys = keys;
-			m_step = 2;
-			m_firstOfStep = m_counter + 1;
+			std::copy_n(frame.begin() + 17, 32, m_theirNonce.begin());
+			if (!anew)
+			{
+				m_step = 2;
+				m_firstOfStep = m_counter + 1;
+			}
 			return Build();
 		}
-		if (!(info & kSecure) || size != 0 || !fits(m_keys))
-			return {};
+		if (size != 0)
+			return Ignore("message 4 with data");
+		if (!fits(m_keys))
+			return Ignore("message 4's proof is wrong");
 		m_step = 3;
 		m_result = Result::Done;
 		return {};

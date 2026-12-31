@@ -920,9 +920,12 @@ namespace ps5::frontend
 						keyCursor.col = target.value % 100;
 					}
 				});
+				ps5::ui::SlideToButtons(in);
 				if (ps5::ui::GamePointer().TakeTick())
 					RemoteTick();
 			}
+			else
+				ps5::ui::GamePointer().ForgetTouch(in.touch.down);
 			// The menu takes the pads only once it can be seen (a picture of the game, or Cemu's shader-loading
 			// screen, has had the overlay): it is never chosen blind
 			if (s_game.overlays.load() == 0)
@@ -949,17 +952,7 @@ namespace ps5::frontend
 				picturesAtRate = pictures;
 				rateFrom = now;
 			}
-			{
-				InGameFacts facts;
-				facts.playedSeconds = std::chrono::duration<double>((paused ? pausedAt : now) - launchedAt).count();
-				facts.frameRate = frameRate;
-				facts.nativeSize = s_game.nativeSize.load(std::memory_order_relaxed);
-				facts.renderSize = s_game.renderSize.load(std::memory_order_relaxed);
-				facts.gamepadScreen = LatteGPUState.isDRCPrimary;
-				facts.bothScreens = BothScreens() && padPictures() > 0;
-				facts.pacing = pacing;
-				services.SetFacts(facts);
-			}
+			services.SetPlayed(std::chrono::duration<double>((paused ? pausedAt : now) - launchedAt).count());
 			menu.SetSaving(saveGate.Saving(), leaving != ps5::ui::InGameChoice::None);
 			ps5::ui::InGameChoice choice = menu.Update(in, std::clamp(dt, 0.f, 0.1f));
 			if (choice == ps5::ui::InGameChoice::ReturnToLibrary || choice == ps5::ui::InGameChoice::RestartGame || choice == ps5::ui::InGameChoice::StartState)

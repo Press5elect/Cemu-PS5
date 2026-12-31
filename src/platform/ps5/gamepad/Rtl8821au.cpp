@@ -1660,7 +1660,11 @@ namespace ps5::gamepad
 				if (put)
 				{
 					if (PutBeacon(beacon))
+					{
+						if (beaconFailed)
+							Log("gamepad: the Wi-Fi adapter took the beacon after %d more %s", beaconFailed, beaconFailed == 1 ? "try" : "tries");
 						beaconFailed = 0;
+					}
 					else if (++beaconFailed <= 50)
 					{
 						if (beaconFailed == 1 || beaconFailed == 50)

@@ -122,7 +122,7 @@ namespace
 		};
 		o.link = [](Radio&, Link::Events e) -> std::unique_ptr<Link> { return std::make_unique<FakeLink>(std::move(e)); };
 		static const auto session = +[](std::function<uint64_t(bool&)>, std::function<bool(uint16_t, uint16_t, std::span<const uint8_t>, bool)> send, std::function<int(int)> air) -> std::unique_ptr<Session> {
-			CHECK(air(2) == 0, "no link yet, no signal");
+			s_wrong += air(2) != 0; // no link yet, no signal
 			return std::make_unique<FakeSession>(std::move(send));
 		};
 		o.session = session;
@@ -222,6 +222,15 @@ int main()
 		OK(Soon([&] { return host.Look().state == State::Failed; }));
 		OK(host.Look().detail == "The adapter did not start." && s_radios == 0);
 		s_startOk = true;
+	}
+	{
+		// the key exchange comes to nothing: the adapter is opened again at once
+		Host::Options options = Made(pairing);
+		options.retryMs = 60000;
+		Host host(std::move(options));
+		OK(Soon([&] { return host.Look().state == State::Waiting && s_link.load(); }));
+		s_link.load()->events.state(Link::State::Again, "The GamePad did not finish connecting. The Wi-Fi adapter is started again.");
+		OK(Soon([&] { return s_opened == 2 && host.Look().state == State::Waiting; }));
 	}
 	for (int i = 0; i < 40; ++i) // ended at any moment
 	{

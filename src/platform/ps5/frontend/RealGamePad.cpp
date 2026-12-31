@@ -384,7 +384,7 @@ namespace ps5::frontend
 				ps5::ui::kit::ShowWiiUButtons(false);
 			return;
 		}
-		if (!std::exchange(there, true) || (input.buttons & 0xC0FFFE) || std::max({std::abs(input.leftX), std::abs(input.leftY), std::abs(input.rightY)}) > 0.5f)
+		if (!std::exchange(there, true) || (input.buttons & 0xC0FFFE) || input.touched || std::max({std::abs(input.leftX), std::abs(input.leftY), std::abs(input.rightY)}) > 0.5f)
 			ps5::ui::kit::ShowWiiUButtons(true);
 		else if (pad.first)
 			ps5::ui::kit::ShowWiiUButtons(false);
@@ -403,6 +403,8 @@ namespace ps5::frontend
 			pad.leftY = -input.leftY; // down is positive there
 		if (std::abs(input.rightY) > std::abs(pad.rightY))
 			pad.rightY = -input.rightY;
+		if (input.touched) // its screen shows the pages
+			pad.touch = {true, false, input.touchX, input.touchY};
 	}
 
 	void ReportRealGamePad()

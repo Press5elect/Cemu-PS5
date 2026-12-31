@@ -7,6 +7,10 @@
 // key, and the hints, the arrows and the Back corner too, each with the button it stands for. So a page's own input
 // stays as it is. One more thing is drawn over another: Layer, and what is under it is not reached.
 //
+// A finger does the same without a cursor: a tap is A on what it touches; a slide gives its steps (NavFrame::slideX and
+// slideY: the page decides what they are, SlideToButtons for most); one that rests is told of, and what the page picks up
+// then follows it until it is lifted. On the DualSense's touch pad a slide is all of it, and pressing the pad is Cross.
+//
 // The In-Game Menu is drawn on the GPU's thread and has its input on the main one: Begin and End are the drawing's, and
 // Apply sees only what was finished.
 #pragma once
@@ -47,7 +51,10 @@ namespace ps5::ui
 		NavFrame Apply(NavFrame in, const std::function<void(const Target&)>& aim = {});
 		// The page keeps A held to carry something: the cursor goes on to what it passes.
 		void Carry(bool on) { m_carry = on; }
-		bool Shown() const;
+		// What a finger on the DualSense's touch pad carries is there now, and goes the finger's way.
+		void CarryFrom(ImVec2 at);
+		// Nothing here is touched now; a finger that is down does nothing until it is lifted.
+		void ForgetTouch(bool down);
 		ImVec2 At() const; // in pixels
 		// The button of what the cursor is on: 0 for nothing.
 		uint32_t Over() const;
@@ -55,7 +62,20 @@ namespace ps5::ui
 		bool TakeTick();
 
 	private:
+		struct Finger
+		{
+			bool on = false, turned = false, held = false;
+			int way = 0; // 0: not moved yet, 1: to the side, 2: up or down
+			TouchState began, now, step; // step: where the last step was given
+			float time = 0.f, lifted = 0.f;
+		};
 		const Target* Find(ImVec2 at) const;
+		bool Touch(NavFrame& in, const std::function<void(const Target&)>& aim);
+		void Focus(const Target& target, const std::function<void(const Target&)>& aim) const;
+		ImVec2 On(const TouchState& touch) const;
+		Finger m_finger;
+		bool m_touchBlocked = false;
+		ImVec2 m_carryFrom{};
 		mutable std::mutex m_mutex;
 		std::vector<Target> m_making, m_targets;
 		float m_width = 0.f, m_height = 0.f, m_x0 = 0.f, m_x1 = 0.f; // the 16:9 picture's sides
@@ -68,6 +88,10 @@ namespace ps5::ui
 		static constexpr float kScrollFirst = 0.2f, kScrollNext = 0.12f; // seconds
 		bool m_carry = false, m_tick = false, m_swallow = false, m_byButtons = false, m_wasShown = false, m_down = false;
 	};
+
+	// A slide as buttons: up and down through a list, which follows the finger on the GamePad's screen; on the DualSense's
+	// touch pad the focus goes the finger's way, to the sides too.
+	void SlideToButtons(NavFrame& in);
 
 	// The In-Game Menu's.
 	Pointer& GamePointer();

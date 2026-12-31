@@ -950,7 +950,9 @@ static bool PlayShots(const Harness& base)
 		settle();
 		step(0, "ingame-menu.png"); // the header, the six tiles, NOW and More
 		check(menu.Open() && menu.Snapshot().zone == 0 && menu.Snapshot().tile == 0, "Options opens the menu on Resume");
-		check(menu.Snapshot().more == 9, "More shows its nine entries as it comes");
+		check(menu.Snapshot().more == 9, "More has its nine entries as it comes");
+		step(kDown);
+		check(menu.Snapshot().zone == 0, "and is not there until it is asked for");
 		{
 			// Save States: three slots with a picture, one of them from another version
 			const auto fill = [&](int slot, const char* when, bool usable) {
@@ -1065,8 +1067,8 @@ static bool PlayShots(const Harness& base)
 		check(menu.Snapshot().zone == 0 && services.leaves == 4, "Circle closes the page (its changes saved once)");
 		step(kRight);
 		step(0, "ingame-menu-return.png");
-		step(kDown); // More: Controls
-		check(menu.Snapshot().zone == 1 && std::string(menu.Snapshot().entry[0].id) == "controls", "down from the tiles is More, with Controls first");
+		step(kTriangle); // More: Controls
+		check(menu.Snapshot().zone == 1 && std::string(menu.Snapshot().entry[0].id) == "controls", "Triangle opens More, with Controls first");
 		step(kCross);
 		step(0, "ingame-menu-controls.png"); // what each player holds
 		check(std::string(menu.Snapshot().row[menu.Snapshot().rowFocus].value) == "Wii U GamePad", "Controls starts with what Player 1 holds");
@@ -1089,8 +1091,7 @@ static bool PlayShots(const Harness& base)
 		check(step(kCross) == InGameChoice::TouchTag && !menu.Open() && services.nfcTag == "Racers/1", "Cross on a file closes the menu, and the figure is held to the GamePad");
 		step(kOptions);
 		settle();
-		for (int i = 0; i < 6 && menu.Snapshot().zone != 1; ++i)
-			step(kDown);
+		step(kTriangle);
 		for (int i = 0; i < 12 && std::string(menu.Snapshot().entry[menu.Snapshot().moreFocus].id) != "nfc"; ++i)
 			step(menu.Snapshot().moreFocus ? kUp : kDown);
 		step(kDown); // Edit game profile
@@ -1165,8 +1166,8 @@ static bool PlayShots(const Harness& base)
 		check(services.layout == "controls,nfc,overlay,layout,audio,savelog,capture,restart", "the layout is kept: profile hidden, Screen Layout moved down");
 		check(menu.Snapshot().more == 8, "More shows the eight entries chosen");
 		step(0, "ingame-menu-more-chosen.png");
-		while (menu.Snapshot().zone != 0)
-			step(kUp);
+		step(kCircle);
+		check(menu.Snapshot().zone == 0 && menu.Open(), "Circle in More is back at the tiles");
 		for (int i = 0; i < 5; ++i)
 			step(kRight);
 		in = NavFrame{};
@@ -1181,7 +1182,7 @@ static bool PlayShots(const Harness& base)
 				n.pressed = n.repeated = button;
 				return capture.Update(n, 1.f / 60.f);
 			};
-			press(kDown);
+			press(kTriangle);
 			while (std::string(capture.Snapshot().entry[capture.Snapshot().moreFocus].id) != "capture" && capture.Snapshot().moreFocus + 1 < capture.Snapshot().more)
 				press(kDown);
 			check(press(kCross) == InGameChoice::CaptureFrame && !capture.Open(), "Capture Frame closes the menu (the game's next frame is recorded)");
@@ -1300,31 +1301,61 @@ static bool PlayShots(const Harness& base)
 				};
 				h.Step(0, shot != nullptr, shot);
 			};
+			// a finger on the GamePad's screen, or (pad) on the DualSense's touch pad
+			const auto touch = [&](TouchState finger) {
+				NavFrame n;
+				n.connected = 1;
+				n.dt = 1.f / 60.f;
+				n.touch = finger;
+				n = GamePointer().Apply(n, [&](const Pointer::Target& target) { remote.Aim(target.kind, target.value); });
+				SlideToButtons(n);
+				const InGameChoice choice = remote.Update(n, 1.f / 60.f);
+				h.custom = [&, view = remote.Snapshot()](ImDrawList* dl) { DrawInGameMenu(dl, h.gameFont, static_cast<float>(h.width), static_cast<float>(h.height), view, h.gameLarge); };
+				h.Step(0);
+				return choice;
+			};
+			const auto tap = [&](float x, float y) {
+				InGameChoice got = InGameChoice::None;
+				for (int i = 0; i < 10; ++i)
+					if (const InGameChoice c = touch({i < 5, false, x / 1920.f, y / 1080.f}); c != InGameChoice::None)
+						got = c;
+				return got;
+			};
+			at(960.f, 1070.f, kHome);
+			for (int i = 0; i < 20; ++i)
+				at(960.f, 1070.f, 0);
+			tap(1590.f + 100.f, 500.f);
+			check(remote.Snapshot().tile == 5 && remote.Open(), "touch: a tile is chosen");
+			tap(960.f, 300.f);
+			check(remote.Snapshot().tile == 5 && remote.Snapshot().zone == 0, "touch: beside everything nothing happens");
+			tap(500.f, 500.f);
+			check(remote.Snapshot().page == MenuPage::SaveStates, "touch: Save States opens");
+			tap(100.f, 980.f);
+			check(remote.Snapshot().zone == 0 && remote.Open(), "touch: the Back corner closes it");
+			for (int i = 0; i < 12; ++i)
+				touch({i < 10, true, 0.3f + 0.03f * static_cast<float>(std::min(i, 9)), 0.5f});
+			for (int i = 0; i < 4; ++i)
+				touch({});
+			check(remote.Snapshot().tile == 2, "touch pad: a slide to the right goes to the next tile");
+			check(tap(200.f, 500.f) == InGameChoice::Resume && !remote.Open(), "touch: Resume");
 			at(960.f, 1070.f, kHome);
 			check(remote.Open(), "a Wii Remote's HOME opens the menu, whatever button of the pad does");
 			for (int i = 0; i < 20; ++i)
 				at(960.f, 1070.f, 0);
 			std::set<int> tiles, more;
-			for (int y = 40; y < 1060; y += 20)
-				for (int x = 40; x < 1900; x += 60)
-				{
-					at(static_cast<float>(x), static_cast<float>(y), 0);
-					if (GamePointer().Over())
-						(remote.Snapshot().zone == 0 ? tiles : more).insert(remote.Snapshot().zone == 0 ? remote.Snapshot().tile : remote.Snapshot().moreFocus);
-				}
-			// More has six of its nine on the screen: past its edge it goes on
-			for (float y = 560.f; y < 900.f && remote.Snapshot().moreFocus < 8; y += 4.f)
-				for (int i = 0; i < 3 || (GamePointer().Over() == kDown && i < 40); ++i)
-				{
-					at(1200.f, y, 0);
-					if (remote.Snapshot().zone == 1)
-						more.insert(remote.Snapshot().moreFocus);
-				}
-			for (float y = 830.f; y > 700.f; y -= 10.f)
-			{
-				at(1200.f, y, 0);
-				more.insert(remote.Snapshot().moreFocus);
-			}
+			const auto everywhere = [&](std::set<int>& seen) {
+				for (int y = 40; y < 1000; y += 20)
+					for (int x = 40; x < 1900; x += 60)
+					{
+						at(static_cast<float>(x), static_cast<float>(y), 0);
+						if (GamePointer().Over() == kCross)
+							seen.insert(remote.Snapshot().zone == 0 ? remote.Snapshot().tile : remote.Snapshot().moreFocus);
+					}
+			};
+			everywhere(tiles);
+			at(960.f, 20.f, kTriangle);
+			everywhere(more);
+			at(960.f, 20.f, kCircle);
 			check(tiles.size() == 6 && more.size() == 9, "every tile and every entry of More can be pointed at");
 			for (int y = 40; y < 1060 && !(remote.Snapshot().zone == 0 && remote.Snapshot().tile == 1 && GamePointer().Over()); y += 20)
 				for (int x = 40; x < 1900 && !(remote.Snapshot().zone == 0 && remote.Snapshot().tile == 1 && GamePointer().Over()); x += 60)
@@ -1772,6 +1803,68 @@ static int Shots(Harness& h)
 		// the test games' ids follow their names there: the eighth is the fifteenth now, those between moved up
 		const bool there = placed.size() > 15 && placed[14] > placed[6] && placed[14] < placed[7] && placed[13] < placed[15] && std::is_sorted(placed.begin(), placed.begin() + 14);
 		check(h.homeOrder.saves == saved + 1 && there && h.launch.count == starts, "held, carried and let go: it stays there");
+		// A finger: on the real GamePad's screen, and (pad) on the DualSense's touch pad
+		{
+			const auto finger = [&h](TouchState touch, const char* name = nullptr) {
+				h.pad.touch = touch;
+				h.Step(0, name != nullptr, name);
+			};
+			const auto lift = [&] { for (int i = 0; i < 6; ++i) finger({}); };
+			const auto slide = [&](bool pad, float x0, float y0, float x1, float y1) {
+				for (int i = 0; i <= 10; ++i)
+					finger({true, pad, x0 + (x1 - x0) * static_cast<float>(i) / 10.f, y0 + (y1 - y0) * static_cast<float>(i) / 10.f});
+				lift();
+				h.Settle();
+			};
+			h.pad.pointer = {};
+			const int page = h.launcher.HomePage();
+			for (const bool pad : {false, true})
+			{
+				slide(pad, 0.7f, 0.5f, 0.35f, 0.52f);
+				check(h.launcher.HomePage() == page + 1, "touch: a slide to the left brings the next page");
+				slide(pad, 0.35f, 0.5f, 0.7f, 0.5f);
+				check(h.launcher.HomePage() == page, "touch: and to the right the one before");
+			}
+			slide(false, 0.5f, 0.4f, 0.5f, 0.7f);
+			check(h.launch.count == starts && h.launcher.HomePage() == page, "touch: a slide starts nothing");
+			// a finger that rests picks the game up, and carries it
+			const int kept = h.homeOrder.saves;
+			const auto carry = [&](float x, float y, int frames, const char* name = nullptr) {
+				for (int i = 0; i < frames; ++i)
+					finger({true, false, x / 1920.f, y / 1080.f}, i + 1 == frames ? name : nullptr);
+			};
+			carry(678.f, 246.f, 40);
+			carry(960.f, 510.f, 20, "touch-carry.png");
+			lift();
+			h.Settle();
+			check(h.homeOrder.saves == kept + 1 && HomeOrderFrom(h.homeOrder.text).size() > 7 && h.launch.count == starts, "touch: held, carried and lifted: the game stays there");
+			// the page turns while a game is held at the side: the nearer to the edge the sooner
+			const auto turns = [&](float x) {
+				carry(678.f, 246.f, 40);
+				int frames = 0;
+				for (; frames < 200 && h.launcher.HomePage() == page; ++frames)
+					carry(x, 510.f, 1);
+				const int turned = h.launcher.HomePage();
+				if (turned != page)
+					for (int i = 0; i < 200 && h.launcher.HomePage() != page; ++i)
+						carry(5.f, 510.f, 1);
+				carry(678.f, 246.f, 60);
+				lift();
+				h.Settle();
+				return turned == page ? 1000 : frames;
+			};
+			const int edge = turns(1915.f), near = turns(1760.f), away = turns(1660.f);
+			std::printf("pointer: a page turns after %d frames at the edge, %d near it\n", edge, near);
+			check(edge < 25 && near > edge * 2 && near < 70 && away == 1000, "touch: the nearer to the edge the finger is, the faster the pages turn");
+			// on the touch pad it is the chosen game, from where it is
+			for (int i = 0; i < 40; ++i)
+				finger({true, true, 0.4f, 0.5f});
+			const int before = h.homeOrder.saves;
+			lift();
+			h.Settle();
+			check(h.homeOrder.saves == before && h.launch.count == starts, "touch pad: held and let go, the game is where it was");
+			h.pad.touch = {};
+		}
 		click(1806.f, 536.f);
 		h.Settle();
 		h.Shot("pointer-page2.png");

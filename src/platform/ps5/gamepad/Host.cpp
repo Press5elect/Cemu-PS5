@@ -162,7 +162,10 @@ namespace ps5::gamepad
 					slower = 1;
 				m_wasConnected = false;
 				Close(lock);
-				later();
+				if (!std::exchange(m_again, false))
+					later();
+				else
+					retry = {};
 				continue;
 			}
 			const bool pressed = m_pair, pair = pressed || again;
@@ -215,7 +218,7 @@ namespace ps5::gamepad
 			events.state = [this, talk](Link::State state, const char* detail) {
 				Say("gamepad: link: %s%s%s",
 					state == Link::State::Pairing ? "pairing" : state == Link::State::Paired ? "paired" : state == Link::State::Waiting ? "waiting for the GamePad"
-						: state == Link::State::Connected ? "connected" : state == Link::State::Failed ? "failed" : "off",
+						: state == Link::State::Connected ? "connected" : state == Link::State::Failed ? "failed" : state == Link::State::Again ? "once more" : "off",
 					detail && *detail ? ": " : "", detail ? detail : "");
 				talk->Connected(state == Link::State::Connected);
 				{
@@ -232,6 +235,10 @@ namespace ps5::gamepad
 					case Link::State::Failed:
 						m_view.state = State::Failed;
 						m_lost = true;
+						break;
+					case Link::State::Again:
+						m_view.state = State::Starting;
+						m_lost = m_again = true;
 						break;
 					case Link::State::Off: break;
 					default: m_view.state = State::Waiting; break;

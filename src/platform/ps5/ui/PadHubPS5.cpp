@@ -286,6 +286,7 @@ namespace ps5::ui
 				slot.navButtons = 0;
 				slot.raw = 0;
 				slot.lx = slot.ly = slot.ry = 0;
+				slot.finger = {};
 				const bool connected = slot.frame.connected;
 				slot.frame = ps5::input::PadFrame();
 				slot.frame.connected = connected;
@@ -305,6 +306,8 @@ namespace ps5::ui
 			slot.ry = Axis(s.rightY);
 			slot.frame = in::MakeFrame(raw, slot.touchConfig.width);
 			const bool finger = raw.touchCount > 0;
+			slot.finger = {slot.connected && finger, true, static_cast<float>(raw.touch[0].x) / static_cast<float>(std::max<int>(slot.touchConfig.width, 1)),
+						   static_cast<float>(raw.touch[0].y) / static_cast<float>(std::max<int>(slot.touchConfig.height, 1))};
 			slot.touch.Update(nowUs, finger, raw.touch[0].x, raw.touch[0].y, (s.buttons & in::kPadTouchPad) != 0, slot.frame.touching,
 							  slot.frame.touchX, slot.frame.touchY);
 			// after the In-Game Menu: the pad is the game's again once every button on it is let go
@@ -359,8 +362,10 @@ namespace ps5::ui
 			++out.connected;
 			out.buttons |= slot.navButtons | slot.navLatched; // a press that came and went since the last poll is seen once
 			if (&slot == &m_slots[0])
-				out.first = (slot.navButtons | slot.navLatched) || std::max({std::abs(slot.lx), std::abs(slot.ly), std::abs(slot.ry)}) > 0.5f;
+				out.first = (slot.navButtons | slot.navLatched) || std::max({std::abs(slot.lx), std::abs(slot.ly), std::abs(slot.ry)}) > 0.5f || slot.finger.down;
 			slot.navLatched = 0;
+			if (slot.finger.down && !out.touch.down)
+				out.touch = slot.finger;
 			if (std::abs(slot.lx) > std::abs(out.leftX))
 				out.leftX = slot.lx;
 			if (std::abs(slot.ly) > std::abs(out.leftY))

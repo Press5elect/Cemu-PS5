@@ -41,7 +41,7 @@ the main interface.
 | `ui/Launcher.*`, `ui/LauncherImpl.h`, `ui/Screens.cpp`, `ui/Widgets.*` | header, tabs, Home, Library, Settings, About, overlays, hint bar |
 | `ui/Controllers.*` | Cemu's Input settings (M7): the players, a player's page, the capture, through `IControllerSettings` (`frontend/InputSetup.*` on the console, `FakeControllerSettings.h` in the preview) |
 | `ui/StatesPage.*`, `frontend/StateSlots.*` | a game's Save States page (`IStates`), the In-Game Menu's slots, and the start from a state |
-| `ui/Pointer.*`, `input/RemotePointer.h`, `frontend/RemotePads.*` | a real Wii Remote's cursor and buttons on every page |
+| `ui/Pointer.*`, `input/RemotePointer.h`, `frontend/RemotePads.*` | a real Wii Remote's cursor and buttons, and a finger, on every page |
 | `ui/InGameMenu.*`, `ui/OnScreenKeyboard.*` | the In-Game Menu (pausing from M7); the on-screen keyboard of Settings › Folders and of the Wii U software keyboard |
 | `ui/QuickLayout.h` | which entries the In-Game Menu's More shows and in which order (Crux2's `bp_quick_layout.h`) |
 | `ui/SystemUpdates.*` | System Updates: the title's own updater, the community patches' download, What's New (`ISystemUpdates`) |
@@ -51,7 +51,7 @@ the main interface.
 | `ui/UpdatePage.*`, `frontend/UpdateServices.*`, `updates/*` | a game's update (`IGameUpdates`), its download and what it is checked against |
 | `ui/ModsPage.*`, `frontend/ModServices.*`, `mods/*` | a game's Mods page (`IMods`), its work and the files given to Cemu, and the mods' folder: the list, the order, folders and ZIP files copied in |
 | `frontend/HttpFetch.*` | a file over HTTPS into memory (libcurl), for both downloads |
-| `frontend/InGameServices.*` | the In-Game Menu's facts and pages with Cemu's state (packs, the game's own settings, overlay, volume, controllers) |
+| `frontend/InGameServices.*` | the In-Game Menu's details and pages with Cemu's state (packs, the game's own settings, overlay, volume, controllers) |
 | `ui/GameSettings.*`, `ui/GameSettingsPage.cpp`, `frontend/GameSettingsServices.*` | a game's own settings: the values, the page, and Cemu's profile and config behind them |
 | `gfxpack/MiniJson.*`, `gfxpack/MiniZip.*`, `gfxpack/PackInstall.*` | the download's JSON answer, the release's ZIP, and its extraction into `graphicPacks/downloadedGraphicPacks` |
 | `src/platform/ps5/frontend/InputSetup.*` | the default controllers at the launcher and at a game's start, and Cemu's InputManager behind Input settings (M7) |
@@ -675,6 +675,13 @@ MotionPlus are the real ones (its speaker stays silent, as in Cemu), and nothing
   In-Game Menu, 1 and 2 are Square and Triangle, Minus and Plus are L2 and R2. A list that goes on moves when the cursor is at its edge. On Home, A held on a game carries it.
   - The sensor bar says where it points. Out of its sight for 1.5 s, the Remote's MotionPlus is turned on and moves the cursor on from there; 2 then puts it in the middle. With neither, the buttons still work.
   - While a page is over the game, the game gets no button of the Remote, and after it none that is still held.
+- **Touch** (`Pointer::Touch`). The real GamePad's screen shows the pages, and a finger on it uses them: a tap is A on what it touches, also on a hint, an arrow and the Back corner. A slide to the
+  side turns the page on Home, in the Library and in Settings; up and down goes through a list. On Home a finger that rests on a game for half a second picks it up. It follows the finger and stays
+  where it is let go. Held at a side it turns the pages, every 0.9 s down to every 0.22 s the nearer the finger is to the edge; the same goes for a Remote's cursor. On the DualSense's
+  touch pad, which shows nothing, a slide does what the D-pad does (on the pages above it turns them), a resting finger picks up the chosen game, and pressing the pad is Cross.
+  The In-Game Menu and the software keyboard take both.
+
+![A game carried with a finger](frontend/touch-carry.png)
 
 ![Real Wii Remotes: pairing](frontend/controllers-real-pairing.png)
 
@@ -695,7 +702,8 @@ adapter with a Realtek RTL8811AU or RTL8821AU chip: the console's own Wi-Fi cann
 
 - **Pairing.** Controllers, Square, R1, then Cross. SYNC on the GamePad and the four symbols from the TV. It lasts two minutes at most. The GamePad belongs to one
   console at a time, so a Wii U has to be paired with it again afterwards.
-- **After that** it connects by itself when it is turned on. Without a paired GamePad the adapter is not opened.
+- **After that** it connects by itself when it is turned on. Without a paired GamePad the adapter is not opened. When the GamePad joins and the key exchange comes to nothing twice in a row, the
+  adapter is started again by itself, as a new start of the title would do.
 - **In a game** it is the first player's Wii U GamePad alone: its buttons, sticks, touch and motion, the picture and sound of the GamePad, and vibration. The DualSense
   that was the GamePad plays as a Wii U Pro Controller of the last player who has none, until the GamePad is gone for five seconds or the game ends. HOME opens the
   In-Game Menu, + is the game's. Its microphone, camera and NFC reader are not used.
@@ -858,17 +866,15 @@ the game has sent no GamePad picture yet, the TV's picture stays. The boot log s
 and what each screen got (`screen:` lines, TESTING §5.16).
 
 **The In-Game Menu** is laid out as Crux2's quick menu (Crux2 by Press5elect, which follows OGBox's, OGBox by
-Press5elect). At the foot of the paused game: the game's name and how long it was played this time; a row
-of tiles that are always there; NOW, what the game runs with; and More. The game stays paused while it is
-open, as in M7.
+Press5elect). Over the paused game: the game's name, how long it was played this time, and a row of tiles. Nothing
+else is there until Triangle opens More, the other entries; Circle goes back to the tiles. The game stays paused
+while it is open, as in M7.
 
 - Tiles: **Resume**; **Screen** (the TV's or the GamePad's screen on the TV, as Cemu's toggle screen hotkey);
   **Phone GamePad** (the tile opens and shows the QR code a phone opens the GamePad's screen with; Cross again hides it, Square turns it
   off; the console takes screenshots itself, so Cemu's have no entry); **Community Patches**
   (this game's packs, below); **Return to Library**.
-- NOW: the screen on the TV, the size the game renders at (and the game's own size when a pack changes it),
-  the frame rate before the pause and the pacing, the graphic packs active, Cemu's CPU mode, the title ID.
-- More, as it comes: **Game Settings** (this game's own settings: "Game Settings" below), **Screen Layout**
+- More, as it comes (Triangle again chooses and orders its entries): **Game Settings** (this game's own settings: "Game Settings" below), **Screen Layout**
   (both screens on the TV, below; used at once), **Overlay**
   (Cemu's Overlay box: Position, Scale (100% is the size in Cemu's 1280x720 window, at any resolution), FPS, Draw calls per frame, RAM usage, VRAM usage; live; saved to
   `settings.xml` once on leaving the page), **Audio** (Cemu's TV and Gamepad Volume, applied at once as
@@ -881,7 +887,7 @@ open, as in M7.
   The picture stops while it is recorded; then a sentence over the game says how many draws and megabytes it
   has and where it is, for 10 s. The nine points it looks at closely are the screen's centre and the thirds
   around it, so what is wrong belongs in the middle of the screen. Nothing is made, written or slowed down
-  until it is chosen. A menu whose More was chosen with Triangle before this entry existed does not show it
+  until it is chosen. A menu whose More was chosen before this entry existed does not show it
   until Triangle turns it on (or Square brings More back as it comes). TESTING §5.20 has the steps.
 - **Both screens on the TV** (Settings › Graphics › Screen Layout, a game's own, or More › Screen Layout). The default
   is Cemu's: one screen, and the Screen tile switches. The others show the TV's screen and the GamePad's side by side,

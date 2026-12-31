@@ -98,8 +98,8 @@ namespace ps5::ui
 		bool circleOnDock = false;	 // and where the focus was
 		uint64_t grabbed = 0;		 // the game in the player's hand
 		std::vector<uint64_t> before; // the order it was taken from
-		bool dragged = false;		 // by the Wii Remote's cursor, with its A held
-		float atArrow = 0.f;		 // that long over a page's arrow
+		bool dragged = false;		 // by the Wii Remote's cursor with its A held, or by a finger
+		float atSide = 0.f;			 // how much of the wait at a side of the screen is over
 		Anim lift;					 // 0 to 1 as it is picked up
 		Anim pageScroll;	   // animated page (fractional while sliding)
 		Anim tileFocus[64];	   // per visible slot (two pages during a slide)
@@ -240,6 +240,7 @@ namespace ps5::ui
 		void PrepareStart(const NavFrame& in); // the shader caches before the game, then the host's turn
 		void HandToHost();
 		const LibraryEntry* Selected() const;
+		void TurnSlide(NavFrame& in);
 		void HandleInput(const NavFrame& in, float dt);
 		void HandleOverlay(const NavFrame& in);
 		void HandleTabs(const NavFrame& in);
@@ -262,6 +263,7 @@ namespace ps5::ui
 		void HomeInput(const NavFrame& in, float dt);
 		int HomeStep(const NavFrame& in, bool& dock) const; // the place the directions lead to
 		void HomeMove(int to);								// the game in hand
+		void PickUp(bool dragged);
 		void HomeDrop(bool keep);
 		void ShowCategory(int category);
 		void PlaceHome();									// after the entries or the order changed

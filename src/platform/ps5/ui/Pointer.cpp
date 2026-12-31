@@ -51,11 +51,151 @@ namespace ps5::ui
 		return nullptr;
 	}
 
+	void SlideToButtons(NavFrame& in)
+	{
+		uint32_t button = 0;
+		if (in.slideY)
+			button = (in.slideY > 0) == in.touch.pad ? kDown : kUp;
+		else if (in.slideX && in.touch.pad)
+			button = in.slideX > 0 ? kRight : kLeft;
+		in.pressed |= button;
+		in.repeated |= button;
+	}
+
+	void Pointer::CarryFrom(ImVec2 at)
+	{
+		std::lock_guard lock(m_mutex);
+		m_carryFrom = at;
+	}
+
+	void Pointer::ForgetTouch(bool down)
+	{
+		std::lock_guard lock(m_mutex);
+		m_finger = {};
+		m_touchBlocked = down;
+	}
+
+	ImVec2 Pointer::On(const TouchState& touch) const
+	{
+		return ImVec2(m_x0 + (m_x1 - m_x0) * touch.x, m_height * touch.y);
+	}
+
+	void Pointer::Focus(const Target& target, const std::function<void(const Target&)>& aim) const
+	{
+		if (target.focus)
+			*target.focus = target.value;
+		if (target.aim)
+			target.aim();
+		else if (!target.focus && aim)
+			aim(target);
+	}
+
+	// True: a finger is what is used now.
+	bool Pointer::Touch(NavFrame& in, const std::function<void(const Target&)>& aim)
+	{
+		constexpr float kLift = 0.04f; // the GamePad's screen loses a finger for a moment
+		constexpr float kRests = 0.5f;
+		if (m_touchBlocked)
+		{
+			m_touchBlocked = in.touch.down;
+			return false;
+		}
+		if (m_width <= 0.f || (!in.touch.down && !m_finger.on))
+			return false;
+		Finger& f = m_finger;
+		if (!f.on)
+		{
+			f = {};
+			f.on = true;
+			f.began = f.step = f.now = in.touch;
+			if (!in.touch.pad)
+			{
+				m_at = On(in.touch);
+				if (const Target* hit = Find(m_at); hit && hit->button == kCross && !hit->scroll)
+					Focus(*hit, aim);
+			}
+			return true;
+		}
+		in.touchCarries = m_carry;
+		if (!in.touch.down)
+		{
+			in.touch = f.now;
+			if ((f.lifted += in.dt) < kLift)
+				return true;
+			in.touch.down = in.touchCarries = false;
+			const Finger was = f;
+			f = {};
+			if (m_carry || was.now.pad)
+				return true;
+			if (was.way == 1 && !was.turned && std::abs(was.now.x - was.began.x) > 0.05f) // a short, quick one
+				in.slideX = was.now.x > was.began.x ? 1 : -1;
+			if (was.way != 0)
+				return true;
+			m_at = On(was.began);
+			const Target* hit = Find(m_at);
+			if (!hit)
+				return true;
+			Focus(*hit, aim);
+			in.pressed |= hit->button;
+			in.repeated |= hit->button;
+			return true;
+		}
+		f.lifted = 0.f;
+		f.time += in.dt;
+		f.now = in.touch;
+		const bool pad = in.touch.pad;
+		if (m_carry)
+		{
+			m_at = On(in.touch);
+			if (pad)
+			{
+				const ImVec2 began = On(f.began);
+				m_at = ImVec2(std::clamp(m_carryFrom.x + (m_at.x - began.x) * 1.2f, m_x0, m_x1), std::clamp(m_carryFrom.y + (m_at.y - began.y) * 1.2f, 0.f, m_height));
+			}
+			if (const Target* hit = Find(m_at); hit && hit->button == kCross && !hit->scroll)
+				Focus(*hit, aim);
+			return true;
+		}
+		// both ways in parts of the picture's width
+		const float dx = in.touch.x - f.began.x, dy = (in.touch.y - f.began.y) * 9.f / 16.f;
+		if (f.way == 0 && std::hypot(dx, dy) > (pad ? 0.06f : 0.025f))
+			f.way = std::abs(dx) > std::abs(dy) ? 1 : 2;
+		if (f.way == 0 && f.time >= kRests && !std::exchange(f.held, true))
+			in.touchHeld = true;
+		if (f.way == 1)
+		{
+			const float way = in.touch.x - f.step.x;
+			if (std::abs(way) >= (!f.turned ? 0.12f : pad ? 0.3f : 0.5f))
+			{
+				f.turned = true;
+				f.step = in.touch;
+				in.slideX = way > 0.f ? 1 : -1;
+			}
+		}
+		else if (f.way == 2)
+		{
+			const float row = pad ? 0.2f : 0.061f, way = in.touch.y - f.step.y; // on the screen, a row's height
+			if (std::abs(way) >= row)
+			{
+				in.slideY = way > 0.f ? 1 : -1;
+				f.step.y += way > 0.f ? row : -row;
+			}
+		}
+		return true;
+	}
+
 	NavFrame Pointer::Apply(NavFrame in, const std::function<void(const Target&)>& aim)
 	{
 		std::lock_guard lock(m_mutex);
 		m_state = in.pointer;
 		in.pointed = in.pointLeft = false;
+		if (in.Pressed(kTouchPad)) // the DualSense's touch pad, pressed
+		{
+			in.pressed |= kCross;
+			in.repeated |= kCross;
+		}
+		if (Touch(in, aim))
+			return in;
 		const auto same = [](const Rect& a, const Rect& b) { return std::abs(a.x0 - b.x0) < 2.f && std::abs(a.y0 - b.y0) < 2.f && std::abs(a.x1 - b.x1) < 2.f && std::abs(a.y1 - b.y1) < 2.f; };
 		if (m_swallow)
 		{
@@ -116,12 +256,7 @@ namespace ps5::ui
 			m_last = hit ? hit->r : Rect();
 			if (!hit || (!hit->button && !press))
 				return;
-			if (hit->focus)
-				*hit->focus = hit->value;
-			if (hit->aim)
-				hit->aim();
-			else if (!hit->focus && aim)
-				aim(*hit);
+			Focus(*hit, aim);
 		};
 		if (press)
 		{
@@ -152,12 +287,6 @@ namespace ps5::ui
 		return in;
 	}
 
-	bool Pointer::Shown() const
-	{
-		std::lock_guard lock(m_mutex);
-		return m_state.shown;
-	}
-
 	ImVec2 Pointer::At() const
 	{
 		std::lock_guard lock(m_mutex);
@@ -167,7 +296,7 @@ namespace ps5::ui
 	uint32_t Pointer::Over() const
 	{
 		std::lock_guard lock(m_mutex);
-		const Target* hit = m_state.shown ? Find(m_at) : nullptr;
+		const Target* hit = m_state.shown || m_finger.on ? Find(m_at) : nullptr;
 		return hit ? hit->button : 0;
 	}
 

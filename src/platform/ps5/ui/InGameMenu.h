@@ -1,18 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Press5elect
 // Additional term (GPL-3.0 section 7(b)): keep the attribution "Cemu-PS5 by Press5elect"; see ps5/notices/NOTICE.
-// The layout (the paused game's header, a row of tiles, two panels, More chosen and ordered with
-// Triangle) is Crux2's quick menu (ps5/frontend/bigpicture/bp_quick.cpp; keep the attribution "Crux2 by
+// The layout (the paused game's header, a row of tiles, More chosen and ordered with Triangle) is Crux2's quick menu (ps5/frontend/bigpicture/bp_quick.cpp; keep the attribution "Crux2 by
 // Press5elect"), which follows OGBox's (keep the attribution "OGBox by Press5elect"); GPL-3.0-or-later,
 // the same author's.
 //
 // Cemu-PS5 - the In-Game Menu: what Interface > In-Game Menu Button opens while a game runs.
 //
-// At the foot of the paused game's picture: the game's name and how long it was played this time; a
-// row of tiles, always there (Resume, Save States, the screen on the TV, Phone GamePad, Community Patches,
-// Return to Library); the NOW panel (what the game runs with: the screen shown, the size it is rendered at, its
-// frame rate, its graphic packs, Cemu's CPU mode); and More, the menu's other entries (Game
-// Settings, Overlay, Audio, Controls, Save Boot Log, Capture Frame, Restart Game), which Triangle chooses and orders
+// Over the paused game's picture: the game's name and how long it was played this time, and a row of
+// tiles, always there (Resume, Save States, the screen on the TV, Phone GamePad, Community Patches,
+// Return to Library). Nothing else is shown until Triangle opens More, the menu's other entries (Game
+// Settings, Overlay, Audio, Controls, Save Boot Log, Capture Frame, Restart Game), which Triangle chooses and orders there
 // (ui/QuickLayout.h; kept in the launcher's config). An entry with settings opens its page over the
 // menu: rows changed with left and right (and Cross), each with its description below, as the
 // launcher's Settings are. Save States opens its slots (frontend/StateSlots.h), each with a picture of the game.
@@ -126,8 +124,6 @@ namespace ps5::ui
 	{
 	public:
 		virtual ~IInGameServices() = default;
-		// The NOW panel: label and value, a few rows.
-		virtual void Facts(std::vector<MenuRow>& facts) = 0;
 		// Seconds played since the game started (this time).
 		virtual double PlayedSeconds() = 0;
 		// A tile's or an entry's detail ("2 active", "TV"); "" for none.
@@ -172,7 +168,6 @@ namespace ps5::ui
 	public:
 		static constexpr int kTiles = 6;
 		static constexpr int kMoreMax = 9;
-		static constexpr int kFactsMax = 8;
 		static constexpr int kRowsMax = 200;
 
 		// What is drawn: a copy, so the GPU thread never reads the state while the main thread changes it.
@@ -184,7 +179,7 @@ namespace ps5::ui
 			char title[128] = ""; // the game's name
 			char paused[96] = ""; // "PAUSED · 12 MIN THIS TIME"
 			bool gamepadScreen = false; // the GamePad's screen is the one on the TV
-			// 0 the tiles, 1 More, 2 a page, 3 More being chosen (Triangle)
+			// 0 the tiles, 1 More (Triangle), 2 a page, 3 More being chosen (Triangle there)
 			int zone = 0;
 			int tile = 0;
 			struct Tile
@@ -192,9 +187,7 @@ namespace ps5::ui
 				char label[40] = "";
 				char detail[64] = "";
 			} tiles[kTiles];
-			int facts = 0;
-			MenuRow fact[kFactsMax];
-			int more = 0, moreFocus = 0, moreFirst = 0;
+			int more = 0, moreFocus = 0;
 			struct Entry
 			{
 				char id[16] = "";
@@ -249,7 +242,7 @@ namespace ps5::ui
 
 	private:
 		void Opened();
-		void Refresh();	   // the tiles, the facts, More and the help, from the services
+		void Refresh();	   // the tiles, More and the help, from the services
 		void RefreshPage();
 		void OpenPage(MenuPage page, const char* title);
 		void ClosePage();

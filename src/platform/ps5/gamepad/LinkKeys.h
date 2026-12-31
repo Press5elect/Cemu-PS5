@@ -121,12 +121,14 @@ namespace ps5::gamepad
 
 	private:
 		Bytes Build();
+		Bytes Ignore(const char* why); // told of, three times an exchange
 		Setup m_setup;
 		LogLine m_log;
+		int m_ignored = 0;
 		Result m_result = Result::Running;
 		int m_step = 0; // 1: the first message is out, 2: the third, 3: done
 		uint64_t m_counter = 0, m_firstOfStep = 0;
-		std::array<uint8_t, 32> m_nonce{};
+		std::array<uint8_t, 32> m_nonce{}, m_theirNonce{};
 		crypto::PairwiseKeys m_keys;
 	};
 }

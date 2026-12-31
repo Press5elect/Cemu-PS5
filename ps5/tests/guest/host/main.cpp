@@ -1491,6 +1491,11 @@ namespace
 		check((status.hold & kA) != 0 && (float)status.leftStick.x < -0.9f, "GamePad: its own are");
 		check(status.tpData.touch == kTpTouchOn, "GamePad: its touch screen is");
 		{
+			ps5::ui::PadState pages;
+			AddRemotes(pages, 0.f, false);
+			check(pages.touch.down && !pages.touch.pad && pages.touch.x == 0.5f && pages.touch.y == 0.5f, "GamePad: the pages see the finger on its screen");
+		}
+		{
 			std::lock_guard lock(real->mutex);
 			real->input.leftX = 0.f;
 			real->input.touched = false;

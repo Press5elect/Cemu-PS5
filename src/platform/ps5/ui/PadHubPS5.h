@@ -75,6 +75,7 @@ namespace ps5::ui
 			uint32_t navButtons = 0, navLatched = 0;
 			uint32_t raw = 0;
 			float lx = 0, ly = 0, ry = 0;
+			TouchState finger; // on the touch pad, for the pages
 			ps5::input::PadFrame frame;
 			ps5::input::TouchFilter touch;
 			ps5::input::TouchConfig touchConfig;
