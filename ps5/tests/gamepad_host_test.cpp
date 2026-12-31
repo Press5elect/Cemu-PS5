@@ -230,7 +230,13 @@ int main()
 		Host host(std::move(options));
 		OK(Soon([&] { return host.Look().state == State::Waiting && s_link.load(); }));
 		s_link.load()->events.state(Link::State::Again, "The GamePad did not finish connecting. The Wi-Fi adapter is started again.");
-		OK(Soon([&] { return s_opened == 2 && host.Look().state == State::Waiting; }));
+		OK(Soon([&] { return s_opened == 2 && host.Look().state == State::Waiting && s_link.load(); }));
+		// the figures of a connection that ends are in the log, once
+		s_link.load()->events.state(Link::State::Connected, "");
+		s_link.load()->events.state(Link::State::Waiting, "");
+		s_link.load()->events.state(Link::State::Waiting, "");
+		std::lock_guard lock(s_mutex);
+		OK(s_log.find("until then: 0 pictures sent") != std::string::npos && s_log.find("until then") == s_log.rfind("until then"));
 	}
 	for (int i = 0; i < 40; ++i) // ended at any moment
 	{

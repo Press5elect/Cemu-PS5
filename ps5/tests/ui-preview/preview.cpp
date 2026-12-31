@@ -950,9 +950,35 @@ static bool PlayShots(const Harness& base)
 		settle();
 		step(0, "ingame-menu.png"); // the header, the six tiles, NOW and More
 		check(menu.Open() && menu.Snapshot().zone == 0 && menu.Snapshot().tile == 0, "Options opens the menu on Resume");
-		check(menu.Snapshot().more == 9, "More has its nine entries as it comes");
-		step(kDown);
-		check(menu.Snapshot().zone == 0, "and is not there until it is asked for");
+		check(menu.Snapshot().more == 9, "More shows its nine entries as it comes");
+		if (!kit::WiiUButtons())
+		{
+			// the first player takes a real Wii U GamePad, and the DualSense again: the tiles alone, and all as before
+			kit::ShowWiiUButtons(true);
+			step(0, "ingame-menu-gamepad.png");
+			step(kDown);
+			check(menu.Snapshot().tilesOnly && menu.Snapshot().zone == 0 && menu.Snapshot().tile == 3, "a real GamePad: the tiles alone, in two rows, and down is the second");
+			step(kDown);
+			check(menu.Snapshot().tile == 3, "a real GamePad: there is no third");
+			step(kUp);
+			check(menu.Snapshot().tile == 0, "a real GamePad: up is the first row");
+			step(kTriangle);
+			step(0, "ingame-menu-gamepad-more.png");
+			check(menu.Snapshot().zone == 1 && menu.Snapshot().moreFocus == 0, "a real GamePad: X opens More");
+			step(kUp);
+			check(menu.Snapshot().zone == 1, "a real GamePad: up stays in More");
+			step(kTriangle);
+			step(0, "ingame-menu-gamepad-edit.png");
+			check(menu.Snapshot().zone == 3, "a real GamePad: X in More chooses its entries");
+			step(kCircle);
+			while (menu.Snapshot().zone == 1)
+				step(kCircle);
+			check(menu.Open() && menu.Snapshot().zone == 0, "a real GamePad: B in More is back at the tiles");
+			kit::ShowWiiUButtons(false);
+			step(0);
+			check(!menu.Snapshot().tilesOnly, "the DualSense: the panels are there again");
+		}
+		const auto openMore = [&] { step(kit::WiiUButtons() ? kTriangle : kDown); };
 		{
 			// Save States: three slots with a picture, one of them from another version
 			const auto fill = [&](int slot, const char* when, bool usable) {
@@ -1067,8 +1093,8 @@ static bool PlayShots(const Harness& base)
 		check(menu.Snapshot().zone == 0 && services.leaves == 4, "Circle closes the page (its changes saved once)");
 		step(kRight);
 		step(0, "ingame-menu-return.png");
-		step(kTriangle); // More: Controls
-		check(menu.Snapshot().zone == 1 && std::string(menu.Snapshot().entry[0].id) == "controls", "Triangle opens More, with Controls first");
+		openMore(); // More: Controls
+		check(menu.Snapshot().zone == 1 && std::string(menu.Snapshot().entry[0].id) == "controls", "down from the tiles is More, with Controls first");
 		step(kCross);
 		step(0, "ingame-menu-controls.png"); // what each player holds
 		check(std::string(menu.Snapshot().row[menu.Snapshot().rowFocus].value) == "Wii U GamePad", "Controls starts with what Player 1 holds");
@@ -1091,7 +1117,7 @@ static bool PlayShots(const Harness& base)
 		check(step(kCross) == InGameChoice::TouchTag && !menu.Open() && services.nfcTag == "Racers/1", "Cross on a file closes the menu, and the figure is held to the GamePad");
 		step(kOptions);
 		settle();
-		step(kTriangle);
+		openMore();
 		for (int i = 0; i < 12 && std::string(menu.Snapshot().entry[menu.Snapshot().moreFocus].id) != "nfc"; ++i)
 			step(menu.Snapshot().moreFocus ? kUp : kDown);
 		step(kDown); // Edit game profile
@@ -1166,8 +1192,10 @@ static bool PlayShots(const Harness& base)
 		check(services.layout == "controls,nfc,overlay,layout,audio,savelog,capture,restart", "the layout is kept: profile hidden, Screen Layout moved down");
 		check(menu.Snapshot().more == 8, "More shows the eight entries chosen");
 		step(0, "ingame-menu-more-chosen.png");
-		step(kCircle);
-		check(menu.Snapshot().zone == 0 && menu.Open(), "Circle in More is back at the tiles");
+		if (kit::WiiUButtons())
+			step(kCircle);
+		while (menu.Snapshot().zone != 0)
+			step(kUp);
 		for (int i = 0; i < 5; ++i)
 			step(kRight);
 		in = NavFrame{};
@@ -1182,7 +1210,7 @@ static bool PlayShots(const Harness& base)
 				n.pressed = n.repeated = button;
 				return capture.Update(n, 1.f / 60.f);
 			};
-			press(kTriangle);
+			press(kit::WiiUButtons() ? kTriangle : kDown);
 			while (std::string(capture.Snapshot().entry[capture.Snapshot().moreFocus].id) != "capture" && capture.Snapshot().moreFocus + 1 < capture.Snapshot().more)
 				press(kDown);
 			check(press(kCross) == InGameChoice::CaptureFrame && !capture.Open(), "Capture Frame closes the menu (the game's next frame is recorded)");
@@ -1321,14 +1349,25 @@ static bool PlayShots(const Harness& base)
 						got = c;
 				return got;
 			};
+			// opened with the DualSense, then a finger on the GamePad: its first touch only changes the look
+			const bool wiiU = kit::WiiUButtons();
+			kit::ShowWiiUButtons(false);
 			at(960.f, 1070.f, kHome);
 			for (int i = 0; i < 20; ++i)
 				at(960.f, 1070.f, 0);
-			tap(1590.f + 100.f, 500.f);
+			tap(1200.f, 473.f);
+			check(remote.Snapshot().page == MenuPage::Controls, "touch: the DualSense's look: an entry of More opens");
+			tap(100.f, 980.f);
+			check(remote.Snapshot().zone == 1 && remote.Open(), "touch: and closes");
+			kit::ShowWiiUButtons(true);
+			check(tap(1750.f, 520.f) == InGameChoice::None && remote.Open() && remote.Snapshot().tilesOnly && remote.Snapshot().zone == 1, "touch: the touch that changes the look chooses nothing");
+			tap(100.f, 980.f);
+			check(remote.Snapshot().zone == 0 && remote.Open(), "touch: Back from More");
+			tap(1540.f, 680.f);
 			check(remote.Snapshot().tile == 5 && remote.Open(), "touch: a tile is chosen");
-			tap(960.f, 300.f);
+			tap(960.f, 498.f);
 			check(remote.Snapshot().tile == 5 && remote.Snapshot().zone == 0, "touch: beside everything nothing happens");
-			tap(500.f, 500.f);
+			tap(960.f, 300.f);
 			check(remote.Snapshot().page == MenuPage::SaveStates, "touch: Save States opens");
 			tap(100.f, 980.f);
 			check(remote.Snapshot().zone == 0 && remote.Open(), "touch: the Back corner closes it");
@@ -1337,8 +1376,9 @@ static bool PlayShots(const Harness& base)
 			for (int i = 0; i < 4; ++i)
 				touch({});
 			check(remote.Snapshot().tile == 2, "touch pad: a slide to the right goes to the next tile");
-			check(tap(200.f, 500.f) == InGameChoice::Resume && !remote.Open(), "touch: Resume");
+			check(tap(370.f, 300.f) == InGameChoice::Resume && !remote.Open(), "touch: Resume");
 			at(960.f, 1070.f, kHome);
+			kit::ShowWiiUButtons(wiiU);
 			check(remote.Open(), "a Wii Remote's HOME opens the menu, whatever button of the pad does");
 			for (int i = 0; i < 20; ++i)
 				at(960.f, 1070.f, 0);
@@ -1352,10 +1392,36 @@ static bool PlayShots(const Harness& base)
 							seen.insert(remote.Snapshot().zone == 0 ? remote.Snapshot().tile : remote.Snapshot().moreFocus);
 					}
 			};
-			everywhere(tiles);
-			at(960.f, 20.f, kTriangle);
-			everywhere(more);
-			at(960.f, 20.f, kCircle);
+			if (wiiU)
+			{
+				everywhere(tiles);
+				at(960.f, 20.f, kTriangle);
+				everywhere(more);
+				at(960.f, 20.f, kCircle);
+			}
+			else
+			{
+				for (int y = 40; y < 1060; y += 20)
+					for (int x = 40; x < 1900; x += 60)
+					{
+						at(static_cast<float>(x), static_cast<float>(y), 0);
+						if (GamePointer().Over())
+							(remote.Snapshot().zone == 0 ? tiles : more).insert(remote.Snapshot().zone == 0 ? remote.Snapshot().tile : remote.Snapshot().moreFocus);
+					}
+				// More has six of its nine on the screen: past its edge it goes on
+				for (float y = 560.f; y < 900.f && remote.Snapshot().moreFocus < 8; y += 4.f)
+					for (int i = 0; i < 3 || (GamePointer().Over() == kDown && i < 40); ++i)
+					{
+						at(1200.f, y, 0);
+						if (remote.Snapshot().zone == 1)
+							more.insert(remote.Snapshot().moreFocus);
+					}
+				for (float y = 830.f; y > 700.f; y -= 10.f)
+				{
+					at(1200.f, y, 0);
+					more.insert(remote.Snapshot().moreFocus);
+				}
+			}
 			check(tiles.size() == 6 && more.size() == 9, "every tile and every entry of More can be pointed at");
 			for (int y = 40; y < 1060 && !(remote.Snapshot().zone == 0 && remote.Snapshot().tile == 1 && GamePointer().Over()); y += 20)
 				for (int x = 40; x < 1900 && !(remote.Snapshot().zone == 0 && remote.Snapshot().tile == 1 && GamePointer().Over()); x += 60)

@@ -290,6 +290,11 @@ namespace ps5::frontend
 	}
 
 	ps5::ui::IMods& Mods() { return Services(); }
+	size_t ActiveMods()
+	{
+		const auto programs = cemuextend_hle::CemodResults();
+		return s_active + static_cast<size_t>(std::ranges::count_if(programs, [](const auto& mod) { return mod.runs; }));
+	}
 	void StopModWork() { Services().Stop(); }
 }
 

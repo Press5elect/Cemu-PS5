@@ -7,7 +7,8 @@
 // needs a good signal: far away its packets are lost while the GamePad's own, which choose their speed themselves, still
 // come. So with a weak signal every loss the GamePad tells of counts here: two close together make the next pictures slower
 // and smaller, and a while without any makes them faster again. With a good signal a slower speed only keeps the air busy
-// for longer: one step is all there is.
+// for longer: one step is all there is. When a weak signal is a good one again (the GamePad came back) that holds at once,
+// not a step at a time.
 #pragma once
 
 #include "gamepad/Radio.h"
@@ -75,10 +76,30 @@ namespace ps5::gamepad
 			m_lostAt = 0;
 			return true;
 		}
+		// From time to time. True: the signal has been too good for this step for a second, and it is left.
+		bool Near(int64_t now, int signal)
+		{
+			const int slowest = Slowest(signal ? signal - kMargin : 0);
+			if (m_step <= slowest)
+			{
+				m_nearFrom = 0;
+				return false;
+			}
+			if (!m_nearFrom)
+				m_nearFrom = now;
+			if (now - m_nearFrom < kNear)
+				return false;
+			m_step = slowest;
+			m_patience = kPatience; // what was tried far away says nothing here
+			m_changedAt = m_calmFrom = now;
+			m_lostAt = m_triedAt = m_nearFrom = 0;
+			return true;
+		}
 
 	private:
-		static constexpr int64_t kSettle = 150000, kClose = 3000000, kTrial = 6000000, kPatience = 8000000, kPatienceMost = 64000000;
+		static constexpr int kMargin = 2; // dB
+		static constexpr int64_t kSettle = 150000, kClose = 3000000, kTrial = 6000000, kPatience = 8000000, kPatienceMost = 64000000, kNear = 1000000;
 		int m_step = 0;
-		int64_t m_lostAt = 0, m_calmFrom = 0, m_changedAt = 0, m_triedAt = 0, m_patience = kPatience;
+		int64_t m_lostAt = 0, m_calmFrom = 0, m_changedAt = 0, m_triedAt = 0, m_nearFrom = 0, m_patience = kPatience;
 	};
 }

@@ -24,17 +24,30 @@
 
 namespace ps5::frontend
 {
+	// What the game session measured, for the NOW panel.
+	struct InGameFacts
+	{
+		double playedSeconds = 0.0;
+		double frameRate = 0.0;	   // TV pictures a second, before the pause
+		uint32_t nativeSize = 0;   // the TV picture's size as the game made it (width << 16 | height)
+		uint32_t renderSize = 0;   // and as it is rendered
+		bool gamepadScreen = false;
+		bool bothScreens = false;  // Screen Layout shows both, and both have a picture
+		double pacing = 59.94;	   // the guest pacing (119.88 with a 60 FPS pack)
+	};
+
 	class InGameServices final : public ps5::ui::IInGameServices
 	{
 	public:
 		InGameServices(uint64_t titleId, StateSlots::TakePicture picture);
 		~InGameServices() override;
 
-		void SetPlayed(double seconds) { m_played = seconds; }
+		void SetFacts(const InGameFacts& facts) { m_facts = facts; }
 		// A change waits for a restart (the packs' or the profile's).
 		bool RestartPending() override;
 
-		double PlayedSeconds() override { return m_played; }
+		void Facts(std::vector<ps5::ui::MenuRow>& facts) override;
+		double PlayedSeconds() override { return m_facts.playedSeconds; }
 		std::string Detail(const char* id) override;
 		void Rows(ps5::ui::MenuPage page, std::vector<ps5::ui::MenuRow>& rows) override;
 		std::string Help(ps5::ui::MenuPage page, int row) override;
@@ -62,7 +75,7 @@ namespace ps5::frontend
 		uint64_t m_titleId = 0;
 		StateSlots m_states;
 		NfcTags m_tags;
-		double m_played = 0.0; // seconds, this time
+		InGameFacts m_facts;
 		void ChangeSetting(ps5::ui::SettingId id, int step);
 		const ps5::ui::GameSettingRow* GameRow(int row) const;
 		GameSettingsServices m_game; // the game's own settings

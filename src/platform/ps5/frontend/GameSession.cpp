@@ -952,7 +952,17 @@ namespace ps5::frontend
 				picturesAtRate = pictures;
 				rateFrom = now;
 			}
-			services.SetPlayed(std::chrono::duration<double>((paused ? pausedAt : now) - launchedAt).count());
+			{
+				InGameFacts facts;
+				facts.playedSeconds = std::chrono::duration<double>((paused ? pausedAt : now) - launchedAt).count();
+				facts.frameRate = frameRate;
+				facts.nativeSize = s_game.nativeSize.load(std::memory_order_relaxed);
+				facts.renderSize = s_game.renderSize.load(std::memory_order_relaxed);
+				facts.gamepadScreen = LatteGPUState.isDRCPrimary;
+				facts.bothScreens = BothScreens() && padPictures() > 0;
+				facts.pacing = pacing;
+				services.SetFacts(facts);
+			}
 			menu.SetSaving(saveGate.Saving(), leaving != ps5::ui::InGameChoice::None);
 			ps5::ui::InGameChoice choice = menu.Update(in, std::clamp(dt, 0.f, 0.1f));
 			if (choice == ps5::ui::InGameChoice::ReturnToLibrary || choice == ps5::ui::InGameChoice::RestartGame || choice == ps5::ui::InGameChoice::StartState)

@@ -81,6 +81,13 @@ namespace ps5::frontend
 
 		std::string OnOff(bool on) { return on ? "Enabled" : "Disabled"; }
 
+		std::string SizeText(uint32_t size)
+		{
+			char text[32];
+			std::snprintf(text, sizeof(text), "%ux%u", size >> 16, size & 0xFFFF);
+			return text;
+		}
+
 	}
 
 	InGameServices::InGameServices(uint64_t titleId, StateSlots::TakePicture picture) : m_titleId(titleId), m_states(titleId, std::move(picture))
@@ -100,6 +107,27 @@ namespace ps5::frontend
 	{
 		return key == kScreenLayout ? ps5::ui::SettingId::ScreenLayout : key == kSecondPosition ? ps5::ui::SettingId::SecondScreenPosition
 				 : key == kSecondSize ? ps5::ui::SettingId::SecondScreenSize : ps5::ui::SettingId::Count;
+	}
+
+	void InGameServices::Facts(std::vector<MenuRow>& facts)
+	{
+		facts.push_back(Row(MenuRow::Kind::Info, "Screen on the TV", m_facts.bothScreens ? "Both screens" : m_facts.gamepadScreen ? "GamePad's screen" : "TV's screen", m_facts.bothScreens));
+		if (m_facts.renderSize)
+		{
+			const bool scaled = m_facts.renderSize != m_facts.nativeSize;
+			facts.push_back(Row(MenuRow::Kind::Info, "Rendered at",
+								scaled ? SizeText(m_facts.renderSize) + " (game: " + SizeText(m_facts.nativeSize) + ")" : SizeText(m_facts.renderSize), scaled));
+		}
+		char rate[48];
+		std::snprintf(rate, sizeof(rate), "%.1f FPS (paced to %.0f)", m_facts.frameRate, m_facts.pacing);
+		facts.push_back(Row(MenuRow::Kind::Info, "Frame rate", rate, m_facts.pacing > 100.0));
+		facts.push_back(Row(MenuRow::Kind::Info, "Community Patches", Detail("packs")));
+		if (const size_t mods = ActiveMods())
+			facts.push_back(Row(MenuRow::Kind::Info, "Mods", std::to_string(mods) + " active"));
+		facts.push_back(Row(MenuRow::Kind::Info, "CPU", CpuModeName()));
+		char id[32];
+		std::snprintf(id, sizeof(id), "%08X-%08X", static_cast<unsigned>(m_titleId >> 32), static_cast<unsigned>(m_titleId));
+		facts.push_back(Row(MenuRow::Kind::Info, "Title ID", id));
 	}
 
 	std::string InGameServices::Detail(const char* id)

@@ -389,6 +389,11 @@ namespace ps5::frontend
 		else if (pad.first)
 			ps5::ui::kit::ShowWiiUButtons(false);
 		++pad.connected;
+		if (static auto reported = std::chrono::steady_clock::now(); !s_playing.load() && std::chrono::steady_clock::now() - reported > std::chrono::seconds(60))
+		{
+			reported = std::chrono::steady_clock::now(); // a game's session does it with its own report
+			ReportRealGamePad();
+		}
 		static constexpr std::pair<uint32_t, uint32_t> map[] = {
 			{0x8000, ps5::ui::kCross}, {0x4000, ps5::ui::kCircle}, {0x2000, ps5::ui::kTriangle}, {0x1000, ps5::ui::kSquare}, {0x0800, ps5::ui::kLeft},
 			{0x0400, ps5::ui::kRight}, {0x0200, ps5::ui::kUp}, {0x0100, ps5::ui::kDown}, {0x0080, ps5::ui::kL2}, {0x0040, ps5::ui::kR2}, {0x0020, ps5::ui::kL1},
@@ -412,9 +417,6 @@ namespace ps5::frontend
 		const auto talk = Talk();
 		if (!talk)
 			return;
-		const Session::Stats s = talk->TakeStats();
-		ps5::bootlog::Line("gamepad: %llu pictures sent (%llu new, %llu not ready in time, %llu whole ones, %llu asked for by the GamePad), %.1f KB each, the biggest predicted one %.1f KB, QP %.1f; %.2f ms each to encode (worst %.2f); %llu sound packets, %llu input packets; signal %d dBm (weakest %d), the picture goes at MCS %d (slowest %d, %d changes)",
-						   static_cast<unsigned long long>(s.pictures), static_cast<unsigned long long>(s.news), static_cast<unsigned long long>(s.late), static_cast<unsigned long long>(s.idr), static_cast<unsigned long long>(s.asked), static_cast<double>(s.bytes) / 1000 / static_cast<double>(std::max<uint64_t>(s.pictures, 1)), static_cast<double>(s.biggest) / 1000, s.qp, s.encodeMs, s.encodeWorstMs,
-						   static_cast<unsigned long long>(s.audio), static_cast<unsigned long long>(s.input), s.signal, s.weakest, s.mcs, s.slowest, s.changes);
+		ps5::bootlog::Line("gamepad: %s", ps5::gamepad::Describe(talk->TakeStats()).c_str());
 	}
 }

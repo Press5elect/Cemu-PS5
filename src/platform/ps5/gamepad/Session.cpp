@@ -628,7 +628,7 @@ namespace ps5::gamepad
 				m_signal = signal;
 				if (!m_weakest || signal < m_weakest)
 					m_weakest = signal;
-				if (m_speed.Calm(now))
+				if (m_speed.Near(now, signal) || m_speed.Calm(now))
 					ChangeSpeed();
 			}
 			void MarkReady()

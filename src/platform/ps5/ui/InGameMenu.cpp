@@ -111,6 +111,7 @@ namespace ps5::ui
 		v.focus = 0;
 		v.hold = 0.f;
 		v.page = MenuPage::None;
+		v.tilesOnly = kit::WiiUButtons();
 		m_held = 0.f;
 		m_layout = quicklayout::Parse(m_services ? m_services->Layout() : std::string());
 		Refresh();
@@ -154,6 +155,12 @@ namespace ps5::ui
 				detail = v.gamepadScreen ? "GamePad's screen" : "TV's screen";
 			Copy(v.tiles[i].detail, detail.c_str());
 		}
+		m_scratch.clear();
+		if (m_services)
+			m_services->Facts(m_scratch);
+		v.facts = std::min<int>(kFactsMax, static_cast<int>(m_scratch.size()));
+		for (int i = 0; i < v.facts; ++i)
+			v.fact[i] = m_scratch[static_cast<size_t>(i)];
 		// More: the layout's entries, or every entry while it is chosen
 		const bool restart = m_services && m_services->RestartPending();
 		if (v.zone == 3)
@@ -193,17 +200,19 @@ namespace ps5::ui
 			help = DescriptionOf(id);
 			if (std::strcmp(id, "screen") == 0 && v.gamepadScreen)
 				help = "Switches the TV back to the TV's screen.";
-			if (restart)
+			if (v.tilesOnly && restart)
 				help += " A change waits for Restart Game, in More.";
 		}
 		else if ((v.zone == 1 || v.zone == 3) && v.more > 0)
 		{
 			help = DescriptionOf(v.entry[v.moreFocus].id);
-			if (v.zone == 3)
+			if (v.tilesOnly && v.zone == 3)
 				help = std::string(UI_CROSS " shows it in More or takes it out; left and right move it up and down. ") + help;
 			if (v.zone == 1 && v.entry[v.moreFocus].accent)
 				help += " A change waits for it.";
 		}
+		else if (v.zone == 3)
+			help = "";
 		Copy(v.help, help.c_str());
 		v.focus = v.tile;
 	}
@@ -513,12 +522,19 @@ namespace ps5::ui
 		View& v = m_view;
 		if (!v.open || value < 0)
 			return;
-		if (kind == kTargetTile && value < kTiles && v.zone == 0)
+		if (kind == kTargetTile && value < kTiles && (v.zone == 0 || (v.zone == 1 && !v.tilesOnly)))
 		{
+			v.zone = 0;
 			v.tile = value;
 			Refresh();
 		}
-		else if (kind == kTargetMore && value < v.more && (v.zone == 1 || v.zone == 3))
+		else if (kind == kTargetMore && value < v.more && (v.zone == 1 || (v.zone == 0 && !v.tilesOnly)))
+		{
+			v.zone = 1;
+			v.moreFocus = value;
+			Refresh();
+		}
+		else if (kind == kTargetMore && value < v.more && v.zone == 3)
 		{
 			v.moreFocus = value;
 			Refresh();
@@ -587,6 +603,14 @@ namespace ps5::ui
 			return InGameChoice::None;
 		}
 		v.opened = std::min(1.f, v.opened + dt / 0.15f);
+		if (const bool tilesOnly = kit::WiiUButtons(); std::exchange(v.tilesOnly, tilesOnly) != tilesOnly)
+		{
+			// the player took the other controller: what is under a finger is not what it touched
+			if (in.touch.down && !in.touch.pad)
+				GamePointer().ForgetTouch(true);
+			if (v.zone != 2)
+				Refresh();
+		}
 		if (!(in.held & kOptions))
 			m_holdUsed = false;
 
@@ -628,7 +652,7 @@ namespace ps5::ui
 			EditInput(in);
 			return InGameChoice::None;
 		}
-		if (v.zone == 1 && in.Pressed(kCircle)) // the tiles again
+		if (v.tilesOnly && v.zone == 1 && in.Pressed(kCircle)) // the tiles again
 		{
 			v.zone = 0;
 			Refresh();
@@ -643,14 +667,14 @@ namespace ps5::ui
 			m_holdUsed = (in.held & kOptions) != 0;
 			return InGameChoice::Resume;
 		}
-		if (in.Pressed(kTriangle) && v.zone == 0 && v.more > 0)
+		if (v.tilesOnly && in.Pressed(kTriangle) && v.zone == 0 && v.more > 0)
 		{
 			v.zone = 1;
 			v.moreFocus = 0;
 			Refresh();
 			return InGameChoice::None;
 		}
-		if (in.Pressed(kTriangle)) // in More, or with nothing chosen to be there
+		if (in.Pressed(kTriangle))
 		{
 			m_edit = quicklayout::Edit::Of(m_layout);
 			v.zone = 3;
@@ -665,13 +689,27 @@ namespace ps5::ui
 				--v.tile;
 			else if (in.Repeat(kRight) && v.tile + 1 < kTiles)
 				++v.tile;
+			else if (v.tilesOnly && in.Repeat(kUp) && v.tile >= kTileColumns)
+				v.tile -= kTileColumns;
+			else if (v.tilesOnly && in.Repeat(kDown) && v.tile + kTileColumns < kTiles)
+				v.tile += kTileColumns;
+			else if (in.Repeat(kDown) && v.more > 0 && !v.tilesOnly)
+			{
+				v.zone = 1;
+				v.moreFocus = 0;
+			}
 			else if (in.Pressed(kCross))
 				choice = Choose(kTileIds[v.tile]);
 		}
 		else
 		{
-			if (in.Repeat(kUp) && v.moreFocus > 0)
-				--v.moreFocus;
+			if (in.Repeat(kUp))
+			{
+				if (v.moreFocus > 0)
+					--v.moreFocus;
+				else if (!v.tilesOnly)
+					v.zone = 0;
+			}
 			else if (in.Repeat(kDown) && v.moreFocus + 1 < v.more)
 				++v.moreFocus;
 			else if (in.Pressed(kCross) && v.more > 0)

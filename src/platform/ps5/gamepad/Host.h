@@ -17,6 +17,9 @@
 
 namespace ps5::gamepad
 {
+	// The figures for the log, in one line.
+	std::string Describe(const Session::Stats& stats);
+
 	class Host
 	{
 	public:

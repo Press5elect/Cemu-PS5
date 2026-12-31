@@ -107,31 +107,38 @@ namespace ps5::ui
 
 		void DrawTiles(const Ctx& c, const InGameMenu::View& view)
 		{
-			constexpr float gap = 24.f, w = (kX1 - kX0 - gap * (InGameMenu::kTiles - 1)) / InGameMenu::kTiles, y0 = 356.f, y1 = 664.f, side = 150.f;
+			constexpr float gap = 24.f;
+			// one row above the panels, or alone and spread over the screen (kTileColumns in a row)
+			const bool large = view.tilesOnly;
+			const int columns = large ? InGameMenu::kTileColumns : InGameMenu::kTiles;
+			const float w = (kX1 - kX0 - gap * static_cast<float>(columns - 1)) / static_cast<float>(columns), h = large ? 336.f : 206.f, side = large ? 170.f : 84.f;
+			if (large && PhoneOpen(view))
+				return; // the code has the screen
 			const Palette& p = c.C();
 			for (int i = 0; i < InGameMenu::kTiles; ++i)
 			{
-				const float x = kX0 + static_cast<float>(i) * (w + gap), mid = x + w * 0.5f;
+				const float x = kX0 + static_cast<float>(i % columns) * (w + gap), mid = x + w * 0.5f;
+				const float y0 = 150.f + static_cast<float>(i / columns) * (h + gap), y1 = y0 + h, top = y0 + (large ? 38.f : 22.f);
 				if (PhoneOpen(view) && std::abs(view.tile - i) <= 1)
 					continue; // it is opened over these (DrawPhoneTile)
 				const bool on = view.zone == 0 && view.tile == i;
-				const Rect r = c.R(x, y0, x + w, y1), button = c.R(mid - side * 0.5f, y0 + 34.f, mid + side * 0.5f, y0 + 34.f + side);
-				if (view.zone == 0)
+				const Rect r = c.R(x, y0, x + w, y1), button = c.R(mid - side * 0.5f, top, mid + side * 0.5f, top + side);
+				if (view.zone == 0 || (view.zone == 1 && !large))
 					c.PointGame(r, kTargetTile, i);
 				if (on)
 				{
 					kit::Glow(c.dl, r.Expand(c.S(4.f)), c.S(30.f), c.S(18.f), Fade(p.selection, 0.6f));
 					look::Filled(c.dl, p, r.Expand(c.S(4.f)), c.S(30.f), c.theme->Scale());
 					// the button stands on white inside the frame, as a game's picture does on Home
-					kit::RoundedRect(c.dl, button.Expand(c.S(18.f)), c.S(28.f), p.tileBottom);
+					kit::RoundedRect(c.dl, large ? button.Expand(c.S(18.f)) : c.R(mid - 66.f, y0 + 12.f, mid + 66.f, y0 + 118.f), c.S(large ? 28.f : 20.f), p.tileBottom);
 				}
 				else
 					look::Raised(c.dl, p, r, c.S(26.f), c.theme->Scale());
 				widget::ColourButton(c, button, kTileIcons[i], 0.f);
 				const bool detail = view.tiles[i].detail[0] != 0;
-				Centred(c, mid, y0 + (detail ? 228.f : 246.f), 30.f, w - 24.f, on ? p.textOnAccent : p.text, view.tiles[i].label);
+				Centred(c, mid, y0 + (large ? (detail ? 254.f : 272.f) : detail ? 143.f : 156.f), large ? 36.f : 26.f, w - 24.f, on ? p.textOnAccent : p.text, view.tiles[i].label);
 				if (detail)
-					Centred(c, mid, y0 + 268.f, 24.f, w - 36.f, on ? p.textOnAccent : p.textSecondary, view.tiles[i].detail);
+					Centred(c, mid, y0 + (large ? 298.f : 178.f), large ? 27.f : 21.f, w - 36.f, on ? p.textOnAccent : p.textSecondary, view.tiles[i].detail);
 			}
 		}
 
@@ -141,7 +148,7 @@ namespace ps5::ui
 			constexpr float half = (kX1 - kX0 - 24.f * (InGameMenu::kTiles - 1)) / InGameMenu::kTiles * 1.5f + 24.f, y0 = 150.f, side = 420.f;
 			const float y1 = view.code.size ? 870.f : 440.f;
 			const Palette& p = c.C();
-			const float mid = kX0 + (kX1 - kX0 + 24.f) / InGameMenu::kTiles * (static_cast<float>(view.tile) + 0.5f) - 12.f;
+			const float mid = view.tilesOnly ? 960.f : kX0 + (kX1 - kX0 + 24.f) / InGameMenu::kTiles * (static_cast<float>(view.tile) + 0.5f) - 12.f;
 			const Rect r = c.R(mid - half, y0, mid + half, y1).Expand(c.S(4.f));
 			kit::Glow(c.dl, r, c.S(30.f), c.S(18.f), Fade(p.selection, 0.6f));
 			look::Filled(c.dl, p, r, c.S(30.f), c.theme->Scale());
@@ -160,7 +167,69 @@ namespace ps5::ui
 			Centred(c, mid, y0 + 686.f, 26.f, half * 2.f - 60.f, p.textOnAccent, view.help);
 		}
 
-		// Everything else the menu can do, in place of the tiles while it is open.
+		void DrawPanels(const Ctx& c, const InGameMenu::View& view)
+		{
+			constexpr float mid = 960.f, y0 = 384.f, y1 = 836.f, top = y0 + 62.f, pitch = 63.f;
+			constexpr int shown = 6;
+			const Palette& p = c.C();
+			const bool edit = view.zone == 3;
+			widget::Panel(c, c.R(kX0, y0, mid - 12.f, y1), c.S(24.f));
+			widget::Panel(c, c.R(mid + 12.f, y0, kX1, y1), c.S(24.f));
+			const float lx0 = kX0 + 32.f, lx1 = mid - 12.f - 32.f, rx0 = mid + 12.f + 32.f, rx1 = kX1 - 32.f;
+			Label(c, lx0, y0 + 32.f, 22.f, 600.f, p.textSecondary, edit ? "How It Is Chosen" : "Now");
+			Label(c, rx0, y0 + 32.f, 22.f, 600.f, p.textSecondary, edit ? "More: Shown or Not" : "More");
+			if (edit)
+				kit::TextWrapped(c.dl, c.F(Weight::Regular, 26.f), c.S(26.f), c.P(lx0, top + 8.f), c.S(lx1 - lx0), p.text,
+								 UI_CROSS " shows an entry in More or takes it out; left and right move it up and down; " UI_SQUARE " brings back More as it comes. "
+								 "Resume, Save States, the screen, Phone GamePad, Community Patches and Return to Library are always there, as tiles.");
+			else
+				for (int i = 0; i < std::min(view.facts, shown); ++i)
+				{
+					const MenuRow& f = view.fact[i];
+					const float y = top + pitch * (static_cast<float>(i) + 0.5f) - 4.f;
+					const float vw = Label(c, lx1, y, 26.f, 480.f, f.accent ? p.accentText : p.text, f.value, true);
+					Label(c, lx0, y, 26.f, lx1 - lx0 - vw - 20.f, p.textSecondary, f.label);
+					if (i + 1 < std::min(view.facts, shown))
+						Hairline(c, lx0, lx1, top + pitch * static_cast<float>(i + 1) - 4.f);
+				}
+
+			const int first = std::clamp(view.moreFirst, std::max(0, view.moreFocus - shown + 1), std::max(0, view.moreFocus));
+			const int last = std::min(view.more, first + shown);
+			for (int i = first; i < last; ++i)
+			{
+				const InGameMenu::View::Entry& e = view.entry[i];
+				const float y = top + pitch * static_cast<float>(i - first), middle = y + pitch * 0.5f - 4.f;
+				const bool on = (view.zone == 1 || edit) && view.moreFocus == i;
+				c.PointGame(c.R(rx0 - 20.f, y - 1.f, rx1 + 20.f, y + pitch - 7.f), kTargetMore, i);
+				if (on)
+					look::Focus(c.dl, p, c.R(rx0 - 20.f, y - 1.f, rx1 + 20.f, y + pitch - 7.f), c.S(16.f), c.theme->Scale());
+				else if (i + 1 < last && !((view.zone == 1 || edit) && view.moreFocus == i + 1))
+					Hairline(c, rx0, rx1, y + pitch - 4.f);
+				float right = rx1;
+				if (edit)
+				{
+					const Rect sw = c.R(right - 64.f, middle - 17.f, right, middle + 17.f);
+					kit::RoundedRect(c.dl, sw, c.S(17.f), e.shown ? p.accent : p.disabled);
+					c.dl->AddCircleFilled(ImVec2(e.shown ? sw.x1 - c.S(17.f) : sw.x0 + c.S(17.f), sw.Centre().y), c.S(13.f), Rgb(0xFFFFFF), 24);
+					right -= 84.f;
+				}
+				else if (e.detail[0])
+					right -= Label(c, right, middle, 24.f, 420.f, e.accent ? p.accentText : p.textSecondary, e.detail, true) + 20.f;
+				Label(c, rx0, middle, 28.f, right - rx0, e.accent ? p.accentText : edit && !e.shown ? p.textSecondary : p.text, e.label);
+			}
+			if (view.more > shown)
+			{
+				const float h = pitch * shown - 12.f, n = static_cast<float>(view.more);
+				c.PointMore(c.R(rx0 - 20.f, top, rx1 + 20.f, top + h), first > 0, last < view.more);
+				kit::RoundedRect(c.dl, c.R(rx1 + 22.f, top, rx1 + 26.f, top + h), c.S(2.f), p.hairline);
+				kit::RoundedRect(c.dl, c.R(rx1 + 21.f, top + h * static_cast<float>(first) / n, rx1 + 27.f, top + h * static_cast<float>(last) / n), c.S(3.f), p.accent);
+			}
+			if (view.more == 0 && !edit)
+				kit::TextWrapped(c.dl, c.F(Weight::Regular, 26.f), c.S(26.f), c.P(rx0, top + 8.f), c.S(rx1 - rx0), p.textSecondary,
+								 "Nothing else is chosen to be here: " UI_TRIANGLE " chooses.");
+		}
+
+		// With a real Wii U GamePad: More in place of the tiles while it is open.
 		void DrawMore(const Ctx& c, const InGameMenu::View& view)
 		{
 			constexpr float x0 = 460.f, x1 = 1460.f, y0 = 168.f, top = y0 + 62.f, pitch = 63.f, rx0 = x0 + 32.f, rx1 = x1 - 32.f;
@@ -321,21 +390,23 @@ namespace ps5::ui
 		{
 			Label(c, kX0 + 4.f, 44.f, 22.f, 1200.f, view.zone == 3 ? p.accentText : p.good, view.paused);
 			Label(c, kX0 + 2.f, 96.f, 54.f, 1700.f, p.text, view.title[0] ? view.title : "Game");
-			const bool more = view.zone == 1 || view.zone == 3;
+			const bool large = view.tilesOnly, more = large && (view.zone == 1 || view.zone == 3);
 			if (more)
 				DrawMore(c, view);
 			else
 				DrawTiles(c, view);
 			if (phone)
 				DrawPhoneTile(c, view);
+			else if (!large)
+				DrawPanels(c, view);
 			if (view.help[0] && !phone)
-				kit::TextWrapped(dl, c.F(Weight::Regular, 26.f), c.S(26.f), more ? c.P(462.f, 868.f) : c.P(kX0 + 4.f, 706.f), c.S(more ? 996.f : 1744.f), p.textSecondary, view.help);
+				kit::TextWrapped(dl, c.F(Weight::Regular, 26.f), c.S(26.f), more ? c.P(462.f, 868.f) : c.P(372.f, 872.f), c.S(more ? 996.f : 1450.f), p.textSecondary, view.help);
 			constexpr GameHint edit[] = {{Glyph::Cross, "Show"}, {Glyph::DPad, "Move"}, {Glyph::Square, "As It Comes"}};
 			constexpr GameHint list[] = {{Glyph::DPad, "Navigate"}, {Glyph::Cross, "Select"}, {Glyph::Triangle, "Edit More"}};
-			constexpr GameHint menu[] = {{Glyph::DPad, "Navigate"}, {Glyph::Cross, "Select"}, {Glyph::Triangle, "More"}};
+			const GameHint menu[] = {{Glyph::DPad, "Navigate"}, {Glyph::Cross, "Select"}, {Glyph::Triangle, large ? "More" : "Edit This Menu"}};
 			const GameHint code[] = {{Glyph::Cross, "Hide Code"}, {Glyph::Square, "Turn Off"}, {Glyph::Triangle, kPhonePadNewKey}};
 			Hints(c, phone ? code : view.zone == 3 ? edit : more ? list : menu, 3);
-			widget::BackCorner(c, phone || view.zone == 1 ? "Back" : view.zone == 3 ? "Done" : "Resume");
+			widget::BackCorner(c, phone || (large && view.zone == 1) ? "Back" : view.zone == 3 ? "Done" : "Resume");
 		}
 		if (view.message[0] && view.messageTime > 0.f)
 			Pill(c, page ? 1034.f : 44.f, view.message, std::min(1.f, view.messageTime / 0.3f), page); // a page's: beside its hints

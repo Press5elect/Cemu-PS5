@@ -73,6 +73,15 @@ namespace ps5::gamepad
 		return view;
 	}
 
+	std::string Describe(const Session::Stats& s)
+	{
+		char line[600];
+		std::snprintf(line, sizeof(line), "%llu pictures sent (%llu new, %llu not ready in time, %llu whole ones, %llu asked for by the GamePad), %.1f KB each, the biggest predicted one %.1f KB, QP %.1f; %.2f ms each to encode (worst %.2f); %llu sound packets, %llu input packets; signal %d dBm (weakest %d), the picture goes at MCS %d (slowest %d, %d changes)",
+						   static_cast<unsigned long long>(s.pictures), static_cast<unsigned long long>(s.news), static_cast<unsigned long long>(s.late), static_cast<unsigned long long>(s.idr), static_cast<unsigned long long>(s.asked), static_cast<double>(s.bytes) / 1000 / static_cast<double>(std::max<uint64_t>(s.pictures, 1)), static_cast<double>(s.biggest) / 1000, s.qp, s.encodeMs, s.encodeWorstMs,
+						   static_cast<unsigned long long>(s.audio), static_cast<unsigned long long>(s.input), s.signal, s.weakest, s.mcs, s.slowest, s.changes);
+		return line;
+	}
+
 	std::shared_ptr<Session> Host::Current() const
 	{
 		std::lock_guard lock(m_mutex);
@@ -81,7 +90,7 @@ namespace ps5::gamepad
 
 	void Host::Say(const char* format, ...)
 	{
-		char line[400];
+		char line[640];
 		va_list args;
 		va_start(args, format);
 		std::vsnprintf(line, sizeof(line), format, args);
@@ -215,11 +224,15 @@ namespace ps5::gamepad
 				});
 			Session* const talk = session.get();
 			Link::Events events;
-			events.state = [this, talk](Link::State state, const char* detail) {
+			events.state = [this, talk, connected = false](Link::State state, const char* detail) mutable {
 				Say("gamepad: link: %s%s%s",
 					state == Link::State::Pairing ? "pairing" : state == Link::State::Paired ? "paired" : state == Link::State::Waiting ? "waiting for the GamePad"
 						: state == Link::State::Connected ? "connected" : state == Link::State::Failed ? "failed" : state == Link::State::Again ? "once more" : "off",
 					detail && *detail ? ": " : "", detail ? detail : "");
+				if (state == Link::State::Connected)
+					connected = true;
+				else if (std::exchange(connected, false)) // how it went until then
+					Say("gamepad: until then: %s", Describe(talk->TakeStats()).c_str());
 				talk->Connected(state == Link::State::Connected);
 				{
 					std::lock_guard events(m_mutex);

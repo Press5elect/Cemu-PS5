@@ -83,7 +83,7 @@ namespace
 		std::atomic<int64_t> clockAhead{int64_t{7} << 32};
 		std::atomic<bool> clock{true}, refuse{false}, gone{false};
 		std::atomic<int> late{0}; // calls after the session's end
-		std::atomic<int> step{0}, carries{7}; // the speed it was told; the fastest (MCS) that arrives
+		std::atomic<int> step{0}, carries{7}, signal{-80}; // the speed it was told; the fastest (MCS) that arrives; dBm
 		std::atomic<bool> lost{false};		  // a picture's packet did not arrive
 		std::unique_ptr<Session> session;
 		std::thread voice;
@@ -114,7 +114,7 @@ namespace
 				[this](int now) {
 					late += gone;
 					step = now;
-					return -80 - now;
+					return signal - now;
 				});
 			voice = std::thread([this] { Talk(); });
 		}
@@ -690,6 +690,13 @@ namespace
 		for (int i = 0; i < 20; ++i)
 			speed.Lost(at += 200000, -54);
 		CHECK(speed.Step() == 1, "a good signal: one step, not %d", speed.Step());
+		// it was carried away and is back: at once, but for a good signal that lasts
+		for (int i = 0; i < 20; ++i)
+			speed.Lost(at += 200000, -80);
+		CHECK(!speed.Near(at += 100000, -80) && !speed.Near(at += 5000000, 0) && speed.Step() == 4, "still far away, or not known");
+		CHECK(!speed.Near(at += 100000, -55) && !speed.Near(at += 900000, -55) && !speed.Near(at += 50000, -80) && !speed.Near(at += 100000, -55) && speed.Step() == 4, "near for a moment");
+		CHECK(speed.Near(at += 1000000, -55) && speed.Step() == 1 && !speed.Near(at += 9000000, -55), "near for a second: %d", speed.Step());
+		CHECK(speed.Calm(at) && speed.Step() == 0, "and the last step as ever");
 
 		Pad pad;
 		pad.carries = 2; // MCS 3 and faster are lost
@@ -739,6 +746,8 @@ namespace
 		const Session::Stats stats = pad.session->TakeStats();
 		CHECK(stats.mcs == 2 && stats.slowest == 2 && stats.changes == 3 && stats.signal == -83 && stats.weakest == -83, "the counts: %d %d %d %d %d", stats.mcs, stats.slowest, stats.changes, stats.signal, stats.weakest);
 		pad.carries = 7;
+		pad.signal = -50;
+		CHECK(Until([&] { return pad.step <= 1; }, 2500), "near again, at once: step %d", pad.step.load());
 		CHECK(Until([&] { return pad.step == 0; }, 60000), "near again: step %d", pad.step.load());
 		// The GamePad asks in every picture until it shows the IDR, two pictures after it came: that is no reason for another.
 		// One that is lost is answered with another, and those that do not help come further apart.

@@ -18,6 +18,8 @@ namespace ps5::frontend
 	// Files as the console wants them: read from network shares too, written with the write helper. Saves use them as well.
 	ps5::mods::Files ConsoleFiles();
 	ps5::ui::IMods& Mods();
+	// How many mods the running game has.
+	size_t ActiveMods();
 	// Before a game starts, the data folder moves or the title closes: nothing is read or written any more.
 	void StopModWork();
 }
