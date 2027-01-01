@@ -11,8 +11,11 @@
 
 #include "ui/Folders.h"
 
+#include <array>
 #include <cstdint>
 #include <span>
+#include <string>
+#include <vector>
 
 namespace ps5::frontend
 {
@@ -29,4 +32,21 @@ namespace ps5::frontend
 	bool SaveAccount(const ps5::ui::AccountRow& account, std::string& error);
 	bool SetMii(uint32_t persistentId, std::span<const uint8_t> mii, std::string& error);
 	bool DefaultMii(uint32_t persistentId, std::string& error);
+
+	// An online account, as its server describes it (frontend/OnlineSignIn.cpp). LinkAccount gives the account its id, its saved
+	// password, its name, Mii and details; the saves stay. SignOut takes the id and the password away again.
+	struct OnlineAccount
+	{
+		std::string accountId;
+		uint32_t principalId = 0;
+		std::array<uint8_t, 32> passwordHash{};
+		std::string miiName, birthday, country, email; // "2001-05-12", "US"; "" keeps what the account has
+		std::vector<uint8_t> mii;
+		bool male = false;
+		uint32_t simpleAddressId = 0;
+	};
+	bool LinkAccount(uint32_t persistentId, const OnlineAccount& online, std::string& error);
+	bool SignOut(uint32_t persistentId, std::string& error);
+	// The account's file as it is now, kept beside it as account.dat.before-online; the first one stays. Under AccountsLock.
+	void KeepAccountFile(uint32_t persistentId);
 }

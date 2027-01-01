@@ -64,7 +64,7 @@ add_executable(cemu-guest-host
 	"${_ps5}/frontend/CoverCache.cpp"
 	"${_ps5}/frontend/SystemFileCopy.cpp"
 	launcher_saves.cpp # frontend/SaveServices.cpp
-	launcher_online.cpp # frontend/OnlineFiles.cpp
+	launcher_online.cpp # frontend/OnlineFiles.cpp, frontend/OnlineSignIn.cpp
 	launcher_states.cpp # frontend/StateFolder.cpp, frontend/NfcTags.cpp, storage/StateMove.cpp
 	launcher_updates.cpp # frontend/UpdateServices.cpp
 	"${_ps5}/updates/Package.cpp"

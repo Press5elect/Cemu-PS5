@@ -90,6 +90,13 @@ Other authors whose work the port builds on
     downloaded to the console from linux-firmware, under Realtek's own licence
     (LICENCE.rtlwifi-firmware.txt there).
 
+    Signing in with a Pretendo Network ID (src/platform/ps5/frontend/OnlineSignIn.*, ACT_PS5SignIn in
+    src/Cemu/napi/napi_act.cpp): written for this port. What the account server expects and answers was
+    learned from these projects; no code of theirs is used:
+      Pretendo Network's account server (https://github.com/PretendoNetwork/account, AGPL-3.0);
+      Pretendo-Account-Generator (https://github.com/TheCraZyDuDee/Pretendo-Account-Generator, GPL-3.0):
+      which entries of an account.dat online play needs.
+
     A real Wii U GamePad (src/platform/ps5/gamepad): the access point, the pairing, the picture's encoder and
     the conversation are written for this port. How the GamePad pairs, what it sends and expects, and what its
     decoder takes was learned from these projects; no code of theirs is used:

@@ -182,6 +182,7 @@ add_library(CemuPS5 STATIC
 	frontend/RendererLifetime.h
 	frontend/KeysText.h
 	frontend/OnlineFiles.cpp
+	frontend/OnlineSignIn.cpp
 	frontend/SystemFileCopy.cpp
 	frontend/SystemFileCopy.h
 	frontend/Globals.cpp

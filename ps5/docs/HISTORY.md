@@ -23,6 +23,9 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 - **What is new.** An account can have Pretendo (or a custom service) as its Network Service. One folder is picked, and `otp.bin`,
   `seeprom.bin`, the 49 certificate files and a linked `account.dat` are found in it by name (FRONTEND, "Account"). They take effect
   without a restart.
+- **Signing in with the ID and the password** (`frontend/OnlineSignIn.*`, `ACT_PS5SignIn`), in place of an `account.dat` from a Wii U. Three requests to
+  the account server: the ID's number (`admin/mapped_ids`, which needs no login), the login with the hash a Wii U makes of the password, and the
+  profile. What the server accepts was read in its published source; that the running one is the same is not known. No other site is asked.
 - **Sockets.** `nsysnetPS5.inl` has every socket and lookup call games are known to use. `O_NONBLOCK` does not take on the console's
   sockets and FIONBIO does, so each one is made non-blocking that way, and a call that waits lets the other guest threads run.
   curl is built to do the same ("build 3"). Without an implementation, and answered as not supported: `getaddrinfo_async`,
@@ -34,7 +37,7 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
   in about 10,000 ended the title (Cemu's code has this too). And a line break in a damaged `seeprom.bin`'s serial number split the sign-in's
   request in two; only its letters and digits are used now.
 - **In a game.** While the title is online the In-Game Menu does not pause it. Save states stay refused while the network is in use.
-- **Tests.** Sockets 60 checks in both modes; online (closed early, refused, signed in with a friends list) in both modes; input 221, settings,
+- **Tests.** Sockets 60 checks in both modes; online (closed early, refused, signed in with an ID and a password, signed in with a friends list) in both modes; input 221, settings,
   libraries, loading, save states with pictures, UI preview. The last one needs llvmpipe held to AVX on a processor without AVX512-FP16: it makes
   such an instruction all the same. Not run: the full suite. Not known: how Pretendo's own servers and a real account behave.
 

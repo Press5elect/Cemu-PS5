@@ -8,11 +8,15 @@
 #include "diag/bootlog.h"
 #include "frontend/CemuLibrary.h" // AccountsLock, AccountsChanged
 #include "frontend/LauncherConfig.h"
+#include "frontend/OnlineFiles.h" // SetNetworkService
+#include "frontend/SystemFileCopy.h" // WriteFileAtomically
+#include "vfs/CemuVfs.h"
 
 #include "Cafe/Account/Account.h"
 #include "Cemu/ncrypto/ncrypto.h"
 #include "config/ActiveSettings.h"
 #include "config/CemuConfig.h"
+#include "config/NetworkSettings.h"
 
 #include <boost/nowide/convert.hpp>
 
@@ -287,5 +291,56 @@ namespace ps5::frontend
 			account.PS5SetProfileName(name);
 			return true;
 		});
+	}
+
+	void KeepAccountFile(uint32_t persistentId)
+	{
+		const fs::path file = Account::GetFileName(persistentId);
+		fs::path before = file;
+		before += ".before-online";
+		std::error_code ec;
+		std::string error;
+		if (std::vector<uint8_t> old; !fs::exists(before, ec) && ps5::vfs::ReadWholeFile(file, old, 64 * 1024))
+			(void)WriteFileAtomically(before, old, error);
+	}
+
+	bool LinkAccount(uint32_t persistentId, const OnlineAccount& online, std::string& error)
+	{
+		return Edit(persistentId, "the online account", error, [&](Account& account) {
+			KeepAccountFile(persistentId);
+			if (!account.PS5SetMii(online.mii))
+				ps5::bootlog::Line("account: %08x: the server's Mii is not one, the account keeps its own", persistentId);
+			if (!online.miiName.empty())
+				account.PS5SetProfileName(Wide(online.miiName));
+			if (int year, month, day; !online.birthday.empty() && ParseBirthday(online.birthday, year, month, day))
+			{
+				account.SetBirthYear(static_cast<uint16>(year));
+				account.SetBirthMonth(static_cast<uint8>(month));
+				account.SetBirthDay(static_cast<uint8>(day));
+			}
+			for (int i = 1; i < static_cast<int>(NCrypto::GetCountryCount()); ++i)
+				if (online.country == NCrypto::GetCountryAsString(i) && online.country != "NN")
+					account.SetCountry(static_cast<uint32>(i));
+			account.SetGender(online.male ? 1 : 0);
+			account.SetEmail(online.email);
+			account.PS5SetOnline(online.accountId, online.principalId, online.passwordHash, online.simpleAddressId);
+			return true;
+		});
+	}
+
+	bool SignOut(uint32_t persistentId, std::string& error)
+	{
+		if (!ps5::frontend::SetNetworkService(static_cast<int>(NetworkService::Offline), error))
+			return false;
+		if (!Edit(persistentId, "signed out: the account", error, [&](Account& account) {
+				account.PS5SetOnline({}, 0, {}, 0);
+				return true;
+			}))
+			return false;
+		fs::path before = Account::GetFileName(persistentId); // the save kept the file before it, with the password's hash
+		before += ".bak";
+		std::error_code ec;
+		fs::remove(before, ec);
+		return true;
 	}
 }

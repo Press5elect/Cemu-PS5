@@ -17,10 +17,11 @@ namespace ps5::ui
 		constexpr float kListX = 320.f, kListW = 1280.f, kTopY = 150.f; // as the lists it is opened from
 	}
 
-	void TextEntry::Open(const std::string& title, const std::string& text, bool numberPad, size_t maxLength)
+	void TextEntry::Open(const std::string& title, const std::string& text, bool numberPad, size_t maxLength, bool secret)
 	{
 		m_open = true;
 		m_numberPad = numberPad;
+		m_secret = secret;
 		m_max = maxLength;
 		m_title = title;
 		m_text = text.substr(0, maxLength);
@@ -59,6 +60,8 @@ namespace ps5::ui
 		kit::RoundedRect(dl, field, theme.S(14.f), Fade(p.panel, 1.f));
 		widget::Selection(ctx, field, theme.S(14.f), 1.f);
 		std::string shown = m_text + "_";
+		if (m_secret && m_text.size() > 1)
+			shown.replace(0, m_text.size() - 1, m_text.size() - 1, '*'); // the one typed last stays: a pad hits the wrong key easily
 		ImFont* fieldFont = ctx.F(Weight::SemiBold, theme.m.fontBody);
 		kit::TextEllipsis(dl, fieldFont, theme.S(theme.m.fontBody), ImVec2(field.x0 + theme.S(24.f), field.Centre().y - theme.S(theme.m.fontBody) * 0.6f),
 						  field.W() - theme.S(140.f), p.text, shown.c_str());

@@ -133,8 +133,10 @@ namespace ps5::ui
 		int service = 0;			// Cemu's NetworkService: 0 Offline, 2 Pretendo, 3 Custom
 		bool customService = false; // there is a network_services.xml
 		bool ready = false;			// the files are there and the account is linked: a service can be chosen
+		bool files = false;			// the files of the Wii U alone are complete: the account can sign in
 		bool started = false;		// some of it is there
 		std::string problem;		// a sentence: what is missing ("" when ready)
+		std::string accountId;		// the PNID the account is linked to, "" for none
 	};
 	struct CountryRow
 	{
@@ -151,6 +153,7 @@ namespace ps5::ui
 		CopySystemFile,
 		ReadMii,	// a Mii file read, checked and given to an account
 		FindOnlineFiles, // a folder searched for the files online play needs, and those put in place
+		SignIn,		// the active account signed in with a PNID and its password
 		ListFolder, // a folder on a network share, for the browser (a share can take seconds to answer)
 	};
 
@@ -253,6 +256,7 @@ namespace ps5::ui
 		// The active account's online play. SetNetworkService: false and `error` when something it needs is missing.
 		virtual OnlineRow Online() = 0;
 		virtual bool SetNetworkService(int service, std::string& error) = 0;
+		virtual bool SignOut(uint32_t persistentId, std::string& error) = 0; // the PNID and its password leave the account
 		virtual bool ChooseAccount(uint32_t persistentId, std::string& error) = 0;
 		virtual bool CreateAccount(const std::string& miiName, std::string& error) = 0;
 		virtual bool DeleteAccount(uint32_t persistentId, std::string& error) = 0;
@@ -269,6 +273,7 @@ namespace ps5::ui
 		//   type and its account (or job.account's).
 		//   CopySystemFile: job.systemFileId and job.path (the file picked, copied into the data folder).
 		//   ReadMii: job.path (a Mii file) and job.persistentId.
+		//   SignIn: job.signInId, job.password and job.persistentId.
 		//   ListFolder: job.path and job.foldersOnly; the result's entries.
 		struct JobRequest
 		{
@@ -279,6 +284,7 @@ namespace ps5::ui
 			std::string path;
 			bool foldersOnly = true;
 			uint32_t persistentId = 0;
+			std::string signInId, password;
 		};
 		virtual int StartJob(const JobRequest& job) = 0;
 		virtual bool PollJob(int token, FolderJobResult& out) = 0;
@@ -395,7 +401,7 @@ namespace ps5::ui
 		{
 			None,
 			Account, // the default share account
-			NewAccount, MiiName, Birthday, Email, // Settings > General > Active account
+			NewAccount, MiiName, Birthday, Email, SignInId, SignInPassword, // Settings > General > Active account
 		};
 		TextEntry m_entry;
 		std::string* m_editTarget = nullptr; // the string being typed
@@ -434,7 +440,9 @@ namespace ps5::ui
 		std::string m_accountNote; // what the last search for online files brought
 		void ChooseOnlineFolder(const std::string& path);
 		void NextNetworkService(int step);
-		bool AccountJob() const { return m_job >= 0 && (m_jobKind == FolderJobKind::ReadMii || m_jobKind == FolderJobKind::FindOnlineFiles); }
+		std::string m_signInId; // typed, while its password is asked for
+		void StartSignIn();
+		bool AccountJob() const { return m_job >= 0 && (m_jobKind == FolderJobKind::ReadMii || m_jobKind == FolderJobKind::FindOnlineFiles || m_jobKind == FolderJobKind::SignIn); }
 		std::string m_accountText;	// the text being typed for it
 		std::string m_accountError; // why the last change was not made
 		uint32_t m_deleteAccount = 0; // the account the question asks about
@@ -456,7 +464,7 @@ namespace ps5::ui
 		void OpenBrowseFolder(const std::string& path);
 		void SortBrowseEntries();
 		void PushKeyboard(const std::string& title, std::string& target, bool numberPad, EditCommit commit = EditCommit::None,
-						  size_t maxLength = TextEntry::kMaxText);
+						  size_t maxLength = TextEntry::kMaxText, bool secret = false);
 		void StartJob(FolderJobKind kind);
 		void PollJob();
 		void SetMessage(const std::string& text);

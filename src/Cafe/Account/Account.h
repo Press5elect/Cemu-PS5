@@ -100,6 +100,15 @@ public:
 	void PS5SetPersistentId(uint32 id) { m_persistent_id = id; } // an account.dat of a Wii U, taken in as this account
 	// A Mii file's data (FFLStoreData, 96 bytes) and the name in it; false when it is not a Mii's
 	bool PS5SetMii(std::span<const uint8> mii);
+	// Linked to an online account, as a Wii U with "remember password" on leaves it; an empty id: to none
+	void PS5SetOnline(std::string_view accountId, uint32 principalId, const std::array<uint8, 32>& passwordHash, uint32 simpleAddressId)
+	{
+		m_account_id = accountId;
+		m_principal_id = principalId;
+		m_account_password_cache = passwordHash;
+		m_password_cache_enabled = accountId.empty() ? 0 : 1;
+		m_simple_address_id = simpleAddressId;
+	}
 #endif
 
 	// this will always return at least one account (default one)

@@ -491,6 +491,7 @@ namespace ps5::frontend
 	std::vector<ps5::ui::CountryRow> FolderServices::Countries() { return ps5::frontend::Countries(); }
 	ps5::ui::OnlineRow FolderServices::Online() { return ps5::frontend::Online(); }
 	bool FolderServices::SetNetworkService(int service, std::string& error) { return ps5::frontend::SetNetworkService(service, error); }
+	bool FolderServices::SignOut(uint32_t id, std::string& error) { return ps5::frontend::SignOut(id, error); }
 	bool FolderServices::ChooseAccount(uint32_t id, std::string& error) { return ps5::frontend::ChooseAccount(id, error); }
 	bool FolderServices::CreateAccount(const std::string& miiName, std::string& error) { return ps5::frontend::CreateAccount(miiName, error); }
 	bool FolderServices::AccountQuestion() { return ps5::frontend::AccountQuestion(); }
@@ -583,6 +584,15 @@ namespace ps5::frontend
 				return result;
 			};
 			break;
+		case ps5::ui::FolderJobKind::SignIn:
+			if (std::string problem; !(m_signIn = PrepareSignIn(request.signInId, request.password, problem)))
+				work = [problem](const std::atomic<bool>&) { return ps5::ui::FolderJobResult{false, problem}; };
+			else
+				work = [ask = m_signIn](const std::atomic<bool>&) {
+					AskSignIn(*ask);
+					return ps5::ui::FolderJobResult{true};
+				};
+			break;
 		case ps5::ui::FolderJobKind::ListFolder:
 			work = [path = request.path, foldersOnly = request.foldersOnly](const std::atomic<bool>&) {
 				ps5::ui::FolderJobResult result;
@@ -602,7 +612,10 @@ namespace ps5::frontend
 			return -1;
 		const int token = m_jobs.Start(std::move(work));
 		if (token >= 0)
+		{
 			m_requests[token] = request;
+			m_requests[token].password.clear();
+		}
 		return token;
 	}
 
@@ -632,6 +645,11 @@ namespace ps5::frontend
 				if (out.ok)
 					out.ok = TakeOnlineFiles(*m_onlineFound, CopiedInList(), out.message);
 				m_onlineFound.reset();
+			}
+			if (it->second.kind == ps5::ui::FolderJobKind::SignIn && m_signIn)
+			{
+				out.ok = TakeSignIn(it->second.persistentId, *m_signIn, out.message);
+				m_signIn.reset();
 			}
 			m_requests.erase(it);
 		}

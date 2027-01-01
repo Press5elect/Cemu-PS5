@@ -6,9 +6,9 @@ Updates > What's New reads it: keep the `## vX.Y.Z (date)` headings and the `- A
 
 ## v1.1.0 (2027-01-01)
 
-- Added: online play through Pretendo (experimental), with the files and the Pretendo Network ID of your own Wii U. In
-  Settings > Account, open the active account, choose the folder with the files in Online play requirements, then set
-  Network Service to Pretendo.
+- Added: online play through Pretendo (experimental), with the files of your own Wii U. In Settings > Account, open the
+  active account, choose the folder with the files in Online play requirements, then sign in with your Pretendo Network
+  ID and password.
 - Added: the In-Game Menu no longer pauses a game that plays online, so the others don't wait for you.
 - Changed: a game's own network connections follow the Wii U more closely.
 

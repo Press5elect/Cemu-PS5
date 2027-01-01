@@ -20,8 +20,10 @@ namespace ps5::ui
 	public:
 		static constexpr size_t kMaxText = 255;
 
-		void Open(const std::string& title, const std::string& text, bool numberPad = false, size_t maxLength = kMaxText);
+		// `secret`: a password, of which only the character typed last is shown
+		void Open(const std::string& title, const std::string& text, bool numberPad = false, size_t maxLength = kMaxText, bool secret = false);
 		void Close() { m_open = false; }
+		void Forget() { m_text.clear(); }
 		bool Active() const { return m_open; }
 		// Done and Cancel close it; Text() keeps what was typed.
 		KeyAction Input(const NavFrame& in);
@@ -33,6 +35,7 @@ namespace ps5::ui
 	private:
 		bool m_open = false;
 		bool m_numberPad = false;
+		bool m_secret = false;
 		size_t m_max = kMaxText;
 		std::string m_title, m_text;
 		KeyboardCursor m_cursor;

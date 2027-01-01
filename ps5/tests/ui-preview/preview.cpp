@@ -2921,17 +2921,68 @@ static int Shots(Harness& h)
 	h.Step(0, true, "account-online-searching.png");
 	for (int i = 0; i < 12; ++i)
 		h.Step(0);
-	accountCheck(h.folders.online.ready, "the files are taken from the folder chosen");
+	accountCheck(h.folders.online.files && !h.folders.online.ready, "the files are taken from the folder chosen");
 	h.Shot("account-online-found.png");
-	h.Press(kUp);
+	h.Press(kDown); // Pretendo Network ID
+	h.Shot("account-online-sign-in.png");
+	const auto typePassword = [&](int qs) {
+		h.Press(kDown);
+		h.Press(kCross, qs); // q
+		h.Press(kRight);
+		h.Press(kCross); // w
+	};
+	h.Press(kCross);
+	h.Press(kDown);
+	h.Press(kCross, 3); // qqq
+	h.Press(kR1);
+	typePassword(3);
+	h.Shot("account-online-password.png");
+	h.Press(kR1);
+	h.Step(0, true, "account-online-signing-in.png");
+	for (int i = 0; i < 12; ++i)
+		h.Step(0);
+	accountCheck(h.folders.online.accountId.empty(), "a wrong password does not sign in");
+	h.Shot("account-online-wrong-password.png");
+	h.Press(kCross);
+	h.Press(kDown);
+	h.Press(kCross, 3);
+	h.Press(kR1);
+	typePassword(2);
+	h.Press(kCircle);
+	accountCheck(!h.folders.Running() && h.folders.online.accountId.empty(), "Circle at the password signs nobody in");
+	h.Press(kCross);
+	h.Press(kDown);
+	h.Press(kCross, 3);
+	h.Press(kR1);
+	typePassword(2);
+	h.Press(kR1);
+	for (int i = 0; i < 12; ++i)
+		h.Step(0);
+	accountCheck(h.folders.online.accountId == "qqq" && h.folders.online.service == 2, "the right one does, and Pretendo is chosen");
+	h.Shot("account-online-signed-in.png");
+	h.Press(kSquare);
+	accountCheck(!h.folders.online.accountId.empty(), "Square asks before it signs out");
+	h.Press(kSquare);
+	accountCheck(h.folders.online.accountId.empty() && h.folders.online.service == 0, "and signs out the second time");
+	h.Press(kCross);
+	h.Press(kDown);
+	h.Press(kCross, 3);
+	h.Press(kR1);
+	typePassword(2);
+	h.Press(kR1);
+	for (int i = 0; i < 12; ++i)
+		h.Step(0);
+	h.Press(kUp, 2); // Network Service
+	h.Press(kLeft);
+	accountCheck(h.folders.online.service == 0, "Offline can be chosen");
 	h.Press(kRight);
-	accountCheck(h.folders.online.service == 2, "then Pretendo can be chosen");
+	accountCheck(h.folders.online.service == 2, "and Pretendo again");
 	h.Press(kUp);
 	h.Press(kDown); // its own line again
 	h.Shot("account-online-pretendo.png");
 	h.Press(kLeft);
 	accountCheck(h.folders.online.service == 0, "and Offline again");
-	h.Press(kDown, 3); // Delete, with one account
+	h.Press(kDown, 4); // Delete, with one account
 	h.Press(kCross);
 	accountCheck(h.folders.accounts.size() == 1, "the only account is not deleted");
 	h.Press(kUp); // Create new account

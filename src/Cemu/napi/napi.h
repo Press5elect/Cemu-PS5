@@ -138,6 +138,27 @@ namespace NAPI
 
 	ACTConvertNnidToPrincipalIdResult ACT_ACTConvertNnidToPrincipalId(AuthInfo& authInfo, std::string_view nnid);
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: the sign-in of the account page (src/platform/ps5/frontend/OnlineSignIn.cpp), with the id and the password alone: the
+	// principal id is asked for by name, which a Wii U does too, then the login and the account's profile.
+	struct PS5SignInResult : public _NAPI_CommonResultACT
+	{
+		enum class Step { Lookup, Login, Profile } step{ Step::Lookup }; // the one that failed
+		sint32 httpStatus{};
+		std::string accountId;
+		uint32 principalId{};
+		std::array<uint8, 32> passwordHash{};
+		std::string miiName, birthDate, country, email; // "2001-05-12", "US"
+		std::vector<uint8> mii;							// FFLStoreData
+		bool male{};
+		uint32 simpleAddressId{};
+	};
+
+	bool PS5_MakeAuthInfoFromConsole(AuthInfo& authInfo, uint32 country); // what is the console's alone; false without the dumped files
+	// Waits for the server: not on a thread that draws. authInfo's accountId and passwordHash are set here.
+	PS5SignInResult ACT_PS5SignIn(AuthInfo& authInfo, std::string_view accountId, std::string_view password);
+#endif
+
 	/* NUS */
 
 	struct NAPI_NUSGetSystemCommonETicket_Result : public _NAPI_CommonResultSOAP

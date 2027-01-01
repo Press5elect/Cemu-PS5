@@ -261,7 +261,7 @@ namespace ps5::preview
 		}
 		std::vector<ps5::ui::AccountRow> Accounts() override { return accounts; }
 		std::vector<ps5::ui::CountryRow> Countries() override { return {{0, "NN"}, {1, "JP"}, {49, "US"}, {97, "PL"}, {110, "GB"}}; }
-		ps5::ui::OnlineRow online{0, false, false, false, "Online play is not set up. It needs files from your own Wii U."};
+		ps5::ui::OnlineRow online{0, false, false, false, false, "Online play is not set up. It needs files from your own Wii U."};
 		ps5::ui::OnlineRow Online() override { return online; }
 		bool SetNetworkService(int service, std::string& error) override
 		{
@@ -271,6 +271,14 @@ namespace ps5::preview
 				return false;
 			}
 			online.service = service;
+			return true;
+		}
+		bool SignOut(uint32_t, std::string&) override
+		{
+			online.accountId.clear();
+			online.ready = false;
+			online.service = 0;
+			online.problem = "Not signed in. Choose Pretendo Network ID below.";
 			return true;
 		}
 		bool ChooseAccount(uint32_t id, std::string&) override
@@ -408,9 +416,22 @@ namespace ps5::preview
 			}
 			else if (job.kind == ps5::ui::FolderJobKind::FindOnlineFiles)
 			{
-				online.ready = online.started = true;
-				online.problem.clear();
-				j.result = {true, "Copied otp.bin, seeprom.bin, 49 certificate files and the account. Pretendo can be chosen now.", {}};
+				online.files = online.started = true;
+				online.problem = "Not signed in. Choose Pretendo Network ID below.";
+				j.result = {true, "Copied otp.bin, seeprom.bin and 49 certificate files. " + online.problem, {}};
+			}
+			else if (job.kind == ps5::ui::FolderJobKind::SignIn)
+			{
+				if (job.password != "qqw") // typed by the walk
+					j.result = {false, "The password is wrong.", {}};
+				else
+				{
+					online.accountId = job.signInId;
+					online.ready = true;
+					online.service = 2;
+					online.problem.clear();
+					j.result = {true, "", {}};
+				}
 			}
 			else if (job.kind == ps5::ui::FolderJobKind::CopySystemFile)
 			{

@@ -7,6 +7,9 @@
 #include "config/ActiveSettings.h"
 #include "util/helpers/StringHelpers.h"
 #include "util/highresolutiontimer/HighResolutionTimer.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "openssl/sha.h"
+#endif
 
 namespace NAPI
 {
@@ -59,6 +62,9 @@ namespace NAPI
 					result.apiError = NAPI_RESULT::SERVICE_ERROR;
 					result.serviceError = (ACT_ERROR_CODE)errorCode;
 					cemuLog_log(LogType::Force, "Account response with error code {}", errorCode);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+					if (errorCode != 112) // PS5: a deleted account: the message is the account's id, and the log is a file people share
+#endif
 					if(!errorCodeMsg.empty())
 						cemuLog_log(LogType::Force, "Message from server: {}", errorCodeMsg);
 				}
@@ -624,4 +630,112 @@ namespace NAPI
 
 		return true;
 	}
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	bool PS5_MakeAuthInfoFromConsole(AuthInfo& authInfo, uint32 country)
+	{
+		authInfo = {};
+		if (!NCrypto::SEEPROM_IsPresent())
+			return false;
+		authInfo.deviceId = NCrypto::GetDeviceId();
+		authInfo.serial = NCrypto::GetSerial();
+		authInfo.region = NCrypto::SEEPROM_GetRegion();
+		authInfo.country = NCrypto::GetCountryAsString(country);
+		authInfo.deviceCertBase64 = NCrypto::CertECC::GetDeviceCertificate().encodeToBase64();
+		return true;
+	}
+
+	// What a Wii U keeps of a password: SHA-256 of the principal id (little-endian), four fixed bytes and the password
+	static std::array<uint8, 32> _PS5PasswordHash(uint32 principalId, std::string_view password)
+	{
+		std::vector<uint8> text{ (uint8)principalId, (uint8)(principalId >> 8), (uint8)(principalId >> 16), (uint8)(principalId >> 24), 0x02, 0x65, 0x43, 0x46 };
+		text.insert(text.end(), password.begin(), password.end());
+		std::array<uint8, 32> hash;
+		SHA256(text.data(), text.size(), hash.data());
+		return hash;
+	}
+
+	// A GET of the account service, answered with XML. Without a token when `token` is empty.
+	static bool _PS5Get(AuthInfo& authInfo, const std::string& path, const std::string& token, PS5SignInResult& result, pugi::xml_document& doc)
+	{
+		constexpr uint64 kAccountSettings = 0x0005001010001C00; // the title a Wii U asks with, as above
+		CurlRequestHelper req;
+		req.initate(authInfo.GetService(), _getACTUrl(authInfo.GetService()) + path, CurlRequestHelper::SERVER_SSL_CONTEXT::ACT);
+		req.setTimeout(20);
+		_ACTSetCommonHeaderParameters(req, authInfo);
+		_ACTSetDeviceParameters(req, authInfo);
+		_ACTSetRegionAndCountryParameters(req, authInfo);
+		req.addHeaderField("X-Nintendo-FPD-Version", "0000");
+		req.addHeaderField("X-Nintendo-Environment", "L1");
+		req.addHeaderField("X-Nintendo-Title-ID", fmt::format("{:016x}", kAccountSettings));
+		req.addHeaderField("X-Nintendo-Unique-ID", fmt::format("{:05x}", (kAccountSettings >> 8) & 0xFFFFF));
+		req.addHeaderField("X-Nintendo-Application-Version", fmt::format("{:04x}", 0));
+		if (!token.empty())
+			req.addHeaderField("Authorization", fmt::format("Bearer {}", token));
+		const bool answered = req.submitRequest(false);
+		result.httpStatus = req.GetHTTPStatusCode();
+		result.apiError = NAPI_RESULT::FAILED;
+		return answered && _parseActResponse(req, result, doc);
+	}
+
+	PS5SignInResult ACT_PS5SignIn(AuthInfo& authInfo, std::string_view accountId, std::string_view password)
+	{
+		using Step = PS5SignInResult::Step;
+		PS5SignInResult result;
+		// the id goes into an address and a file: only what an id can hold
+		if (accountId.empty() || !std::all_of(accountId.begin(), accountId.end(), [](unsigned char c) { return c < 0x80 && (std::isalnum(c) || c == '-' || c == '_' || c == '.'); }))
+		{
+			result.apiError = NAPI_RESULT::DATA_ERROR;
+			return result;
+		}
+		pugi::xml_document ids;
+		if (!_PS5Get(authInfo, fmt::format("/v1/api/admin/mapped_ids?input_type=user_id&output_type=pid&input={}", accountId), {}, result, ids))
+			return result;
+		const pugi::xml_node mapped = ids.child("mapped_ids").child("mapped_id");
+		result.principalId = (uint32)StringHelpers::ToInt64(mapped.child_value("out_id"));
+		if (!result.principalId)
+		{
+			result.apiError = mapped ? NAPI_RESULT::DATA_ERROR : NAPI_RESULT::XML_ERROR;
+			return result;
+		}
+
+		result.step = Step::Login;
+		authInfo.accountId = accountId;
+		authInfo.passwordHash = result.passwordHash = _PS5PasswordHash(result.principalId, password);
+		const ACTOauthToken token = ACT_GetOauthToken_WithCache(authInfo, 0x0005001010001C00, 0);
+		result.apiError = token.apiError;
+		result.serviceError = token.serviceError;
+		result.httpStatus = 0;
+		if (!token.isValid())
+			return result;
+
+		result.step = Step::Profile;
+		pugi::xml_document profile;
+		if (!_PS5Get(authInfo, "/v1/api/people/@me/profile", token.token, result, profile))
+			return result;
+		const pugi::xml_node person = profile.child("person");
+		const auto text = [](pugi::xml_node node, const char* name) {
+			std::string value = node.child_value(name);
+			std::erase_if(value, [](unsigned char c) { return c < 0x20; }); // it becomes a line of account.dat
+			return value;
+		};
+		if (!person || (uint32)StringHelpers::ToInt64(person.child_value("pid")) != result.principalId)
+		{
+			result.apiError = NAPI_RESULT::XML_ERROR;
+			return result;
+		}
+		result.accountId = text(person, "user_id"); // with its capitals
+		if (!boost::iequals(result.accountId, accountId))
+			result.accountId = accountId;
+		result.miiName = text(person.child("mii"), "name");
+		result.mii = NCrypto::base64Decode(text(person.child("mii"), "data"));
+		result.birthDate = text(person, "birth_date");
+		result.country = text(person, "country");
+		result.email = text(person.child("email"), "address");
+		result.male = text(person, "gender") == "M";
+		result.simpleAddressId = (uint32)StringHelpers::ToInt64(person.child_value("region"));
+		result.apiError = NAPI_RESULT::SUCCESS;
+		return result;
+	}
+#endif
 }

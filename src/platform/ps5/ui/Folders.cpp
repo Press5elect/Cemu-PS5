@@ -197,11 +197,11 @@ namespace ps5::ui
 
 	// ------------------------------------------------------------------ the keyboard
 
-	void FoldersUI::PushKeyboard(const std::string& title, std::string& target, bool numberPad, EditCommit commit, size_t maxLength)
+	void FoldersUI::PushKeyboard(const std::string& title, std::string& target, bool numberPad, EditCommit commit, size_t maxLength, bool secret)
 	{
 		m_editTarget = &target;
 		m_editCommit = commit;
-		m_entry.Open(title, target, numberPad, maxLength);
+		m_entry.Open(title, target, numberPad, maxLength, secret);
 		View v;
 		v.kind = View::Kind::Keyboard;
 		m_stack.push_back(v);
@@ -257,6 +257,8 @@ namespace ps5::ui
 			ReloadAccounts();
 			(result.ok ? m_accountNote : m_accountError) = result.message;
 		}
+		else if (m_jobKind == FolderJobKind::SignIn)
+			AccountChanged(result.ok, result.message, "Signed in. Games play online with this account now.");
 		else if (m_jobKind == FolderJobKind::DiscoverServers)
 		{
 			// the servers found, one picked as the form's server (Crux2's FindNetShareServers)
@@ -827,6 +829,7 @@ namespace ps5::ui
 			return;
 		if (target)
 			*target = m_entry.Text();
+		m_entry.Forget();
 		if (commit == EditCommit::Account)
 			m_services->SetDefaultAccount(m_account); // the default share account, saved in network.cfg
 		else if (commit != EditCommit::None)

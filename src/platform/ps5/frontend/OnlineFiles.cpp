@@ -6,7 +6,9 @@
 #include "frontend/OnlineFiles.h"
 
 #include "diag/bootlog.h"
+#include "frontend/AccountServices.h" // KeepAccountFile
 #include "frontend/CemuLibrary.h" // AccountsLock, AccountsChanged
+#include "frontend/OnlineSignIn.h" // SignInRunning
 #include "frontend/SystemFileCopy.h"
 #include "vfs/CemuVfs.h"
 
@@ -78,12 +80,12 @@ namespace ps5::frontend
 
 		const char* AccountProblem(OnlineAccountError error)
 		{
-			switch (error) // Cemu's words (GeneralSettings2.cpp)
+			switch (error)
 			{
-			case OnlineAccountError::kNoAccountId: return "The active account is not linked to a PNID: its account.dat from your Wii U is missing.";
-			case OnlineAccountError::kNoPasswordCached: return "The remember password option must be on for this account on your Wii U before it is dumped.";
-			case OnlineAccountError::kPasswordCacheEmpty: return "The account.dat holds no password: save it on your Wii U, then dump the account again.";
-			case OnlineAccountError::kNoPrincipalId: return "The account.dat has no PrincipalId: log in on your Wii U once, then dump the account again.";
+			case OnlineAccountError::kNoAccountId: return "Not signed in. Choose Pretendo Network ID below.";
+			case OnlineAccountError::kNoPasswordCached:
+			case OnlineAccountError::kPasswordCacheEmpty: return "The account.dat of your Wii U holds no saved password. Sign in with Pretendo Network ID below.";
+			case OnlineAccountError::kNoPrincipalId: return "The account.dat of your Wii U has no PrincipalId. Sign in with Pretendo Network ID below.";
 			default: return "";
 			}
 		}
@@ -194,6 +196,8 @@ namespace ps5::frontend
 		const bool files = check.otp == State::Ok && check.seeprom == State::Ok && missing == 0;
 		if (files && !ActiveSettings::HasRequiredOnlineFiles())
 			RecheckOnlineFiles(); // put in place by FTP since the start
+		row.files = files;
+		row.accountId = account.GetAccountId();
 		row.ready = files && check.valid_account && ActiveSettings::HasRequiredOnlineFiles();
 		if (row.ready)
 			;
@@ -252,6 +256,11 @@ namespace ps5::frontend
 			message = "Close the game first.";
 			return false;
 		}
+		if (SignInRunning()) // cancelled, and the server has not answered: its connection uses the certificates
+		{
+			message = "The sign-in is still ending. Try again in a minute.";
+			return false;
+		}
 		std::vector<std::string> taken;
 		std::string error;
 		const auto put = [&](const fs::path& target, const std::vector<uint8_t>& bytes, bool restorable) {
@@ -281,9 +290,8 @@ namespace ps5::frontend
 				if (std::strtoul(Value(account, "PersistentId").c_str(), nullptr, 16) == id)
 					source = &account;
 			const fs::path target = Account::GetFileName(id);
-			fs::path candidate = target, before = target;
+			fs::path candidate = target;
 			candidate += ".import";
-			before += ".before-online";
 			std::error_code ec;
 			try
 			{
@@ -293,8 +301,7 @@ namespace ps5::frontend
 				if (!account.IsValidOnlineAccount())
 					throw std::runtime_error("it is not linked to an online account");
 				// the account as it was, the first time: its name and its Mii are replaced
-				if (std::vector<uint8_t> old; !fs::exists(before, ec) && ps5::vfs::ReadWholeFile(target, old, 64 * 1024))
-					(void)WriteFileAtomically(before, old, error);
+				KeepAccountFile(id);
 				account.PS5SetPersistentId(id);
 				if (const std::error_code failed = account.Save())
 					throw std::runtime_error(failed.message());

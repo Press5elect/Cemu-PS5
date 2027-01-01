@@ -819,6 +819,7 @@ See `TESTING.md`.
 | `src/Cafe/Filesystem/FST/KeyCache.cpp` | an unreadable keys.txt is left alone | M5 |
 | `src/Cafe/OS/libs/nsysnet/nsysnet.cpp` (`nsysnetPS5.inl`) | the Wii U's socket calls on the console's: host sockets never block, a waiting call sleeps its guest thread only; the Wii U's error numbers; no SIGPIPE | M5, 1.1.0 |
 | `src/Cemu/nex/*`, `src/Cafe/IOSU/legacy/iosu_{fpd,act,crypto}.cpp` | the friends service and accounts: no asserts on what a server sends, an end at any moment of a sign-in, online files taken without a restart, no private data in the log | 1.1.0 |
+| `src/Cemu/napi/napi_act.cpp`, `napi.h`, `src/Cafe/Account/Account.{h,cpp}` | an account signed in with an id and a password (`ACT_PS5SignIn`, `PS5SetOnline`) | 1.1.0 |
 | `src/Cafe/TitleList/TitleList.{h,cpp}` | write the cache only if its content changed; `JoinRefresh` (done: bug hunt 1) | M2 |
 | `src/config/ActiveSettings.cpp` | write-access test file only at a first start (done: bug hunt 1) | M2 |
 | `src/imgui/imgui_impl_vulkan.cpp`, `src/imgui/imgui_extension.cpp`, `dependencies/imgui` | imgui bump; `NavInputs` → `AddKeyEvent(ImGuiKey_Gamepad*)` | M2/M7 (if Q4 = ImGui) |

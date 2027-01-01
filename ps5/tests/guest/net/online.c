@@ -70,6 +70,13 @@ int online(int port, const char* kind)
 		return 0;
 	}
 
+	if (!strcmp(kind, "typed")) // signed in with an id and a password: the login is good for a game's token
+	{
+		gt_check("a token", act_nex(s_token, 0x12345678) >= 0 && !strcmp(s_token, "nex-token-12345678"), s_token);
+		gt_end();
+		return 0;
+	}
+
 	if (kind[0]) // "refused": the login is answered all the same, and the game goes on offline
 	{
 		gt_check("no token", act_nex(s_token, 0x12345678) < 0, "");

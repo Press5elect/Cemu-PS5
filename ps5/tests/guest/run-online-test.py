@@ -12,6 +12,7 @@
 # answers, and only the closing of a game meanwhile is tested.
 import argparse
 import base64
+import hashlib
 import http.server
 import os
 import shutil
@@ -33,6 +34,26 @@ work = os.path.abspath(args.work)
 shutil.rmtree(work, ignore_errors=True)
 os.makedirs(work)
 PASSWORD = bytes(range(1, 33)).hex()
+PID = 1750000001
+
+
+def password_hash(pid, password): # as a Wii U makes it
+    return hashlib.sha256(pid.to_bytes(4, "little") + b"\x02\x65\x43\x46" + password.encode()).hexdigest()
+
+
+def crc16(data): # a Mii's: 0 over all 96 bytes
+    crc = 0
+    for byte in data:
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x1021 if crc & 0x8000 else crc << 1) & 0xFFFF
+        crc ^= byte
+    return crc
+
+
+mii = bytearray(96)
+mii[0], mii[3] = 3, 0x10
+mii[0x1A:0x22] = "Nine".encode("utf-16-le")
+mii[94:] = crc16(mii).to_bytes(2, "big")
 
 
 def openssl(*command, data=None):
@@ -114,7 +135,18 @@ class Server(http.server.BaseHTTPRequestHandler):
             if self.server.refuses:
                 return self.answer("<errors><error><code>0106</code><message>Invalid account ID or password</message></error></errors>", 400)
             form = urllib.parse.parse_qs(body)
-            self.need(form.get("user_id") == ["test-player"] and form.get("password") == [PASSWORD] and form.get("password_type") == ["hash"], "the login's form")
+            if self.server.accounts:
+                name = form.get("user_id", [""])[0].lower()
+                pid = self.server.accounts.get(name)
+                self.need(pid is not None and form.get("password_type") == ["hash"], "the typed login's form")
+                if name == "deleted":
+                    return self.answer("<errors><error><code>0112</code><message>deleted</message></error></errors>", 400)
+                if name == "odd":
+                    return self.answer("<errors><error><code>1600</code><message>Unable to process request</message></error></errors>", 400)
+                if form.get("password") != [password_hash(pid, "Right-1")]:
+                    return self.answer("<errors><error><code>0106</code><message>Invalid account ID or password</message></error></errors>", 400)
+            else:
+                self.need(form.get("user_id") == ["test-player"] and form.get("password") == [PASSWORD] and form.get("password_type") == ["hash"], "the login's form")
             shown = base64.b64decode(self.headers.get("X-Nintendo-Device-Cert", ""))
             self.need(len(shown) == 384 and f"NG{otp[0x87 * 4:0x88 * 4].hex()}".encode() in shown, "the device's certificate")
             self.need(self.headers.get("X-Nintendo-Device-ID") == str(int.from_bytes(otp[0x87 * 4:0x88 * 4], "big")), "the device's id")
@@ -129,8 +161,18 @@ class Server(http.server.BaseHTTPRequestHandler):
         asked.append(self.path)
         if self.path == "/large":
             return self.answer(bytes(300000))
-        self.need(self.headers.get("Authorization") == "Bearer access-token", "the access token")
         query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        if self.path.startswith("/v1/api/admin/mapped_ids"): # asked before the login, so without a token
+            self.need(self.headers.get("Authorization") is None and self.headers.get("X-Nintendo-Client-ID") and query.get("input_type") == ["user_id"] and query.get("output_type") == ["pid"], "the lookup of an id")
+            name = query["input"][0].lower()
+            if name == "busy":
+                return self.answer("Too many requests", 429)
+            if name == "garbage":
+                return self.answer("<not xml")
+            return self.answer(f"<?xml version='1.0'?><mapped_ids><mapped_id><in_id>{name}</in_id><out_id>{self.server.accounts.get(name, '')}</out_id></mapped_id></mapped_ids>")
+        self.need(self.headers.get("Authorization") == "Bearer access-token", "the access token")
+        if self.path == "/v1/api/people/@me/profile":
+            return self.answer(f"<person><birth_date>1999-12-31</birth_date><country>PL</country><gender>M</gender><pid>{PID}</pid><email><address>nobody@example.com&#10;Country=1</address></email><mii><data>{base64.b64encode(mii).decode()}</data><name>Nine</name></mii><region>1627455488</region><user_id>Test-Player</user_id></person>")
         if self.path.startswith("/v1/api/provider/service_token/@me"):
             return self.answer(f"<service_token><token>service-token-{query['client_id'][0]}</token></service_token>")
         server = query.get("game_server_id", [""])[0]
@@ -140,7 +182,7 @@ class Server(http.server.BaseHTTPRequestHandler):
         self.answer(f"<nex_token><host>127.0.0.1</host><nex_password>nexpassword</nex_password><pid>1750000001</pid><port>{self.server.friends}</port><token>{token}</token></nex_token>")
 
 
-def serve(refuses=False):
+def serve(refuses=False, accounts=None):
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Server)
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.set_ciphers("DEFAULT:@SECLEVEL=0")
@@ -148,19 +190,21 @@ def serve(refuses=False):
     tls.verify_mode = ssl.CERT_OPTIONAL
     tls.load_verify_locations(certificate)
     server.refuses = refuses
+    server.accounts = accounts or {}
+    server.friends = 1
     server.socket = tls.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
 
-def run(name, server, *arguments):
+def run(name, server, *arguments, files=""):
     folder = os.path.join(work, name)
     os.makedirs(os.path.join(folder, "config"))
     url = f"https://127.0.0.1:{server.server_address[1]}"
     with open(os.path.join(folder, "config", "network_services.xml"), "w") as f:
         f.write(f'<?xml version="1.0"?><content><networkname>Test</networkname><disablesslverification>1</disablesslverification><urls>' + "".join(f"<{k}>{url}</{k}>" for k in ("act", "ecs", "nus", "ias", "ccsu", "ccs", "idbe", "boss", "tagaya", "olv")) + "</urls></content>")
     out = os.path.join(folder, "out.txt")
-    result = subprocess.run([args.host, "--rpx", args.rpx, "--mode", args.mode, "--work", folder, "--out", out, "--timeout", "60", "--online-from", work, "--args", " ".join(["online", str(server.server_address[1]), *arguments])], capture_output=True, text=True, errors="replace")
+    result = subprocess.run([args.host, "--rpx", args.rpx, "--mode", args.mode, "--work", folder, "--out", out, "--timeout", "60", "--online-from", os.path.join(work, files), "--args", " ".join(["online", str(server.server_address[1]), *arguments])], capture_output=True, text=True, errors="replace")
     log = result.stdout + result.stderr
     with open(os.path.join(folder, "run.log"), "w") as f:
         f.write(log)
@@ -181,6 +225,9 @@ server.friends = silent.getsockname()[1]
 ok &= run("closed early", server, "early")
 ok &= bool(asked)
 ok &= run("refused", serve(refuses=True), "refused")
+# signed in with an id and a password, in place of an account.dat (the folder "no-account")
+shutil.copytree(os.path.join(work, "dump"), os.path.join(work, "no-account", "dump"), ignore=shutil.ignore_patterns("account.dat"))
+ok &= run("typed", serve(accounts={"test-player": PID, "deleted": 1750000003, "odd": 1750000004}), "typed", files="no-account")
 if args.clients:
     friends = subprocess.Popen([args.clients, os.path.join(os.path.dirname(os.path.abspath(__file__)), "friends-server.py")], stdout=subprocess.PIPE, text=True)
     server.friends = int(friends.stdout.readline())

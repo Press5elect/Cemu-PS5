@@ -20,8 +20,9 @@ namespace ps5::ui
 {
 	namespace
 	{
-		constexpr float kX = 320.f, kW = 1280.f, kFirstRow = 250.f, kFirstStartRowH = 76.f, kSettingsFirstRow = 200.f, kRowH = 58.f, kBottomY = 980.f;
+		constexpr float kX = 320.f, kW = 1280.f, kFirstRow = 250.f, kFirstStartRowH = 76.f, kSettingsFirstRow = 200.f, kRowH = 54.f, kBottomY = 980.f;
 		constexpr size_t kMiiNameMax = 10; // Account::GetMiiName
+		constexpr size_t kOnlineIdMax = 16; // a PNID, and its password
 
 		enum : int
 		{
@@ -34,6 +35,7 @@ namespace ps5::ui
 			kRowCountry,
 			kRowService,
 			kRowOnline,
+			kRowSignIn,
 			kRowCreate,
 			kRowDelete,
 			kRowDone, // the first start's page only
@@ -150,6 +152,20 @@ namespace ps5::ui
 			AccountChanged(m_services->CreateAccount(m_accountText, error), error, "Account created.");
 			return;
 		}
+		if (what == EditCommit::SignInId)
+		{
+			m_signInId = m_accountText;
+			std::erase(m_signInId, ' ');
+			m_accountText.clear();
+			if (!m_signInId.empty())
+				PushKeyboard("Password", m_accountText, false, EditCommit::SignInPassword, kOnlineIdMax, true);
+			return;
+		}
+		if (what == EditCommit::SignInPassword)
+		{
+			StartSignIn();
+			return;
+		}
 		const AccountRow* active = ActiveAccount();
 		if (!active)
 			return;
@@ -208,6 +224,26 @@ namespace ps5::ui
 		m_job = m_services->StartJob(req);
 		if (m_job < 0)
 			m_accountError = "The folder could not be read.";
+	}
+
+	void FoldersUI::StartSignIn()
+	{
+		IFolderServices::JobRequest req;
+		req.kind = FolderJobKind::SignIn;
+		req.signInId = m_signInId;
+		req.password.swap(m_accountText);
+		const AccountRow* active = ActiveAccount();
+		if (!active || req.password.empty())
+			return;
+		req.persistentId = active->persistentId;
+		if (m_job >= 0)
+			m_services->CancelJob(m_job);
+		m_jobKind = FolderJobKind::SignIn;
+		m_accountError.clear();
+		m_accountNote.clear();
+		m_job = m_services->StartJob(req);
+		if (m_job < 0)
+			m_accountError = "The sign-in could not be started.";
 	}
 
 	void FoldersUI::NextNetworkService(int step)
@@ -278,6 +314,14 @@ namespace ps5::ui
 			AccountChanged(m_services->DefaultMii(active->persistentId, error), error, "The Mii is the default one again.");
 			return;
 		}
+		if (row == kRowSignIn && in.Pressed(kSquare) && !m_online.accountId.empty())
+		{
+			if (!SquareAgain("sign out", "Press " UI_SQUARE " again to sign out. The account and its saves stay."))
+				return;
+			std::string error;
+			AccountChanged(m_services->SignOut(active->persistentId, error), error, "Signed out. Online play is off.");
+			return;
+		}
 		if (row == kRowGender && (in.Pressed(kCross) || in.Pressed(kLeft) || in.Pressed(kRight)))
 		{
 			AccountRow account = *active;
@@ -346,6 +390,15 @@ namespace ps5::ui
 			break;
 		}
 		case kRowOnline: PushBrowser("", true, "Choose the Folder with Your Wii U's Files"); break;
+		case kRowSignIn:
+			if (!m_online.files)
+			{
+				m_accountError = "Signing in needs the files of your own Wii U first: Online play requirements.";
+				break;
+			}
+			m_accountText = m_online.accountId;
+			PushKeyboard("Pretendo Network ID", m_accountText, false, EditCommit::SignInId, kOnlineIdMax);
+			break;
 		case kRowCreate:
 			m_accountText.clear();
 			PushKeyboard("Create new account: Mii name", m_accountText, false, EditCommit::NewAccount, kMiiNameMax);
@@ -386,6 +439,7 @@ namespace ps5::ui
 			return;
 		const bool reading = m_job >= 0 && m_jobKind == FolderJobKind::ReadMii;
 		const bool searching = m_job >= 0 && m_jobKind == FolderJobKind::FindOnlineFiles;
+		const bool signingIn = m_job >= 0 && m_jobKind == FolderJobKind::SignIn;
 		const auto set = [](const std::string& value) { return value.empty() ? std::string("\xE2\x80\x94") : value; };
 		const struct
 		{
@@ -407,14 +461,17 @@ namespace ps5::ui
 			 : m_online.service == 2 ? "Connects to the Pretendo Network Service. Pretendo is a fan project, not part of Cemu PS5."
 			 : m_online.service == 3 ? "Connects to a custom Network Service (configured via network_services.xml)."
 									 : "Online functionality disabled for this account."}, // Cemu's words
-			{"Online play requirements", searching ? "Searching the folder\xE2\x80\xA6" : m_online.ready ? "Complete" : m_online.started ? "Incomplete" : "Not set up",
-			 UI_CROSS " chooses the folder with otp.bin, seeprom.bin, the certificates and account.dat of your own Wii U. The account.dat becomes the active "
-					  "account; its saves stay."},
+			{"Online play requirements", searching ? "Searching the folder\xE2\x80\xA6" : m_online.files ? "Complete" : m_online.started ? "Incomplete" : "Not set up",
+			 UI_CROSS " chooses the folder with otp.bin, seeprom.bin and the certificates of your own Wii U. An account.dat there, with its password saved, "
+					  "signs the active account in."},
+			{"Pretendo Network ID", signingIn ? "Signing in\xE2\x80\xA6" : m_online.accountId.empty() ? "Not signed in" : m_online.accountId,
+			 m_online.accountId.empty() ? UI_CROSS " signs in with your ID and password. This account takes the name and the Mii of your Pretendo account; its saves stay."
+										: UI_CROSS " signs in again or with another ID. " UI_SQUARE " signs out."},
 			{"Create new account", std::to_string(m_accounts.size()) + " of 12", "Makes an account with its own saves, and selects it."},
 			{"Delete the active account", "", "Deletes the account after a question. Its saves stay in the MLC."},
 			{Untouched(*active) ? "Skip" : "Done", "", ""},
 		};
-		float firstRow = kSettingsFirstRow, rowH = kRowH, lineY = kSettingsFirstRow + kRowCount * kRowH - 54.f; // above the messages
+		float firstRow = kSettingsFirstRow, rowH = kRowH, lineY = kSettingsFirstRow + kRowCount * kRowH - 48.f; // above the messages
 		if (m_accountAsked)
 		{
 			firstRow = 300.f;
@@ -462,10 +519,12 @@ namespace ps5::ui
 		}
 		hint(Glyph::DPad, "Navigate");
 		const int row = m_stack.empty() ? kRowActive : AccountRowIds()[static_cast<size_t>(m_stack.back().focus)];
-		hint(Glyph::Cross, row == kRowDone || row == kRowOnline ? "Choose" : "Change");
+		hint(Glyph::Cross, row == kRowDone || row == kRowOnline ? "Choose" : row == kRowSignIn ? "Sign In" : "Change");
 		const AccountRow* active = ActiveAccount();
 		if (row == kRowMii && active && active->ownMii)
 			hint(Glyph::Square, "Restore");
+		if (row == kRowSignIn && !m_online.accountId.empty())
+			hint(Glyph::Square, "Sign Out");
 		if (!m_accountAsked)
 			hint(Glyph::Circle, "Back");
 	}

@@ -273,9 +273,15 @@ under it are for information (the service is chosen on the account's page). The 
   has it stored counts as Offline. Without what online play needs the row stays at Offline and says what is missing;
 - Online play requirements: Cross picks a folder, and the files of the player's own Wii U are looked for in it and below it
   by their names: `otp.bin`, `seeprom.bin`, the certificates (of `sys/title/0005001b/10054000`) and an `account.dat` that is
-  linked to a PNID. They are copied; the `account.dat` becomes the active account, which keeps its id and so its
-  saves. Files put in place by FTP count too (`otp.bin` and `seeprom.bin` in the data folder, the rest in the MLC).
+  linked to a PNID. They are copied; the `account.dat`, which is not needed, becomes the active account, which keeps its id
+  and so its saves. Files put in place by FTP count too (`otp.bin` and `seeprom.bin` in the data folder, the rest in the MLC).
   Nothing of this comes with Cemu PS5 and nothing is downloaded;
+- Pretendo Network ID: Cross asks for the ID and its password and signs the active account in, so no `account.dat` from a Wii U is
+  needed. The account takes the name, the Mii, the birthday, the gender, the country and the email of the Pretendo account, and its
+  Network Service becomes Pretendo; its saves stay. Only Pretendo's account server is asked (the custom one when Custom is the
+  service), and it gets the hash a Wii U makes of the password, never the password. That hash is stored in `account.dat`, as on a
+  Wii U, and is enough to sign in: the file is private. Of the password being typed only the last character is shown. Square, twice,
+  signs out: the ID and the hash leave the account's files. The first file before signing in stays as `account.dat.before-online`;
 - Create new account (12 at most, as in Cemu) and Delete the active account, which asks first. Its saves
   stay in the MLC.
 
@@ -296,7 +302,9 @@ still as Cemu made it. It does not come while the data folder's drive is not the
 
 ![Online play is not set up yet](frontend/account-online-requirements.png)
 
-![Pretendo is chosen](frontend/account-online-pretendo.png)
+![Signing in: the password](frontend/account-online-password.png)
+
+![Signed in, and Pretendo is chosen](frontend/account-online-signed-in.png)
 
 ![The Mii name on the keyboard](frontend/account-name.png)
 

@@ -14,6 +14,7 @@
 
 #include "frontend/FolderJobs.h"
 #include "frontend/OnlineFiles.h"
+#include "frontend/OnlineSignIn.h"
 #include "ui/Folders.h"
 
 #include <map>
@@ -81,6 +82,7 @@ namespace ps5::frontend
 		std::vector<ps5::ui::CountryRow> Countries() override;
 		ps5::ui::OnlineRow Online() override;
 		bool SetNetworkService(int service, std::string& error) override;
+		bool SignOut(uint32_t persistentId, std::string& error) override;
 		bool ChooseAccount(uint32_t persistentId, std::string& error) override;
 		bool CreateAccount(const std::string& miiName, std::string& error) override;
 		bool AccountQuestion() override;
@@ -100,5 +102,6 @@ namespace ps5::frontend
 		FolderJobRunner m_jobs;
 		std::map<int, JobRequest> m_requests; // the jobs started, for what follows their result
 		std::shared_ptr<OnlineFilesFound> m_onlineFound; // FindOnlineFiles' job fills it
+		std::shared_ptr<OnlineSignIn> m_signIn;			// SignIn's job fills it
 	};
 }
