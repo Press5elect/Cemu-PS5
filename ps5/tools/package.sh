@@ -46,7 +46,7 @@ for file in "$work/eboot.bin" "$work/build-identity.txt" "$ps5/sce_sys/param.jso
 done
 
 # param.json: the keys the console reads, for this title.
-python3 - "$ps5/sce_sys/param.json" "$title_id" <<'EOF'
+python3 - "$ps5/sce_sys/param.json" "$title_id" "$(<"$ps5/VERSION")" <<'EOF'
 import json, re, sys
 param = json.load(open(sys.argv[1]))
 title_id = sys.argv[2]
@@ -62,6 +62,10 @@ if param.get("conceptId") != title_id[4:]:
     problems.append(f"conceptId is {param.get('conceptId')}, not {title_id[4:]}")
 if not re.fullmatch(r"[0-9]{2}\.[0-9]{3}\.[0-9]{3}", param.get("contentVersion", "")):
     problems.append(f"contentVersion {param.get('contentVersion')} is not nn.nnn.nnn")
+# The console and the stores tell a newer version by contentVersion alone.
+wanted = "{:02}.{:03}.{:03}".format(*(int(part) for part in sys.argv[3].split(".")))
+if param.get("contentVersion") != wanted:
+    problems.append(f"contentVersion is {param.get('contentVersion')}, and ps5/VERSION {sys.argv[3]} asks for {wanted}")
 if param.get("applicationDrmType") != "free":
     problems.append("applicationDrmType is not free")
 name = param.get("localizedParameters", {}).get("en-US", {}).get("titleName")

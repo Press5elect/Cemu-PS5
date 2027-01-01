@@ -1,0 +1,378 @@
+From bafe7ed04470dae0ee70e063f34daa638fdefd90 Mon Sep 17 00:00:00 2001
+From: Press5elect <noreply@localhost>
+Date: Fri, 1 Jan 2027 14:29:11 +0000
+Subject: [PATCH] platform: a thread runs on the CPUs its attributes name
+
+__wrap_pthread_create gives a thread with less than 2 MiB of stack
+attributes of its own and copied what the caller set except the CPUs. The
+thread then ran on its creator's: with a creator pinned to CPU 0, a thread
+made for CPUs 2 to 5 shared CPU 0 with it. Priorities are strict, so while
+the creator waits in a loop for work that needs a lock the thread holds,
+the thread gets no time and the title freezes (reproduced on a Linux host).
+
+The CPUs are copied now. Attributes that name none are left without, so
+the thread runs on its creator's as before. CPUs the process may not use
+fail the creation, as they do without the wrap.
+
+The reaper, which takes the lock every create, join and detach takes,
+inherited the one CPU of whichever thread started it: it may now run on all
+of a title's.
+
+Tests: test_thread_cpus, for a stack from direct memory, libkernel's, and
+the caller's size, detached threads and the reaper.
+---
+ platform/include/ps5platform/kernel.h |   3 +
+ platform/src/threads.c                |  35 ++++++-
+ platform/tests/host_kernel.c          |  53 ++++++++--
+ platform/tests/test_platform.c        | 137 ++++++++++++++++++++++++++
+ 4 files changed, 215 insertions(+), 13 deletions(-)
+
+diff --git a/platform/include/ps5platform/kernel.h b/platform/include/ps5platform/kernel.h
+index 2edc422..e316060 100644
+--- a/platform/include/ps5platform/kernel.h
++++ b/platform/include/ps5platform/kernel.h
+@@ -76,6 +76,9 @@ int32_t sceKernelGetCurrentCpu(void);
+ /* A thread's CPUs as a 64-bit mask, read and set. */
+ int32_t scePthreadGetaffinity(pthread_t thread, uint64_t *mask);
+ int32_t scePthreadSetaffinity(pthread_t thread, uint64_t mask);
++/* The CPUs a thread created with the attributes may run on, read and set. */
++int32_t scePthreadAttrGetaffinity(const pthread_attr_t *attributes, uint64_t *mask);
++int32_t scePthreadAttrSetaffinity(pthread_attr_t *attributes, uint64_t mask);
+ uint64_t sceKernelGetTscFrequency(void);
+ 
+ /* The public PS4 SDK's version record: its size is set by the caller. */
+diff --git a/platform/src/threads.c b/platform/src/threads.c
+index b68ca70..0090880 100644
+--- a/platform/src/threads.c
++++ b/platform/src/threads.c
+@@ -1,6 +1,7 @@
+ /*
+  * PS5 Platform - a thread's default stack (include/ps5platform/libc.h).
+  * Copyright (C) 2026 Mihawk
++ * Copyright (C) 2027 Press5elect (the CPUs of a thread, 2027-01-01)
+  * SPDX-License-Identifier: GPL-3.0-or-later
+  *
+  * A thread whose creator asks for no stack size runs on 64 KiB, where the main
+@@ -16,8 +17,13 @@
+  * these instead: a thread whose attributes place no stack of their own and ask
+  * for less than the main thread's gets the main thread's 2 MiB, in direct
+  * memory, with an unmapped guard page below it. Everything else the caller set
+- * is kept, and a thread that places its own stack or asks for 2 MiB or more is
+- * created as asked.
++ * is kept, the CPUs it may run on included, and a thread that places its own
++ * stack or asks for 2 MiB or more is created as asked.
++ *
++ * The CPUs matter more than they seem to. A thread that names none runs on its
++ * creator's, and priorities are strict: one that loses its CPUs here starts on
++ * the one CPU its creator is pinned to, and gets no time there while the
++ * creator waits in a loop for work that needs a lock the thread holds.
+  *
+  * A stack is freed once its thread has ended: pthread_join frees it, and a
+  * detached thread's is freed by a reaper thread that joins it once its start
+@@ -53,6 +59,8 @@ int __real_pthread_detach(pthread_t thread);
+ #define STACK_GUARD PS5P_PAGE
+ #define STACK_CACHE 32
+ #define STACK_PROTECTION (PS5_KERNEL_PROT_CPU_READ | PS5_KERNEL_PROT_CPU_WRITE)
++/* The CPUs of a title, 0 to 12 (docs/PROBE.md, "Threads"). */
++#define TITLE_CPUS UINT64_C(0x1fff)
+ 
+ struct thread_stack {
+    /* The reservation: the guard page, then the stack. */
+@@ -195,8 +203,13 @@ reaper_ensure(void)
+    pthread_attr_t attributes;
+    pthread_attr_init(&attributes);
+    pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+-   if (__real_pthread_create(&thread, &attributes, reaper, NULL) == 0)
++   if (__real_pthread_create(&thread, &attributes, reaper, NULL) == 0) {
+       reaper_started = true;
++      /* It takes the lock every create, join and detach takes, so it must not
++       * depend on time on the CPU of whichever thread came here first. A
++       * process that may not use all of these refuses, and it stays there. */
++      (void)scePthreadSetaffinity(thread, TITLE_CPUS);
++   }
+    pthread_attr_destroy(&attributes);
+ }
+ 
+@@ -285,6 +298,21 @@ create_plain(pthread_t *thread, const pthread_attr_t *attributes, void *(*start)
+ 
+ /* -------------------------------------------------------------- the wraps */
+ 
++/* Gives copy, freshly initialised, the CPUs attributes name. Attributes that
++ * name none answer what fresh ones answer, and stay without: the thread runs on
++ * its creator's CPUs. Ones the process may not use fail the creation, as they
++ * do without the wrap. */
++static void
++cpus_copy(const pthread_attr_t *attributes, pthread_attr_t *copy)
++{
++   uint64_t asked = 0, none = 0;
++   if (scePthreadAttrGetaffinity(attributes, &asked) != 0 || asked == 0)
++      return;
++   if (scePthreadAttrGetaffinity(copy, &none) == 0 && asked == none)
++      return;
++   (void)scePthreadAttrSetaffinity(copy, asked);
++}
++
+ /* A copy of attributes that keeps what the caller set, for a stack of its own;
+  * false when the caller placed the stack itself or asked for one at least as
+  * large as the main thread's. detached says what the caller asked for. */
+@@ -317,6 +345,7 @@ stack_attributes(const pthread_attr_t *attributes, pthread_attr_t *copy, bool *d
+          pthread_attr_setschedparam(copy, &parameter);
+       if (pthread_attr_getscope(attributes, &value) == 0)
+          pthread_attr_setscope(copy, value);
++      cpus_copy(attributes, copy);
+    }
+    pthread_attr_setdetachstate(copy, PTHREAD_CREATE_JOINABLE);
+    return true;
+diff --git a/platform/tests/host_kernel.c b/platform/tests/host_kernel.c
+index 28f67af..93d756c 100644
+--- a/platform/tests/host_kernel.c
++++ b/platform/tests/host_kernel.c
+@@ -1,6 +1,7 @@
+ /*
+  * PS5 Platform - the console's kernel functions on the build host, for tests.
+  * Copyright (C) 2026 Mihawk
++ * Copyright (C) 2027 Press5elect (the CPUs of a thread, 2027-01-01)
+  * SPDX-License-Identifier: GPL-3.0-or-later
+  *
+  * Direct memory is a sparse memfd; its allocations come from a first-fit list
+@@ -440,7 +441,28 @@ host_klog_text(char *out, unsigned long size)
+    pthread_mutex_unlock(&lock);
+ }
+ 
+-/* A thread's CPUs as the console's 64-bit mask, from the host's own. */
++/* CPUs as the console's 64-bit mask, from the host's sets and back. */
++static uint64_t
++mask_of(const cpu_set_t *set)
++{
++   uint64_t mask = 0;
++   for (int cpu = 0; cpu < 64; cpu++)
++      if (CPU_ISSET(cpu, set))
++         mask |= (uint64_t)1 << cpu;
++   return mask;
++}
++
++static cpu_set_t
++set_of(uint64_t mask)
++{
++   cpu_set_t set;
++   CPU_ZERO(&set);
++   for (int cpu = 0; cpu < 64; cpu++)
++      if (mask & ((uint64_t)1 << cpu))
++         CPU_SET(cpu, &set);
++   return set;
++}
++
+ int32_t
+ scePthreadGetaffinity(pthread_t thread, uint64_t *mask)
+ {
+@@ -448,21 +470,32 @@ scePthreadGetaffinity(pthread_t thread, uint64_t *mask)
+    CPU_ZERO(&set);
+    if (pthread_getaffinity_np(thread, sizeof(set), &set) != 0)
+       return FAILED;
+-   uint64_t result = 0;
+-   for (int cpu = 0; cpu < 64; cpu++)
+-      if (CPU_ISSET(cpu, &set))
+-         result |= (uint64_t)1 << cpu;
+-   *mask = result;
++   *mask = mask_of(&set);
+    return 0;
+ }
+ 
+ int32_t
+ scePthreadSetaffinity(pthread_t thread, uint64_t mask)
++{
++   const cpu_set_t set = set_of(mask);
++   return pthread_setaffinity_np(thread, sizeof(set), &set) == 0 ? 0 : REFUSED;
++}
++
++/* Attributes that name no CPUs answer all of them, with glibc as with FreeBSD. */
++int32_t
++scePthreadAttrGetaffinity(const pthread_attr_t *attributes, uint64_t *mask)
+ {
+    cpu_set_t set;
+    CPU_ZERO(&set);
+-   for (int cpu = 0; cpu < 64; cpu++)
+-      if (mask & ((uint64_t)1 << cpu))
+-         CPU_SET(cpu, &set);
+-   return pthread_setaffinity_np(thread, sizeof(set), &set) == 0 ? 0 : REFUSED;
++   if (pthread_attr_getaffinity_np(attributes, sizeof(set), &set) != 0)
++      return FAILED;
++   *mask = mask_of(&set);
++   return 0;
++}
++
++int32_t
++scePthreadAttrSetaffinity(pthread_attr_t *attributes, uint64_t mask)
++{
++   const cpu_set_t set = set_of(mask);
++   return pthread_attr_setaffinity_np(attributes, sizeof(set), &set) == 0 ? 0 : REFUSED;
+ }
+diff --git a/platform/tests/test_platform.c b/platform/tests/test_platform.c
+index c8f459b..e0110bc 100644
+--- a/platform/tests/test_platform.c
++++ b/platform/tests/test_platform.c
+@@ -1,6 +1,7 @@
+ /*
+  * PS5 Platform - host unit tests.
+  * Copyright (C) 2026 Mihawk
++ * Copyright (C) 2027 Press5elect (the CPUs of a thread, 2027-01-01)
+  * SPDX-License-Identifier: GPL-3.0-or-later
+  *
+  * The library's own code against tests/host_kernel.c, which models the
+@@ -31,6 +32,7 @@ extern int host_empty_decimal_point;
+ #include <limits.h>
+ #include <locale.h>
+ #include <pthread.h>
++#include <sched.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <langinfo.h>
+@@ -1454,6 +1456,140 @@ test_thread_stacks(void)
+    pthread_attr_destroy(&detached);
+ }
+ 
++static void *
++report_cpus(void *out)
++{
++   scePthreadGetaffinity(pthread_self(), out);
++   return NULL;
++}
++
++static void *
++hold_stack(void *unused)
++{
++   while (!__atomic_load_n(&deep_release, __ATOMIC_ACQUIRE))
++      usleep(1000);
++   return unused;
++}
++
++/* The CPUs a thread created with attributes runs on; 0 if it is not created. */
++static uint64_t
++cpus_of_thread(const pthread_attr_t *attributes)
++{
++   pthread_t thread;
++   uint64_t cpus = 0;
++   if (pthread_create(&thread, attributes, report_cpus, &cpus) != 0 || pthread_join(thread, NULL) != 0)
++      return 0;
++   return cpus;
++}
++
++/* The process's threads, by the host's ids. */
++static int
++list_tasks(int *ids, int most)
++{
++   int count = 0;
++   DIR *const tasks = opendir("/proc/self/task");
++   for (struct dirent *entry; tasks && (entry = readdir(tasks)) != NULL;)
++      if (entry->d_name[0] != '.' && count < most)
++         ids[count++] = atoi(entry->d_name);
++   if (tasks)
++      closedir(tasks);
++   return count;
++}
++
++/* A thread runs on the CPUs its attributes name, whichever stack it gets, and
++ * on its creator's when they name none. The creator is pinned to one CPU, as a
++ * game's main thread is. Run before anything else creates a detached thread,
++ * which starts the reaper. */
++static void
++test_thread_cpus(void)
++{
++   uint64_t all = 0;
++   check(scePthreadGetaffinity(pthread_self(), &all) == 0, "thread CPUs: the creator's are read");
++   const uint64_t first = all & -all, other = (all ^ first) & -(all ^ first);
++   if (!other) {
++      printf("test_thread_cpus: needs two CPUs, not run\n");
++      return;
++   }
++   scePthreadSetaffinity(pthread_self(), first);
++
++   pthread_attr_t attributes;
++   pthread_attr_init(&attributes);
++   pthread_attr_setstacksize(&attributes, 65536);
++   check(cpus_of_thread(NULL) == first, "thread CPUs: without attributes, its creator's");
++   check(cpus_of_thread(&attributes) == first, "thread CPUs: none named, its creator's");
++   scePthreadAttrSetaffinity(&attributes, other);
++   check(cpus_of_thread(&attributes) == other, "thread CPUs: one named, that one");
++   scePthreadAttrSetaffinity(&attributes, first | other);
++   check(cpus_of_thread(&attributes) == (first | other), "thread CPUs: two named, those");
++   scePthreadAttrSetaffinity(&attributes, all);
++   check(cpus_of_thread(&attributes) == all, "thread CPUs: all named, all, not its creator's");
++   uint64_t still = 0;
++   check(scePthreadAttrGetaffinity(&attributes, &still) == 0 && still == all,
++         "thread CPUs: the caller's attributes are not changed");
++
++   /* CPUs there are none of: refused as without the wrap, and nothing leaks. */
++   unsigned live_before = 0, live = 0, cached = 0;
++   ps5_thread_stacks(&live_before, &cached);
++   scePthreadAttrSetaffinity(&attributes, UINT64_C(1) << 63);
++   pthread_t thread;
++   if (!(all >> 63))
++      check(pthread_create(&thread, &attributes, report_cpus, &still) != 0,
++            "thread CPUs: one the machine lacks fails the creation");
++   ps5_thread_stacks(&live, &cached);
++   check(live == live_before, "thread CPUs: a failed creation gives its stack back");
++
++   /* A stack of its own, and no direct memory for one: the other two ways. */
++   scePthreadAttrSetaffinity(&attributes, other);
++   pthread_attr_setstacksize(&attributes, (size_t)8 << 20);
++   check(cpus_of_thread(&attributes) == other, "thread CPUs: kept with a large stack");
++   pthread_attr_setstacksize(&attributes, 65536);
++   enum { HOLDERS = 33 }; /* one more than the freed stacks kept */
++   pthread_t holders[HOLDERS];
++   bool held = true;
++   __atomic_store_n(&deep_release, 0, __ATOMIC_RELEASE);
++   for (int i = 0; i < HOLDERS; i++)
++      held &= pthread_create(&holders[i], NULL, hold_stack, NULL) == 0;
++   ps5_thread_stacks(&live, &cached);
++   host_fail(HOST_CALL_ALLOCATE, -1);
++   check(held && cached == 0 && cpus_of_thread(&attributes) == other,
++         "thread CPUs: kept when there is no direct memory for the stack");
++   host_fail(HOST_CALL_NONE, 0);
++   __atomic_store_n(&deep_release, 1, __ATOMIC_RELEASE);
++   for (int i = 0; i < HOLDERS; i++)
++      pthread_join(holders[i], NULL);
++
++   /* A detached thread, and the reaper it starts. */
++   int before[64], after[64];
++   const int count_before = list_tasks(before, 64);
++   pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
++   uint64_t seen = 0;
++   check(pthread_create(&thread, &attributes, report_cpus, &seen) == 0, "thread CPUs: a detached thread starts");
++   int count = 0;
++   for (int i = 0; i < 400; i++) {
++      usleep(5000);
++      count = list_tasks(after, 64);
++      ps5_thread_stacks(&live, &cached);
++      if (live == live_before && count == count_before + 1)
++         break;
++   }
++   check(seen == other, "thread CPUs: a detached thread's, those named");
++   uint64_t reaper = 0;
++   for (int i = 0; i < count; i++) {
++      bool known = false;
++      for (int k = 0; k < count_before; k++)
++         known |= before[k] == after[i];
++      cpu_set_t set;
++      if (!known && sched_getaffinity(after[i], sizeof(set), &set) == 0)
++         for (int cpu = 0; cpu < 64; cpu++)
++            reaper |= CPU_ISSET(cpu, &set) ? UINT64_C(1) << cpu : 0;
++   }
++   check(count == count_before + 1 && reaper == (all & UINT64_C(0x1fff)),
++         "thread CPUs: the reaper is not held to its creator's one CPU");
++
++   pthread_attr_destroy(&attributes);
++   scePthreadSetaffinity(pthread_self(), all);
++}
++
+ static void
+ test_posix(void)
+ {
+@@ -1902,6 +2038,7 @@ main(void)
+ {
+    printf("%s\n", "test_model");
+    fflush(stdout);
++   test_thread_cpus();
+    test_model();
+    printf("%s\n", "test_probe_files");
+    fflush(stdout);

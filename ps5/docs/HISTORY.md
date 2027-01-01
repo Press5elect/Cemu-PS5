@@ -18,6 +18,16 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2027-01-01 — The next version is 1.0.1, and a thread's processors in the SDK (not run on the console)
+
+- **Version.** `ps5/VERSION` 1.0.1, `contentVersion` `01.000.001`. Test builds of the same day said 1.1.0. The console and the stores compare
+  `contentVersion` alone, so `package.sh` now refuses one that is not `ps5/VERSION`'s.
+- **SDK** (`patches/PS5_PayloadSDK/0005`, mine). A thread made with a stack below 2 MiB lost the processors its attributes named and ran on its
+  creator's; and the thread that frees the stacks of detached threads could be held to one busy processor. Nothing in this title names
+  processors in attributes (`KeepThreadOn` sets them from the thread itself), and the log's first thread starts the other one before any
+  thread has a processor of its own. So no fault seen so far is explained by it: it is in for what is added later.
+- **Tests.** The SDK's own tests over this port's five patches: passed. With the old `threads.c` the new ones fail, as they should.
+
 ## 2027-01-01 — Online play through Pretendo (PC-tested against a stand-in; not run on the console)
 
 - **What is new.** An account can have Pretendo (or a custom service) as its Network Service. One folder is picked, and `otp.bin`,
