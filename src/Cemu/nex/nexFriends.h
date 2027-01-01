@@ -607,7 +607,16 @@ private:
 	uint8 countryCode;
 	// login tracking
 	std::recursive_mutex mtx_login;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	std::atomic<bool> loginInProcess; // PS5: the destructor waits for it
+	std::atomic<bool> closing{false};
+public:
+	bool PS5LoginFailed() const { return !isCurrentlyConnected && !loginInProcess && numFailedLogins != 0; }
+private:
+	void DropConnection();
+#else
 	bool loginInProcess;
+#endif
 	uint32 lastLoginAttemptTime;
 	uint32 numFailedLogins;
 	uint32 numSuccessfulLogins;

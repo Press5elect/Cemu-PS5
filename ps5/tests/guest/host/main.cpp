@@ -248,6 +248,7 @@ namespace
 		bool coversTest = false; // --covers-test, with --games
 		std::string statesFolderTest; // --states-folder-test
 		bool savesTest = false; // --saves-test, with --games
+		std::string onlineFrom; // --online-from: the files of a Wii U are taken from this folder first (launcher_online.cpp)
 		unsigned play = 0;			// --play: the title of --games for this many seconds (play.cpp)
 		std::string net;			// --net: a network share mounted for --games
 		std::string phone;			// --phone: Phone GamePad with this key
@@ -569,6 +570,8 @@ namespace
 				continue;
 			}
 			if (a == "--states-folder-test" && next(o.statesFolderTest))
+				continue;
+			if (a == "--online-from" && next(o.onlineFrom))
 				continue;
 			if (a == "--update" && next(o.update))
 				continue;
@@ -1819,7 +1822,7 @@ namespace
 		edited.miiName = "Renamed";
 		check(SaveAccount(edited, error) && Accounts()[0].ownMii && nameInMii() == "Renamed" && Account::GetCurrentAccount().GetMiiData()[0x30] == mii[0x30],
 			  "a rename keeps the face");
-		check(DefaultMii(firstId, error) && !Accounts()[0].ownMii && nameInMii() == "Renamed", "Cemu's own Mii again, with the name kept");
+		check(DefaultMii(firstId, error) && !Accounts()[0].ownMii && nameInMii() == "Renamed", "the default Mii again, with the name kept");
 		check(DeleteAccount(firstId, error) && Accounts().size() == 1 && Accounts()[0].miiName == "Second" && Accounts()[0].active, "deleted: the other one is active");
 		check(!DeleteAccount(firstId + 1, error), "the only account cannot be deleted");
 		// a save cut between its two renames, then an account.dat that cannot be read
@@ -2474,6 +2477,7 @@ namespace
 
 int UpdateTest(const std::string& what); // launcher_updates.cpp
 int SavesTest(); // launcher_saves.cpp
+bool TakeOnlineFilesFrom(const std::string& folder); // launcher_online.cpp
 int StatesFolderTest(const std::string& other); // launcher_states.cpp
 int CoversTest(); // launcher_covers.cpp
 int SaveCloseTest(const std::string& program);
@@ -2568,6 +2572,9 @@ int main(int argc, char** argv)
 		return TitleTest(tap, o.timeout);
 	}
 	}
+
+	if (!o.onlineFrom.empty() && !TakeOnlineFilesFrom(o.onlineFrom))
+		return 1;
 
 	// The CPU mode: a game profile for the program's placeholder title id (CafeSystem derives it
 	// from the RPX's hash; the profile is loaded before the run, as the PC's game list loads it).

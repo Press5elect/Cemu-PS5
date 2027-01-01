@@ -280,7 +280,12 @@ bool CurlRequestHelper::submitRequest(bool isPost)
 		char* effectiveUrl = nullptr;
 		curl_easy_getinfo(m_curl, CURLINFO_EFFECTIVE_URL, &effectiveUrl);
 		if (effectiveUrl)
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			// PS5: the server alone: the rest can hold an account's id, and the log is a file people share
+			cemuLog_log(LogType::Force, "Request: {}", std::string_view(effectiveUrl).substr(0, std::string_view(effectiveUrl).find('/', 8)));
+#else
 			cemuLog_log(LogType::Force, "Request: {}", effectiveUrl);
+#endif
 		// error status codes (4xx or 5xx range) are always considered a failed request, except for code 400 which is usually returned as a response to failed logins etc.
 		if (httpCode >= 400 && httpCode <= 599 && httpCode != 400)
 			return false;

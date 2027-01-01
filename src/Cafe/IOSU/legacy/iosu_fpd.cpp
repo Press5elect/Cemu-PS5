@@ -479,6 +479,15 @@ namespace iosu
 			{
 				// called once a second while service is running
 				std::unique_lock _l(g_fpd.mtxFriendSession);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				// PS5: with servers that don't answer, the login is over for the title too: as when offline (CallHandler_LoginAsync), and
+				// IsOnline says the rest
+				if (!g_fpd.sessionStarted || (g_fpd.nexFriendSession && g_fpd.nexFriendSession->PS5LoginFailed()))
+				{
+					for (IPCCommandBody* cmd : std::exchange(m_asyncLoginRequests, {}))
+						ServiceCallAsyncRespond(cmd, FPResult_Ok);
+				}
+#endif
 				if (!g_fpd.nexFriendSession)
 					return;
 				g_fpd.nexFriendSession->update();
@@ -1493,6 +1502,10 @@ namespace iosu
 				{
 					cemuLog_logDebug(LogType::Force, "IOSU_FPD: Failed to acquire nex token for friend server");
 					g_fpd.myPresence.isOnline = 0;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+					cemuLog_log(LogType::Force, "IOSU_FPD: the account server gave no access to the friends server"); // PS5
+					g_fpd.sessionStarted = false; // the title may ask again
+#endif
 					return;
 				}
 				// get values needed for friend session
@@ -1526,11 +1539,17 @@ namespace iosu
 				if (status != 0)
 				{
 					cemuLog_log(LogType::Force, "IOSU_FPD: Failed to resolve hostname {}", nexTokenResult.nexToken.host);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+					g_fpd.myPresence.isOnline = 0; // PS5
+					g_fpd.sessionStarted = false;
+#endif
 					return;
 				}
+#if !defined(__PROSPERO__) && !defined(CEMU_GUEST_TEST_HOST) // PS5: it isn't used, and the log is a file people share
 				char addrstr[NI_MAXHOST];
 				getnameinfo(addrs->ai_addr, addrs->ai_addrlen, addrstr, sizeof addrstr, NULL, 0, NI_NUMERICHOST);
 				cemuLog_log(LogType::Force, "IOSU_FPD: Resolved IP for hostname {}, {}", nexTokenResult.nexToken.host, addrstr);
+#endif
 				// start session
 				const uint32_t hostIp = ((struct sockaddr_in*)addrs->ai_addr)->sin_addr.s_addr;
 				freeaddrinfo(addrs);

@@ -252,6 +252,11 @@ namespace ps5::ui
 		}
 		else if (m_jobKind == FolderJobKind::ReadMii)
 			AccountChanged(result.ok, result.message, "The Mii is set.");
+		else if (m_jobKind == FolderJobKind::FindOnlineFiles)
+		{
+			ReloadAccounts();
+			(result.ok ? m_accountNote : m_accountError) = result.message;
+		}
 		else if (m_jobKind == FolderJobKind::DiscoverServers)
 		{
 			// the servers found, one picked as the form's server (Crux2's FindNetShareServers)
@@ -647,6 +652,13 @@ namespace ps5::ui
 						asker = it->page;
 						break;
 					}
+				if (asker == Page::Account)
+				{
+					const std::string folder = m_browsePath;
+					m_stack.pop_back();
+					ChooseOnlineFolder(folder);
+					return;
+				}
 				if (asker == Page::DataFolder || asker == Page::StateFolder)
 				{
 					const std::string folder = m_browsePath;

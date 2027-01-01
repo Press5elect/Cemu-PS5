@@ -174,11 +174,6 @@ uint32 ActiveSettings::GetPersistentId()
 
 bool ActiveSettings::IsOnlineEnabled()
 {
-#if defined(__PROSPERO__)
-	// PS5: online stays off (the owner's decision, ps5/docs/OPEN-QUESTIONS.md Q11), whatever an account,
-	// otp.bin, seeprom.bin or a settings.xml from a PC says: every game sees the account as offline
-	return false;
-#endif
 	if(!Account::GetAccount(GetPersistentId()).IsValidOnlineAccount())
 		return false;
 	if(!HasRequiredOnlineFiles())
@@ -194,13 +189,7 @@ bool ActiveSettings::HasRequiredOnlineFiles()
 
 NetworkService ActiveSettings::GetNetworkService()
 {
-#if defined(__PROSPERO__)
-	// PS5: online stays off (IsOnlineEnabled), and so does the service a request is sent to: a settings.xml
-	// from a PC that names Pretendo or a custom server is not followed
-	return NetworkService::Offline;
-#else
 	return GetConfig().GetAccountNetworkService(GetPersistentId());
-#endif
 }
 
 bool ActiveSettings::DumpShadersEnabled()

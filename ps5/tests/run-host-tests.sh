@@ -484,6 +484,9 @@ if [ -x "${DEVKITPRO:-/opt/devkitpro}/devkitPPC/bin/powerpc-eabi-gcc" ]; then
     rm -rf "$work/states-folder" "/dev/shm/cemu-states-folder"
     run "states folder" "$root/build/pc-core/guest-test-host/cemu-guest-host" --states-folder-test /dev/shm/cemu-states-folder --work "$work/states-folder"
     run "saves service" "$root/build/pc-core/guest-test-host/cemu-guest-host" --saves-test --games "$work/titles/titles/games" --work "$work/saves-service"
+    run "sockets" python3 "$root/ps5/tests/guest/run-net-test.py" "$work/net" --rpx "$work/titles-guest/cemu-net-test.rpx" --host "$root/build/pc-core/guest-test-host/cemu-guest-host"
+    # NINTENDO_CLIENTS: a Python that has nintendoclients, for the friends server (run-online-test.py)
+    run "online" python3 "$root/ps5/tests/guest/run-online-test.py" "$work/online" --rpx "$work/titles-guest/cemu-net-test.rpx" --host "$root/build/pc-core/guest-test-host/cemu-guest-host" ${NINTENDO_CLIENTS:+--clients "$NINTENDO_CLIENTS"}
     run "game update" python3 "$here/titles/run-update-test.py" "$work/updates-titles" --host "$root/build/pc-core/guest-test-host/cemu-guest-host" \
         --rpx "$work/titles-guest/cemu-guest-test.rpx"
 else

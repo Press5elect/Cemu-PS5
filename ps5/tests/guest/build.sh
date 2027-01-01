@@ -55,6 +55,7 @@ program cemu-gfx-test "$here/gfx"
 program cemu-settings-test "$here/settings"
 program cemu-save-test "$here/save"
 program cemu-state-test "$here/state" "$here/src/report.c"
+program cemu-net-test "$here/net" "$here/src/report.c"
 # the library run-settings-live.py puts into cafeLibs (its own entry: wut 1.9.2's crt0_rpl.s returns without its return address)
 "$cc" "${cflags[@]}" -c "$here/settings-lib/settingslib.c" -o "$out/settingslib.o"
 "$cc" "${machdep[@]}" -specs="$WUT_ROOT/share/wut.specs" -specs="$WUT_ROOT/share/rpl.specs" -Wl,--entry=rpl_entry "$out/settingslib.o" -L"$WUT_ROOT/lib" -lwut -o "$out/settingslib.elf"

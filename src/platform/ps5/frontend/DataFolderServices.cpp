@@ -190,7 +190,7 @@ namespace ps5::frontend
 			return false;
 		if (path == "/smb" || path.rfind("/smb/", 0) == 0 || ps5::vfs::IsVirtual(_utf8ToPath(path)))
 		{
-			error = "A network share cannot hold Cemu's data. Choose a folder on the console or a drive.";
+			error = "A network share cannot hold the data folder. Choose a folder on the console or a drive.";
 			return false;
 		}
 		std::string why;
@@ -247,7 +247,7 @@ namespace ps5::frontend
 		else if (s_choice.status.stage == DataFolderStage::Moving)
 		{
 			s_choice.move = false; // not begun
-			Finish(DataFolderStage::Failed, "Cancelled. Cemu's data is still in " + s_data->Current() + ".");
+			Finish(DataFolderStage::Failed, "Cancelled. Your data is still in " + s_data->Current() + ".");
 		}
 		else if (s_choice.status.stage != DataFolderStage::Removing)
 			s_choice.status = {};
@@ -338,7 +338,7 @@ namespace ps5::frontend
 				Finish(DataFolderStage::Done, "Cemu keeps its data in " + p.to + " now." + (p.note.empty() ? "" : " " + p.note));
 			}
 			else if (p.error == "cancelled")
-				Finish(DataFolderStage::Failed, "Cancelled. Cemu's data is still in " + p.from + ". Moving it to the same folder again goes on where this stopped.");
+				Finish(DataFolderStage::Failed, "Cancelled. Your data is still in " + p.from + ". Moving it to the same folder again goes on where this stopped.");
 			else
 				Finish(DataFolderStage::Failed, "The data was not moved: " + p.error + ". It is still in " + p.from + ".");
 			break;

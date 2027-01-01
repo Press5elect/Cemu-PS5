@@ -16,6 +16,7 @@
 #include "Cafe/OS/libs/coreinit/coreinit_MEM.h"
 #include "Cafe/OS/common/PPCConcurrentQueue.h"
 #include "config/CemuConfig.h"
+#include "util/helpers/helpers.h" // PS5: SetThreadName
 
 namespace nlibcurl
 {
@@ -387,6 +388,9 @@ namespace nlibcurl
 		s_activeWorkerCount++;
 		std::thread([&worker, job = std::move(job)]()
 		{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			SetThreadName("nlibcurl"); // PS5: and with it, off the game's cores
+#endif
 			t_curlWorker = &worker;
 			worker.result = job();
 			worker.ppcQueue.push(nullptr, worker.ppcThread);
@@ -631,7 +635,15 @@ namespace nlibcurl
 		sint64 postFieldSize = manualContentLength >= 0 ? manualContentLength : (sint64)set.postfieldsize;
 		sint64 inFileSize = set.infilesize != -1 ? (sint64)set.infilesize : manualContentLength;
 		// curl reads the POST data directly from guest memory, make sure it stays within it
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (manualContentLength >= 0 && (uint64)set.postfields.GetMPTR() + (uint64)postFieldSize > 0x100000000ULL) // PS5: the request fails, the title goes on
+		{
+			::curl_slist_free_all(headers);
+			return false;
+		}
+#else
 		cemu_assert(manualContentLength < 0 || (uint64)set.postfields.GetMPTR() + (uint64)postFieldSize <= 0x100000000ULL);
+#endif
 		::curl_easy_setopt(hostCurl, CURLOPT_HTTPHEADER, headers);
 		::curl_slist_free_all(hostState->headers);
 		hostState->headers = headers;

@@ -219,8 +219,8 @@ namespace ps5::ui
 		if (m_data.stage == DataFolderStage::Question)
 		{
 			title("Move the Data?");
-			intro("Cemu's data in " + m_dataNow.path + " is " + SizeText(m_data.have) + ". It can move to " + m_data.target + "." +
-					  (m_data.there ? " That folder holds " + SizeText(m_data.there) + " of Cemu's data already." : ""),
+			intro("Your data in " + m_dataNow.path + " is " + SizeText(m_data.have) + ". It can move to " + m_data.target + "." +
+					  (m_data.there ? " That folder holds " + SizeText(m_data.there) + " of data already." : ""),
 				  p.textSecondary);
 			DrawRow(ctx, theme, {"Move the Data There", m_data.there ? "What is in the folder already is kept beside it, renamed." : "The old copy is deleted once everything is there.", "", Icon::Folder},
 					kRowsY, 0, m_dataFocus);

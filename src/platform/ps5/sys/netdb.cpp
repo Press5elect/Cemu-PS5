@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Press5elect
 // Additional term (GPL-3.0 section 7(b)): keep the attribution "Cemu-PS5 by Press5elect"; see ps5/notices/NOTICE.
 //
-// Cemu-PS5 - name lookups (getaddrinfo, freeaddrinfo) for the whole title.
+// Cemu-PS5 - name lookups (getaddrinfo, freeaddrinfo, getnameinfo) for the whole title.
 //
 // Crux2's ps5/frontend/ps5_libc.c (Press5elect, "Crux2 by Press5elect"), with Cemu-PS5's log. The
 // platform layer's ps5_getaddrinfo, which PS5_Vulkan's link recipe binds getaddrinfo to, refuses every
@@ -16,6 +16,7 @@
 
 #include <arpa/inet.h>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <netdb.h>
@@ -30,12 +31,15 @@ extern "C"
 	int sceNetPoolDestroy(int pool);
 	int sceNetResolverCreate(const char* name, int pool, int flags);
 	int sceNetResolverStartNtoa(int resolver, const char* hostname, struct in_addr* address, int timeout, int retries, int flags);
+	int sceNetResolverStartAton(int resolver, const struct in_addr* address, char* hostname, int hostnameLength, int timeout, int retries, int flags);
 	int sceNetResolverDestroy(int resolver);
 }
 
 namespace
 {
-	int ResolveName(const char* name, struct in_addr* address)
+	// Asks the console's resolver: `ask` gets it, and gives its answer. 0, or EAI_*.
+	template<typename Ask>
+	int Resolve(Ask ask)
 	{
 		static bool initialised = false;
 		if (!initialised)
@@ -58,15 +62,21 @@ namespace
 		}
 		else
 		{
-			const int rc = sceNetResolverStartNtoa(resolver, name, address, 0, 0, 0);
-			if (rc < 0)
-				ps5::bootlog::Line("net: resolver: %s was not found (%#x)", name, (unsigned)rc);
-			else
-				result = 0;
+			result = ask(resolver) < 0 ? EAI_NONAME : 0;
 			(void)sceNetResolverDestroy(resolver);
 		}
 		(void)sceNetPoolDestroy(pool);
 		return result;
+	}
+
+	int ResolveName(const char* name, struct in_addr* address)
+	{
+		return Resolve([&](int resolver) {
+			const int rc = sceNetResolverStartNtoa(resolver, name, address, 0, 0, 0);
+			if (rc < 0)
+				ps5::bootlog::Line("net: resolver: %s was not found (%#x)", name, (unsigned)rc);
+			return rc;
+		});
 	}
 }
 
@@ -157,4 +167,28 @@ extern "C" void ps5compat_freeaddrinfo(struct addrinfo* info)
 		std::free(info);
 		info = next;
 	}
+}
+
+// An address as text, or with its name where it has one
+extern "C" int ps5compat_getnameinfo(const struct sockaddr* address, socklen_t addressLength, char* host, size_t hostLength, char* service, size_t serviceLength, int flags)
+{
+	if (!address || addressLength < sizeof(struct sockaddr_in) || address->sa_family != AF_INET)
+		return EAI_FAMILY;
+	struct sockaddr_in own;
+	std::memcpy(&own, address, sizeof(own));
+	if (service && serviceLength != 0 && std::snprintf(service, serviceLength, "%u", ntohs(own.sin_port)) >= static_cast<int>(serviceLength))
+		return EAI_OVERFLOW;
+	if (!host || hostLength == 0)
+		return 0;
+	if (!(flags & NI_NUMERICHOST))
+	{
+		char name[256] = {}; // the longest a name can be
+		const int error = Resolve([&](int resolver) { return sceNetResolverStartAton(resolver, &own.sin_addr, name, sizeof(name), 0, 0, 0); });
+		name[sizeof(name) - 1] = '\0';
+		if (error == 0 && name[0])
+			return std::snprintf(host, hostLength, "%s", name) >= static_cast<int>(hostLength) ? EAI_OVERFLOW : 0;
+		if (flags & NI_NAMEREQD)
+			return EAI_NONAME;
+	}
+	return inet_ntop(AF_INET, &own.sin_addr, host, static_cast<socklen_t>(hostLength)) ? 0 : EAI_OVERFLOW;
 }

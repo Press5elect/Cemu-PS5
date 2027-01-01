@@ -127,6 +127,15 @@ namespace ps5::ui
 		bool active = false;
 		bool ownMii = false;	  // its Mii is not the one Cemu makes for a new account
 	};
+	// What the active account's online play needs, and its Network Service (frontend/OnlineFiles.cpp).
+	struct OnlineRow
+	{
+		int service = 0;			// Cemu's NetworkService: 0 Offline, 2 Pretendo, 3 Custom
+		bool customService = false; // there is a network_services.xml
+		bool ready = false;			// the files are there and the account is linked: a service can be chosen
+		bool started = false;		// some of it is there
+		std::string problem;		// a sentence: what is missing ("" when ready)
+	};
 	struct CountryRow
 	{
 		int index = 0;
@@ -141,6 +150,7 @@ namespace ps5::ui
 		ListShares,
 		CopySystemFile,
 		ReadMii,	// a Mii file read, checked and given to an account
+		FindOnlineFiles, // a folder searched for the files online play needs, and those put in place
 		ListFolder, // a folder on a network share, for the browser (a share can take seconds to answer)
 	};
 
@@ -240,6 +250,9 @@ namespace ps5::ui
 		// country; DefaultMii gives it back the Mii Cemu makes. False and `error` when nothing was changed.
 		virtual std::vector<AccountRow> Accounts() = 0;
 		virtual std::vector<CountryRow> Countries() = 0;
+		// The active account's online play. SetNetworkService: false and `error` when something it needs is missing.
+		virtual OnlineRow Online() = 0;
+		virtual bool SetNetworkService(int service, std::string& error) = 0;
 		virtual bool ChooseAccount(uint32_t persistentId, std::string& error) = 0;
 		virtual bool CreateAccount(const std::string& miiName, std::string& error) = 0;
 		virtual bool DeleteAccount(uint32_t persistentId, std::string& error) = 0;
@@ -417,6 +430,11 @@ namespace ps5::ui
 		// Settings > General > Active account's page
 		std::vector<AccountRow> m_accounts;
 		std::vector<CountryRow> m_countries;
+		OnlineRow m_online;
+		std::string m_accountNote; // what the last search for online files brought
+		void ChooseOnlineFolder(const std::string& path);
+		void NextNetworkService(int step);
+		bool AccountJob() const { return m_job >= 0 && (m_jobKind == FolderJobKind::ReadMii || m_jobKind == FolderJobKind::FindOnlineFiles); }
 		std::string m_accountText;	// the text being typed for it
 		std::string m_accountError; // why the last change was not made
 		uint32_t m_deleteAccount = 0; // the account the question asks about

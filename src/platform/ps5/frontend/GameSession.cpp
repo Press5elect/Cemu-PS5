@@ -95,6 +95,15 @@ extern void (*g_ps5BeforeOverlayHook)(); // before that frame: textures can be m
 extern void (*g_ps5GpuStopHook)(const char* what);
 extern void (*g_ps5GpuStallHook)(unsigned seconds);
 extern void (*g_ps5WriteOutHook)(const char* why);
+// whether the title has a socket, or a session with the friends server (their own files)
+namespace nsysnet
+{
+	bool PS5InUse();
+}
+namespace iosu::fpd
+{
+	bool PS5IsOnline();
+}
 // true while the title is paused: the GPU thread shows the last picture with the menu (LatteTiming.cpp)
 extern bool (*g_ps5GpuPausedHook)();
 extern void (*g_ps5VpadReadHook)(sint32 channel, bool controller, uint32 hold);
@@ -705,11 +714,14 @@ namespace ps5::frontend
 		ps5::savewatch::Gate saveGate(_pathToUtf8(ActiveSettings::GetMlcPath()), request.titleId, [](const std::string& line) { ps5::bootlog::Line("%s", line.c_str()); });
 		ps5::ui::InGameChoice leaving = ps5::ui::InGameChoice::None; // Return to Library or Restart Game, waiting for the save
 		bool pauseWaits = false;									   // the menu is open, and the game not paused yet
+		// The game is connected to the network and only the menu itself is open: it goes on behind it, or the others would lose it.
+		// What is opened from the menu needs the game paused.
+		bool onlineMenu = false, goesOn = false;
 		// The menu is open: the title pauses (no core runs, the clock and the sound stop) and the game
 		// sees no input; closed: it goes on, and each pad is the game's again once every button on it has
 		// been let go (the press that closed the menu never reaches the game).
 		auto setPaused = [&](bool on, const char* why) {
-			if (on && paused && saveGate.Saving())
+			if (on && paused && (saveGate.Saving() || goesOn))
 			{
 				// a save that began as the title was being paused: on again until it is complete
 				CafeSystem::ResumeTitle();
@@ -723,10 +735,10 @@ namespace ps5::frontend
 				NativeWiimoteController::ps5_game(true, true);
 				ps5::phone::BlockTouch(true);
 				BlockRealGamePad(true);
-				if (saveGate.Saving())
+				if (saveGate.Saving() || goesOn)
 				{
 					if (!pauseWaits)
-						ps5::bootlog::Line("game: it is saving; it is paused when the save is complete (%s)", why);
+						ps5::bootlog::Line(goesOn ? "game: it is online and goes on (%s)" : "game: it is saving; it is paused when the save is complete (%s)", why);
 					pauseWaits = true;
 					return;
 				}
@@ -964,6 +976,8 @@ namespace ps5::frontend
 				services.SetFacts(facts);
 			}
 			menu.SetSaving(saveGate.Saving(), leaving != ps5::ui::InGameChoice::None);
+			onlineMenu = menu.Open() && (onlineMenu || nsysnet::PS5InUse() || iosu::fpd::PS5IsOnline()); // once per opening: a game may close a socket and open the next
+			menu.SetOnline(onlineMenu);
 			ps5::ui::InGameChoice choice = menu.Update(in, std::clamp(dt, 0.f, 0.1f));
 			if (choice == ps5::ui::InGameChoice::ReturnToLibrary || choice == ps5::ui::InGameChoice::RestartGame || choice == ps5::ui::InGameChoice::StartState)
 			{
@@ -988,6 +1002,7 @@ namespace ps5::frontend
 				menuMirrored = menu.Open();
 				ps5::phone::MirrorMenu(menuMirrored);
 			}
+			goesOn = onlineMenu && leaving == ps5::ui::InGameChoice::None && menu.Snapshot().page == ps5::ui::MenuPage::None;
 			if (menu.Open())
 				setPaused(true, "the in-game menu");
 			// The Wii U software keyboard: while a game shows it, the pad types on it (and the game sees no

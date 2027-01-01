@@ -11,6 +11,8 @@
 #include "util/crypto/aes128.h"
 #include "Common/FileStream.h"
 
+#include <algorithm>
+
 uint8 otpMem[1024];
 bool hasOtpMem = false;
 
@@ -74,6 +76,11 @@ void iosuCrypto_getDeviceSerialString(char* serialString)
 	iosuCrypto_readSeepromData(serialStringPart0, 0xAC, 8);
 	iosuCrypto_readSeepromData(serialStringPart1, 0xB0, 0x10);
 	sprintf(serialString, "%s%s", serialStringPart0, serialStringPart1);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: it goes into a request's header, where a damaged seeprom.bin's line break would begin another one
+	char* end = std::remove_if(serialString, serialString + strlen(serialString), [](char c) { return !(c >= '0' && c <= '9') && !(c >= 'A' && c <= 'Z') && !(c >= 'a' && c <= 'z'); });
+	*end = '\0';
+#endif
 }
 
 static const char* base64_charset =
@@ -319,7 +326,11 @@ bool iosuCrypto_loadCertificate(uint32 id, std::wstring_view mlcSubpath, std::ws
 			cemuLog_log(LogType::Force, "Unable to load private key file {}", pkeyPath.generic_string());
 			return false;
 		}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		else if ((pkeyData->size() % 16) != 0 || pkeyData->size() > 4096) // PS5: 4096 is what it is decrypted into below
+#else
 		else if ((pkeyData->size() % 16) != 0)
+#endif
 		{
 			cemuLog_log(LogType::Force, "Private key file has invalid length. Possibly corrupted? File: {}", pkeyPath.generic_string());
 			return false;
@@ -605,6 +616,21 @@ void iosuCrypto_init()
 	// load SSL certificates
 	iosuCrypto_loadSSLCertificates();
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void iosuCrypto_PS5Reload()
+{
+	for (sint32 i = 0; i < iosuCryptoCertificates.certListCount; i++)
+	{
+		auto& entry = iosuCryptoCertificates.certList[i];
+		X509_free(entry.cert);
+		entry = {}; // the RSA key belongs to the EVP_PKEY made for it
+	}
+	iosuCryptoCertificates.certListCount = 0;
+	iosuCryptoCertificates.hasCertificates = false;
+	iosuCrypto_init();
+}
+#endif
 
 bool iosuCrypto_checkRequirementMLCFile(std::string_view mlcSubpath, std::string& additionalErrorInfo_filePath)
 {

@@ -79,7 +79,11 @@ sint32 nexService_parseRequest(uint8* data, sint32 length, nexServiceRequest_t* 
 	bool isRequest = (protocolId & 0x80) != 0;
 	protocolId &= 0x7F;
 	if(isRequest == false)
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		return 0; // PS5: a packet from the network never ends the title
+#else
 		assert_dbg();
+#endif
 	uint32 callId = *(uint32*)(data + 0x5);
 	uint32 methodId = *(uint32*)(data + 0x9);
 
@@ -94,6 +98,10 @@ sint32 nexService_parseRequest(uint8* data, sint32 length, nexServiceRequest_t* 
 
 	return requestLength;
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+thread_local const std::atomic<bool>* t_ps5NexClosing = nullptr;
+#endif
 
 nexService::nexService()
 {
@@ -138,6 +146,9 @@ nexService::~nexService()
 	}
 	if (conNexService)
 		delete conNexService;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	*ps5Gone = true;
+#endif
 }
 
 void nexService::destroy()
@@ -191,7 +202,11 @@ void nexService::processQueuedRequest(queuedRequest_t* queuedRequest)
 	uint32 callId = _currentCallId;
 	_currentCallId++;
 	// check state of connection
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (conNexService->GetConnectionState() != prudpClient::ConnectionState::Connected || queuedRequest->parameterData.size() >= 1024 * 7) // PS5: nor does a long message
+#else
 	if (conNexService->GetConnectionState() != prudpClient::ConnectionState::Connected)
+#endif
 	{
 		nexServiceResponse_t response = { 0 };
 		response.isSuccessful = false;
@@ -240,6 +255,14 @@ void nexService::update()
 	{
 		updateNexServiceConnection();
 		// process any queued requests
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		// PS5: a request that fails at once calls its handler, and that one may queue the next
+		mtx_queuedRequests.lock();
+		auto requests = std::exchange(queuedRequests, {});
+		mtx_queuedRequests.unlock();
+		for (auto& request : requests)
+			processQueuedRequest(&request);
+#else
 		mtx_queuedRequests.lock();
 		for (auto& request : queuedRequests)
 		{
@@ -247,6 +270,7 @@ void nexService::update()
 		}
 		queuedRequests.clear();
 		mtx_queuedRequests.unlock();
+#endif
 	}
 	else if (connectionState == STATE_CONNECTING)
 	{
@@ -558,8 +582,14 @@ void nexServiceAuthentication_handleResponse_login(nexService* nex, nexServiceRe
 	response->data.readString(serverAddress, sizeof(serverAddress));
 	nexServiceAuthentication_parseStationURL(serverAddress, &authService->server);
 	// special protocols
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	// PS5: a list of bytes; one that is not empty is read past
+	for (uint32 count = response->data.readU32(); count != 0 && !response->data.hasReadOutOfBounds(); count--)
+		response->data.readU8();
+#else
 	if (response->data.readU32() != 0)
 		assert_dbg(); // list not empty
+#endif
 	char specialAddress[32];
 	response->data.readString(specialAddress, sizeof(specialAddress));
 	// V1 has extra info here
@@ -622,7 +652,11 @@ nexService* nex_secureLogin(prudpAuthServerInfo* authServerInfo, const char* acc
 		{
 			break;
 		}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (PS5NexClosing() || prudpSecureSock->GetConnectionState() == prudpClient::ConnectionState::Disconnected)
+#else
 		if (prudpSecureSock->GetConnectionState() == prudpClient::ConnectionState::Disconnected)
+#endif
 		{
 			// timeout or disconnected
 			cemuLog_log(LogType::Force, "NEX: Secure login connection time-out");
@@ -657,6 +691,11 @@ nexService* nex_secureLogin(prudpAuthServerInfo* authServerInfo, const char* acc
 			cemuLog_log(LogType::Force, "NEX: Connection error while registering");
 			break;
 		}
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		std::this_thread::sleep_for(std::chrono::milliseconds(1)); // PS5: the game needs the processor
+		if (PS5NexClosing())
+			break;
+#endif
 	}
 	if (secureRegisterExData.isSuccessful == false)
 	{
@@ -675,6 +714,10 @@ nexService* nex_establishSecureConnection(uint32 authServerIp, uint16 authServer
 	{
 		authConnection->update();
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (PS5NexClosing())
+			break;
+#endif
 	}
 	if (authConnection->getState() != nexService::STATE_CONNECTED)
 	{
@@ -697,6 +740,11 @@ nexService* nex_establishSecureConnection(uint32 authServerIp, uint16 authServer
 		if (nexAuthService.hasError || nexAuthService.done || authConnection->getState() != nexService::STATE_CONNECTED)
 			break;
 		authConnection->update();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		std::this_thread::sleep_for(std::chrono::milliseconds(1)); // PS5
+		if (PS5NexClosing())
+			nexAuthService.hasError = true;
+#endif
 	}
 	if (nexAuthService.hasError || authConnection->getState() != nexService::STATE_CONNECTED)
 	{

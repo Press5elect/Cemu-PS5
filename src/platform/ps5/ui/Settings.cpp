@@ -218,8 +218,8 @@ namespace ps5::ui
 			 "multiplication. Only change when requested by a developer!",
 			 kShaderMulChoices, Count(kShaderMulChoices), 0, TextOrigin::Written, "", true},
 			{SettingId::ShaderDump, "Debug", "Diagnostics", "ShaderDump", "Shader Dump",
-			 "When enabled, Cemu writes every shader it translates to dump/shaders in the data folder, as Cemu's Debug > Dump > "
-			 "Shaders does, which adds writes to the system storage. Only enable when requested by a developer!",
+			 "When enabled, Cemu writes every shader it translates to dump/shaders in the data folder, "
+			 "which adds writes to the system storage. Only enable when requested by a developer!",
 			 kSwitchChoices, Count(kSwitchChoices), 0, TextOrigin::Written, "", true},
 			{SettingId::CpuProfiler, "Debug", "Diagnostics", "CpuProfiler", "CPU Profiler",
 			 "When enabled, Cemu measures what the emulated CPU, the GPU thread and the shader compile threads spend their time on in "
@@ -414,7 +414,7 @@ namespace ps5::ui
 			 "Saves the game at any moment, or goes on from a saved moment. The game's own saves are not changed.", nullptr, 0, 0,
 			 TextOrigin::Written, "", false},
 			{SettingId::Count, "In-Game Menu", "InGameMenu", "screen", "Screen",
-			 "Switches the TV between the TV's screen and the GamePad's screen, as Cemu's toggle screen hotkey does. When both are shown, they "
+			 "Switches the TV between the TV's screen and the GamePad's screen. When both are shown, they "
 			 "change places.", nullptr, 0, 0,
 			 TextOrigin::Written, "", false},
 			{SettingId::Count, "In-Game Menu", "InGameMenu", "phone", "Phone GamePad",
@@ -443,7 +443,7 @@ namespace ps5::ui
 			 "Saves the boot log to cemu-boot.log in the title folder, with every line logged so far.", nullptr, 0, 0, TextOrigin::Written, "", false},
 			{SettingId::Count, "In-Game Menu", "InGameMenu", "capture", "Capture Frame",
 			 "Saves how the game's next frame is drawn, for finding the cause of wrong graphics. The menu closes, the picture stops for some "
-			 "seconds, and the files go to the dump/captures folder of Cemu's user data.",
+			 "seconds, and the files go to dump/captures in the data folder.",
 			 nullptr, 0, 0, TextOrigin::Written, "", false},
 			{SettingId::Count, "In-Game Menu", "InGameMenu", "restart", "Restart Game",
 			 "Ends the game and starts it again, so that changes which wait for a restart are applied.", nullptr, 0, 0, TextOrigin::Written, "",

@@ -281,7 +281,7 @@ namespace ps5::frontend
 
 	bool DefaultMii(uint32_t persistentId, std::string& error)
 	{
-		return Edit(persistentId, "Cemu's own Mii", error, [&](Account& account) {
+		return Edit(persistentId, "the default Mii", error, [&](Account& account) {
 			const std::wstring name(account.GetMiiName());
 			account.PS5SetMii(CemuMii());
 			account.PS5SetProfileName(name);

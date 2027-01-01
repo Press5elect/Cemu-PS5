@@ -1,6 +1,7 @@
 #include "prudp.h"
 #include "nex.h"
 #include "nexThread.h"
+#include "util/helpers/helpers.h" // PS5: SetThreadName
 
 std::mutex mtx_queuedServices;
 std::vector<nexService*> list_queuedServices;
@@ -9,6 +10,9 @@ std::vector<nexService*> list_activeNexServices;
 
 void nexThread_run()
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	SetThreadName("friends client"); // PS5: and with its name, its processor (ThreadLayout)
+#endif
 	while (true)
 	{
 		// check for new services
@@ -26,6 +30,10 @@ void nexThread_run()
 		// update
 		for (auto& it : list_activeNexServices)
 		{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			if (it->isMarkedForDestruction()) // PS5
+				continue;
+#endif
 			it->update();
 		}
 		// delete services marked for destruction

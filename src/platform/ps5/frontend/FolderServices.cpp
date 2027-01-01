@@ -13,6 +13,7 @@
 #include "frontend/CemuLibrary.h" // AccountsLock
 #include "frontend/KeysText.h"
 #include "frontend/StateFolder.h"
+#include "frontend/OnlineFiles.h"
 #include "frontend/SystemFileCopy.h"
 #include "storage/MiiFiles.h"
 #include "sys/Sandbox.h"
@@ -53,10 +54,10 @@ namespace ps5::frontend
 
 		const SysFileDef kSystemFiles[] = {
 			{"keys", "keys.txt", "keys.txt", SysFileKind::Data, "default (commented)"},
-			{"CafeStd", "Shared Font (Standard)", "CafeStd.ttf", SysFileKind::Font, "default (Cemu's)"},
-			{"CafeCn", "Shared Font (Chinese)", "CafeCn.ttf", SysFileKind::Font, "default (Cemu's)"},
-			{"CafeKr", "Shared Font (Korean)", "CafeKr.ttf", SysFileKind::Font, "default (Cemu's)"},
-			{"CafeTw", "Shared Font (Taiwanese)", "CafeTw.ttf", SysFileKind::Font, "default (Cemu's)"},
+			{"CafeStd", "Shared Font (Standard)", "CafeStd.ttf", SysFileKind::Font, "default"},
+			{"CafeCn", "Shared Font (Chinese)", "CafeCn.ttf", SysFileKind::Font, "default"},
+			{"CafeKr", "Shared Font (Korean)", "CafeKr.ttf", SysFileKind::Font, "default"},
+			{"CafeTw", "Shared Font (Taiwanese)", "CafeTw.ttf", SysFileKind::Font, "default"},
 			{"otp", "otp.bin", "otp.bin", SysFileKind::Data, "not set"},
 			{"seeprom", "seeprom.bin", "seeprom.bin", SysFileKind::Data, "not set"},
 			{"FFLResHigh", "FFLResHigh.dat", "FFLResHigh.dat", SysFileKind::Mii, "not set"},
@@ -488,6 +489,8 @@ namespace ps5::frontend
 
 	std::vector<ps5::ui::AccountRow> FolderServices::Accounts() { return ps5::frontend::Accounts(); }
 	std::vector<ps5::ui::CountryRow> FolderServices::Countries() { return ps5::frontend::Countries(); }
+	ps5::ui::OnlineRow FolderServices::Online() { return ps5::frontend::Online(); }
+	bool FolderServices::SetNetworkService(int service, std::string& error) { return ps5::frontend::SetNetworkService(service, error); }
 	bool FolderServices::ChooseAccount(uint32_t id, std::string& error) { return ps5::frontend::ChooseAccount(id, error); }
 	bool FolderServices::CreateAccount(const std::string& miiName, std::string& error) { return ps5::frontend::CreateAccount(miiName, error); }
 	bool FolderServices::AccountQuestion() { return ps5::frontend::AccountQuestion(); }
@@ -571,6 +574,15 @@ namespace ps5::frontend
 				return result;
 			};
 			break;
+		case ps5::ui::FolderJobKind::FindOnlineFiles:
+			m_onlineFound = std::make_shared<OnlineFilesFound>();
+			work = [path = _utf8ToPath(request.path), names = OnlineCertificateNames(), found = m_onlineFound](const std::atomic<bool>& cancelled) {
+				ps5::ui::FolderJobResult result;
+				result.ok = FindOnlineFiles(path, names, cancelled, *found);
+				result.message = result.ok ? "" : "This folder could not be read.";
+				return result;
+			};
+			break;
 		case ps5::ui::FolderJobKind::ListFolder:
 			work = [path = request.path, foldersOnly = request.foldersOnly](const std::atomic<bool>&) {
 				ps5::ui::FolderJobResult result;
@@ -614,6 +626,12 @@ namespace ps5::frontend
 				const std::string bytes = out.list.front();
 				out.list.clear();
 				out.ok = SetMii(it->second.persistentId, {reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()}, out.message);
+			}
+			if (it->second.kind == ps5::ui::FolderJobKind::FindOnlineFiles && m_onlineFound)
+			{
+				if (out.ok)
+					out.ok = TakeOnlineFiles(*m_onlineFound, CopiedInList(), out.message);
+				m_onlineFound.reset();
 			}
 			m_requests.erase(it);
 		}

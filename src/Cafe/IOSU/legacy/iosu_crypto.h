@@ -1,6 +1,9 @@
 #pragma once
 
 void iosuCrypto_init();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+void iosuCrypto_PS5Reload(); // PS5: otp.bin, seeprom.bin and the certificates read again, with no title running
+#endif
 
 bool iosuCrypto_getDeviceId(uint32* deviceId);
 void iosuCrypto_getDeviceSerialString(char* serialString);

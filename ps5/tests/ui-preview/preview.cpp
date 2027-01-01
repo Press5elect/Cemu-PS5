@@ -949,6 +949,9 @@ static bool PlayShots(const Harness& base)
 		step(kOptions);
 		settle();
 		step(0, "ingame-menu.png"); // the header, the six tiles, NOW and More
+		menu.SetOnline(true);
+		step(0, "ingame-menu-online.png");
+		menu.SetOnline(false);
 		check(menu.Open() && menu.Snapshot().zone == 0 && menu.Snapshot().tile == 0, "Options opens the menu on Resume");
 		check(menu.Snapshot().more == 9, "More shows its nine entries as it comes");
 		if (!kit::WiiUButtons())
@@ -2895,7 +2898,7 @@ static int Shots(Harness& h)
 	h.Press(kSquare);
 	accountCheck(account().ownMii, "Square asks before the Mii goes");
 	h.Press(kSquare);
-	accountCheck(!account().ownMii, "and gives back Cemu's own the second time");
+	accountCheck(!account().ownMii, "and gives back the default one the second time");
 	h.Press(kDown, 2); // Gender
 	h.Press(kCross);
 	accountCheck(account().gender == 1, "Gender: Male");
@@ -2905,7 +2908,30 @@ static int Shots(Harness& h)
 	h.Shot("account-country.png");
 	h.Press(kCross);
 	accountCheck(account().countryCode == "PL", "Country picked from Cemu's list");
-	h.Press(kDown, 2); // Delete, with one account
+	h.Press(kDown); // Network Service: nothing of a Wii U is there
+	h.Press(kCross);
+	accountCheck(h.folders.online.service == 0, "no online service without the files of a Wii U");
+	h.Shot("account-online-not-set-up.png");
+	h.Press(kDown); // Online play requirements: the folder they are in
+	h.Shot("account-online-requirements.png");
+	h.Press(kCross);
+	h.Shot("account-online-folder.png");
+	h.Press(kCross); // Console Storage
+	h.Press(kCross); // Choose This Folder
+	h.Step(0, true, "account-online-searching.png");
+	for (int i = 0; i < 12; ++i)
+		h.Step(0);
+	accountCheck(h.folders.online.ready, "the files are taken from the folder chosen");
+	h.Shot("account-online-found.png");
+	h.Press(kUp);
+	h.Press(kRight);
+	accountCheck(h.folders.online.service == 2, "then Pretendo can be chosen");
+	h.Press(kUp);
+	h.Press(kDown); // its own line again
+	h.Shot("account-online-pretendo.png");
+	h.Press(kLeft);
+	accountCheck(h.folders.online.service == 0, "and Offline again");
+	h.Press(kDown, 3); // Delete, with one account
 	h.Press(kCross);
 	accountCheck(h.folders.accounts.size() == 1, "the only account is not deleted");
 	h.Press(kUp); // Create new account

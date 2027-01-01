@@ -789,6 +789,13 @@ namespace iosu::boss
 			auto readbackFileData = FileStream::LoadIntoMemory(tmpDataPath);
 			uint8 hmacHash[32];
 			unsigned int hmacHashLen = 32;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			if (!readbackFileData || readbackFileData->size() < originalFileSize - sizeof(BossNbdlHeader)) // PS5: a full drive
+			{
+				fs::remove(tmpDataPath, ec);
+				return;
+			}
+#endif
 			HMAC(EVP_sha256(), "uyr5I8pu4ycq2pOT3D53Bp0n7jK8eyjLO5U20ocUNdN5muwUcC4By881UXECeM08", 64, readbackFileData->data(), originalFileSize - sizeof(BossNbdlHeader), hmacHash, &hmacHashLen);
 			if (memcmp(hmacHash, fileHMAC, 32) != 0)
 			{

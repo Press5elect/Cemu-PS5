@@ -16,12 +16,16 @@ Usage: run-state-picture-test.py WORK --rpx cemu-gfx-test.rpx --host CEMU_GUEST_
 """
 import argparse
 import concurrent.futures
+import os
 import pathlib
 import re
 import shutil
 import struct
 import subprocess
 import sys
+
+# llvmpipe's half floats need an instruction (AVX512-FP16) that it also makes for processors without it
+os.environ.setdefault("GALLIUM_OVERRIDE_CPU_CAPS", "avx")
 
 PICTURE = 60
 SCENES = {"3d": "scene=3d", "query": "scene=3d query=1", "gamepad": "scene=2d drc=2", "depth": "scene=depth", "readback": "scene=2d readback=1", "copy": "scene=2d copy=1",

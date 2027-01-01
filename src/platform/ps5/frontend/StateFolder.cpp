@@ -103,7 +103,7 @@ namespace ps5::frontend
 		const std::string chosen = SaveStateFolder(), now = chosen.empty() ? chosen : Located(chosen);
 		std::vector<ps5::ui::DataPlace> places;
 		const ps5::ui::DataFolderNow data = GetDataFolder();
-		places.push_back({"With Cemu's Data", "", data.free, chosen.empty(), Place::Console});
+		places.push_back({"Data Folder", "", data.free, chosen.empty(), Place::Console});
 		for (ps5::ui::DataPlace place : DataPlaces())
 			if (place.path != data.path)
 			{

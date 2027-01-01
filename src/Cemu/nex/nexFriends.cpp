@@ -4,6 +4,7 @@
 #include "nexFriends.h"
 #include "Cafe/CafeSystem.h"
 #include "util/helpers/StringHelpers.h"
+#include "util/helpers/helpers.h" // PS5: SetThreadName
 
 static const int NOTIFICATION_SRV_FRIEND_OFFLINE = 0x0A; // the opposite event (friend online) is notified via _PRESENCE_CHANGE
 static const int NOTIFICATION_SRV_FRIEND_PRESENCE_CHANGE = 0x18;
@@ -221,14 +222,41 @@ NexFriends::NexFriends(uint32 authServerIp, uint16 authServerPort, const char* a
 	this->numSuccessfulLogins = 0;
 }
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: the service is taken down by its own thread, and calls handlers that point here until it is gone: not longer than one round
+// of that thread
+void NexFriends::DropConnection()
+{
+	if (!nexCon)
+		return;
+	const auto gone = nexCon->ps5Gone;
+	nexCon->destroy();
+	nexCon = nullptr;
+	while (!*gone)
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+}
+
+NexFriends::~NexFriends()
+{
+	closing = true; // a login under way ends at its next look
+	while (loginInProcess)
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	DropConnection();
+}
+#else
 NexFriends::~NexFriends()
 {
 	if(nexCon)
 		nexCon->destroy();
 }
+#endif
 
 void NexFriends::doAsyncLogin()
 {
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	SetThreadName("friends login"); // PS5
+	t_ps5NexClosing = &closing;
+#endif
 	nexCon = nex_establishSecureConnection(auth.serverIp, auth.port, auth.accessKey.c_str(), pid, auth.nexPassword.c_str(), auth.nexToken.c_str());
 	if (nexCon == nullptr)
 	{
@@ -241,9 +269,15 @@ void NexFriends::doAsyncLogin()
 	nexCon->registerForAsyncProcessing();
 	this->isCurrentlyConnected = true;
 	this->firstInformationRequest = true;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	this->numSuccessfulLogins++;
+	requestGetAllInformation();
+	this->loginInProcess = false; // PS5: last, this may be gone after it
+#else
 	this->loginInProcess = false;
 	this->numSuccessfulLogins++;
 	requestGetAllInformation();
+#endif
 }
 
 void NexFriends::initiateLogin()
@@ -293,6 +327,10 @@ void NexFriends::handleResponse_getAllInformation(nexServiceResponse_t* response
 	// parse response and update lists
 	// friends
 	uint32 friendCount = response->data.readU32();
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (friendCount > 1000) // PS5: a broken answer doesn't take the memory
+		return;
+#endif
 	session->list_friends.resize(friendCount);
 	for (uint32 i = 0; i < friendCount; i++)
 		session->list_friends[i].readData(&response->data);
@@ -300,6 +338,10 @@ void NexFriends::handleResponse_getAllInformation(nexServiceResponse_t* response
 	uint32 friendRequestsOutCount = response->data.readU32();
 	if (response->data.hasReadOutOfBounds())
 		return;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (friendRequestsOutCount > 1000)
+		return;
+#endif
 	session->list_friendReqOutgoing.resize(friendRequestsOutCount);
 	for (uint32 i = 0; i < friendRequestsOutCount; i++)
 		session->list_friendReqOutgoing[i].readData(&response->data);
@@ -307,6 +349,10 @@ void NexFriends::handleResponse_getAllInformation(nexServiceResponse_t* response
 	uint32 friendRequestsInCount = response->data.readU32();
 	if (response->data.hasReadOutOfBounds())
 		return;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	if (friendRequestsInCount > 1000)
+		return;
+#endif
 	session->list_friendReqIncoming.resize(friendRequestsInCount);
 	for (uint32 i = 0; i < friendRequestsInCount; i++)
 		session->list_friendReqIncoming[i].readData(&response->data);
@@ -314,7 +360,7 @@ void NexFriends::handleResponse_getAllInformation(nexServiceResponse_t* response
 		return;
 	// blacklist
 	uint32 blacklistCount = response->data.readU32();
-	for (uint32 i = 0; i < blacklistCount; i++)
+	for (uint32 i = 0; i < blacklistCount && !response->data.hasReadOutOfBounds(); i++)
 	{
 		nexBlacklisted blacklisted(&response->data);
 	}
@@ -322,7 +368,7 @@ void NexFriends::handleResponse_getAllInformation(nexServiceResponse_t* response
 	uint8 uknSetting = response->data.readU8(); // ? (usually zero)
 	// persistent notifications
 	uint32 perstNotificationCount = response->data.readU32();
-	for (uint32 i = 0; i < perstNotificationCount; i++)
+	for (uint32 i = 0; i < perstNotificationCount && !response->data.hasReadOutOfBounds(); i++)
 	{
 		nexPersistentNotification notification(&response->data);
 		//printf("--- Notification ---\n");
@@ -998,11 +1044,15 @@ void NexFriends::update()
 		if (this->nexCon == nullptr || this->nexCon->getState() != nexService::STATE_CONNECTED)
 		{
 			cemuLog_log(LogType::Force, "NEX: Lost friend server session");
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			DropConnection(); // PS5
+#else
 			if (this->nexCon)
 			{
 				this->nexCon->destroy();
 				this->nexCon = nullptr;
 			}
+#endif
 
 			isCurrentlyConnected = false;
 		}

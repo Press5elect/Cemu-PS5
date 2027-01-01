@@ -257,7 +257,7 @@ start is a normal one. Holding L1 and R1 at startup skips it. The harness asks f
 ![Settings, Debug, Guest Crash Test](frontend/settings-debug-guest-crash.png)
 
 **Account**. The first row, Active account, opens the account's page; Network Service, Accounts and Saves
-under it are for information. The page has the rows of Cemu's Account tab and account window, in Cemu's words
+under it are for information (the service is chosen on the account's page). The page has the rows of Cemu's Account tab and account window, in Cemu's words
 (`GeneralSettings2.cpp`, `wxCreateAccountDialog`), and each change is written to `account.dat` at once:
 
 - Active account: Cross lists the accounts;
@@ -266,8 +266,16 @@ under it are for information. The page has the rows of Cemu's Account tab and ac
   Mii's checksum;
 - Mii: Cemu cannot draw or edit a face, and neither can the launcher. Cross picks a Mii file from any folder,
   USB drive or share (`.ffsd` or `.cfsd`: the Wii U's 96 bytes, its checksum checked) and gives the account
-  its face and name. Square, twice, gives back Cemu's own. Whether a game draws the face is not proven;
+  its face and name. Square, twice, gives back the default one. Whether a game draws the face is not proven;
 - Birthday, Gender, Email, Country (by name, where Cemu lists the codes);
+- Network Service: Offline, Pretendo, or Custom when `network_services.xml` is in the config folder. It is kept for each
+  account in `settings.xml`, as in Cemu. Nintendo's own service is not offered, since it has ended; an account that
+  has it stored counts as Offline. Without what online play needs the row stays at Offline and says what is missing;
+- Online play requirements: Cross picks a folder, and the files of the player's own Wii U are looked for in it and below it
+  by their names: `otp.bin`, `seeprom.bin`, the certificates (of `sys/title/0005001b/10054000`) and an `account.dat` that is
+  linked to a PNID. They are copied; the `account.dat` becomes the active account, which keeps its id and so its
+  saves. Files put in place by FTP count too (`otp.bin` and `seeprom.bin` in the data folder, the rest in the MLC).
+  Nothing of this comes with Cemu PS5 and nothing is downloaded;
 - Create new account (12 at most, as in Cemu) and Delete the active account, which asks first. Its saves
   stay in the MLC.
 
@@ -285,6 +293,10 @@ still as Cemu made it. It does not come while the data folder's drive is not the
 ![The first start's account](frontend/start-account.png)
 
 ![Account settings](frontend/account.png)
+
+![Online play is not set up yet](frontend/account-online-requirements.png)
+
+![Pretendo is chosen](frontend/account-online-pretendo.png)
 
 ![The Mii name on the keyboard](frontend/account-name.png)
 
@@ -482,7 +494,8 @@ game folders are looked through again. Cemu's example key in the template does n
 **Restore** (Square) is offered only for a file this screen copied in (they are listed in
 `system-files.txt` in the config folder), never for a file put in place another way, and it asks first:
 Square again within four seconds deletes the copy. For `keys.txt` the commented template is written again
-at the next start. `otp.bin` and `seeprom.bin` are stored but unused while online is off.
+at the next start. `otp.bin` and `seeprom.bin` are used for online play only (Settings › Account, the
+account's page, finds them too, with everything else online play needs).
 
 Some titles crash without the Mii files. When not all four are there, those titles' Mii check is skipped at their start
 (`src/platform/ps5/storage/MiiFiles.h`: the change Cemu's community patch for them makes, for the same versions only), so

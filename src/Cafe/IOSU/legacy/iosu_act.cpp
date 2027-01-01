@@ -131,7 +131,11 @@ void iosuAct_loadAccounts()
 	//	}
 	//}
 
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	cemuLog_log(LogType::Force, "IOSU_ACT: using account {:08x} in first slot", persistent_id); // PS5: the log is a file people share: no name in it
+#else
 	cemuLog_log(LogType::Force, "IOSU_ACT: using account {} in first slot", boost::nowide::narrow(first_acc.GetMiiName()));
+#endif
 	
 	_actAccountDataInitialized = true;
 }

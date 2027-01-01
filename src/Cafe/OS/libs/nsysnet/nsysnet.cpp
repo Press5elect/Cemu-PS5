@@ -7,6 +7,9 @@
 #include "Cafe/SaveState/StateStream.h" // PS5
 
 #include "Common/socket.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "platform/ps5/vfs/ps5_socket.h" // PS5
+#endif
 
 #if BOOST_OS_UNIX
 #include <netinet/tcp.h>
@@ -303,6 +306,9 @@ WUSOCKET nsysnet_createVirtualSocketFromExistingSocket(SOCKET existingSocket, bo
 	sint32 s = _getFreeSocketHandle();
 	if (s == 0)
 	{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		return -1; // PS5: libcurl's sockets come here with the title's own 32 in use
+#endif
 		cemuLog_logDebug(LogType::Force, "Ran out of socket handles");
 		cemu_assert(false);
 	}
@@ -320,7 +326,7 @@ WUSOCKET nsysnet_createVirtualSocketFromExistingSocket(SOCKET existingSocket, bo
 	vs->family = protocolInfo.iAddressFamily;
 	vs->type = protocolInfo.iSocketType;
 	vs->protocol = protocolInfo.iSocketType;
-#elif defined(__PROSPERO__)
+#elif defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
 	// PS5: the branch below asks vs->s, which isn't set yet, and gives getsockopt and getsockname no sizes
 	int socketType = 0;
 	sockaddr_storage ownAddress{};
@@ -329,7 +335,11 @@ WUSOCKET nsysnet_createVirtualSocketFromExistingSocket(SOCKET existingSocket, bo
 		vs->type = vs->protocol = socketType;
 	if (getsockname(existingSocket, reinterpret_cast<sockaddr*>(&ownAddress), &addressSize) == 0)
 		vs->family = ownAddress.ss_family;
+#if defined(__PROSPERO__)
 	PS5_NoSigpipe(existingSocket);
+#endif
+	if (!isExternal) // the host's socket never waits; nsysnetPS5.inl
+		PS5Socket::MakeNonBlocking(existingSocket);
 #else
 	{
 		int type;
@@ -2201,6 +2211,10 @@ namespace nsysnet
 		uint8* certificateData = iosuCrypto_getCertificateDataById(serverCertId, &certificateSize);
 		if (certificateData == nullptr)
 		{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			osLib_returnFromFunction(hCPU, NSSL_INVALID_CERT_ID); // PS5: not an access to address 0
+			return;
+#endif
 			cemu_assert_debug(false);
 		}
 
@@ -2227,6 +2241,10 @@ namespace nsysnet
 		uint8* certificateData = iosuCrypto_getCertificateDataById(serverCertId, &certificateSize);
 		if (certificateData == nullptr)
 		{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			osLib_returnFromFunction(hCPU, NSSL_INVALID_CERT_ID); // PS5
+			return;
+#endif
 			assert_dbg(); // todo
 		}
 		if (output)
@@ -2239,6 +2257,10 @@ namespace nsysnet
 		uint8* pkeyData = iosuCrypto_getCertificatePrivateKeyById(serverCertId, &pkeySize);
 		if (pkeyData == nullptr)
 		{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			osLib_returnFromFunction(hCPU, NSSL_INVALID_CERT_ID); // PS5
+			return;
+#endif
 			assert_dbg(); // todo
 		}
 		if (pkeyOutput)
@@ -2260,6 +2282,10 @@ namespace nsysnet
 	}
 
 }
+
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "nsysnetPS5.inl" // PS5: the calls above that a game's online play uses
+#endif
 
 namespace nsysnet
 {
@@ -2342,6 +2368,9 @@ namespace nsysnet
 
 			osLib_addFunction("nsysnet", "sendto_multi", nsysnetExport_sendto_multi);
 			osLib_addFunction("nsysnet", "sendto_multi_ex", nsysnetExport_sendto_multi_ex);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+			PS5_RegisterSockets(); // PS5: these take their places
+#endif
 
 			// NSSL API
 			osLib_addFunction("nsysnet", "NSSLCreateContext", nsysnet::export_NSSLCreateContext);
@@ -2374,6 +2403,8 @@ namespace nsysnet // PS5: save states
 		s.Pod(count);
 		if (s.Loading())
 			g_nsslInternalStates.clear();
+		if (s.Loading())
+			PS5_ForgetLookupLists(); // they are where the state's own may be now
 		for (uint32 i = 0; i < count && s.Why().empty(); i++)
 		{
 			NSSLInternalState_t& context = s.Loading() ? g_nsslInternalStates.emplace_back() : g_nsslInternalStates[i];

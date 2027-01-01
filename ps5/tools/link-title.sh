@@ -134,7 +134,7 @@ platform_defined=$("$sdk/bin/llvm-nm" --defined-only "$sdk/target/lib/libps5plat
 recipe_bound=" ${radv_link_flags[*]} "
 title_bindings=()
 for name in memccpy times sockatmark getpwuid getpwnam_r posix_madvise strsignal gethostbyaddr \
-        tmpfile if_nametoindex if_indextoname isatty fchown getnameinfo gethostbyname gai_strerror \
+        tmpfile if_nametoindex if_indextoname isatty fchown gethostbyname gai_strerror \
         accept4 getpagesizes in6addr_any realpath syscall pthread_getaffinity_np \
         pthread_setaffinity_np getcwd statfs fstatfs umask fork setsid wait4; do
     [[ $recipe_bound == *" --defsym=$name="* ]] && continue
@@ -160,7 +160,7 @@ for flag in "${title_bindings[@]}"; do
         exit 2
     fi
 done
-for name in timegm pipe2 sendmmsg recvmmsg pathconf; do
+for name in timegm pipe2 sendmmsg recvmmsg pathconf getnameinfo; do
     title_bindings+=("--defsym=$name=ps5compat_$name")
 done
 {

@@ -97,6 +97,7 @@ public:
 	// PS5 (src/platform/ps5/frontend/AccountServices.cpp): the name in the account and in its Mii data, which is
 	// where games read it (nn::act::GetMiiName), with the Mii data's checksum made right again
 	void PS5SetProfileName(std::wstring_view name);
+	void PS5SetPersistentId(uint32 id) { m_persistent_id = id; } // an account.dat of a Wii U, taken in as this account
 	// A Mii file's data (FFLStoreData, 96 bytes) and the name in it; false when it is not a Mii's
 	bool PS5SetMii(std::span<const uint8> mii);
 #endif

@@ -7,6 +7,7 @@
 // output), the pad hub's raw buttons and the library that shows the accounts.
 #undef Always // X11's macro, as in launcher_settings.cpp
 #include "frontend/AccountServices.cpp"
+#include "frontend/OnlineFiles.cpp"
 #include "frontend/BluetoothFirmware.cpp"
 #include "frontend/GameSettingsFile.cpp"
 #include "frontend/InputSetup.cpp"

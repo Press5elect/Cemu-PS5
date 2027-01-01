@@ -1,6 +1,14 @@
 #pragma once
 #include "nexTypes.h"
 #include <mutex>
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include <atomic>
+#include <memory>
+// PS5: titles are closed and started again in one run, at any moment: a login that goes on in its own thread looks here (set for that
+// thread), and a service tells when it is gone, as its handlers point to what is about to go too
+extern thread_local const std::atomic<bool>* t_ps5NexClosing;
+inline bool PS5NexClosing() { return t_ps5NexClosing && t_ps5NexClosing->load(); }
+#endif
 
 const int NEX_PROTOCOL_AUTHENTICATION = 0xA;
 const int NEX_PROTOCOL_SECURE = 0xB;
@@ -104,6 +112,11 @@ private:
 	prudpClient* conNexService;
 	bool isAsync;
 	bool isDestroyed; // if set, delete object asynchronously
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+public:
+	std::shared_ptr<std::atomic<bool>> ps5Gone = std::make_shared<std::atomic<bool>>(false);
+private:
+#endif
 	std::vector<nexActiveRequestInfo_t> list_activeRequests;
 	// protocol request handlers
 	std::vector<protocolHandler_t> list_requestHandlers;

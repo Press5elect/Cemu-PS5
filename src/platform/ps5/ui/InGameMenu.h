@@ -247,6 +247,8 @@ namespace ps5::ui
 		// The game is saving, so it still runs behind the menu; `leaves`: it ends once the save is complete. Nothing
 		// that needs the game paused opens meanwhile.
 		void SetSaving(bool saving, bool leaves);
+		// The game is connected to the network: it goes on behind the menu.
+		void SetOnline(bool online);
 		bool Open() const { return m_view.open; }
 		const View& Snapshot() const { return m_view; }
 
@@ -264,6 +266,7 @@ namespace ps5::ui
 
 		MenuButton m_button = MenuButton::Options;
 		bool m_saving = false;
+		bool m_online = false;
 		IInGameServices* m_services = nullptr;
 		View m_view;
 		float m_held = 0.f;

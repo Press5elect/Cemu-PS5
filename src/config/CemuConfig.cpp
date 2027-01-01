@@ -542,6 +542,10 @@ NetworkService CemuConfig::GetAccountNetworkService(uint32 persistentId)
 			serviceIndex != NetworkService::Pretendo &&
 			serviceIndex != NetworkService::Custom)
 			return NetworkService::Offline;
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		if (serviceIndex == NetworkService::Nintendo)
+			return NetworkService::Offline; // PS5: it ended for the Wii U in April 2024; a settings.xml from a PC may still name it
+#endif
 		if( static_cast<NetworkService>(serviceIndex) == NetworkService::Custom && !NetworkConfig::XMLExists() )
 			return NetworkService::Offline; // custom is selected but no custom config exists
 		return serviceIndex;

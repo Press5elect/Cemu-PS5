@@ -102,6 +102,12 @@ namespace ps5::ui
 			Refresh();
 	}
 
+	void InGameMenu::SetOnline(bool online)
+	{
+		if (std::exchange(m_online, online) != online && m_view.open && m_view.zone != 2)
+			Refresh();
+	}
+
 	void InGameMenu::Opened()
 	{
 		View& v = m_view;
@@ -129,7 +135,7 @@ namespace ps5::ui
 		View& v = m_view;
 		// the header: paused for how long this time
 		{
-			std::string paused = m_saving ? "SAVING" : "PAUSED";
+			std::string paused = m_saving ? "SAVING" : m_online ? "ONLINE, THE GAME GOES ON" : "PAUSED";
 			if (m_services)
 			{
 				const long minutes = static_cast<long>(m_services->PlayedSeconds() / 60.0);
@@ -200,6 +206,8 @@ namespace ps5::ui
 			help = DescriptionOf(id);
 			if (std::strcmp(id, "screen") == 0 && v.gamepadScreen)
 				help = "Switches the TV back to the TV's screen.";
+			if (m_online && std::strcmp(id, "resume") == 0)
+				help = "Returns to the game. Online, the game goes on while this menu is open.";
 			if (v.tilesOnly && restart)
 				help += " A change waits for Restart Game, in More.";
 		}

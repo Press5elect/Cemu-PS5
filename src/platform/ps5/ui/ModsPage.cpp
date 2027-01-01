@@ -188,7 +188,7 @@ namespace ps5::ui
 		if (!m_error.empty())
 			help = m_error;
 		else if (m_focus == mods)
-			help = "Choose a mod's folder, its ZIP file or a .cemod file, on the console, a USB drive or a network share. It is copied into Cemu's data folder.";
+			help = "Choose a mod's folder, its ZIP file or a .cemod file, on the console, a USB drive or a network share. It is copied into the data folder.";
 		else if (m_focus < static_cast<int>(m_notes.size()))
 			help = m_notes[static_cast<size_t>(m_focus)] + " Used from the game's next start.";
 		else

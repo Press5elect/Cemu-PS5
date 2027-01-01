@@ -110,7 +110,7 @@ namespace ps5::preview
 		std::vector<ps5::ui::DataPlace> StatePlaces() override
 		{
 			using K = ps5::ui::FolderPlace;
-			std::vector<ps5::ui::DataPlace> places{{"With Cemu's Data", "", "412 GB free", stateFolder.empty(), K::Console}};
+			std::vector<ps5::ui::DataPlace> places{{"Data Folder", "", "412 GB free", stateFolder.empty(), K::Console}};
 			for (auto& place : DataPlaces())
 				if (place.path != data.path)
 				{
@@ -180,7 +180,7 @@ namespace ps5::preview
 		{
 			if (ListsSlowly(path))
 			{
-				error = "A network share cannot hold Cemu's data. Choose a folder on the console or a drive.";
+				error = "A network share cannot hold the data folder. Choose a folder on the console or a drive.";
 				return false;
 			}
 			m_data = {};
@@ -210,7 +210,7 @@ namespace ps5::preview
 				return;
 			}
 			m_data.stage = ps5::ui::DataFolderStage::Failed;
-			m_data.message = "Cancelled. Cemu's data is still in " + data.path + ". Moving it to the same folder again goes on where this stopped.";
+			m_data.message = "Cancelled. Your data is still in " + data.path + ". Moving it to the same folder again goes on where this stopped.";
 		}
 		bool RetryDataFolder() override
 		{
@@ -261,6 +261,18 @@ namespace ps5::preview
 		}
 		std::vector<ps5::ui::AccountRow> Accounts() override { return accounts; }
 		std::vector<ps5::ui::CountryRow> Countries() override { return {{0, "NN"}, {1, "JP"}, {49, "US"}, {97, "PL"}, {110, "GB"}}; }
+		ps5::ui::OnlineRow online{0, false, false, false, "Online play is not set up. It needs files from your own Wii U."};
+		ps5::ui::OnlineRow Online() override { return online; }
+		bool SetNetworkService(int service, std::string& error) override
+		{
+			if (service && !online.ready)
+			{
+				error = online.problem;
+				return false;
+			}
+			online.service = service;
+			return true;
+		}
 		bool ChooseAccount(uint32_t id, std::string&) override
 		{
 			for (auto& a : accounts)
@@ -394,6 +406,12 @@ namespace ps5::preview
 				if (j.result.ok)
 					AccountOf(job.persistentId)->ownMii = true;
 			}
+			else if (job.kind == ps5::ui::FolderJobKind::FindOnlineFiles)
+			{
+				online.ready = online.started = true;
+				online.problem.clear();
+				j.result = {true, "Copied otp.bin, seeprom.bin, 49 certificate files and the account. Pretendo can be chosen now.", {}};
+			}
 			else if (job.kind == ps5::ui::FolderJobKind::CopySystemFile)
 			{
 				m_supplied[job.systemFileId] = true;
@@ -457,10 +475,10 @@ namespace ps5::preview
 				m_systemFiles.push_back({id, label, on ? "supplied" : defNote, on, on});
 			};
 			add("keys", "keys.txt", "default (commented)");
-			add("CafeStd", "Shared Font (Standard)", "default (Cemu's)");
-			add("CafeCn", "Shared Font (Chinese)", "default (Cemu's)");
-			add("CafeKr", "Shared Font (Korean)", "default (Cemu's)");
-			add("CafeTw", "Shared Font (Taiwanese)", "default (Cemu's)");
+			add("CafeStd", "Shared Font (Standard)", "default");
+			add("CafeCn", "Shared Font (Chinese)", "default");
+			add("CafeKr", "Shared Font (Korean)", "default");
+			add("CafeTw", "Shared Font (Taiwanese)", "default");
 			add("otp", "otp.bin", "not set");
 			add("seeprom", "seeprom.bin", "not set");
 			for (const char* name : {"FFLResHigh", "FFLResHighLG", "FFLResMiddle", "FFLResMiddleLG"})

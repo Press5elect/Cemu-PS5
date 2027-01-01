@@ -2,6 +2,10 @@
 #include "Cafe/OS/libs/nn_common.h"
 #include "nn_ac.h"
 #include "Common/socket.h"
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include <arpa/inet.h> // PS5
+namespace ps5::phone { std::string LocalAddress(); } // PhoneServer.h
+#endif
 
 #if BOOST_OS_WINDOWS
 #include <iphlpapi.h>
@@ -27,7 +31,16 @@ void _GetLocalIPAndSubnetMaskFallback(uint32& localIp, uint32& subnetMask)
 	subnetMask = (255 << 24) | (255 << 16) | (255 << 8) | (0 << 0);
 }
 
-#if BOOST_OS_WINDOWS
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+// PS5: the address the console sends from; its mask isn't known, and a home network's is this one
+void _GetLocalIPAndSubnetMask(uint32& localIp, uint32& subnetMask)
+{
+	_GetLocalIPAndSubnetMaskFallback(localIp, subnetMask);
+	in_addr own{};
+	if (inet_pton(AF_INET, ps5::phone::LocalAddress().c_str(), &own) == 1)
+		localIp = ntohl(own.s_addr);
+}
+#elif BOOST_OS_WINDOWS
 void _GetLocalIPAndSubnetMask(uint32& localIp, uint32& subnetMask)
 {
 	std::vector<IP_ADAPTER_ADDRESSES> buf_adapter_addresses;

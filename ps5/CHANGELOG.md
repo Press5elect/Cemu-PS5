@@ -4,6 +4,14 @@ A short entry for each version, newest first. The build puts this file into the 
 Updates > What's New reads it: keep the `## vX.Y.Z (date)` headings and the `- Added:`, `- Changed:` and
 `- Fixed:` bullets. A heading without a version is not shown.
 
+## v1.1.0 (2027-01-01)
+
+- Added: online play through Pretendo (experimental), with the files and the Pretendo Network ID of your own Wii U. In
+  Settings > Account, open the active account, choose the folder with the files in Online play requirements, then set
+  Network Service to Pretendo.
+- Added: the In-Game Menu no longer pauses a game that plays online, so the others don't wait for you.
+- Changed: a game's own network connections follow the Wii U more closely.
+
 ## v1.0.0 (2026-12-31)
 
 - Added: Wii U games on the PlayStation 5, from the console, an M.2 or USB drive, or a network share (SMB, NFS).

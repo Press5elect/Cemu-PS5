@@ -275,7 +275,7 @@ if ! have openssl "$tag"; then
 fi
 
 # ---------------------------------------------------------------- curl
-tag="$(pin CURL_SHA256) zlib $(pin ZLIB_COMMIT) zstd $(pin ZSTD_COMMIT) openssl $(pin OPENSSL_SHA256) build 2"
+tag="$(pin CURL_SHA256) zlib $(pin ZLIB_COMMIT) zstd $(pin ZSTD_COMMIT) openssl $(pin OPENSSL_SHA256) build 3"
 if ! have curl "$tag"; then
     fetch_tar curl CURL
     step "curl $(pin CURL_VERSION) (OpenSSL, zlib, zstd)"
@@ -287,7 +287,9 @@ if ! have curl "$tag"; then
         -DCURL_BROTLI=OFF -DUSE_NGHTTP2=OFF -DUSE_LIBIDN2=OFF -DCURL_USE_LIBPSL=OFF -DCURL_USE_LIBSSH2=OFF \
         -DCURL_USE_LIBSSH=OFF -DCURL_USE_GSSAPI=OFF -DCURL_DISABLE_LDAP=ON -DCURL_DISABLE_LDAPS=ON \
         -DENABLE_THREADED_RESOLVER=ON -DENABLE_UNIX_SOCKETS=OFF -DCURL_CA_FALLBACK=OFF \
-        -DHAVE_FNMATCH=OFF
+        -DHAVE_FNMATCH=OFF -DHAVE_FCNTL_O_NONBLOCK=OFF
+    # HAVE_FCNTL_O_NONBLOCK: O_NONBLOCK does not take on a console socket (vfs/ps5_socket.h), FIONBIO
+    # does; curl uses the first it has.
     # HAVE_FNMATCH: the probe links against the SDK's stubs, and only libScePosixForWebKit's (a
     # module titles do not load) defines fnmatch, so the import would be null: curl's own matcher.
     mark curl "$tag"

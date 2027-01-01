@@ -21,7 +21,7 @@
 // downloads the release into memory and extracts it. Here the extraction goes into a new folder that
 // replaces downloadedGraphicPacks only once it is whole, so a failed or cancelled download leaves the
 // packs that were there. It is only ever started by the user, never while a game runs ("Graphic packs
-// cannot be updated while a game is running."), and Nintendo's online services stay off.
+// cannot be updated while a game is running."), and has nothing to do with the account's Network Service.
 //
 // The data comes from IGraphicPacks (frontend/GraphicPackServices.cpp on the console, with Cemu's
 // GraphicPack2; a stand-in with made-up packs in the PC preview). The rows (MakePackRows) are used by the

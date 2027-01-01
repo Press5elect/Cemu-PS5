@@ -76,7 +76,7 @@ namespace ps5::ui
 		if (row.kind == PackRow::Kind::Pack)
 		{
 			if (p.defaultEnabled)
-				help += "  Cemu turns this pack on by default.";
+				help += "  It is on by default.";
 			if (p.needsRestart)
 				help += "  Changing it while the game runs needs a restart of the game.";
 		}

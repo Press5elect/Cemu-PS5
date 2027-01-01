@@ -18,6 +18,26 @@ Newest entry first. Every milestone, upstream merge, pin change and console run 
 5. After any console run, record the build identity, the command, the result and the TESTING §9 status change
    here.
 
+## 2027-01-01 — Online play through Pretendo (PC-tested against a stand-in; not run on the console)
+
+- **What is new.** An account can have Pretendo (or a custom service) as its Network Service. One folder is picked, and `otp.bin`,
+  `seeprom.bin`, the 49 certificate files and a linked `account.dat` are found in it by name (FRONTEND, "Account"). They take effect
+  without a restart.
+- **Sockets.** `nsysnetPS5.inl` has every socket and lookup call games are known to use. `O_NONBLOCK` does not take on the console's
+  sockets and FIONBIO does, so each one is made non-blocking that way, and a call that waits lets the other guest threads run.
+  curl is built to do the same ("build 3"). Without an implementation, and answered as not supported: `getaddrinfo_async`,
+  `getaddrinfo_async_rs`, `getaddrinfo_rs`, `dns_abort_by_hname`, `getsocklibopt`, `setsocklibopt`, `recvfrom_multi`, `simple_ping`,
+  `simple_ping_result`, `get_nssl_rm_fd`, `get_socket_rm_fd`, `socket_lib_decode_error`: I found no description of them.
+- **The friends service.** A packet that is not as expected no longer stops the title; a game can be closed during a sign-in; a sign-in the
+  server refuses is over for the game too, which then goes on offline (it waited for ever).
+- **Found by running the test often.** The local port of a friends connection was drawn from 0 to 10000 for a table of 10000, so one sign-in
+  in about 10,000 ended the title (Cemu's code has this too). And a line break in a damaged `seeprom.bin`'s serial number split the sign-in's
+  request in two; only its letters and digits are used now.
+- **In a game.** While the title is online the In-Game Menu does not pause it. Save states stay refused while the network is in use.
+- **Tests.** Sockets 60 checks in both modes; online (closed early, refused, signed in with a friends list) in both modes; input 221, settings,
+  libraries, loading, save states with pictures, UI preview. The last one needs llvmpipe held to AVX on a processor without AVX512-FP16: it makes
+  such an instruction all the same. Not run: the full suite. Not known: how Pretendo's own servers and a real account behave.
+
 ## 2026-12-31 — The GamePad's picture is at full speed as soon as it is near again, and the tiles alone only on the GamePad (run on the console)
 
 - **On the console (a5bd55d5, build d7d9422b).** With the GamePad far away (-81 dBm at the weakest) 53 pictures a second were sent; near again 60 (1905 in 32 s), and 60 in every report until the end, 7.6 minutes in all.

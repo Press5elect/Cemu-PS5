@@ -5,6 +5,9 @@
 #include <random>
 
 #include <boost/random/uniform_int.hpp>
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+#include "platform/ps5/vfs/ps5_socket.h" // PS5
+#endif
 
 static void KSA(unsigned char* key, int keyLen, unsigned char* S)
 {
@@ -76,7 +79,11 @@ uint32 prudpGetMSTimestamp()
 std::mt19937_64 prudpRG(GetTickCount());
 // workaround for static asserts when using uniform_int_distribution (see https://github.com/cemu-project/Cemu/issues/48)
 boost::random::uniform_int_distribution<int> prudpRandomDistribution8(0, 0xFF);
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+boost::random::uniform_int_distribution<int> prudpRandomDistributionPortGen(0, 9999); // PS5: both ends are drawn, and 10000 is past _portUsageMask's: it ended the title
+#else
 boost::random::uniform_int_distribution<int> prudpRandomDistributionPortGen(0, 10000);
+#endif
 
 uint8 prudp_generateRandomU8()
 {
@@ -192,7 +199,11 @@ sint32 prudpPacket::calculateSizeFromPacketData(uint8* data, sint32 length)
 		return calculatedSize;
 	}
 	else
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+		return 0; // PS5: a packet from the network never ends the title
+#else
 		assert_dbg(); // unknown packet type (todo - add disconnect and ping packet, then make this function return 0 for all unknown types)
+#endif
 	return length;
 }
 
@@ -424,6 +435,10 @@ prudpIncomingPacket::prudpIncomingPacket(prudpStreamSettings* streamSettings, ui
 			// verify payload size
 			if ((length - readIndex) != payloadSize)
 			{
+#if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+				isInvalid = true; // PS5: see above
+				return;
+#endif
 				assert_dbg(); // mismatch, ignore packet or use specified payload size?
 			}
 		}
@@ -488,7 +503,7 @@ prudpClient::prudpClient(uint32 dstIp, uint16 dstPort, const char* key)
 		m_srcPort = AllocateRandomSrcPRUDPPort();
 		// create and bind udp socket
 		m_socketUdp = socket(AF_INET, SOCK_DGRAM, 0);
-		struct sockaddr_in udpServer;
+		struct sockaddr_in udpServer{};
 		udpServer.sin_family = AF_INET;
 		udpServer.sin_addr.s_addr = INADDR_ANY;
 		udpServer.sin_port = htons(m_srcPort);
@@ -512,6 +527,9 @@ prudpClient::prudpClient(uint32 dstIp, uint16 dstPort, const char* key)
 #if BOOST_OS_WINDOWS
 	u_long nonBlockingMode = 1; // 1 to enable non-blocking socket
 	ioctlsocket(m_socketUdp, FIONBIO, &nonBlockingMode);
+#elif defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
+	PS5Socket::MakeNonBlocking(m_socketUdp); // PS5: O_NONBLOCK does not take on a socket of the console
+	PS5Socket::NoSigPipe(m_socketUdp);
 #else
 	int flags = fcntl(m_socketUdp, F_GETFL);
 	fcntl(m_socketUdp, F_SETFL, flags | O_NONBLOCK);
@@ -913,7 +931,7 @@ void prudpClient::DirectSendPacket(prudpPacket* packet)
 		cemuLog_log(LogType::Force, "PRUDP: Packet exceeds maximum size");
 		return;
 	}
-	sockaddr_in destAddr;
+	sockaddr_in destAddr{};
 	destAddr.sin_family = AF_INET;
 	destAddr.sin_port = htons(m_dstPort);
 	destAddr.sin_addr.s_addr = m_dstIp;

@@ -177,6 +177,14 @@ the depth buffers were compressed. `scene=depth` must be silent in Khronos' sync
 depth buffer of `loop=1` as uncompressed and none without it. One message is left out: `VUID-vkCmdDraw-None-09002`, for which the layer
 (1.3.275) takes the depth buffer's layout alone for a write.
 
+`run-net-test.py WORK --rpx cemu-net-test.rpx --host HOST` uses the Wii U's sockets as a game does, against themselves on 127.0.0.1
+(TCP, UDP, lookups, waiting calls, errors), in the interpreter and the recompiler.
+
+`run-online-test.py WORK --rpx cemu-net-test.rpx --host HOST [--mode MODE] [--clients PYTHON]` plays online against a stand-in: it makes up
+`otp.bin`, `seeprom.bin`, certificates and accounts, has the launcher's own code take them from a folder, and serves the account
+server's requests over HTTPS. Game closed during the sign-in, sign-in refused, and, with a Python that has `nintendoclients` (MIT; used by this
+test only, never shipped), the whole sign-in to a friends server with a friends list. It proves nothing about Pretendo's own servers.
+
 `run-loading-test.py WORK --rpx cemu-gfx-test.rpx --host HOST` plays the test program as a title with a boot picture and looks at the
 shader-loading screen: the picture the right way up, the name under it, on a first and on a second start.
 

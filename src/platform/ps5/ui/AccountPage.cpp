@@ -20,7 +20,7 @@ namespace ps5::ui
 {
 	namespace
 	{
-		constexpr float kX = 320.f, kW = 1280.f, kFirstRow = 250.f, kRowH = 76.f, kBottomY = 980.f;
+		constexpr float kX = 320.f, kW = 1280.f, kFirstRow = 250.f, kFirstStartRowH = 76.f, kSettingsFirstRow = 200.f, kRowH = 58.f, kBottomY = 980.f;
 		constexpr size_t kMiiNameMax = 10; // Account::GetMiiName
 
 		enum : int
@@ -32,6 +32,8 @@ namespace ps5::ui
 			kRowGender,
 			kRowEmail,
 			kRowCountry,
+			kRowService,
+			kRowOnline,
 			kRowCreate,
 			kRowDelete,
 			kRowDone, // the first start's page only
@@ -85,6 +87,11 @@ namespace ps5::ui
 			return code;
 		}
 
+		const char* ServiceName(int service) // Cemu's NetworkService
+		{
+			return service == 2 ? "Pretendo" : service == 3 ? "Custom" : "Offline";
+		}
+
 		// As Cemu makes it: nobody has given it anything
 		bool Untouched(const AccountRow& a) { return a.miiName == "default" && a.birthday.empty() && !a.ownMii && a.gender == 0 && a.country == 0; }
 	}
@@ -120,6 +127,8 @@ namespace ps5::ui
 	void FoldersUI::ReloadAccounts()
 	{
 		m_accounts = m_services->Accounts();
+		m_online = m_accountAsked ? OnlineRow{} : m_services->Online();
+		m_accountNote.clear();
 		m_accountError.clear();
 		m_deleteAccount = 0;
 	}
@@ -186,9 +195,36 @@ namespace ps5::ui
 			m_accountError = "The file could not be read.";
 	}
 
+	void FoldersUI::ChooseOnlineFolder(const std::string& path)
+	{
+		IFolderServices::JobRequest req;
+		req.kind = FolderJobKind::FindOnlineFiles;
+		req.path = path;
+		if (m_job >= 0)
+			m_services->CancelJob(m_job);
+		m_jobKind = FolderJobKind::FindOnlineFiles;
+		m_accountError.clear();
+		m_accountNote.clear();
+		m_job = m_services->StartJob(req);
+		if (m_job < 0)
+			m_accountError = "The folder could not be read.";
+	}
+
+	void FoldersUI::NextNetworkService(int step)
+	{
+		std::vector<int> services{0, 2};
+		if (m_online.customService)
+			services.push_back(3);
+		const int count = static_cast<int>(services.size());
+		const int now = static_cast<int>(std::find(services.begin(), services.end(), m_online.service) - services.begin()) % count;
+		std::string error;
+		const int next = services[static_cast<size_t>((now + step + count) % count)];
+		AccountChanged(m_services->SetNetworkService(next, error), error, next ? "Games play online with this account now." : "Online play is off.");
+	}
+
 	void FoldersUI::InputAccount(const NavFrame& in, View& view)
 	{
-		if (m_job >= 0 && m_jobKind == FolderJobKind::ReadMii)
+		if (AccountJob())
 		{
 			// a Mii file on a share can take seconds: its answer lands on the account it was chosen for
 			if (in.Pressed(kCircle))
@@ -214,6 +250,11 @@ namespace ps5::ui
 			view.focus = std::min(view.focus + 1, AccountRows() - 1);
 		if (in.Repeat(kUp))
 			view.focus = std::max(view.focus - 1, 0);
+		if (in.Repeat(kDown) || in.Repeat(kUp))
+		{
+			m_accountError.clear(); // the row's own line again
+			m_accountNote.clear();
+		}
 		if (in.Pressed(kCircle) && !m_accountAsked)
 		{
 			m_stack.pop_back();
@@ -231,10 +272,10 @@ namespace ps5::ui
 			return;
 		if (row == kRowMii && in.Pressed(kSquare) && active->ownMii)
 		{
-			if (!SquareAgain("mii", "Press " UI_SQUARE " again to go back to Cemu's own Mii.")) // a Mii from a Wii U may be nowhere else
+			if (!SquareAgain("mii", "Press " UI_SQUARE " again to go back to the default Mii.")) // a Mii from a Wii U may be nowhere else
 				return;
 			std::string error;
-			AccountChanged(m_services->DefaultMii(active->persistentId, error), error, "The Mii is Cemu's own again.");
+			AccountChanged(m_services->DefaultMii(active->persistentId, error), error, "The Mii is the default one again.");
 			return;
 		}
 		if (row == kRowGender && (in.Pressed(kCross) || in.Pressed(kLeft) || in.Pressed(kRight)))
@@ -245,9 +286,15 @@ namespace ps5::ui
 			AccountChanged(m_services->SaveAccount(account, error), error, "Account saved.");
 			return;
 		}
+		if (row == kRowService && (in.Pressed(kCross) || in.Pressed(kLeft) || in.Pressed(kRight)))
+		{
+			NextNetworkService(in.Pressed(kLeft) ? -1 : 1);
+			return;
+		}
 		if (!in.Pressed(kCross))
 			return;
 		m_accountError.clear();
+		m_accountNote.clear();
 		switch (row)
 		{
 		case kRowActive:
@@ -298,6 +345,7 @@ namespace ps5::ui
 			m_stack.back().focus = focus;
 			break;
 		}
+		case kRowOnline: PushBrowser("", true, "Choose the Folder with Your Wii U's Files"); break;
 		case kRowCreate:
 			m_accountText.clear();
 			PushKeyboard("Create new account: Mii name", m_accountText, false, EditCommit::NewAccount, kMiiNameMax);
@@ -337,6 +385,7 @@ namespace ps5::ui
 		if (!active)
 			return;
 		const bool reading = m_job >= 0 && m_jobKind == FolderJobKind::ReadMii;
+		const bool searching = m_job >= 0 && m_jobKind == FolderJobKind::FindOnlineFiles;
 		const auto set = [](const std::string& value) { return value.empty() ? std::string("\xE2\x80\x94") : value; };
 		const struct
 		{
@@ -346,21 +395,31 @@ namespace ps5::ui
 		} all[kRowCount] = {
 			{"Active account", Name(*active), "Selects the account games use. Each account has its own saves; the number is their folder's name."},
 			{"Mii name", m_accountAsked && active->miiName == "default" ? "Not set" : active->miiName, "The mii name is the profile name. Games show it. At most 10 characters."},
-			{"Mii", reading ? "Reading the file\xE2\x80\xA6" : active->ownMii ? "From a file" : "Cemu's own",
-			 active->ownMii ? UI_CROSS " chooses a Mii file (.ffsd, .cfsd); its name becomes the Mii name. " UI_SQUARE " goes back to Cemu's own Mii."
+			{"Mii", reading ? "Reading the file\xE2\x80\xA6" : active->ownMii ? "From a file" : "Default",
+			 active->ownMii ? UI_CROSS " chooses a Mii file (.ffsd, .cfsd); its name becomes the Mii name. " UI_SQUARE " goes back to the default Mii."
 							: UI_CROSS " chooses a Mii file (.ffsd, .cfsd); its name becomes the Mii name."},
 			{"Birthday", set(active->birthday), "Year, month and day."},
 			{"Gender", active->gender ? "Male" : "Female", ""},
 			{"Email", set(active->email), ""},
 			{"Country", CountryName(active->countryCode), ""},
+			{"Network Service", m_online.service && !m_online.ready ? std::string(ServiceName(m_online.service)) + " (not available)" : ServiceName(m_online.service),
+			 !m_online.ready				   ? m_online.problem.c_str()
+			 : m_online.service == 2 ? "Connects to the Pretendo Network Service. Pretendo is a fan project, not part of Cemu PS5."
+			 : m_online.service == 3 ? "Connects to a custom Network Service (configured via network_services.xml)."
+									 : "Online functionality disabled for this account."}, // Cemu's words
+			{"Online play requirements", searching ? "Searching the folder\xE2\x80\xA6" : m_online.ready ? "Complete" : m_online.started ? "Incomplete" : "Not set up",
+			 UI_CROSS " chooses the folder with otp.bin, seeprom.bin, the certificates and account.dat of your own Wii U. The account.dat becomes the active "
+					  "account; its saves stay."},
 			{"Create new account", std::to_string(m_accounts.size()) + " of 12", "Makes an account with its own saves, and selects it."},
 			{"Delete the active account", "", "Deletes the account after a question. Its saves stay in the MLC."},
 			{Untouched(*active) ? "Skip" : "Done", "", ""},
 		};
-		float firstRow = kFirstRow;
+		float firstRow = kSettingsFirstRow, rowH = kRowH, lineY = kSettingsFirstRow + kRowCount * kRowH - 54.f; // above the messages
 		if (m_accountAsked)
 		{
 			firstRow = 300.f;
+			rowH = kFirstStartRowH;
+			lineY = kBottomY - 40.f;
 			kit::TextWrapped(dl, regular, size, theme.P(kX, 200.f), theme.S(kW), p.textSecondary,
 							 "Games show your name and use your Mii. It is all optional, and you can change it later in Settings.");
 		}
@@ -369,8 +428,8 @@ namespace ps5::ui
 		{
 			const int i = ids[at];
 			const auto& row = all[i];
-			const float y = firstRow + static_cast<float>(at) * kRowH;
-			const Rect r = ctx.R(kX, y, kX + kW, y + kRowH - 10.f);
+			const float y = firstRow + static_cast<float>(at) * rowH;
+			const Rect r = ctx.R(kX, y, kX + kW, y + rowH - 10.f);
 			const bool focus = static_cast<int>(at) == view.focus;
 			widget::Row(ctx, r, focus);
 			ctx.Point(r, &view.focus, static_cast<int>(at));
@@ -381,8 +440,8 @@ namespace ps5::ui
 			kit::TextEllipsis(dl, regular, size, ImVec2(r.x1 - theme.S(28.f) - w, ty), r.W() * 0.6f, i < kRowCreate ? p.accentText : p.textSecondary,
 							  row.value.c_str());
 		}
-		const char* line = m_accountError.empty() ? all[ids[static_cast<size_t>(std::clamp(view.focus, 0, static_cast<int>(ids.size()) - 1))]].help : m_accountError.c_str();
-		kit::Text(dl, small, smallSize, theme.P(kX, kBottomY - 30.f), m_accountError.empty() ? p.textSecondary : p.bad, line);
+		const char* line = !m_accountNote.empty() ? m_accountNote.c_str() : m_accountError.empty() ? all[ids[static_cast<size_t>(std::clamp(view.focus, 0, static_cast<int>(ids.size()) - 1))]].help : m_accountError.c_str();
+		kit::TextWrapped(dl, small, smallSize, theme.P(kX, lineY), theme.S(kW), m_accountError.empty() ? p.textSecondary : p.bad, line);
 	}
 
 	void FoldersUI::HintsAccount(Ctx& ctx, Theme& theme) const
@@ -396,14 +455,14 @@ namespace ps5::ui
 			hint(Glyph::Circle, "No");
 			return;
 		}
-		if (m_job >= 0 && m_jobKind == FolderJobKind::ReadMii)
+		if (AccountJob())
 		{
 			hint(Glyph::Circle, "Cancel");
 			return;
 		}
 		hint(Glyph::DPad, "Navigate");
 		const int row = m_stack.empty() ? kRowActive : AccountRowIds()[static_cast<size_t>(m_stack.back().focus)];
-		hint(Glyph::Cross, row == kRowDone ? "Choose" : "Change");
+		hint(Glyph::Cross, row == kRowDone || row == kRowOnline ? "Choose" : "Change");
 		const AccountRow* active = ActiveAccount();
 		if (row == kRowMii && active && active->ownMii)
 			hint(Glyph::Square, "Restore");

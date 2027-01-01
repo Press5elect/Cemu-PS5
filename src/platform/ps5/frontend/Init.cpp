@@ -201,8 +201,7 @@ namespace
 		ps5::bootlog::Line("system: mlc01 %s: %s", mlcExisted ? "found" : "created", _pathToUtf8(ActiveSettings::GetMlcPath()).c_str());
 		const auto& accounts = Account::GetAccounts();
 		const Account& current = Account::GetCurrentAccount();
-		ps5::bootlog::Line("system: accounts: %zu; active %08x \"%s\"%s", accounts.size(), current.GetPersistentId(),
-						   boost::nowide::narrow(std::wstring(current.GetMiiName())).c_str(),
+		ps5::bootlog::Line("system: accounts: %zu; active %08x%s", accounts.size(), current.GetPersistentId(),
 						   accountExisted ? "" : " (the default account, created at this start)");
 		// The shared fonts as CafeSystem's LoadSharedData finds them: the MLC's system title, else the
 		// package's resources/sharedFonts (Cemu's own substitutes, not Nintendo's fonts).
@@ -232,8 +231,10 @@ namespace
 				++keyCount;
 		}
 		ps5::bootlog::Line("system: keys.txt %s: %d disc keys", keysThere ? "found" : "not there (a commented one was made)", keyCount);
-		ps5::bootlog::Line("system: online: off (Cemu's online features: the account's network service and the icon downloads; a "
-						   "game's own network traffic is separate)");
+		const NetworkService service = ActiveSettings::GetNetworkService();
+		ps5::bootlog::Line("system: online: %s", ActiveSettings::IsOnlineEnabled() ? service == NetworkService::Pretendo ? "on (Pretendo)" : "on (Custom)"
+													  : service == NetworkService::Offline ? "off (the active account's Network Service is Offline)"
+																							: "off (a service is chosen, but a file or the account it needs is missing)");
 	}
 
 #if defined(__PROSPERO__) || defined(CEMU_GUEST_TEST_HOST)
